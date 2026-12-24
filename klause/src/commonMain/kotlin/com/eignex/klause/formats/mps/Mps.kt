@@ -462,69 +462,60 @@ object Mps {
         if (vector.admits(if (columnAt == 2) fields[1] else null)) applyBound(v, type, value)
     }
 
+    private fun Var.declareLower(value: MpsSourceNumber?) {
+        lower = value
+        explicitLower = true
+    }
+
+    private fun Var.declareUpper(value: MpsSourceNumber?) {
+        upper = value
+        explicitUpper = true
+    }
+
     private fun applyBound(v: Var, type: String, value: MpsSourceNumber) {
         when (type) {
             "UP" -> {
-                v.upper = value
-                v.explicitUpper = true
+                v.declareUpper(value)
                 if (value.sign < 0 && !v.explicitLower) v.lower = null
             }
 
-            "LO" -> {
-                v.lower = value
-                v.explicitLower = true
-            }
+            "LO" -> v.declareLower(value)
 
             "FX" -> {
-                v.lower = value
-                v.upper = value
-                v.explicitLower = true
-                v.explicitUpper = true
+                v.declareLower(value)
+                v.declareUpper(value)
             }
 
             "FR" -> {
-                v.lower = null
-                v.upper = null
-                v.explicitLower = true
-                v.explicitUpper = true
+                v.declareLower(null)
+                v.declareUpper(null)
             }
 
-            "MI" -> {
-                v.lower = null
-                v.explicitLower = true
-            }
+            "MI" -> v.declareLower(null)
 
-            "PL" -> {
-                v.upper = null
-                v.explicitUpper = true
-            }
+            "PL" -> v.declareUpper(null)
 
             "BV" -> {
                 v.integer = true
                 v.binary = true
-                v.lower = MpsSourceNumber.ZERO
-                v.upper = MpsSourceNumber.ONE
-                v.explicitLower = true
-                v.explicitUpper = true
+                v.declareLower(MpsSourceNumber.ZERO)
+                v.declareUpper(MpsSourceNumber.ONE)
             }
 
             "UI" -> {
                 v.integer = true
-                v.upper = value
-                v.explicitUpper = true
+                v.declareUpper(value)
             }
 
             "SC", "SI" -> {
                 v.semiRange = true
                 v.integer = v.integer || type == "SI"
-                v.upper = value
-                v.explicitUpper = true
+                v.declareUpper(value)
             }
 
             "LI" -> {
                 v.integer = true
-                v.lower = value
-                v.explicitLower = true
+                v.declareLower(value)
             }
 
             else -> throw MpsFormatException("unknown BOUNDS type '$type'")

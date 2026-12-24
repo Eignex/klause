@@ -65,6 +65,11 @@ internal class ReclamationPreparation(
         scratch += scratchBytes
     }
 
+    fun atomicCopy(column: IntArrayList) {
+        val capacity = column.borrowBackingArray().size.toLong()
+        atomic(capacity, capacity * Int.SIZE_BYTES)
+    }
+
     fun ready() {
         if (cancelled() || atomicUnits > maxWork - work) throw Deferred()
     }
@@ -106,7 +111,7 @@ internal fun PropagationState.sweepRetiredLearnedMemory(budget: ReclamationPrepa
         sweepRetiredGeneralIntegerRows(budget)
         sweepRetiredGeneralMetadata(budget)
         if (nativeEngine == null && learned.retiredCount > 0) trimLearnedCandidates(learned.capCandidates, budget)
-        if (!incremental && nativeEngine == null) initializedWatches?.pos?.releaseReservations(budget)
+        if (nativeEngine == null) initializedWatches?.pos?.releaseReservations(budget)
         sweepRetiredGeneralWatches(budget)
         generalPbRows?.sweepRetiredWatches(budget)
         true
@@ -131,7 +136,7 @@ internal fun PropagationState.prepareReclamation(
     nativeEngine?.prepareReclamation(budget, retained, keep)?.let { return retained }
     for (i in 0 until count) {
         budget.visit()
-        val kept = i != expiredSubtreeIntegerRowIndex && !learned.retiredOf(i) &&
+        val kept = !learned.retiredOf(i) &&
             (learned.store[i, GeneralLearnedRows.PERMANENT] == 1 || keep(i, learned.store[i, GeneralLearnedRows.LBD]))
         retained[i] = retained[i] || i <= objectiveCutoffIndex || kept
     }
@@ -166,12 +171,7 @@ internal fun PropagationState.prepareReclamation(
     learned.store.prepareRemap(budget)
     generalPbRows?.prepareRemap(budget)
     budget.atomic(learned.retiredBitWords)
-    for (column in listOf(learned.units, learned.pendingAttach, learned.capCandidates)) {
-        budget.atomic(
-            column.borrowBackingArray().size.toLong(),
-            column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-        )
-    }
+    for (column in listOf(learned.units, learned.pendingAttach, learned.capCandidates)) budget.atomicCopy(column)
     arithmeticLearningTrace?.let { trace ->
         val entries = trace.reclamationEntries.toLong()
         budget.atomic(entries * (entries + 16L), entries * 128L)
@@ -184,10 +184,10 @@ internal fun PropagationState.ownLearned(sample: com.eignex.klause.util.SharingM
     index: Int, protected: Boolean) {
     val prop = learned.store[index]
     fun ints(value: IntArray?) {
-        if (value != null) sample.owned(value, value.size.toLong() * Int.SIZE_BYTES, protected)
+        if (value != null) sample.ownedArray(value, protected)
     }
     fun longs(value: LongArray) {
-        sample.owned(value, value.size.toLong() * Long.SIZE_BYTES, protected)
+        sample.ownedArray(value, protected)
     }
     ints(prop.boolVars)
     ints(prop.intVars)

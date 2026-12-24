@@ -97,6 +97,15 @@ internal object MatrixRowSweep {
         val intLogStart = matrix.changeLog.intColLogSize
         val realLogStart = matrix.changeLog.realColLogSize
 
+        fun interruptedSweep(): RowSweepResult {
+            cursor.restoreFrom(savedCursor)
+            return RowSweepResult(
+                changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
+                infeasible = matrix.infeasible,
+                interrupted = true,
+            )
+        }
+
         PresolveScan(control).use { scan ->
             if (scan.poll()) {
                 return RowSweepResult(changed = false, infeasible = false, interrupted = true)
@@ -194,14 +203,7 @@ internal object MatrixRowSweep {
                 val initialSlots = matrix.drainChangedSlots(cursor, scan)
                 matrix.syncCursor(cursor)
                 for (slot in initialSlots) {
-                    if (scan.poll()) {
-                        cursor.restoreFrom(savedCursor)
-                        return RowSweepResult(
-                            changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
-                            infeasible = matrix.infeasible,
-                            interrupted = true,
-                        )
-                    }
+                    if (scan.poll()) return interruptedSweep()
                     enqueue(slot)
                 }
                 if (options.foldFixed) {
@@ -214,14 +216,7 @@ internal object MatrixRowSweep {
                 for (slot in dirtySlots) enqueue(slot)
                 val dirtyBools = matrix.drainChangedBoolCols(cursor, scan)
                 for (b in dirtyBools) {
-                    if (scan.poll()) {
-                        cursor.restoreFrom(savedCursor)
-                        return RowSweepResult(
-                            changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
-                            infeasible = matrix.infeasible,
-                            interrupted = true,
-                        )
-                    }
+                    if (scan.poll()) return interruptedSweep()
                     if (options.foldFixed && matrix.columns.isBoolPinned(b)) {
                         enqueuePinnedBool(b)
                         continue
@@ -233,14 +228,7 @@ internal object MatrixRowSweep {
                 }
                 val dirtyInts = matrix.drainChangedIntCols(cursor, scan)
                 for (v in dirtyInts) {
-                    if (scan.poll()) {
-                        cursor.restoreFrom(savedCursor)
-                        return RowSweepResult(
-                            changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
-                            infeasible = matrix.infeasible,
-                            interrupted = true,
-                        )
-                    }
+                    if (scan.poll()) return interruptedSweep()
                     matrix.occurrences.forEachIntSlot(v, matrix, scan) { slot ->
                         if (isSweepSlot(matrix, slot)) enqueue(slot)
                         true
@@ -248,14 +236,7 @@ internal object MatrixRowSweep {
                 }
                 val dirtyReals = matrix.drainChangedRealCols(cursor, scan)
                 for (r in dirtyReals) {
-                    if (scan.poll()) {
-                        cursor.restoreFrom(savedCursor)
-                        return RowSweepResult(
-                            changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
-                            infeasible = matrix.infeasible,
-                            interrupted = true,
-                        )
-                    }
+                    if (scan.poll()) return interruptedSweep()
                     matrix.occurrences.forEachRealSlot(r, matrix, scan) { slot ->
                         if (matrix.isRow(slot)) enqueue(slot)
                         true
@@ -312,28 +293,14 @@ internal object MatrixRowSweep {
             var head = 0
             while ((head < queue.size || pinnedBoolHead < pinnedBoolQueue.size) && !matrix.infeasible) {
                 if (pinnedBoolHead < pinnedBoolQueue.size) {
-                    if (!propagatePinnedBools()) {
-                        cursor.restoreFrom(savedCursor)
-                        return RowSweepResult(
-                            changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
-                            infeasible = matrix.infeasible,
-                            interrupted = true,
-                        )
-                    }
+                    if (!propagatePinnedBools()) return interruptedSweep()
                     if (matrix.infeasible) {
                         matrix.syncCursor(cursor)
                         return RowSweepResult(changed = true, infeasible = true, interrupted = false)
                     }
                     if (head >= queue.size) continue
                 }
-                if (scan.poll()) {
-                    cursor.restoreFrom(savedCursor)
-                    return RowSweepResult(
-                        changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
-                        infeasible = matrix.infeasible,
-                        interrupted = true,
-                    )
-                }
+                if (scan.poll()) return interruptedSweep()
                 val slot = queue[head++]
                 if (slot < queued.size) queued.clear(slot)
                 if (!matrix.isLive(slot)) continue
@@ -346,22 +313,7 @@ internal object MatrixRowSweep {
                     matrix.syncCursor(cursor)
                     return RowSweepResult(changed = true, infeasible = true, interrupted = false)
                 }
-                if (!completed) {
-                    cursor.restoreFrom(savedCursor)
-                    return RowSweepResult(
-                        changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
-                        infeasible = matrix.infeasible,
-                        interrupted = true,
-                    )
-                }
-                if (!harvestNewlyDirtied(slot)) {
-                    cursor.restoreFrom(savedCursor)
-                    return RowSweepResult(
-                        changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
-                        infeasible = matrix.infeasible,
-                        interrupted = true,
-                    )
-                }
+                if (!completed || !harvestNewlyDirtied(slot)) return interruptedSweep()
             }
 
             matrix.syncCursor(cursor)
@@ -662,7 +614,7 @@ internal object MatrixRowSweep {
             (origin is com.eignex.klause.factor.bool.Cardinality ||
                 origin is com.eignex.klause.factor.arithmetic.ReifiedCardinality)
         val dropsSide = row.hasLower && row.hasUpper && !isCardinalityOrigin && (lowerVacuous || upperVacuous)
-        val outRow = if (dropsSide) dropRowSide(row, dropLower = lowerVacuous) else row
+        val outRow = if (dropsSide) row.withoutSide(dropLower = lowerVacuous) else row
 
         // Tightens every column that the other terms leave a finite remainder for.
         fun tightenSide(isUpper: Boolean, sum: Long, terms: LongArray, infCount: Int, infIdx: Int): Boolean {
@@ -915,7 +867,7 @@ internal object MatrixRowSweep {
             return ActivityOutcome.Infeasible
         }
         val dropsSide = lower != null && upper != null && (lowerVacuous || upperVacuous)
-        return ActivityOutcome.Keep(if (dropsSide) dropRowSide(row, dropLower = lowerVacuous) else row)
+        return ActivityOutcome.Keep(if (dropsSide) row.withoutSide(dropLower = lowerVacuous) else row)
     }
 
     private fun <T : Any> tightenExactTerm(
@@ -961,34 +913,12 @@ internal object MatrixRowSweep {
     ): ActivityOutcome {
         val columns = matrix.columns
         val n = row.size
-        val coeffs = DoubleArray(n)
-        var lo: Double
-        var hi: Double
-        val lowerDivScale: Double
-        val upperDivScale: Double
-        when (row) {
-            is MatrixRow.DoubleRow -> {
-                for (k in 0 until n) coeffs[k] = row.coeffs[k]
-                lo = row.lower
-                hi = row.upper
-                lowerDivScale = 1.0
-                upperDivScale = 1.0
-            }
-            is MatrixRow.LongRow -> {
-                for (k in 0 until n) coeffs[k] = row.coeffs[k].toDouble()
-                lo = if (row.hasLower || row.excluded) row.lower.toDouble() else Double.NEGATIVE_INFINITY
-                hi = if (row.hasUpper) row.upper.toDouble() else Double.POSITIVE_INFINITY
-                lowerDivScale = row.lowerDivisor.toDouble()
-                upperDivScale = row.upperDivisor.toDouble()
-            }
-            is MatrixRow.WideRow -> {
-                for (k in 0 until n) coeffs[k] = row.coeffs[k].toDouble()
-                lo = row.lower?.toDouble() ?: Double.NEGATIVE_INFINITY
-                hi = row.upper?.toDouble() ?: Double.POSITIVE_INFINITY
-                lowerDivScale = row.lowerDivisor.toDouble()
-                upperDivScale = row.upperDivisor.toDouble()
-            }
-        }
+        val source = row.inDoubles()
+        val coeffs = source.coeffs
+        val lo = source.lower
+        val hi = source.upper
+        val lowerDivScale = source.lowerDivisor
+        val upperDivScale = source.upperDivisor
         if (!lowerDivScale.isFinite() || lowerDivScale <= 0.0 || !upperDivScale.isFinite() || upperDivScale <= 0.0) {
             return ActivityOutcome.Keep(row)
         }
@@ -1128,8 +1058,8 @@ internal object MatrixRowSweep {
 
         var outRow = row
         if (hasLo && hasHi) {
-            if (lowerVacuous) outRow = dropRowSide(row, dropLower = true)
-            else if (upperVacuous) outRow = dropRowSide(row, dropLower = false)
+            if (lowerVacuous) outRow = row.withoutSide(dropLower = true)
+            else if (upperVacuous) outRow = row.withoutSide(dropLower = false)
         }
 
         if (hasHi && !upperVacuous && !row.upperStrict && infMinCount <= 1) {
@@ -1229,45 +1159,6 @@ internal object MatrixRowSweep {
         if (row.isUnconditional) return ActivityOutcome.Tombstone
         matrix.pinBool(row.activator, true, scan)
         return if (matrix.infeasible) ActivityOutcome.Infeasible else ActivityOutcome.Tombstone
-    }
-
-    private fun dropRowSide(row: MatrixRow, dropLower: Boolean): MatrixRow = when (row) {
-        is MatrixRow.LongRow -> MatrixRow.LongRow(
-            refs = row.refs,
-            coeffs = row.coeffs,
-            hasLower = !dropLower && row.hasLower,
-            lower = if (dropLower) 0L else row.lower,
-            hasUpper = dropLower && row.hasUpper,
-            upper = if (dropLower) row.upper else 0L,
-            lowerStrict = if (dropLower) false else row.lowerStrict,
-            upperStrict = if (dropLower) row.upperStrict else false,
-            excluded = false,
-            activator = row.activator,
-            lowerDivisor = if (dropLower) BIG_ONE else row.lowerDivisor,
-            upperDivisor = if (dropLower) row.upperDivisor else BIG_ONE,
-        )
-        is MatrixRow.WideRow -> MatrixRow.ofWide(
-            refs = row.refs,
-            coeffs = row.coeffs,
-            lower = if (dropLower) null else row.lower,
-            upper = if (dropLower) row.upper else null,
-            lowerStrict = if (dropLower) false else row.lowerStrict,
-            upperStrict = if (dropLower) row.upperStrict else false,
-            excluded = false,
-            activator = row.activator,
-            lowerDivisor = if (dropLower) BIG_ONE else row.lowerDivisor,
-            upperDivisor = if (dropLower) row.upperDivisor else BIG_ONE,
-        )
-        is MatrixRow.DoubleRow -> MatrixRow.DoubleRow(
-            refs = row.refs,
-            coeffs = row.coeffs,
-            lower = if (dropLower) Double.NEGATIVE_INFINITY else row.lower,
-            upper = if (dropLower) row.upper else Double.POSITIVE_INFINITY,
-            lowerStrict = if (dropLower) false else row.lowerStrict,
-            upperStrict = if (dropLower) row.upperStrict else false,
-            excluded = false,
-            activator = row.activator,
-        )
     }
 
     // --- Rule (c): GCD reduction and bounded-integer / knapsack coefficient clamping ---

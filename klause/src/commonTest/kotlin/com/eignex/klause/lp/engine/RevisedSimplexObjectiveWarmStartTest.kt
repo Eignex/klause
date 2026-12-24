@@ -88,19 +88,11 @@ class RevisedSimplexObjectiveWarmStartTest {
     fun `mixed seats should retain exact bounds and costs through repeated objective changes`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val three = ExactLpNumber.of(3L)
-        val exact = ExactLpModel(
-            List(4) { listOf(ExactLpEntry(0, one)) },
-            listOf(ExactLpNumber.of(10L)),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(three))),
-                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(ExactLpNumber.of(-1L)))),
-                ExactLpColumn(ExactLpBounds()),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(three), ExactLpSide(three))),
-                ExactLpColumn(ExactLpBounds()),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(one, ExactLpNumber.of(-1L), zero, one, zero)),
+        val exact = exactModel(
+            listOf(exactColumn(0L, 3L), exactColumn(upper = -1L), exactColumn(), exactColumn(3L, 3L), exactColumn()),
+            matrix = List(4) { exactEntries(1L) },
+            rhs = longArrayOf(10L),
+            costs = longArrayOf(1L, -1L, 0L, 1L, 0L),
         )
         val state = LpExactState(exact)
         val trail = LpBoundTrail(state)
@@ -123,18 +115,13 @@ class RevisedSimplexObjectiveWarmStartTest {
 
     private val zero = ExactLpNumber.of(0L)
     private val one = ExactLpNumber.of(1L)
-    private val four = ExactLpNumber.of(4L)
 
     private fun state(cost: ExactLpNumber = one): LpExactState = LpExactState(
-        ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(one),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(four))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(cost, zero)),
+        exactModel(
+            listOf(exactColumn(0L, 4L), exactColumn(0L)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(1L),
+            objective = ExactLpObjective(listOf(cost, zero)),
         ),
     )
 
@@ -158,10 +145,7 @@ class RevisedSimplexObjectiveWarmStartTest {
 
     @Test
     fun `a truncated infeasible hint should run phase one before the new objective`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0L, 4L, cost = -1L)
-        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 3L)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 3L) { addVar(0L, 4L, cost = -1L) }
         val slack = model.slackCol(0)
         val statuses = Array(model.numVars) { VarStatus.AT_LOWER }
         statuses[slack] = VarStatus.BASIC

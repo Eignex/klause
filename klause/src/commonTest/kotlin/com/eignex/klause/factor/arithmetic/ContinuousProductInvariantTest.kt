@@ -1,17 +1,29 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.factor.assertRealSetGrades
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ContinuousProductInvariantTest {
+    // Real 1 is the square of real 0, which takes the first value when Boolean 0 holds and the second when it does not.
+    private fun guardedSquareState(vararg values: Double): LocalSearchState {
+        val source = realProblem(
+            Product.real(0, 0, 1, 0, values, intArrayOf(Lit.make(0, true), Lit.make(0, false))),
+            numBoolVars = 1,
+            realLower = DoubleArray(2),
+            realUpper = DoubleArray(2) { 1.0 },
+        )
+        return LocalSearchState(LocalSearchModel.open(source), Random(1))
+    }
+
     @Test
     fun `product move deltas should replace every aliased real role`() {
         for ((a, b, result) in listOf(
@@ -21,12 +33,8 @@ class ContinuousProductInvariantTest {
             Triple(1, 0, 0),
             Triple(0, 0, 0),
         )) {
-            val source = Problem(
-                0,
-                0,
-                emptyArray(),
-                arrayOf(Product.real(a, b, result)),
-                numRealVars = 3,
+            val source = realProblem(
+                Product.real(a, b, result),
                 realLower = DoubleArray(3) { -10.0 },
                 realUpper = DoubleArray(3) { 10.0 },
             )
@@ -36,38 +44,14 @@ class ContinuousProductInvariantTest {
                 state.assignment.setReal(1, 4.0)
                 state.assignment.setReal(2, 6.0)
                 state.recompute()
-                val before = state.cost
-                val predicted = state.netDelta(Move.RealSet(0, target))
-                state.assignment.setReal(0, target)
-                val applied = state.factors[0].applyRealSet(state, 0, 0, old)
-                state.recompute()
-
-                assertEquals(state.cost - before, predicted)
-                assertEquals(predicted, applied.toLong())
+                state.assertRealSetGrades(target)
             }
         }
     }
 
     @Test
     fun `finite choice guard flips should agree with complete numerical regrading`() {
-        val factor = Product.real(
-            0,
-            0,
-            1,
-            0,
-            doubleArrayOf(0.125, 0.375),
-            intArrayOf(Lit.make(0, true), Lit.make(0, false)),
-        )
-        val source = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(factor),
-            numRealVars = 2,
-            realLower = DoubleArray(2),
-            realUpper = DoubleArray(2) { 1.0 },
-        )
-        val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
+        val state = guardedSquareState(0.125, 0.375)
         for (value in listOf(0.125, 0.375)) {
             state.assignment.setReal(0, value)
             state.assignment.setReal(1, value * value)
@@ -87,24 +71,7 @@ class ContinuousProductInvariantTest {
     @Test
     fun `nearby declared values should keep distinct source guard truth`() {
         val values = doubleArrayOf(0.125, 0.125 + 1e-12)
-        val factor = Product.real(
-            0,
-            0,
-            1,
-            0,
-            values,
-            intArrayOf(Lit.make(0, true), Lit.make(0, false)),
-        )
-        val source = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(factor),
-            numRealVars = 2,
-            realLower = DoubleArray(2),
-            realUpper = DoubleArray(2) { 1.0 },
-        )
-        val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
+        val state = guardedSquareState(*values)
         for (index in values.indices) {
             state.assignment.setReal(0, values[index])
             state.assignment.setReal(1, values[index] * values[index])
@@ -118,12 +85,8 @@ class ContinuousProductInvariantTest {
 
     @Test
     fun `square inverse repairs should retain both signs within declared bounds`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(-3.0, 4.0),
             realUpper = doubleArrayOf(3.0, 4.0),
         )
@@ -141,12 +104,8 @@ class ContinuousProductInvariantTest {
 
     @Test
     fun `overflowing product should never receive zero numerical violation`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(Double.MAX_VALUE, 1.0),
         )

@@ -1,24 +1,39 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
+
 // Every float margin of cut separation and the cut pool, in one place so that each can be read against the
-// others and against the tolerances of the LP point they are applied to.
+// others and against the tolerances of the LP engine that produced the point.
 
-// A candidate cut counts as violated when the LP point misses it by more than this.
-internal const val CUT_VIOLATION_TOLERANCE: Double = 1e-6
+// A candidate cut counts as violated only when the LP point misses it by more than 10x the LP's primal
+// feasibility tolerance, so a cut is never added for a violation inside the LP's own error.
+internal fun cutViolationTolerance(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
+    10.0 * feasibilityTolerance
 
-// An LP value this close to an integer is integral to a separator.
-internal const val CUT_FRACTION_TOLERANCE: Double = 1e-6
+// A pooled cut is active when its slack at the LP point lies within 10x the LP's primal feasibility tolerance.
+internal fun cutActiveTolerance(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
+    10.0 * feasibilityTolerance
 
-// A pooled cut is active when its slack at the LP point is within this.
-internal const val CUT_ACTIVE_TOLERANCE: Double = 1e-6
+// Flow on an arc of the circuit support graph below which the arc is absent (and above 1 minus it, saturated):
+// follows the LP engine's integrality tolerance.
+internal fun circuitFlowTolerance(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
+    lpIntegralityTolerance(feasibilityTolerance)
 
-// Flow on an arc of the circuit support graph below which the arc is absent.
-internal const val CIRCUIT_FLOW_TOLERANCE: Double = 1e-6
-
-// Distance, in units of the cut's norm, by which a cut must separate the LP point to be kept.
+// Minimum distance, in units of the cut's norm, by which a cut must separate the LP point to be kept:
+// fixed-node MIP A/B (1e-5..1e-3, 3 seeds) tied verdicts and objectives with 1e-4 giving the lowest time.
 internal const val MIN_CUT_EFFICACY: Double = 1e-4
 
-// Coefficient range of a numerical model cut: the smallest and largest magnitude, and the largest ratio of the two.
+// Effective cut efficacy floor: never below the LP's own cut-violation noise.
+internal fun minCutEfficacy(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
+    maxOf(MIN_CUT_EFFICACY, cutViolationTolerance(feasibilityTolerance))
+
+// Root cut rounds stop when the bound gains no more than this share of its scale: fixed-node MIP A/B
+// (1e-6..1e-4, 3 seeds) lost objective quality on 6/42 cases at 1e-4 and tied at 1e-6 with slightly higher time.
+internal const val CUT_TAILING_OFF_RELATIVE: Double = 1e-5
+
+// Coefficient range of a numerical model cut: smallest and largest magnitude and max ratio (<=1e8 dynamism
+// keeps row conditioning well inside binary64's ~16-digit precision above the 1e-7 feasibility tolerance).
 internal const val MODEL_CUT_MIN_COEFF: Double = 1e-9
 internal const val MODEL_CUT_MAX_COEFF: Double = 1e9
 internal const val MODEL_CUT_MAX_DYNAMISM: Double = 1e8

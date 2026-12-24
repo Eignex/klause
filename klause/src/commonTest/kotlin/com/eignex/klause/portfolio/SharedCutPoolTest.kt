@@ -1,10 +1,9 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.cut.CutPool
 import com.eignex.klause.lp.cut.CutSharing
 import com.eignex.klause.lp.cut.SharedCut
@@ -22,11 +21,9 @@ import kotlin.test.assertTrue
 
 class SharedCutPoolTest {
 
-    private val problem = Problem(
-        0,
-        3,
-        Array(3) { IntDomain(0, 5) },
-        arrayOf<Factor>(Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4)),
+    private val problem = intProblem(
+        Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
+        *Array(3) { IntDomain(0, 5) },
     )
 
     private fun relax(obj: LinearObjective): LpRelaxation =

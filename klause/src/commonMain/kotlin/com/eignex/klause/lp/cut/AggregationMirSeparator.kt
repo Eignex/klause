@@ -184,7 +184,7 @@ internal class AggregationMirSeparator : CutSeparator {
             rhsX = addExact(rhsX, mulExact(c, loOf.getOrDefault(col, 0L)))
             lhs += c.toDouble() * ctx.primalOf(col)
         }
-        if (lhs <= rhsX.toDouble() + CUT_VIOLATION_TOLERANCE) return null
+        if (lhs <= rhsX.toDouble() + cutViolationTolerance(ctx.feasibilityTolerance)) return null
         Cut(terms, Relation.LE, rhsX, global = true)
     } catch (_: CheckedLongOverflowException) {
         null

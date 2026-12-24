@@ -5,26 +5,35 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.QuadraticWitnessPublication
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.incumbent.witnessCertificate
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryStats
+import com.eignex.klause.solver.open.QuadraticOptimizationExecution
+import com.eignex.klause.solver.open.QuadraticPublicationObserver
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.result.QuadraticCertificate
 import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -66,19 +75,11 @@ class QuadraticPortfolioInvocationTest {
 
     @Test
     fun `copied native publication should not admit a different quadratic point`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val objective = QuadraticObjectiveSpec(
             listOf(
                 QuadraticObjectiveTerm(
-                    QuadraticCoefficient.ONE,
+                    SemanticRational.ONE,
                     QuadraticVariable.Real(SourceRealId(0)),
                 ),
             ),
@@ -153,17 +154,9 @@ class QuadraticPortfolioInvocationTest {
 
     @Test
     fun `ray certificate should keep its private witness without republishing over the accepted incumbent`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
         val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), x)))
+        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ofLong(-1), x)))
         val terminal = assertIs<QuadraticOptimizationResult.Unbounded>(
             OpenTheoryPipeline.minimize(
                 source.pipelineRequest(),

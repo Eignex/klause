@@ -29,24 +29,19 @@ internal object FrozenSourceSuite : BenchSuite {
             val attributes = FrozenSourceDescriptors.attributes(template)
             val suite = attributes.getValue("suite")
             val problem = attributes.getValue("problem")
-            settings.engines.flatMap { engine ->
-                settings.seeds.flatMap { seed ->
-                    (0 until settings.repeats).map { repeat ->
-                        val variant = if (settings.engines.size > 1) "$engine/" else ""
-                        val key = "$suite/$problem/$variant$seed/$repeat"
-                        template.copy(
-                            id = "$suite/$problem/$engine/$seed/$repeat",
-                            parameters = settings.caseParameters(engine, seed),
-                            resources = settings.resources(
-                                compilerStaged = template.inputs.any { it.role == "compiler" },
-                            ),
-                            attributes = attributes + mapOf("comparisonKey" to key, "pairKey" to key,
-                                "seed" to seed.toString(), "repeat" to repeat.toString(),
-                                "budgetMs" to settings.timeout.toString(), "recordSchema" to "solver-v1",
-                                "propagationControl" to "", "validationPolicy" to "reported-result-v1"),
-                        )
-                    }
-                }
+            settings.expand { engine, variant, seed, repeat ->
+                val key = "$suite/$problem/$variant$seed/$repeat"
+                template.copy(
+                    id = "$suite/$problem/$engine/$seed/$repeat",
+                    parameters = settings.caseParameters(engine, seed),
+                    resources = settings.resources(
+                        compilerStaged = template.inputs.any { it.role == "compiler" },
+                    ),
+                    attributes = attributes + mapOf("comparisonKey" to key, "pairKey" to key,
+                        "seed" to seed.toString(), "repeat" to repeat.toString(),
+                        "budgetMs" to settings.timeout.toString(), "recordSchema" to "solver-v1",
+                        "propagationControl" to "", "validationPolicy" to "reported-result-v1"),
+                )
             }
         }
     }

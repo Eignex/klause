@@ -19,10 +19,10 @@ import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.pipeline.DeferredSource
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.SourceAttachment
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.ByteSource
 import com.eignex.util.io.CharSource
@@ -90,31 +90,19 @@ class AmplNlModel internal constructor(
                     attachment = SourceAttachment(captured, settings),
                     quadraticObjective = lowered.objective,
                     sense = lowered.sense,
-                    metadata = MipPreparedMetadata(
-                        rowNames = emptyList(),
-                        functionColumnNames = List(variableCount) { "x$it" },
-                        analytic = true,
-                    ),
+                    metadata = analyticMetadata(),
                 )
 
                 is NonlinearIntegerProblem -> DeferredSourceOutcome.Ready(
                     attachment = SourceAttachment(captured, settings),
                     quadraticObjective = lowered.objective,
                     sense = lowered.sense,
-                    metadata = MipPreparedMetadata(
-                        rowNames = emptyList(),
-                        functionColumnNames = List(variableCount) { "x$it" },
-                        analytic = true,
-                    ),
+                    metadata = analyticMetadata(),
                 )
 
                 is TranscendentalProblem -> DeferredSourceOutcome.Ready(
                     attachment = SourceAttachment(captured, settings),
-                    metadata = MipPreparedMetadata(
-                        rowNames = emptyList(),
-                        functionColumnNames = List(variableCount) { "x$it" },
-                        analytic = true,
-                    ),
+                    metadata = analyticMetadata(),
                 )
 
                 else -> error("unknown NL source type")
@@ -125,6 +113,12 @@ class AmplNlModel internal constructor(
             DeferredSourceOutcome.Declined(TerminationReason.RepresentationDeclined, declined.message)
         }
     }
+
+    private fun analyticMetadata() = MipPreparedMetadata(
+        rowNames = emptyList(),
+        functionColumnNames = List(variableCount) { "x$it" },
+        analytic = true,
+    )
 }
 
 /** Reads affine and polynomial models in ASCII and IEEE binary AMPL NL representations. */

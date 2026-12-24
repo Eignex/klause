@@ -444,16 +444,7 @@ internal class NativeSatState(
         origin: Int = OWN_ORIGIN,
     ): Int {
         check(!sourceOnly)
-        val store = pbRows ?: NativePbRows(state).also {
-            if (bindingFloor >= 0) it.beginBindingScope()
-            pbRows = it
-        }
-        val result = store.addRow(weights, literals, degree, lbd, permanent, origin, bcpHead)
-        if (result < 0) {
-            pendingConflict = true
-            return NativePbRows.NATIVE_PB_FACTOR_BASE - (-1 - result)
-        }
-        return NativePbRows.NATIVE_PB_FACTOR_BASE - result
+        return pbFactorOf(ensurePbRows().addRow(weights, literals, degree, lbd, permanent, origin, bcpHead))
     }
 
     fun addLearnedPb(
@@ -465,16 +456,18 @@ internal class NativeSatState(
         origin: Int = OWN_ORIGIN,
     ): Int {
         check(!sourceOnly)
-        val store = pbRows ?: NativePbRows(state).also {
-            if (bindingFloor >= 0) it.beginBindingScope()
-            pbRows = it
-        }
-        val result = store.addRow(weights, literals, degree, lbd, permanent, origin, bcpHead)
-        if (result < 0) {
-            pendingConflict = true
-            return NativePbRows.NATIVE_PB_FACTOR_BASE - (-1 - result)
-        }
-        return NativePbRows.NATIVE_PB_FACTOR_BASE - result
+        return pbFactorOf(ensurePbRows().addRow(weights, literals, degree, lbd, permanent, origin, bcpHead))
+    }
+
+    private fun ensurePbRows(): NativePbRows = pbRows ?: NativePbRows(state).also {
+        if (bindingFloor >= 0) it.beginBindingScope()
+        pbRows = it
+    }
+
+    // A row that conflicts on admission comes back as its inverted id.
+    private fun pbFactorOf(admission: Int): Int {
+        if (admission < 0) pendingConflict = true
+        return NativePbRows.NATIVE_PB_FACTOR_BASE - if (admission < 0) admission.inv() else admission
     }
 
     // A false watch must retract with the deepest premise: otherwise a backjump can leave it false
@@ -557,12 +550,7 @@ internal class NativeSatState(
         }
         for (column in columns) {
             sample.step()
-            metadataBytes += column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES
-            sample.owned(
-                column.borrowBackingArray(),
-                column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-                protectedRows,
-            )
+            metadataBytes += sample.ownedArray(column, protectedRows)
         }
         learnedPayloads.sharingMemory(sample, protectedRows, permanentCount == learnedCount) { index ->
             metadata[index, NativeLearnedMetadata.PERMANENT] == 1 || sample.contains(protected, index)
@@ -592,8 +580,8 @@ internal class NativeSatState(
             "rootRetiredSourceCapacityBytes" to (retiredRootSources?.primitiveCapacityBytes ?: 0L),
             "pendingAttachments" to (rechecks.size - recheckHead).toLong(),
             "importUseCapacityBytes" to importUses.allocatedBytes,
-            "retainedPeerImports" to peerImports.toLong(),
-            "retainedConsumedPeerImports" to consumedPeerImports.toLong(),
+            "retainedPeerImports" to (peerImports + (pbRows?.peerImportCount ?: 0)).toLong(),
+            "retainedConsumedPeerImports" to (consumedPeerImports + (pbRows?.consumedPeerImportCount ?: 0)).toLong(),
             "retainedConsumed" to consumed.toLong(),
             "learnedPayloadCacheReferenceCapacity" to learnedPayloads.cacheReferenceCapacity,
         ))
@@ -820,12 +808,7 @@ internal class NativeSatState(
             budget.visit(24L)
             budget.visit(0L)
             markRetiredWatchLists(watched)
-            flagRetiredPostings(index)
-            learnedPayloads.release(index)
-            metadata[index, NativeLearnedMetadata.STAGES] = metadata[index, NativeLearnedMetadata.STAGES] or RETIRED
-            state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Retired)
-            retiredCount++
-            enqueueRetiredMetadata(index)
+            retireStoredRow(index)
             return true
         }
         override fun classified(index: Int): Boolean =
@@ -902,17 +885,21 @@ internal class NativeSatState(
         return LearnedRetirementResult(LearnedRetirementStatus.Retired, payloadReleased = true)
     }
 
-    private fun retireRow(index: Int, budget: ReclamationPreparation) {
-        val owner = defaultCapIndex
-        if (owner?.hasIndexedRows == true) owner.prepareUntrackedRetirement(retiredCount + 1, budget)
-        budget.visit(40L + (owner?.retiredHandleInvalidationWork(index) ?: 0L))
-        budget.visit(0L)
+    private fun retireStoredRow(index: Int) {
         flagRetiredPostings(index)
         learnedPayloads.release(index)
         metadata[index, NativeLearnedMetadata.STAGES] = metadata[index, NativeLearnedMetadata.STAGES] or RETIRED
         state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Retired)
         retiredCount++
         enqueueRetiredMetadata(index)
+    }
+
+    private fun retireRow(index: Int, budget: ReclamationPreparation) {
+        val owner = defaultCapIndex
+        if (owner?.hasIndexedRows == true) owner.prepareUntrackedRetirement(retiredCount + 1, budget)
+        budget.visit(40L + (owner?.retiredHandleInvalidationWork(index) ?: 0L))
+        budget.visit(0L)
+        retireStoredRow(index)
         capRanking.invalidateRetiredHandles()
         val capIndex = defaultCapIndex
         if (capIndex?.hasIndexedRows == false) defaultCapIndex = null
@@ -1046,12 +1033,7 @@ internal class NativeSatState(
         metadata.prepareRemap(budget)
         budget.atomic(1L)
         defaultCapIndex?.let { budget.atomic(it.resetWork + learnedCount.toLong() * 8L) }
-        for (column in listOf(learnedUnits, rechecks, capCandidates)) {
-            budget.atomic(
-                column.borrowBackingArray().size.toLong(),
-                column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-            )
-        }
+        for (column in listOf(learnedUnits, rechecks, capCandidates)) budget.atomicCopy(column)
         watches.prepareReclamationStorage(budget)
     }
 

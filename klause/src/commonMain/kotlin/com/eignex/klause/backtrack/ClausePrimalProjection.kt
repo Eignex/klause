@@ -7,12 +7,12 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.BoundedVariableElimination
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.SourceRebuilds
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 

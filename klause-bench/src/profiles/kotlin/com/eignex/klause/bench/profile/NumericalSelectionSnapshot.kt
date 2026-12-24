@@ -1,23 +1,23 @@
 package com.eignex.klause.bench.profile
 
-import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.Companion.coefficients
-import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.Companion.field
-import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.Companion.scope
-import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.Companion.system
+import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.coefficients
+import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.field
+import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.scope
+import com.eignex.klause.bench.profile.NumericalFrontierSnapshot.system
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceVerifier
+import com.eignex.klause.evidence.SourceInequality
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceSemanticsChecker
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.lp.optimization.LinearAuthoritySemantics
 import com.eignex.klause.lp.optimization.LinearPinnedObjective
 import com.eignex.klause.lp.optimization.LinearPinnedRefutation
 import com.eignex.klause.lp.optimization.withLinearAuthority
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceDerivation
-import com.eignex.klause.solver.evidence.SourceEvidence
-import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
-import com.eignex.klause.solver.evidence.SourceInequality
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceScope
-import com.eignex.klause.solver.evidence.SourceSemanticsChecker
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlinx.serialization.json.JsonArray
@@ -34,12 +34,6 @@ internal class NumericalSelectionSnapshot(private val stop: ExecutionControl) {
             Long::class.javaPrimitiveType, ExecutionControl::class.java).newInstance(64, 1_000_000L, 16_777_216L, stop)
     }
 
-    fun attach(invocation: Any): Any {
-        val journal = journal()
-        invocation.javaClass.getDeclaredMethod("captureTo", journal.javaClass).invoke(invocation, journal)
-        return journal
-    }
-
     fun capture(journal: Any): JsonObject = buildJsonObject {
         put("maximumRecords", field(journal, "maximumRecords") as Int)
         put("maximumEntries", field(journal, "maximumEntries") as Long)
@@ -48,65 +42,12 @@ internal class NumericalSelectionSnapshot(private val stop: ExecutionControl) {
         put("retainedRecords", records(journal).size)
         put("entries", field(journal, "entries") as Long)
         put("modeledBytes", field(journal, "bytes") as Long)
-        put("constructedEntries", field(journal, "constructedEntries") as Long)
-        put("constructedModeledBytes", field(journal, "constructedBytes") as Long)
+        put("constructedEntries", field(journal, "entries") as Long)
+        put("constructedModeledBytes", field(journal, "bytes") as Long)
         put("limited", journal.javaClass.getDeclaredMethod("getLimited").invoke(journal) as Boolean)
         put("independentProofCheck", false)
         put("records", buildJsonArray { records(journal).forEach { if (!stop()) add(query(it)) } })
         put("inspectionStopped", stop())
-    }
-
-    fun replay(journal: Any, emit: (JsonObject) -> Unit) {
-        val type = Class.forName("com.eignex.klause.lp.optimization.LinearAuthorityReplay")
-        val instance = type.getField("INSTANCE").get(null)
-        val run = type.declaredMethods.single { it.name == "run" }
-        val parents = records(journal).asSequence().filter { field(it, "point") != null && rows(it).isNotEmpty() }
-            .distinctBy { record ->
-                (field(record, "context") as SourceProofContext).scope to
-                    rows(record).map { field(it, "inequality") }
-            }.take(4)
-        for (record in parents) {
-            if (stop()) return
-            val all = rows(record).indices.toSet()
-            val installed = rows(record).filter { field(it, "installed") == true }
-                .mapTo(HashSet()) { field(it, "id") as Int }
-            for (name in listOf("disabled", "installed", "all")) {
-                for (repeat in 0..1) {
-                    if (stop()) return
-                    val mask = when (name) {
-                        "all" -> all
-                        "installed" -> installed
-                        else -> emptySet()
-                    }
-                    val replay = run.invoke(instance, record, mask,
-                        20_000_000L, 67_108_864L, stop)
-                    emit(buildJsonObject {
-                        put("originalQuery", field(record, "id") as Int)
-                        put("mask", name)
-                        put("repeat", repeat)
-                        put("poolIdentity", "captured")
-                        put("capturedMask", buildJsonArray { mask.sorted().forEach { add(JsonPrimitive(it)) } })
-                        put("decline", field(replay, "decline") as String?)
-                        put("diagnosticOnly", true)
-                        put("maximumWork", 20_000_000L)
-                        put("maximumAllocation", 67_108_864L)
-                        put("maximumOperations", 1)
-                        put("operations", field(replay, "operations") as Int)
-                        put("work", field(replay, "work") as Long)
-                        put("allocation", field(replay, "allocation") as Long)
-                        put("stopped", field(replay, "stopped") as Boolean)
-                        field(replay, "query")?.let { put("query", query(it)) }
-                        @Suppress("UNCHECKED_CAST")
-                        put("queries", buildJsonArray {
-                            (field(replay, "queries") as List<Any>).forEach { add(query(it)) }
-                        })
-                        (field(replay, "strongestBound") as SourceEvidence?)?.let {
-                            put("strongestBound", evidence(field(record, "context") as SourceProofContext, it))
-                        }
-                    })
-                }
-            }
-        }
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -157,9 +98,7 @@ internal class NumericalSelectionSnapshot(private val stop: ExecutionControl) {
                         put("owner", field(cut, "owner") as Int)
                         put("family", (field(cut, "family") as Enum<*>?)?.name)
                         put("mixed", field(cut, "mixed") as Boolean)
-                        put("owners", buildJsonArray {
-                            (field(cut, "owners") as Set<Int>).sorted().forEach { add(JsonPrimitive(it)) }
-                        })
+                        put("owners", buildJsonArray { add(JsonPrimitive(field(cut, "owner") as Int)) })
                         put("installed", field(cut, "installed") as Boolean)
                         put("ownerActive", field(cut, "ownerActive") as Boolean)
                         put("checkedAtQuery", field(cut, "checked") as Boolean)

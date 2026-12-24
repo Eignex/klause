@@ -9,7 +9,7 @@ import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.forEachRead
 import com.eignex.klause.presolve.writtenBool
 import com.eignex.klause.presolve.writtenInt
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LiftedBox
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveBox

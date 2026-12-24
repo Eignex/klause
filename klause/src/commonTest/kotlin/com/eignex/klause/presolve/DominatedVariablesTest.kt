@@ -1,10 +1,11 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -12,11 +13,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
@@ -34,35 +32,16 @@ class DominatedVariablesTest {
 
         val out = Presolver.run(model, PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1)).problem
 
-        val units = out.factors.filterIsInstance<Clause>().filter { it.literals.size == 1 }.map { it.literals.single() }
-            .toSet()
-        assertEquals(setOf(Lit.make(0, false), Lit.make(1, true)), units)
-    }
-
-    private fun isFeasible(problem: Problem, ints: LongArray): Boolean {
-        var a = Assumptions.None
-        for (v in 0 until problem.numIntVars) a = a.withInt(v, ints[v])
-        return problem.propagate(a) !is PropagationResult.Unsat
+        assertEquals(setOf(Lit.make(0, false), Lit.make(1, true)), unitLiterals(out).toSet())
     }
 
     private fun minObjective(problem: Problem, coeffs: Map<Int, Long>): Long? {
-        val n = problem.numIntVars
-        val ints = LongArray(n) { problem.finiteIntDomain(it).min }
         var best: Long? = null
-        while (true) {
-            if (isFeasible(problem, ints.copyOf())) {
-                var obj = 0L
-                for (v in 0 until n) obj += (coeffs[v] ?: 0L) * ints[v]
-                if (best == null || obj < best) best = obj
+        forEachBoxPoint(problem.finiteIntDomains()) { ints ->
+            if (isFeasible(problem, ints)) {
+                val obj = ints.indices.sumOf { (coeffs[it] ?: 0L) * ints[it] }
+                best = minOf(best ?: obj, obj)
             }
-            var i = 0
-            while (i < n) {
-                ints[i]++
-                if (ints[i] <= problem.finiteIntDomain(i).max) break
-                ints[i] = problem.finiteIntDomain(i).min
-                i++
-            }
-            if (i == n) break
         }
         return best
     }
@@ -95,14 +74,10 @@ class DominatedVariablesTest {
 
     @Test
     fun `a variable that is neither up- nor down-safe should be left free`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 4) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 4),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 2),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 4),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 2),
         )
         val out = fixed(problem, emptyMap())
         assertEquals(minObjective(problem, emptyMap()), minObjective(out, emptyMap()))
@@ -111,25 +86,19 @@ class DominatedVariablesTest {
 
     @Test
     fun `variables in a global constraint should not be fixed`() {
-        val problem = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(0, 2) },
-            listOf(AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3)),
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3),
+            *Array(3) { IntDomain(0, 2) },
         )
         checkDualFix("global-excluded", problem, emptyMap(), emptySet())
     }
-
-    private fun pos(v: Int) = Lit.make(v, true)
 
     private fun minObjectiveBools(problem: Problem, weights: Map<Int, Long>): Long? {
         val nb = problem.numBoolVars
         var best: Long? = null
         for (mask in 0 until (1 shl nb)) {
-            var a = Assumptions.None
-            val bits = BooleanArray(nb) { (mask shr it) and 1 == 1 }
-            for (v in 0 until nb) a = a.withBool(v, bits[v])
-            if (problem.propagate(a) is PropagationResult.Unsat) continue
+            val bits = boolPoint(mask, nb)
+            if (!isFeasible(problem, LongArray(0), bits)) continue
             var obj = 0L
             for (v in 0 until nb) if (bits[v]) obj += weights[v] ?: 0L
             if (best == null || obj < best) best = obj
@@ -137,17 +106,11 @@ class DominatedVariablesTest {
         return best
     }
 
-    private fun hasUnit(problem: Problem, lit: Int) =
-        problem.factors.any { it is Clause && it.literals.size == 1 && it.literals[0] == lit }
+    private fun hasUnit(problem: Problem, lit: Int) = lit in unitLiterals(problem)
 
     @Test
     fun `booleans in a two-sided cardinality should not be fixed`() {
-        val problem = Problem(
-            3,
-            0,
-            emptyArray(),
-            listOf(Cardinality(intArrayOf(pos(0), pos(1), pos(2)), min = 1, max = 1)),
-        )
+        val problem = boolProblem(3, Cardinality(intArrayOf(pos(0), pos(1), pos(2)), min = 1, max = 1))
         assertTrue(
             Presolver.run(problem.bake(), PresolveConfig.parse("off,+dual-fix").withEffort(maxRounds = 1))
                 .passesFired.isEmpty(),
@@ -156,37 +119,20 @@ class DominatedVariablesTest {
 
     @Test
     fun `a negative-weight pseudo-boolean LE should flip the safe direction`() {
-        val problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            listOf(PseudoBoolean(longArrayOf(-1), intArrayOf(pos(0)), PbOp.LE, 0L)),
-        )
+        val problem = boolProblem(1, PseudoBoolean(longArrayOf(-1), intArrayOf(pos(0)), PbOp.LE, 0L))
         val out = fixed(problem, emptyMap(), emptyMap())
         assertEquals(minObjectiveBools(problem, emptyMap()), minObjectiveBools(out, emptyMap()))
         assertTrue(hasUnit(out, Lit.make(0, true)))
     }
 
-    private fun openAbove(lo: Long, vararg factors: Factor): Problem = Problem(
-        numBoolVars = 0,
-        intBounds = IntBounds.fromModelBounds(
-            longArrayOf(lo),
-            longArrayOf(0L),
-            null,
-            Bits(1).also { it.set(0) },
-        ),
-        factors = arrayOf(*factors),
+    private fun openAbove(lo: Long, vararg factors: Factor): Problem = intProblem(
+        IntBounds.fromModelBounds(longArrayOf(lo), longArrayOf(0L), null, Bits(1).also { it.set(0) }),
+        *factors,
     )
 
-    private fun openBelow(hi: Long, vararg factors: Factor): Problem = Problem(
-        numBoolVars = 0,
-        intBounds = IntBounds.fromModelBounds(
-            longArrayOf(0L),
-            longArrayOf(hi),
-            Bits(1).also { it.set(0) },
-            null,
-        ),
-        factors = arrayOf(*factors),
+    private fun openBelow(hi: Long, vararg factors: Factor): Problem = intProblem(
+        IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(hi), Bits(1).also { it.set(0) }, null),
+        *factors,
     )
 
     @Test
@@ -225,15 +171,9 @@ class DominatedVariablesTest {
 
     @Test
     fun `an up-safe column open above should stay free while its bounded partner pins`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0L, 0L),
-                longArrayOf(0L, 5L),
-                null,
-                Bits(2).also { it.set(0) },
-            ),
-            factors = arrayOf(Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 4)),
+        val problem = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(0L, 5L), null, Bits(2).also { it.set(0) }),
+            Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 4),
         )
 
         val out = Presolver.runSource(

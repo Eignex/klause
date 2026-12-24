@@ -2,9 +2,13 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

@@ -1,18 +1,19 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.pipeline.prepareOpenSource
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -27,13 +28,8 @@ class PreparedSourceTest {
     @Test
     fun `required source encoders should report cost under a spent elective allowance`() {
         val budget = PresolveBudget(0L)
-        val problem = Problem(
-            0, 0, emptyArray(),
-            arrayOf(Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
-                LinearOp.LE, BigFraction.ONE)),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        val problem = realProblem(
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.LE, BigFraction.ONE),
         )
 
         problem.prepareOpenSource(config = PresolveConfig.NONE, budget = budget)
@@ -94,17 +90,11 @@ class PreparedSourceTest {
         assertTrue(effort.passCalls.isEmpty())
     }
 
-    private fun aggregatable(): Problem {
-        val open = Bits(3).also { bits -> repeat(3) { bits.set(it) } }
-        return Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(LongArray(3), LongArray(3), open, open),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(1, -1, -2), intArrayOf(0, 1, 2), LinearOp.EQ, 0L),
-                Linear(longArrayOf(1, 2), intArrayOf(1, 2), LinearOp.LE, 4L),
-            ),
-        )
-    }
+    private fun aggregatable(): Problem = intProblem(
+        openBounds(3),
+        Linear(longArrayOf(1, -1, -2), intArrayOf(0, 1, 2), LinearOp.EQ, 0L),
+        Linear(longArrayOf(1, 2), intArrayOf(1, 2), LinearOp.LE, 4L),
+    )
 
     @Test
     fun `preparation should report the passes that rewrote the model`() {
@@ -133,14 +123,10 @@ class PreparedSourceTest {
 
     @Test
     fun `a model that already passed the phase should not be prepared again`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 9) },
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0L),
-                Linear(longArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 4L),
-            ),
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 9) },
+            Linear(longArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0L),
+            Linear(longArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 4L),
         ).bake()
 
         val prepared = PresolvePipeline.prepareSource(problem)
@@ -152,10 +138,9 @@ class PreparedSourceTest {
     fun `the bounded lane should presolve the prepared model rather than the caller model`() {
         val prepared = PreparedSource(
             source = aggregatable(),
-            problem = Problem(
-                numBoolVars = 0,
-                intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(3, 3), null, null),
-                factors = arrayOf<Factor>(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 4L)),
+            problem = intProblem(
+                IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(3, 3), null, null),
+                Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 4L),
             ),
             infeasible = false,
             objective = null,

@@ -15,13 +15,8 @@ import kotlin.test.assertTrue
 class ComponentLpSolverProgressTest {
     @Test
     fun `paused numerical children expose only their returned predecessors`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()))).use { owner ->
+        val state = separateCovers(3, coefficient = 2L).authorityState()
+        state.componentOwner().use { owner ->
             var polls = 0
             owner.openSolve().use { cursor ->
                 assertIs<LpSolveStep.Paused>(cursor.advance(shouldPause = {
@@ -40,14 +35,8 @@ class ComponentLpSolverProgressTest {
 
     @Test
     fun `paused child guidance snapshots own their coordinate buffers`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()),
-            factory = RecordingLpEngineFactory())).use { owner ->
+        val state = separateCovers(3, coefficient = 2L).authorityState()
+        state.componentOwner(RecordingLpEngineFactory()).use { owner ->
             owner.openSolve().use { cursor ->
                 assertIs<LpSolveStep.Paused>(cursor.advance(shouldPause = { owner.lastMetrics.componentSolves >= 2 }))
                 val first = assertNotNull(owner.partialPrimalGuidance())
@@ -67,14 +56,8 @@ class ComponentLpSolverProgressTest {
 
     @Test
     fun `partial guidance marks only returned child coordinates`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0L, 5L, cost = 1L) }
-        builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        builder.addRow(intArrayOf(1), longArrayOf(2L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(2), longArrayOf(2L), Relation.GE, 1L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()))).use { owner ->
+        val state = unevenComponents().authorityState()
+        state.componentOwner().use { owner ->
             assertNull(owner.resolveBounds(LpFloatAllowance(work = 0L, iterations = 2)))
 
             val guide = assertNotNull(owner.partialPrimalGuidance())
@@ -86,14 +69,8 @@ class ComponentLpSolverProgressTest {
 
     @Test
     fun `partial guidance snapshots own their coordinate buffers`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0L, 5L, cost = 1L) }
-        builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        builder.addRow(intArrayOf(1), longArrayOf(2L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(2), longArrayOf(2L), Relation.GE, 1L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()))).use { owner ->
+        val state = unevenComponents().authorityState()
+        state.componentOwner().use { owner ->
             assertNull(owner.resolveBounds(LpFloatAllowance(work = 0L, iterations = 2)))
             val first = assertNotNull(owner.partialPrimalGuidance())
             val coordinates = first.coordinates.toList()
@@ -110,14 +87,8 @@ class ComponentLpSolverProgressTest {
 
     @Test
     fun `cancelled partial guidance withholds coordinates`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0L, 5L, cost = 1L) }
-        builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        builder.addRow(intArrayOf(1), longArrayOf(2L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(2), longArrayOf(2L), Relation.GE, 1L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()))).use { owner ->
+        val state = unevenComponents().authorityState()
+        state.componentOwner().use { owner ->
             assertNull(owner.resolveBounds(LpFloatAllowance(work = 0L, iterations = 2)))
             for (stopAt in listOf(1, 4)) {
                 var polls = 0
@@ -131,14 +102,8 @@ class ComponentLpSolverProgressTest {
 
     @Test
     fun `partial guidance is withheld after a bound authority edit`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0L, 5L, cost = 1L) }
-        builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        builder.addRow(intArrayOf(1), longArrayOf(2L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(2), longArrayOf(2L), Relation.GE, 1L)
-        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(trail.state.ownerWorkingModel()))).use { owner ->
+        val trail = LpBoundTrail(assertNotNull(unevenComponents().authoritativeModel()))
+        trail.state.componentOwner().use { owner ->
             assertNull(owner.resolveBounds(LpFloatAllowance(work = 0L, iterations = 2)))
             assertNotNull(owner.partialPrimalGuidance())
             assertTrue(trail.assertBound(1, false, ExactLpSide(ExactLpNumber.of(1L)), 7L))
@@ -151,18 +116,10 @@ class ComponentLpSolverProgressTest {
 
     @Test
     fun `a completed logical child withholds a point on a strict boundary`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L)
-            builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-        }
-        builder.addRow(intArrayOf(), longArrayOf(), Relation.LE, 0L)
-        val integer = builder.build(Sense.MINIMIZE)
+        val integer = separateCovers(2, cost = 0L) { addRow(intArrayOf(), longArrayOf(), Relation.LE, 0L) }
         integer.rowStrict[2] = true
-        val state = LpExactState(assertNotNull(integer.authoritativeModel()))
-        val owner = assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel())))
-
-        owner.use {
+        val state = integer.authorityState()
+        state.componentOwner().use {
             assertTrue(assertNotNull(it.solve()).optimal)
 
             assertNull(it.exactWitness())
@@ -177,9 +134,8 @@ class ComponentLpSolverProgressTest {
         builder.addRealRow(intArrayOf(0), doubleArrayOf(1.0), Relation.GE, 1.0)
         builder.addRealRow(intArrayOf(0), doubleArrayOf(1.0), Relation.GE, 2.0)
         builder.addRow(intArrayOf(1), longArrayOf(2L), Relation.GE, 1L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        val owner = assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel())))
-        owner.use {
+        val state = builder.build(Sense.MINIMIZE).authorityState()
+        state.componentOwner().use {
             assertNull(it.resolveBounds(LpFloatAllowance(work = 0L, iterations = 1)))
 
             val bound = it.exactBound()
@@ -190,15 +146,8 @@ class ComponentLpSolverProgressTest {
 
     @Test
     fun `completed children supply one exact aggregate without a full point`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0L, 5L, cost = 1L) }
-        builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        builder.addRow(intArrayOf(1), longArrayOf(2L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(2), longArrayOf(2L), Relation.GE, 1L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        val owner = assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel())))
-        owner.use {
+        val state = unevenComponents().authorityState()
+        state.componentOwner().use {
             val raw = it.resolveBounds(LpFloatAllowance(work = 0L, iterations = 2))
             val bound = assertNotNull(it.exactBound())
 
@@ -218,9 +167,8 @@ class ComponentLpSolverProgressTest {
         builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 1L)
         builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
         builder.addRow(intArrayOf(1), longArrayOf(2L), Relation.GE, 1L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        val owner = assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel())))
-        owner.use {
+        val state = builder.build(Sense.MINIMIZE).authorityState()
+        state.componentOwner().use {
             assertNull(it.resolveBounds(LpFloatAllowance(work = 0L, iterations = 1)))
 
             val bound = it.exactBound(policy = LpCertificationPolicy { _, _ -> false })
@@ -231,12 +179,7 @@ class ComponentLpSolverProgressTest {
 
     @Test
     fun `partial component adoption should retire every child and clear old proof evidence`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-        }
-        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val trail = LpBoundTrail(assertNotNull(separateCovers(2).authoritativeModel()))
         var acquired = 0
         var closed = 0
         val factory = persistentEngineFactory { request ->
@@ -270,4 +213,12 @@ class ComponentLpSolverProgressTest {
         owner.close()
         assertEquals(2, closed)
     }
+
+    private fun unevenComponents(): LpModel = LpBuilder().apply {
+        repeat(3) { addVar(0L, 5L, cost = 1L) }
+        addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 1L)
+        addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
+        addRow(intArrayOf(1), longArrayOf(2L), Relation.GE, 1L)
+        addRow(intArrayOf(2), longArrayOf(2L), Relation.GE, 1L)
+    }.build(Sense.MINIMIZE)
 }

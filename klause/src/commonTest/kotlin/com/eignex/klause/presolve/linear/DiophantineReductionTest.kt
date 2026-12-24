@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
@@ -56,11 +57,9 @@ class DiophantineReductionTest {
     @Test
     fun `cancellation within a wide coefficient scan should stop residue extraction`() {
         val width = 192
-        val source = Problem(
-            0,
-            width,
+        val source = intProblem(
             Array(width) { IntDomain(-1, 1) },
-            listOf(Linear(LongArray(width) { 2 }, IntArray(width) { it }, LinearOp.EQ, 0)),
+            Linear(LongArray(width) { 2 }, IntArray(width) { it }, LinearOp.EQ, 0),
         )
         val budget = PresolveBudget(width.toLong() + 64L)
         val token = budget.orSpent(ExecutionControl.Never)
@@ -75,20 +74,14 @@ class DiophantineReductionTest {
 
     @Test
     fun `cancellation during source narrowing should retain only completed bounds`() {
-        val source = Problem(
-            0,
-            6,
+        val source = intProblem(
             Array(6) { if (it % 3 == 0) IntDomain(0, 7) else IntDomain(0, 2) },
-            listOf(
-                Linear(longArrayOf(2, 3, 3), intArrayOf(0, 1, 2), LinearOp.EQ, 10),
-                Linear(longArrayOf(2, 3, 3), intArrayOf(3, 4, 5), LinearOp.EQ, 10),
-            ),
+            Linear(longArrayOf(2, 3, 3), intArrayOf(0, 1, 2), LinearOp.EQ, 10),
+            Linear(longArrayOf(2, 3, 3), intArrayOf(3, 4, 5), LinearOp.EQ, 10),
         )
-        val oneRow = Problem(
-            0,
-            6,
+        val oneRow = intProblem(
             Array(6) { if (it % 3 == 0) IntDomain(0, 7) else IntDomain(0, 2) },
-            listOf(Linear(longArrayOf(2, 3, 3), intArrayOf(0, 1, 2), LinearOp.EQ, 10)),
+            Linear(longArrayOf(2, 3, 3), intArrayOf(0, 1, 2), LinearOp.EQ, 10),
         )
         val firstRow = PresolveBudget(Long.MAX_VALUE)
         sweepSource(oneRow, firstRow.orSpent(ExecutionControl.Never))
@@ -110,11 +103,11 @@ class DiophantineReductionTest {
 
     @Test
     fun `interrupted finite scans should charge bounded chunks and retain only completed carves`() {
-        val model = problem(
+        val model = intProblem(
             arrayOf(IntDomain(0, 3), IntDomain(-1, 0), IntDomain(0, 4095), IntDomain(-2047, 0)),
             Linear(longArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 0),
             Linear(longArrayOf(1, 2), intArrayOf(2, 3), LinearOp.EQ, 0),
-        )
+        ).bake()
         val limit = 24L
         for (workLimited in listOf(true, false)) {
             val budget = PresolveBudget(if (workLimited) limit else Long.MAX_VALUE)
@@ -145,7 +138,7 @@ class DiophantineReductionTest {
         val factor = object : Factor by source, Propagator by source.propagatorProjection() {
             override val linearForm: LinearForm = LinearForm.Relaxation(source.linearRows)
         }
-        val model = problem(arrayOf(IntDomain(0, 5), IntDomain(0, 2), IntDomain(0, 2)), factor)
+        val model = intProblem(arrayOf(IntDomain(0, 5), IntDomain(0, 2), IntDomain(0, 2)), factor).bake()
 
         val (matrix, result) = sweepFinite(model)
 
@@ -160,7 +153,7 @@ class DiophantineReductionTest {
     fun `a wide finite domain should tighten to its in-class endpoints`() {
         val problem = BakedProblem(
             0, 2, arrayOf(IntDomain(0, 10_000), IntDomain(0, 10_000)),
-            listOf(Linear(longArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 10_001)),
+            arrayOf(Linear(longArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 10_001)),
             alreadyFolded = true,
         )
 
@@ -169,9 +162,6 @@ class DiophantineReductionTest {
         assertTrue(result.changed)
         assertEquals(IntDomain(1, 9_999), matrix.columns.closedIntDomainOrNull(0))
     }
-
-    private fun problem(domains: Array<IntDomain>, vararg factors: Factor) =
-        Problem(numBoolVars = 0, numIntVars = domains.size, intDomains = domains, factors = factors.toList()).bake()
 
     private fun sourceProblem(xHi: Long, openX: Boolean = false) = Problem(
         numBoolVars = 0,
@@ -208,11 +198,9 @@ class DiophantineReductionTest {
 
     @Test
     fun `source reduction should refute a congruence with no solution`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 9), IntDomain(0, 9)),
-            factors = listOf(Linear(longArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 3)),
+        val p = intProblem(
+            Linear(longArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 3),
+            IntDomain(0, 9), IntDomain(0, 9),
         )
 
         val res = Presolver.runSource(p, PresolveConfig.parse("off,+diophantine").withEffort(maxRounds = 1))

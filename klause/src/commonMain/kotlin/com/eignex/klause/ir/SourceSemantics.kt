@@ -336,11 +336,3 @@ interface SourceSemanticsOwner {
 }
 
 internal val defaultIrSemantics: EffectiveSourceSemantics = SourceSemantics(SourceFormat.IR).resolve()
-
-/** Source payload paired with the effective semantics under which it was lowered. */
-data class SemanticSource<out M>(
-    /** Immutable or borrowed-read-only source representation. */
-    val model: M,
-    /** Declared defaults and caller replacements captured before lowering. */
-    override val semantics: EffectiveSourceSemantics,
-) : SourceSemanticsOwner

@@ -27,8 +27,6 @@ import com.eignex.util.io.StringCharSource
 
 internal class FlatZincCompiler(
     internal val model: FznModel,
-    // Compatibility hint; source retention is independent of the requested search.
-    internal val forLocalSearch: Boolean = false,
     // Default domain for unbounded `var int` declarations.
     unboundedIntLo: Long? = null,
     unboundedIntHi: Long? = null,
@@ -175,23 +173,21 @@ internal class FlatZincCompiler(
             return
         }
         when (val t = d.type) {
-            FznType.Bool -> allocBool(d.name)
-
-            FznType.IntAny -> allocUndeclaredInt(d.name)
-
-            is FznType.IntRange -> allocInt(d.name, t.lo, t.hi)
-
-            is FznType.IntSet -> allocIntSet(d.name, t)
-
-            FznType.FloatAny -> allocOpenFloat(d.name)
-
-            is FznType.FloatRange -> allocFloat(d.name, t.lo, t.hi)
-
             is FznType.SetOfInt -> allocSetVar(d.name, t, d.value)
-
             is FznType.Array -> processArrayDecl(d.name, t, d.value, d.isVar)
+            else -> allocScalar(d.name, t)
         }
         recordEnumLabels(d)
+    }
+
+    private fun allocScalar(name: String, type: FznType): Int = when (type) {
+        FznType.Bool -> allocBool(name)
+        FznType.IntAny -> allocUndeclaredInt(name)
+        is FznType.IntRange -> allocInt(name, type.lo, type.hi)
+        is FznType.IntSet -> allocIntSet(name, type)
+        FznType.FloatAny -> allocOpenFloat(name)
+        is FznType.FloatRange -> allocFloat(name, type.lo, type.hi)
+        is FznType.SetOfInt, is FznType.Array -> failHere("`$name`: unexpected scalar type ${type::class.simpleName}")
     }
 
     internal fun aliasScalarVar(name: String, type: FznType, rhs: FznExpr) {
@@ -287,13 +283,8 @@ internal class FlatZincCompiler(
                         } else {
                             universeSet.toSortedIntArray()
                         }
-                        val indicatorIds = IntArray(universe.size) { newBool() }
-                        val layout = SetVarLayout(elemName, universe, indicatorIds)
+                        val layout = pinnedSetLayout(elemName, universe, members)
                         setVarsByName[elemName] = layout
-                        for (k in universe.indices) {
-                            val inSet = members.binarySearchInt(universe[k]) >= 0
-                            factors.add(Clause(intArrayOf(Lit.make(indicatorIds[k], inSet))))
-                        }
                         layouts.add(layout)
                     }
                 }
@@ -329,39 +320,14 @@ internal class FlatZincCompiler(
                     varIds[i] = resolveVarRef(e, type.element)
                 }
             }
-            val kind = arrayElementKind(type.element)
-            arrays[name] = FlatZincArray.Vars(name, varIds, kind, coordinates?.toList())
-            return
-        }
-        for (i in 0 until length) {
-            val elemName = "$name[${i + 1}]"
-            when (val t = type.element) {
-                FznType.Bool -> varIds[i] = allocBool(elemName)
-
-                is FznType.IntRange -> varIds[i] = allocInt(elemName, t.lo, t.hi)
-
-                is FznType.IntSet -> varIds[i] = allocIntSet(elemName, t)
-
-                is FznType.FloatRange -> {
-                    val v = allocFloat(elemName, t.lo, t.hi)
-                    varIds[i] = v
-                    requireNotNull(coordinates).add(floatVars.getValue(elemName))
-                }
-
-                FznType.FloatAny -> {
-                    varIds[i] = allocOpenFloat(elemName)
-                    requireNotNull(coordinates).add(floatVars.getValue(elemName))
-                }
-
-                FznType.IntAny -> varIds[i] = allocUndeclaredInt(elemName)
-
-                is FznType.SetOfInt -> unsupportedHere("array `$name`: array of set-of-int not supported")
-
-                is FznType.Array -> unsupportedHere("nested arrays not supported")
+        } else {
+            for (i in 0 until length) {
+                val elemName = "$name[${i + 1}]"
+                varIds[i] = allocScalar(elemName, type.element)
+                coordinates?.add(floatVars.getValue(elemName))
             }
         }
-        val kind = arrayElementKind(type.element)
-        arrays[name] = FlatZincArray.Vars(name, varIds, kind, coordinates?.toList())
+        arrays[name] = FlatZincArray.Vars(name, varIds, arrayElementKind(type.element), coordinates?.toList())
     }
 
     internal fun arrayElementKind(t: FznType): FlatZincArray.Vars.ElementKind = when (t) {
@@ -423,20 +389,13 @@ internal class FlatZincCompiler(
             return
         }
         val elements = universeElements(type.element, name)
-        val indicatorIds = IntArray(elements.size) { newBool() }
-        setVarsByName[name] = SetVarLayout(name, elements, indicatorIds)
-        if (initializer != null) {
-            val members = resolveSetLiteral(initializer)
-            for (i in elements.indices) {
-                val inSet = members.binarySearchInt(elements[i]) >= 0
-                factors.add(Clause(intArrayOf(Lit.make(indicatorIds[i], inSet))))
-            }
-            for (m in members) {
-                if (elements.binarySearchInt(m) < 0) {
-                    failHere("set var `$name` initializer element $m outside declared universe")
-                }
-            }
+        if (initializer == null) {
+            setVarsByName[name] = SetVarLayout(name, elements, IntArray(elements.size) { newBool() })
+            return
         }
+        val members = resolveSetLiteral(initializer)
+        setVarsByName[name] = pinnedSetLayout(name, elements, members)
+        if (members.any { elements.binarySearchInt(it) < 0 }) postFalseFactor()
     }
 
     internal fun restrictIntDomain(id: Int, type: FznType) {
@@ -646,11 +605,9 @@ internal class FlatZincCompiler(
     }
 }
 
-/** Parse and compile FlatZinc from an in-memory [String].
- *  The [forLocalSearch] compatibility hint retains source constraints for either value. */
+/** Parse and compile FlatZinc from an in-memory [String]. */
 fun parseFlatZinc(
     source: String,
-    forLocalSearch: Boolean = false,
     unboundedIntLo: Long? = null,
     unboundedIntHi: Long? = null,
     exactFloats: Boolean = false,
@@ -658,7 +615,6 @@ fun parseFlatZinc(
     semanticOverrides: SemanticOverrides = SemanticOverrides(),
 ): FlatZincProgram = parseFlatZinc(
     StringCharSource(source),
-    forLocalSearch = forLocalSearch,
     unboundedIntLo = unboundedIntLo,
     unboundedIntHi = unboundedIntHi,
     exactFloats = exactFloats,
@@ -666,29 +622,9 @@ fun parseFlatZinc(
     semanticOverrides = semanticOverrides,
 )
 
-/** Parse and compile FlatZinc from a streamed [source] without holding the whole file or its token list.
- *  The [forLocalSearch] compatibility hint retains source constraints for either value. */
+/** Parse and compile FlatZinc from a streamed [source] without holding the whole file or its token list. */
 fun parseFlatZinc(
     source: CharSource,
-    forLocalSearch: Boolean = false,
-    unboundedIntLo: Long? = null,
-    unboundedIntHi: Long? = null,
-    exactFloats: Boolean = false,
-    settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-    semanticOverrides: SemanticOverrides = SemanticOverrides(),
-): FlatZincProgram = parseFlatZincWithMetadata(
-    source,
-    forLocalSearch,
-    unboundedIntLo,
-    unboundedIntHi,
-    exactFloats,
-    settings,
-    semanticOverrides,
-)
-
-internal fun parseFlatZincWithMetadata(
-    source: CharSource,
-    forLocalSearch: Boolean = false,
     unboundedIntLo: Long? = null,
     unboundedIntHi: Long? = null,
     exactFloats: Boolean = false,
@@ -698,7 +634,6 @@ internal fun parseFlatZincWithMetadata(
     val model = FlatZincParser(FlatZincLexer(CharReader(source))).parse()
     return FlatZincCompiler(
         model,
-        forLocalSearch = forLocalSearch,
         unboundedIntLo = unboundedIntLo,
         unboundedIntHi = unboundedIntHi,
         exactFloats = exactFloats,

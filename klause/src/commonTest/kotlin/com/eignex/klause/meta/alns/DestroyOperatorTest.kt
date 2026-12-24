@@ -1,14 +1,16 @@
 package com.eignex.klause.meta.alns
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.lp.bounding.RootLpPoint
+import com.eignex.klause.lp.bounding.SharedRootLpPoint
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.RootLpPoint
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SharedRootLpPoint
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -30,7 +32,7 @@ class DestroyOperatorTest {
         val cancellation = ExecutionControl(Cancellation { visits >= allowance }, WorkMeter { visits += it })
 
         val freed = DestroyOperator.Random.destroy(
-            Random(17), problem, incumbent, LinearObjective(), 0.5, Assumptions.None, cancellation,
+            DestroyRequest(Random(17), problem, incumbent, LinearObjective(), 0.5, Assumptions.None, cancellation),
         )
 
         assertTrue(freed.isEmpty)
@@ -48,7 +50,7 @@ class DestroyOperatorTest {
         val rng = Random(17)
 
         val freed = DestroyOperator.AdjacencyRelated.destroy(
-            rng, problem, incumbent, LinearObjective(), 1.0, Assumptions.None, cancellation,
+            DestroyRequest(rng, problem, incumbent, LinearObjective(), 1.0, Assumptions.None, cancellation),
         )
 
         assertTrue(freed.isEmpty)
@@ -57,9 +59,7 @@ class DestroyOperatorTest {
 
     @Test
     fun `reseeding should skip a variable already reached by a previous component`() {
-        val problem = Problem(4, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-        )).bake()
+        val problem = boolProblem(4, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake()
         val incumbent = Sample(BooleanArray(4) { true }, LongArray(0))
         val draws = intArrayOf(0, 1, 1).iterator()
         val rng = object : Random() {
@@ -67,7 +67,9 @@ class DestroyOperatorTest {
             override fun nextInt(until: Int): Int = draws.nextInt()
         }
 
-        val freed = DestroyOperator.AdjacencyRelated.destroy(rng, problem, incumbent, LinearObjective(), 0.75)
+        val freed = DestroyOperator.AdjacencyRelated.destroy(
+            DestroyRequest(rng, problem, incumbent, LinearObjective(), 0.75),
+        )
 
         assertContentEquals(intArrayOf(0, 1, 2), freed.bools)
     }
@@ -82,7 +84,7 @@ class DestroyOperatorTest {
         val cancellation = ExecutionControl(Cancellation { visits >= allowance }, WorkMeter { visits += it })
 
         val freed = DestroyOperator.AdjacencyRelated.destroy(
-            Random(17), problem, incumbent, LinearObjective(), 1.0, Assumptions.None, cancellation,
+            DestroyRequest(Random(17), problem, incumbent, LinearObjective(), 1.0, Assumptions.None, cancellation),
         )
 
         assertTrue(freed.isEmpty)
@@ -92,22 +94,13 @@ class DestroyOperatorTest {
     @Test
     fun `overlapping wide factors should preserve the seeded connected neighborhood`() {
         val count = 1024
-        val problem = Problem(
-            count,
-            0,
-            emptyArray(),
-            List(32) { Clause(IntArray(count) { Lit.make(it, true) }) },
-        ).bake()
+        val problem = boolProblem(count, *Array<Factor>(32) { Clause(IntArray(count) { Lit.make(it, true) }) }).bake()
         val incumbent = Sample(BooleanArray(count) { true }, LongArray(0))
         val seed = Random(17).nextInt(count)
 
         for (fraction in listOf(0.25, 0.5, 1.0)) {
             val freed = DestroyOperator.AdjacencyRelated.destroy(
-                Random(17),
-                problem,
-                incumbent,
-                LinearObjective(),
-                fraction,
+                DestroyRequest(Random(17), problem, incumbent, LinearObjective(), fraction),
             )
 
             val expected = (listOf(seed) + (0 until count).filter { it != seed })
@@ -123,11 +116,7 @@ class DestroyOperatorTest {
         val incumbent = Sample(BooleanArray(3), LongArray(2))
 
         val freed = DestroyOperator.AdjacencyRelated.destroy(
-            Random(17),
-            problem,
-            incumbent,
-            LinearObjective(),
-            1.0,
+            DestroyRequest(Random(17), problem, incumbent, LinearObjective(), 1.0),
         )
 
         assertContentEquals(intArrayOf(0, 1, 2), freed.bools)
@@ -145,7 +134,7 @@ class DestroyOperatorTest {
             override fun nextBits(bitCount: Int): Int = 0
             override fun nextDouble(): Double = 0.0
         }
-        val freed = DestroyOperator.WorstObjective.destroy(rng, problem, incumbent, objective, 0.5)
+        val freed = DestroyOperator.WorstObjective.destroy(DestroyRequest(rng, problem, incumbent, objective, 0.5))
 
         assertContentEquals(intArrayOf(1), freed.ints)
     }
@@ -167,7 +156,9 @@ class DestroyOperatorTest {
             )
         }
 
-        val freed = DestroyOperator.rins(shared).destroy(Random(7), problem, incumbent, LinearObjective(), 0.5)
+        val freed = DestroyOperator.rins(shared).destroy(
+            DestroyRequest(Random(7), problem, incumbent, LinearObjective(), 0.5),
+        )
 
         assertContentEquals(intArrayOf(1), freed.bools)
         assertContentEquals(intArrayOf(1), freed.ints)
@@ -179,7 +170,9 @@ class DestroyOperatorTest {
         val incumbent = Sample(BooleanArray(3), LongArray(0))
         val shared = SharedRootLpPoint()
 
-        val freed = DestroyOperator.rins(shared).destroy(Random(7), problem, incumbent, LinearObjective(), 1.0)
+        val freed = DestroyOperator.rins(shared).destroy(
+            DestroyRequest(Random(7), problem, incumbent, LinearObjective(), 1.0),
+        )
 
         assertContentEquals(intArrayOf(0, 1, 2), freed.bools)
     }

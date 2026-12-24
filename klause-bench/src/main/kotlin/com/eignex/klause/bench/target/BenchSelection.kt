@@ -14,7 +14,6 @@ internal data class SelectedProblem(val suite: String, val ref: ProblemRef, val 
 internal fun collectionOf(ref: ProblemRef): String = when (val s = ref.source) {
     is ProblemSource.Prepared -> "prepared"
     is ProblemSource.External -> s.collection.id
-    is ProblemSource.ExternalIndexed -> s.collection.id
     is ProblemSource.Vendored -> s.workspaceRelPath.substringBeforeLast('/', "vendored")
     is ProblemSource.MpsFeasibility -> collectionOf(ref.copy(source = s.source)) + "-feasibility"
     is ProblemSource.InCode -> "in-code"

@@ -525,7 +525,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         sample.ownedReferences(replacements, replacements.size.toLong(), true)
         for (page in replacements) {
             sample.step()
-            if (page != null) sample.owned(page, page.size.toLong() * Long.SIZE_BYTES, true)
+            if (page != null) sample.ownedArray(page, true)
         }
         sizes.observeDirectory(sample)
         var bytes = seed.primitiveBytes + sizes.primitiveBytes + replacementBytes
@@ -554,9 +554,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
                         break
                     }
                 }
-                val capacityBytes = flat.size.toLong() * Long.SIZE_BYTES
-                sample.owned(flat, capacityBytes, flatProtected)
-                bytes += capacityBytes
+                bytes += sample.ownedArray(flat, flatProtected)
             }
             val retained = if (tail == null) false else {
                 bytes += tail.observedBytes

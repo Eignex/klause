@@ -11,10 +11,10 @@ import com.eignex.klause.model.FloatSpec
 import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SchemaEntry
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.VariableSchema
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.skema.SchemaDef
 import kotlin.test.Test
 import kotlin.test.assertEquals

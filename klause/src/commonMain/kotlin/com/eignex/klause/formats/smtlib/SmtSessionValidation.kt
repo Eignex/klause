@@ -25,13 +25,8 @@ private fun prepareRecursiveCommand(
     val fields = recursiveFields(command)
     val used = sessionSymbols(listOf(command))
     var next = 0
-    fun fresh(): SExpr.Atom {
-        var name: String
-        do {
-            name = "klause-session-recursive-${next++}"
-        } while (scope.hasGlobal(name) || !used.add(name))
-        return SExpr.Atom(name)
-    }
+    fun fresh() = SExpr.Atom(generateSequence { "klause-session-recursive-${next++}" }
+        .first { !scope.hasGlobal(it) && used.add(it) })
     val labels = ArrayList<SExpr.SList>()
     val mark = scope.mark()
     val bodies = try {
@@ -105,11 +100,8 @@ internal fun smtSessionScope(
     var next = 0
     fun fresh(): SExpr.Atom {
         val names = used ?: sessionSymbols(commands).also { used = it }
-        var name: String
-        do {
-            name = "klause-session-check-${next++}"
-        } while (scope.hasGlobal(name) || !names.add(name))
-        return SExpr.Atom(name)
+        return SExpr.Atom(generateSequence { "klause-session-check-${next++}" }
+            .first { !scope.hasGlobal(it) && names.add(it) })
     }
     for (expression in commands) {
         control.charge(1)
@@ -145,15 +137,6 @@ private fun recursiveDeclaration(definition: List<SExpr>): SExpr.SList {
 internal data class SmtSessionQueries(val terms: List<SExpr>, val definitions: List<SExpr.SList>,
     val scope: SmtLibScope)
 
-internal fun smtSessionQuerySort(
-    commands: List<SExpr>, term: SExpr, control: ExecutionControl,
-    abstractValues: Map<String, SmtSort> = emptyMap(),
-): SmtSort {
-    val prepared = prepareSmtSessionQueries(commands, listOf(term), control, abstractValues)
-    return prepared.scope.termSort(prepared.terms.single())
-        ?: throw UnsupportedSmtException("query is not a closed well-sorted term")
-}
-
 internal fun prepareSmtSessionQueries(
     commands: List<SExpr>,
     queries: List<SExpr>,
@@ -175,10 +158,8 @@ internal fun prepareSmtSessionQueries(
     val definitions = ArrayList<SExpr.SList>()
     var next = 0
     for (query in queries) {
-        var name: String
-        do {
-            name = "klause-session-query-${next++}"
-        } while (scope.hasGlobal(name) || !used.add(name))
+        val name = generateSequence { "klause-session-query-${next++}" }
+            .first { !scope.hasGlobal(it) && used.add(it) }
         val binding = SExpr.SList(listOf(SExpr.Atom(name), query))
         val wrapper = SExpr.SList(listOf(SExpr.Atom("assert"), SExpr.SList(listOf(SExpr.Atom("let"),
             SExpr.SList(listOf(binding)), SExpr.Atom("true")))))
@@ -194,13 +175,6 @@ internal fun prepareSmtSessionQueries(
 
 private fun sessionSymbols(expressions: List<SExpr>): MutableSet<String> {
     val names = HashSet<String>()
-    val pending = ArrayDeque<SExpr>()
-    pending.addAll(expressions)
-    while (pending.isNotEmpty()) {
-        when (val term = pending.removeLast()) {
-            is SExpr.Atom -> names += smtSessionSymbol(term.text)
-            is SExpr.SList -> pending.addAll(term.items)
-        }
-    }
+    expressions.forEachAtom({}) { names += smtSessionSymbol(it.text) }
     return names
 }

@@ -2,11 +2,10 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegralConstants
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
 import com.eignex.util.numbers.BIG_ZERO
@@ -64,11 +63,9 @@ class ProductTest {
 
     @Test
     fun `Product deductions should be implied by their reasons under holes`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(-2, 2), IntDomain(-2, 2), IntDomain(-4, 4)),
-            factors = arrayOf<Factor>(Product(a = 0, b = 1, result = 2)),
+        val problem = intProblem(
+            Product(a = 0, b = 1, result = 2),
+            IntDomain(-2, 2), IntDomain(-2, 2), IntDomain(-4, 4),
         )
         val deduction = PropagationReasonOracle.assertReasonsImply(problem, "product-deduction") { state ->
             state.tightenIntMin(0, 1L) && state.tightenIntMin(1, 1L) &&

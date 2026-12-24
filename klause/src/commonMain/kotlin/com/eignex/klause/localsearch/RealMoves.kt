@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import kotlin.math.abs

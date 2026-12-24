@@ -12,7 +12,10 @@ import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundTerm
+import com.eignex.klause.solver.search.toCheck
+import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
+import com.eignex.klause.theory.retractLate
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BigFraction
@@ -48,7 +51,7 @@ class EqualitySharingComponent(
 
     private val sharedEqLiterals = MutableLongIntMap()
     private val pendingMerges = ArrayList<PendingSharedMerge>()
-    private var pendingSplit: List<SearchDecision>? = null
+    private var pendingSplit: List<SearchDecision.Bool>? = null
     private var context: SearchContext? = null
 
     init {
@@ -66,33 +69,30 @@ class EqualitySharingComponent(
     fun shareIntTerm(term: Int, liraIntVar: Int) {
         require(term in 0 until cc.termCount) { "CC term $term out of range" }
         require(liraIntVar in 0 until lira.intVarCount) { "LIRA int variable $liraIntVar out of range" }
-        val existing = intTermToLiraVar.getOrDefault(term, -1)
-        if (existing >= 0) {
-            require(existing == liraIntVar) { "term $term already shared with another integer variable" }
-            return
-        }
-        intTermToLiraVar.put(term, liraIntVar)
-        sharedInts.add(SharedTerm(term, liraIntVar))
-        val level = context?.decisionLevel ?: 0
-        registerTermInClass(term, isInt = true, level = level)
-        if (level > 0) lateSharedTerms.add(LateSharedTerm(term, isInt = true, minSeenLevel = level))
-        context?.requestPropagation()
+        shareTerm(term, liraIntVar, isInt = true)
     }
 
     /** Register [term] in [cc] as sharing its interpretation with real variable [liraRealVar] in [lira]. */
     fun shareRealTerm(term: Int, liraRealVar: Int) {
         require(term in 0 until cc.termCount) { "CC term $term out of range" }
         require(liraRealVar in 0 until lira.realVarCount) { "LIRA real variable $liraRealVar out of range" }
-        val existing = realTermToLiraVar.getOrDefault(term, -1)
+        shareTerm(term, liraRealVar, isInt = false)
+    }
+
+    private fun shareTerm(term: Int, liraVar: Int, isInt: Boolean) {
+        val liraVars = if (isInt) intTermToLiraVar else realTermToLiraVar
+        val existing = liraVars.getOrDefault(term, -1)
         if (existing >= 0) {
-            require(existing == liraRealVar) { "term $term already shared with another real variable" }
+            require(existing == liraVar) {
+                "term $term already shared with another ${if (isInt) "integer" else "real"} variable"
+            }
             return
         }
-        realTermToLiraVar.put(term, liraRealVar)
-        sharedReals.add(SharedTerm(term, liraRealVar))
+        liraVars.put(term, liraVar)
+        (if (isInt) sharedInts else sharedReals).add(SharedTerm(term, liraVar))
         val level = context?.decisionLevel ?: 0
-        registerTermInClass(term, isInt = false, level = level)
-        if (level > 0) lateSharedTerms.add(LateSharedTerm(term, isInt = false, minSeenLevel = level))
+        registerTermInClass(term, isInt, level)
+        if (level > 0) lateSharedTerms.add(LateSharedTerm(term, isInt, minSeenLevel = level))
         context?.requestPropagation()
     }
 
@@ -141,18 +141,7 @@ class EqualitySharingComponent(
                 }
             }
         }
-        if (lateSharedTerms.isNotEmpty()) {
-            var write = 0
-            for (index in lateSharedTerms.indices) {
-                val late = lateSharedTerms[index]
-                if (late.minSeenLevel > decisionLevel) {
-                    late.minSeenLevel = decisionLevel
-                    registerTermInClass(late.term, late.isInt, decisionLevel)
-                }
-                if (late.minSeenLevel > 0) lateSharedTerms[write++] = late
-            }
-            while (lateSharedTerms.size > write) lateSharedTerms.removeAt(lateSharedTerms.lastIndex)
-        }
+        lateSharedTerms.retractLate(decisionLevel) { registerTermInClass(it.term, it.isInt, decisionLevel) }
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
@@ -164,9 +153,7 @@ class EqualitySharingComponent(
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
         val split = pendingSplit ?: return null
         pendingSplit = null
-        val lit = (split[0] as? SearchDecision.Bool)?.literal ?: return null
-        if (context.boolValue(lit ushr 1) != null) return null
-        return split
+        return split.takeIf { context.boolValue(it[0].literal ushr 1) == null }
     }
 
     override fun check(context: SearchContext): ComponentCheck {
@@ -247,18 +234,7 @@ class EqualitySharingComponent(
             val positive = (eqLit and 1) == 0
             if (assigned == positive) continue
             val proof = cc.explainEquality(merge.termA, merge.termB) ?: continue
-            if (assigned != null) {
-                val conflict = if (eqLit in proof) proof else IntArray(proof.size + 1).also {
-                    proof.copyInto(it)
-                    it[proof.size] = eqLit
-                }
-                pendingMerges.clear()
-                return ComponentResult.Conflict(SearchExplanation(conflict))
-            }
-            val clause = IntArray(proof.size + 1)
-            proof.copyInto(clause)
-            clause[proof.size] = eqLit
-            val res = context.imply(eqLit, SearchExplanation(clause))
+            val res = context.implyProven(eqLit, proof, falsified = assigned != null)
             if (res !is ComponentResult.Consistent) {
                 pendingMerges.clear()
                 return res
@@ -294,21 +270,7 @@ class EqualitySharingComponent(
                     return ComponentCheck.Feasible
                 }
                 val proof = cc.explainEquality(existingRep.term, entry.term) ?: return ComponentCheck.Indeterminate
-                if (assigned != null) {
-                    val conflict = if (eqLit in proof) proof else IntArray(proof.size + 1).also {
-                        proof.copyInto(it)
-                        it[proof.size] = eqLit
-                    }
-                    return ComponentCheck.Infeasible(SearchExplanation(conflict))
-                }
-                val clause = IntArray(proof.size + 1)
-                proof.copyInto(clause)
-                clause[proof.size] = eqLit
-                return when (val res = context.imply(eqLit, SearchExplanation(clause))) {
-                    ComponentResult.Consistent -> ComponentCheck.Feasible
-                    is ComponentResult.Conflict -> ComponentCheck.Infeasible(res.explanation)
-                    ComponentResult.Indeterminate -> ComponentCheck.Indeterminate
-                }
+                return context.implyProven(eqLit, proof, falsified = assigned != null).toCheck()
             }
             val sameVal = byValue[value]
             if (sameVal == null) {
@@ -323,14 +285,8 @@ class EqualitySharingComponent(
                     if (cc.areDisequal(sameVal.term, entry.term)) {
                         val proof = cc.explainDisequality(sameVal.term, entry.term)
                             ?: return ComponentCheck.Indeterminate
-                        val clause = IntArray(proof.size + 1)
-                        proof.copyInto(clause)
-                        clause[proof.size] = eqLit xor 1
-                        return when (val res = context.imply(eqLit xor 1, SearchExplanation(clause))) {
-                            ComponentResult.Consistent -> ComponentCheck.Feasible
-                            is ComponentResult.Conflict -> ComponentCheck.Infeasible(res.explanation)
-                            ComponentResult.Indeterminate -> ComponentCheck.Indeterminate
-                        }
+                        val diseqLit = eqLit xor 1
+                        return context.imply(diseqLit, SearchExplanation(proof + diseqLit)).toCheck()
                     }
                     pendingSplit = listOf(SearchDecision.Bool(eqLit), SearchDecision.Bool(eqLit xor 1))
                     context.requestPropagation()
@@ -372,7 +328,7 @@ class EqualitySharingComponent(
 
     private data class SharedTerm(val term: Int, val liraVar: Int)
     private data class PendingSharedMerge(val termA: Int, val termB: Int, val isInt: Boolean)
-    private class LateSharedTerm(val term: Int, val isInt: Boolean, var minSeenLevel: Int)
+    private class LateSharedTerm(val term: Int, val isInt: Boolean, override var minSeenLevel: Int) : LateEntry
     private sealed interface RepUndo {
         val level: Int
         val isInt: Boolean

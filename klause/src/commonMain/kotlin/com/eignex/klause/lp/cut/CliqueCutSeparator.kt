@@ -68,9 +68,8 @@ private class CliqueCutSearch(
         val witnesses = IntHashSet()
         if (seed != SignedConflictGraph.NO_EDGE) witnesses.add(seed)
         val clique = extend(base, candidates, witnesses)
-        if (clique.size == base.size || clique.sumOf(::weight) <= 1.0 + CUT_VIOLATION_TOLERANCE ||
-            graph.containsClique(clique)
-        ) {
+        val violation = 1.0 + cutViolationTolerance(ctx.feasibilityTolerance)
+        if (clique.size == base.size || clique.sumOf(::weight) <= violation || graph.containsClique(clique)) {
             return null
         }
         return toCut(clique, witnesses)

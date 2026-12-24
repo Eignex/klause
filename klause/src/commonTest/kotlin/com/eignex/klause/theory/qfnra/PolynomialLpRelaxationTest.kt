@@ -3,7 +3,7 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.polynomialSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -16,12 +16,9 @@ import kotlin.test.assertTrue
 class PolynomialLpRelaxationTest {
     @Test
     fun `bounded bilinear envelopes should refute an impossible product before projection`() {
-        val source = SmtLibPolynomial.parse("""
-            (declare-const x Real) (declare-const y Real)
-            (assert (and (>= x 2) (<= x 3) (>= y 2) (<= y 3) (<= (* x y) 3)))
-        """.trimIndent())
+        val source = polynomialSource("(and (>= x 2) (<= x 3) (>= y 2) (<= y 3) (<= (* x y) 3))", reals = "x y")
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         assertIs<QfNraResult.Unsatisfiable>(result)
         assertEquals(1L, result.stats.envelopeRefutations)
@@ -30,11 +27,9 @@ class PolynomialLpRelaxationTest {
 
     @Test
     fun `square refinement should refute a coupled convex region`() {
-        val source = SmtLibPolynomial.parse("""
-            (declare-const x Real) (declare-const y Real)
-            (assert (and (>= x 0) (<= x 1) (>= y 0) (<= y 1)
-                (= (+ x y) 1) (<= (+ (* x x) (* y y)) (/ 2 5))))
-        """.trimIndent())
+        val source = polynomialSource(
+            "(and (>= x 0) (<= x 1) (>= y 0) (<= y 1) (= (+ x y) 1) (<= (+ (* x x) (* y y)) (/ 2 5)))", reals = "x y",
+        )
 
         val work = QfNraWork(QfNraParams(maximumWork = 100_000))
         val arithmetic = PolynomialArithmetic(work).also { work.execution = it.execution }
@@ -55,10 +50,7 @@ class PolynomialLpRelaxationTest {
 
     @Test
     fun `LP feasibility should reject an invalid nonlinear proposal`() {
-        val source = SmtLibPolynomial.parse("""
-            (declare-const x Real)
-            (assert (and (>= x (/ 1 2)) (<= x (/ 3 2)) (= (* x x) 1)))
-        """.trimIndent())
+        val source = polynomialSource("(and (>= x (/ 1 2)) (<= x (/ 3 2)) (= (* x x) 1))", reals = "x")
         val work = QfNraWork(QfNraParams())
         val arithmetic = PolynomialArithmetic(work).also { work.execution = it.execution }
         val atoms = requireNotNull(PolynomialFormula.normalize(source.formula, arithmetic).forcedAtoms(arithmetic))
@@ -89,7 +81,7 @@ class PolynomialLpRelaxationTest {
 
     @Test
     fun `a declined envelope matrix should preserve exact algebraic completion`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))")
+        val source = polynomialSource("(= (* x x) 2)", reals = "x")
         val arithmetic = PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = 0))
         val atoms = requireNotNull(PolynomialFormula.normalize(source.formula, arithmetic).forcedAtoms(arithmetic))
         assertIs<ExactPolynomialGraphBuild.Unsupported>(buildExactPolynomialGraph(atoms, 1, arithmetic))
@@ -106,11 +98,10 @@ class PolynomialLpRelaxationTest {
 
     @Test
     fun `affine fiber centering should preserve exact square values`() {
-        val source = SmtLibPolynomial.parse("""
-            (declare-const x Real) (declare-const y Real)
-            (assert (and (= x 1) (>= y 0) (<= y 2)
-                (>= (- y (* x x)) (- (/ 1 10))) (<= (- y (* x x)) (/ 1 10))))
-        """.trimIndent())
+        val source = polynomialSource(
+            "(and (= x 1) (>= y 0) (<= y 2) (>= (- y (* x x)) (- (/ 1 10))) (<= (- y (* x x)) (/ 1 10)))",
+            reals = "x y",
+        )
         val work = QfNraWork(QfNraParams())
         val arithmetic = PolynomialArithmetic(work).also { work.execution = it.execution }
         val algebraic = AlgebraicArithmetic(arithmetic)
@@ -132,14 +123,10 @@ class PolynomialLpRelaxationTest {
 
     @Test
     fun `an LP proposal should restore substituted query coordinates`() {
-        val source = SmtLibPolynomial.parse("""
-            (declare-const x Real) (declare-const y Real)
-            (assert (= (* y y) 1))
-        """.trimIndent())
+        val source = polynomialSource("(= (* y y) 1)", reals = "x y")
         val fixed = mapOf(0 to BigFraction.ofLong(7))
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            condition = PolynomialCondition(lower = fixed, upper = fixed))
+        val result = source.solve(condition = PolynomialCondition(lower = fixed, upper = fixed))
 
         assertIs<QfNraResult.Satisfiable>(result)
         assertEquals(BigFraction.ofLong(7), result.assignment.realValue(0).rational)
@@ -147,10 +134,7 @@ class PolynomialLpRelaxationTest {
 
     @Test
     fun `one sided square should bound its result without inventing an upper endpoint`() {
-        val source = SmtLibPolynomial.parse("""
-            (declare-const x Real) (declare-const r Real)
-            (assert (and (>= x 0) (<= x 10) (>= r 3) (= (* r r) x)))
-        """.trimIndent())
+        val source = polynomialSource("(and (>= x 0) (<= x 10) (>= r 3) (= (* r r) x))", reals = "x r")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
         val bounds = service.invocation().use { it.bounds(PolynomialCondition(), setOf(0)) }
@@ -160,11 +144,9 @@ class PolynomialLpRelaxationTest {
 
     @Test
     fun `an equality tolerance band should weaken the square consequence`() {
-        val source = SmtLibPolynomial.parse("""
-            (declare-const x Real) (declare-const r Real)
-            (assert (and (>= x 0) (<= x 10) (>= r 3)
-                (>= (- (* r r) x) (- 2)) (<= (- (* r r) x) 2)))
-        """.trimIndent())
+        val source = polynomialSource(
+            "(and (>= x 0) (<= x 10) (>= r 3) (>= (- (* r r) x) (- 2)) (<= (- (* r r) x) 2))", reals = "x r",
+        )
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
         val bounds = service.invocation().use { it.bounds(PolynomialCondition(), setOf(0)) }
@@ -174,10 +156,7 @@ class PolynomialLpRelaxationTest {
 
     @Test
     fun `a widened query should discard conditioned envelope bounds`() {
-        val source = SmtLibPolynomial.parse("""
-            (declare-const x Real) (declare-const r Real)
-            (assert (and (>= x 0) (<= x 10) (= (* r r) x)))
-        """.trimIndent())
+        val source = polynomialSource("(and (>= x 0) (<= x 10) (= (* r r) x))", reals = "x r")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
         service.invocation().use { invocation ->
@@ -192,10 +171,7 @@ class PolynomialLpRelaxationTest {
 
     @Test
     fun `deduction work should spend the same cumulative caller allowance as completion`() {
-        val source = SmtLibPolynomial.parse("""
-            (declare-const x Real) (declare-const r Real)
-            (assert (and (>= x 0) (<= x 10) (>= r 3) (= (* r r) x)))
-        """.trimIndent())
+        val source = polynomialSource("(and (>= x 0) (<= x 10) (>= r 3) (= (* r r) x))", reals = "x r")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         var charged = 0L
         val token = ExecutionControl(accounting = WorkMeter { charged += it })
@@ -211,10 +187,7 @@ class PolynomialLpRelaxationTest {
 
     @Test
     fun `initial deduction should preserve the remaining caller allowance`() {
-        val source = SmtLibPolynomial.parse("""
-            (declare-const x Real) (declare-const r Real)
-            (assert (and (>= x 0) (<= x 10) (>= r 3) (= (* r r) x)))
-        """.trimIndent())
+        val source = polynomialSource("(and (>= x 0) (<= x 10) (>= r 3) (= (* r r) x))", reals = "x r")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
         service.invocation(QfNraParams(maximumWork = 10)).use { invocation ->
@@ -228,7 +201,7 @@ class PolynomialLpRelaxationTest {
 
     @Test
     fun `declined initial deduction should retain exact completion`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))")
+        val source = polynomialSource("(= (* x x) 2)", reals = "x")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
         service.invocation(QfNraParams(maximumWork = 100_000)).use { invocation ->
@@ -241,10 +214,7 @@ class PolynomialLpRelaxationTest {
 
     @Test
     fun `a transient caller stop should discard every initial deduction`() {
-        val source = SmtLibPolynomial.parse("""
-            (declare-const x Real) (declare-const r Real)
-            (assert (and (>= x 0) (<= x 10) (>= r 3) (= (* r r) x)))
-        """.trimIndent())
+        val source = polynomialSource("(and (>= x 0) (<= x 10) (>= r 3) (= (* r r) x))", reals = "x r")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         var polls = 0
         val control = ExecutionControl { ++polls == 100 }

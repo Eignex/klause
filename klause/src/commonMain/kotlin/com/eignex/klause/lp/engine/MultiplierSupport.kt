@@ -122,7 +122,7 @@ private class SupportSolve(
             sum += product
             magnitude += abs(product)
         }
-        return abs(sum) <= MULTIPLIER_CANCELLATION_TOLERANCE * magnitude
+        return abs(sum) <= multiplierCancellationTolerance() * magnitude
     }
 
     // False when a column that must cancel contradicts the float ray.

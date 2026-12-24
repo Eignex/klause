@@ -4,7 +4,9 @@ import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
@@ -35,7 +37,7 @@ internal class LpScopedSolver(
     private var trail = LpBoundTrail(initial)
     private var solver: RetainedLpSolver? = null
     private var declinedComponentMatrix: ExactLpModel? = null
-    private class PendingFloat(val cursor: LpSolveCursor<FloatLpResult?>, var allowance: LpFloatAllowance) {
+    private class PendingFloat(val cursor: LpSolveCursor<FloatLpResult?>, var allowance: LpFloatAllowance?) {
         var reported = LpSolveMetrics()
     }
     private var pendingFloat: PendingFloat? = null
@@ -48,6 +50,10 @@ internal class LpScopedSolver(
         override val workScheduled: Boolean get() = floatInvocation.workScheduled()
     }
     val floatPaused: Boolean get() = pendingFloat != null
+    val pendingFloatWork: Long
+        get() = pendingFloat?.let { pending ->
+            ((solver as? ResumableLpSolver)?.currentWork ?: 0L) - pending.reported.workOps
+        }?.coerceAtLeast(0L) ?: 0L
     val pausedTrialProgress: Map<String, Long>
         get() {
             requireAvailable()
@@ -220,11 +226,7 @@ internal class LpScopedSolver(
         try {
             if (!adoptNumerical(next.state, token)) return LpBoundBatchResult.Declined(result.count)
         } catch (primary: Throwable) {
-            try {
-                close()
-            } catch (cleanup: Throwable) {
-                primary.addSuppressed(cleanup)
-            }
+            primary.suppressing { close() }
             throw primary
         }
         publish(next)
@@ -444,7 +446,8 @@ internal class LpScopedSolver(
         val floatRes = attempt.second
         val claim = if (floatRes != null) {
             if (!floatRes.optimal || strictMarginColumn < 0 ||
-                (strictMarginColumn < floatRes.primal.size && floatRes.primal[strictMarginColumn] > 1e-6)
+                (strictMarginColumn < floatRes.primal.size &&
+                    floatRes.primal[strictMarginColumn] > lpIntegralityTolerance(context.feasibilityTolerance))
             ) {
                 val quick = CertifiedLpResult(floatRes, null, null, null, null, false, { null })
                 rememberPartialResult(state.model, strictMarginColumn, quick)
@@ -739,35 +742,6 @@ internal class LpScopedSolver(
         return (solver as? LpDirectionalCostSolver)?.directionalCosts(pointModel, columns, allowance, token, charge)
     }
 
-    fun directionalBounds(
-        source: LpProbeSource, column: Int, split: Long, allowance: Long, minimumGain: Double?,
-        limits: ReconstructionLimits, token: ExecutionControl,
-        observe: (LpProbeMetrics) -> Unit,
-    ): LpDirectionalBounds? {
-        val current = solver
-        fun decline(): LpProbeDecline? = when {
-            token() -> LpProbeDecline.CANCELLED
-            closed || current !is LpDirectionalValueSolver || current !== solver -> LpProbeDecline.OWNER
-            workingActive || pendingFloat != null -> LpProbeDecline.BUSY
-            state !== source.model.exactState -> LpProbeDecline.STALE_POINT
-            else -> null
-        }
-        val before = decline()
-        if (before != null) {
-            observe(LpProbeMetrics(0L, 0L, 0, before))
-            return null
-        }
-        val bounds = (current as LpDirectionalValueSolver).directionalBounds(
-            source, column, split, allowance, minimumGain, limits, proofPolicy, token, observe,
-        ) ?: return null
-        val after = decline()
-        if (after != null) {
-            observe(LpProbeMetrics(0L, 0L, 0, after))
-            return null
-        }
-        return bounds
-    }
-
     fun numericalDirectionalBounds(
         point: LpModel, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         token: ExecutionControl, directions: LpProbeDirections, retainDeductions: Boolean,
@@ -783,12 +757,13 @@ internal class LpScopedSolver(
     }
 
     // Whether the ray of the last infeasible float solve refutes the current rows and bounds beyond the rounding its
-    // terms carry. The simplex stops under scaled tolerances, which widely ranged coefficients can defeat.
-    fun floatRayRefutes(token: ExecutionControl = cancellation): Boolean {
+    // terms carry (and any per-row feasibility slack). The simplex stops under scaled tolerances, which widely ranged
+    // coefficients can defeat.
+    fun floatRayRefutes(token: ExecutionControl = cancellation, rowSlack: DoubleArray? = null): Boolean {
         requireAvailable()
         val ray = solver?.infeasibleRay ?: return false
         val model = state.ownerWorkingModel() ?: return false
-        return floatRayRefutes(model, ray, token)
+        return floatRayRefutes(model, ray, token, rowSlack, context.feasibilityTolerance)
     }
 
     fun solveFloat(
@@ -856,12 +831,14 @@ internal class LpScopedSolver(
 
     fun advanceFloat(
         quantum: Long,
-        allowance: LpFloatAllowance,
+        allowance: LpFloatAllowance?,
         token: ExecutionControl = cancellation,
         retainFundingStop: Boolean = false,
+        warm: Basis? = null,
+        shouldPause: () -> Boolean = { false },
     ): Pair<LpSolver, FloatLpResult?>? {
         requireAvailable()
-        require(quantum > 0L && allowance.work > 0L)
+        require(quantum >= 0L && (allowance == null || allowance.work > 0L))
         floatInvocation = token
         lastResult = null
         lastMetrics = LpSolveMetrics()
@@ -870,7 +847,7 @@ internal class LpScopedSolver(
             discardFloatProgress()
             return null
         }
-        if (retainFundingStop) {
+        if (retainFundingStop && allowance != null) {
             if (workLimit > 0L) workLimit = maxOf(workLimit, allowance.work)
             if (iterationLimit > 0) iterationLimit = maxOf(iterationLimit, allowance.iterations)
         }
@@ -881,13 +858,15 @@ internal class LpScopedSolver(
         }
         val current = requireNotNull(solver)
         if (current !is ResumableLpSolver) {
-            return solveFloat(token = token, allowance = allowance.copy(work = minOf(quantum, allowance.work)))
+            val active = token.includingStop(ExecutionControl { shouldPause() })
+            val limit = allowance?.let { if (quantum > 0L) it.copy(work = minOf(quantum, it.work)) else it }
+            return solveFloat(warm = warm, token = active, allowance = limit)
         }
         var pending = pendingFloat
-        if (retainFundingStop && pending != null && pending.allowance != allowance) {
+        if (retainFundingStop && allowance != null && pending != null && pending.allowance != allowance) {
             if (!current.promoteSolve(allowance)) {
                 discardFloatProgress()
-                return advanceFloat(quantum, allowance, token, retainFundingStop)
+                return advanceFloat(quantum, allowance, token, retainFundingStop, warm, shouldPause)
             }
             pending.allowance = allowance
         }
@@ -900,12 +879,12 @@ internal class LpScopedSolver(
                 return null
             }
             observeFloatQuery(current, current === previous, allowance, token,
-                LpQueryRoute.SCOPED_CONTINUATION, quantum, retainFundingStop)
-            pending = PendingFloat(current.openSolve(allowance, retainFundingStop), allowance)
+                LpQueryRoute.SCOPED_CONTINUATION, quantum.takeIf { it > 0L }, retainFundingStop)
+            pending = PendingFloat(current.openSolve(allowance, retainFundingStop, warm), allowance)
             pendingFloat = pending
         }
         try {
-            val step = pending.cursor.advance(quantum)
+            val step = pending.cursor.advance(quantum, shouldPause)
             val actual = current.lastMetrics
             lastMetrics = actual - pending.reported
             pending.reported = actual
@@ -924,11 +903,7 @@ internal class LpScopedSolver(
             }
             return current to (step as LpSolveStep.Completed<FloatLpResult?>).value
         } catch (primary: Throwable) {
-            try {
-                discardFloatProgress()
-            } catch (cleanup: Throwable) {
-                if (cleanup !== primary) primary.addSuppressed(cleanup)
-            }
+            primary.suppressing { discardFloatProgress() }
             throw primary
         }
     }
@@ -1284,7 +1259,7 @@ internal class LpScopedSolver(
         }, adoptScalars = adoptScalars) { part, childToken, childWork ->
             newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
                 childWork, trackDegeneracy, context.engineFactory,
-                componentPricing(part, next.model.n, components.rowOnlyRows))
+                componentPricing(part, next.model.n, components.rowOnlyRows), context.feasibilityTolerance)
         }
     } catch (primary: Throwable) {
         solver = null
@@ -1354,14 +1329,8 @@ internal class LpScopedSolver(
         pendingAppendSolveWorkComplete = false
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private fun completeSolveCompletion(current: RetainedLpSolver, primary: Throwable?, solveStarted: Boolean) {
-        try {
-            recordSolveCompletion(current, primary, solveStarted)
-        } catch (telemetry: Throwable) {
-            if (primary == null) throw telemetry
-            if (telemetry !== primary) primary.addSuppressed(telemetry)
-        }
+        primary.suppressing { recordSolveCompletion(current, primary, solveStarted) }
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -1459,10 +1428,13 @@ internal class LpScopedSolver(
                             constructionStarted = true
                             newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
                                 remaining, trackDegeneracy, context.engineFactory,
-                                componentPricing(part, working.n, rowOnlyRows))
+                                componentPricing(part, working.n, rowOnlyRows), context.feasibilityTolerance)
                         },
                         { parent, parts, solvers, isolated ->
-                            ComponentLpSolver(parent, parts, solvers, isolated, context.numericalDeductions)
+                            ComponentLpSolver(
+                                parent, parts, solvers, isolated, context.numericalDeductions,
+                                context.feasibilityTolerance,
+                            )
                         },
                         accept = componentAdmission?.let { admission ->
                             object : LpComponentAdmission {
@@ -1499,6 +1471,7 @@ internal class LpScopedSolver(
                     trackDegeneracy,
                     context.engineFactory,
                     pricing,
+                    context.feasibilityTolerance,
                 )
             }
             createdOwners++
@@ -1567,10 +1540,7 @@ internal class LpScopedSolver(
 
     private fun closeOwner(owner: RetainedLpSolver, primary: Throwable? = null) {
         try {
-            owner.close()
-        } catch (failure: Throwable) {
-            if (primary == null) throw failure
-            primary.addSuppressed(failure)
+            primary.suppressing { owner.close() }
         } finally {
             closedOwners++
         }

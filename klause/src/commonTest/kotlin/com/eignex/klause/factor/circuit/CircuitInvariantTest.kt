@@ -1,12 +1,13 @@
 package com.eignex.klause.factor.circuit
 
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Move.IntSet
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,33 +17,22 @@ class CircuitInvariantTest {
 
     private fun fourNodeProblem(): Problem {
         val factor = Circuit(succ = intArrayOf(0, 1, 2, 3))
-        return Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(factor),
-        )
+        return intProblem(factor, IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3))
     }
 
     @Test
     fun `applying a move that breaks the cycle should raise the cost`() {
         val problem = fourNodeProblem()
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignment.setInt(0, 1)
-        state.assignment.setInt(1, 2)
-        state.assignment.setInt(2, 3)
-        state.assignment.setInt(3, 0)
-        state.recompute()
+        state.assignAndRecompute(1, 2, 3, 0)
         assertEquals(0, state.cost)
         state.apply(IntSet(0, 2))
         assertTrue(state.cost > 0)
     }
 
-    private fun nNodeCircuit(n: Int): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = n,
-        intDomains = Array(n) { IntDomain(0, (n - 1).toLong()) },
-        factors = arrayOf<Factor>(Circuit(succ = IntArray(n) { it })),
+    private fun nNodeCircuit(n: Int): Problem = intProblem(
+        Circuit(succ = IntArray(n) { it }),
+        *Array(n) { IntDomain(0, (n - 1).toLong()) },
     )
 
     private fun seedTour(state: LocalSearchState, n: Int) {
@@ -67,11 +57,9 @@ class CircuitInvariantTest {
         }
     }
 
-    private fun subcircuitWithExcluded(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 6,
-        intDomains = Array(6) { IntDomain(0, 5) },
-        factors = arrayOf<Factor>(Circuit(succ = intArrayOf(0, 1, 2, 3, 4, 5), subcircuit = true)),
+    private fun subcircuitWithExcluded(): Problem = intProblem(
+        Circuit(succ = intArrayOf(0, 1, 2, 3, 4, 5), subcircuit = true),
+        *Array(6) { IntDomain(0, 5) },
     )
 
     private fun seededSubcircuit(seed: Long): LocalSearchState {

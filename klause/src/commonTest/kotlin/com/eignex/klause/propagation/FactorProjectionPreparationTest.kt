@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -15,11 +16,10 @@ class FactorProjectionPreparationTest {
     @Test
     fun `shared table preparation should respect holes in another factor's domains`() {
         val relation = longArrayOf(0, 0, 1, 1, 2, 2)
-        val problem = Problem(
-            0,
-            4,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2).excludeValue(1), IntDomain(0, 2)),
-            arrayOf<Factor>(Table(intArrayOf(0, 1), relation), Table(intArrayOf(2, 3), relation)),
+            Table(intArrayOf(0, 1), relation),
+            Table(intArrayOf(2, 3), relation),
         )
 
         for (resumable in listOf(false, true)) {
@@ -41,14 +41,10 @@ class FactorProjectionPreparationTest {
         val transitions = longArrayOf(0, 0, 0, 1, 1, 1)
         val starts = intArrayOf(0, 6)
         val states = intArrayOf(2, 2)
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             Array(2) { IntDomain(0, 1) },
-            arrayOf<Factor>(
-                Mdd(intArrayOf(0), states, starts, transitions, 0, intArrayOf(0), 3),
-                Mdd(intArrayOf(1), states, starts, transitions, 1, intArrayOf(1), 3),
-            ),
+            Mdd(intArrayOf(0), states, starts, transitions, 0, intArrayOf(0), 3),
+            Mdd(intArrayOf(1), states, starts, transitions, 1, intArrayOf(1), 3),
         )
 
         val session = PropagationSession(problem)

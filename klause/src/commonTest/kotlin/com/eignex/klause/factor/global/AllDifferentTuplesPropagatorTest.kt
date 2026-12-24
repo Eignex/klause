@@ -3,10 +3,11 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.mark
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -44,10 +45,8 @@ class AllDifferentTuplesPropagatorTest {
     fun `retraction should clear a fixed tuple conflict`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
             arrayOf(AllDifferentTuples(listOf(intArrayOf(0), intArrayOf(1)))))
-        val state = PropagationState(problem, Assumptions.None)
+        val state = recordingState(problem, level = 1)
         val propagator = problem.propagators[0]
-        state.undoLogging = true
-        state.currentLevel = 1
         val mark = state.mark()
         assertTrue(state.tightenIntMax(0, 0) && state.tightenIntMax(1, 0))
         assertFalse(propagator.propagate(state, 0))

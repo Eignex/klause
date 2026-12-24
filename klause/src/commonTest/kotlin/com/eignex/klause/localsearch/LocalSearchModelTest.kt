@@ -3,19 +3,19 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.internals.CumulativeEventProfile
-import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.verifyOpenWitness
-import com.eignex.util.collections.Bits
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,26 +25,11 @@ import kotlin.test.assertNull
 
 class LocalSearchModelTest {
 
-    private fun openProblem(vararg factors: Linear): Problem {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
-        return Problem(
-            0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
-            factors = arrayOf(*factors),
-        )
-    }
+    private fun openProblem(vararg factors: Linear): Problem = intProblem(openBounds(2), *factors)
 
     @Test
     fun `a finite model refuted at the root should be reported unsatisfiable`() {
-        val contradiction = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 3)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 5)),
-        ).bake()
+        val contradiction = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 5), IntDomain(0, 3)).bake()
 
         val model = LocalSearchModel.of(contradiction)
 

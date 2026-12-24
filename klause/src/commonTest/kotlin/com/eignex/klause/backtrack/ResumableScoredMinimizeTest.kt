@@ -16,7 +16,10 @@ import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.BoundedObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
@@ -25,8 +28,6 @@ import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.ScopedObjective
 import com.eignex.klause.solver.objective.SelectiveObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -44,14 +45,9 @@ class ResumableScoredMinimizeTest : RuntimeInitializedTest() {
     )).bake()
 
     // x in 0..3 with a real r in 0..10 and x + r <= 5.
-    private val mixed = Problem(
-        numBoolVars = 0,
-        numIntVars = 1,
+    private val mixed = realProblem(
+        Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.LE, 5L),
         intDomains = arrayOf(IntDomain(0, 3)),
-        factors = arrayOf(
-            Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.LE, 5L),
-        ),
-        numRealVars = 1,
         realLower = doubleArrayOf(0.0),
         realUpper = doubleArrayOf(10.0),
     ).bake()

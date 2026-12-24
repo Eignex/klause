@@ -13,10 +13,10 @@ import com.eignex.klause.ir.constsOf
 import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.SourceAttachment
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList

@@ -10,8 +10,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -28,10 +29,7 @@ class RealWitnessVerificationTest {
         val point = Sample(booleanArrayOf(), longArrayOf(), reals = doubleArrayOf(0.0, 1.0, 1.0),
             exactReals = listOf(BigFraction.ZERO, BigFraction.ONE, BigFraction.ONE))
         var work = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = work >= 7L
-            override val accounting: WorkMeter get() = WorkMeter { work += it }
-        }
+        val stop = ExecutionControl(Cancellation { work >= 7L }, WorkMeter { work += it })
 
         val checked = verifyRealCoordinates(source, point, stop)
 
@@ -101,10 +99,7 @@ class RealWitnessVerificationTest {
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(2.0, 8.0),
             exactReals = listOf(BigFraction.ofLong(2), BigFraction.ofLong(8)))
         var work = 0L
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = work >= 4L
-            override val accounting: WorkMeter get() = WorkMeter { work += it }
-        }
+        val token = ExecutionControl(Cancellation { work >= 4L }, WorkMeter { work += it })
 
         val result = verifyRealCoordinates(source, point, token)
 

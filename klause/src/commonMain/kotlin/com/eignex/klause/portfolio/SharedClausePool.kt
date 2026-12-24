@@ -312,8 +312,8 @@ internal class SharedClausePool(
             }
         }
 
-        private fun ownerSlot(owner: Any, budget: Budget, reserved: Int = -1): Int {
-            var index = owner.hashCode() and (ownerCapacity - 1)
+        private fun ownerSlot(owner: Any, hash: Int, budget: Budget, reserved: Int = -1): Int {
+            var index = fibonacciHash(hash) and (ownerCapacity - 1)
             while (true) {
                 budget.step()
                 if (index != reserved && (owners[index] == null || owners[index] === owner)) return index
@@ -324,12 +324,17 @@ internal class SharedClausePool(
         fun additionalPayload(clause: SharedClause, budget: Budget): Long {
             if (size == 0) return clause.payloadBytes
             var bytes = 0L
-            if ((!booleanOnly || clause.boolLits.isNotEmpty()) && owners[ownerSlot(clause.boolLits, budget)] == null) {
+            if (clause.boolLits.isNotEmpty() &&
+                owners[ownerSlot(clause.boolLits, clause.boolLits.contentHashCode(), budget)] == null
+            ) {
                 bytes += clause.boolLits.size.toLong() * Int.SIZE_BYTES
             }
-            if (!booleanOnly && owners[ownerSlot(clause.atomQuads, budget)] == null) {
+            if (!booleanOnly && clause.atomQuads.isNotEmpty() &&
+                owners[ownerSlot(clause.atomQuads, clause.atomQuads.contentHashCode().inv(), budget)] == null
+            ) {
                 bytes += clause.atomQuads.size.toLong() * Long.SIZE_BYTES
             }
+            clause.pb?.let { bytes += it.payloadBytes }
             return bytes
         }
 
@@ -341,22 +346,29 @@ internal class SharedClausePool(
             limit: Long = Long.MAX_VALUE,
         ): Boolean {
             val key = keySlot(clause.key, budget)
-            val boolOwner = if (booleanOnly && clause.boolLits.isEmpty()) -1 else ownerSlot(clause.boolLits, budget)
-            val atomOwner = if (booleanOnly) -1 else
-                ownerSlot(clause.atomQuads, budget, if (owners[boolOwner] == null) boolOwner else -1)
+            val boolOwner = if (clause.boolLits.isEmpty()) -1
+            else ownerSlot(clause.boolLits, clause.boolLits.contentHashCode(), budget)
+            val atomOwner = if (booleanOnly || clause.atomQuads.isEmpty()) -1 else
+                ownerSlot(
+                    clause.atomQuads,
+                    clause.atomQuads.contentHashCode().inv(),
+                    budget,
+                    if (boolOwner >= 0 && owners[boolOwner] == null) boolOwner else -1,
+                )
             val boolBytes = if (boolOwner >= 0 && owners[boolOwner] == null) {
                 clause.boolLits.size.toLong() * Int.SIZE_BYTES
             } else 0L
             val atomBytes = if (atomOwner >= 0 && owners[atomOwner] == null) {
                 clause.atomQuads.size.toLong() * Long.SIZE_BYTES
             } else 0L
-            if (ownedBytes + boolBytes + atomBytes > limit) return false
+            val pbBytes = clause.pb?.payloadBytes ?: 0L
+            if (ownedBytes + boolBytes + atomBytes + pbBytes > limit) return false
             budget.step()
             keys[key] = clause.key
             used[key] = true
             if (boolOwner >= 0) owners[boolOwner] = clause.boolLits
             if (atomOwner >= 0) owners[atomOwner] = clause.atomQuads
-            payloadBytes += boolBytes + atomBytes
+            payloadBytes += boolBytes + atomBytes + pbBytes
             clauses[size] = clause
             global[size] = isGlobal
             origins[size++] = origin
@@ -510,9 +522,9 @@ internal class PoolClauseExchange(
             meter?.clauseCount("drainPreparationDeclined", 1L)
             return@metered
         }
-        cursor = drained.cursor
         var imported = 0
         var duplicates = 0
+        var interrupted = false
         val before = session.work
         session.chargeSharingWork(drained.clauses.size.toLong())
         var literalVisits = 0L
@@ -523,20 +535,28 @@ internal class PoolClauseExchange(
             val admitted = admit(c.key, session)
             if (admitted == true) {
                 literalVisits += c.boolLits.size + c.atomQuads.size / SharedClause.QUAD
-                session.importClause(c, from)
-                imported++
+                if (session.tryImportClause(c, from)) {
+                    imported++
+                } else {
+                    seen.remove(c.key)
+                    interrupted = true
+                    break
+                }
             }
             if (admitted == false) duplicates++
         }
+        if (!interrupted) cursor = drained.cursor
         meter?.clauseCount("inspected", drained.clauses.size.toLong())
         meter?.clauseCount("translatedLiterals", literalVisits)
         meter?.clauseCount("importWork", session.work - before)
         meter?.clauseMemory(mapOf("drainReferenceSlots" to drained.clauses.size.toLong(),
             "drainOriginBytes" to drained.origins.size.toLong() * Int.SIZE_BYTES))
-        meter?.imported(SharingChannel.Clauses, imported, drained.cursor)
+        meter?.imported(SharingChannel.Clauses, imported, cursor)
         meter?.duplicates(SharingChannel.Clauses, duplicates)
-        countUses(session)
-        export(session, retiring = false)
+        if (!interrupted) {
+            countUses(session)
+            export(session, retiring = false)
+        }
         observe(session)
     }
 
@@ -654,7 +674,7 @@ internal class PoolClauseExchange(
         if (pool.softLimitBytes == null) return session.exportGlueClausesBounded(
             maxLbd, maxLen, skipPermanent, alreadyShared = alreadyShared, cancelled = { false },
         )
-        val count = session.learnedClauseCount.toLong()
+        val count = session.learnedClauseCount.toLong() + session.learnedNativePbRowCount.toLong()
         val width = maxLen.coerceAtLeast(0).toLong() + 1L
         val workLimit = pool.reclamationWork
         val scratchLimit = pool.reclamationScratchEntries.toLong()

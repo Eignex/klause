@@ -1,10 +1,10 @@
 package com.eignex.klause.arithmetic.nonlinear
 
-import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.arithmetic.transcendental.circularImage
 import com.eignex.klause.arithmetic.transcendental.halfPiBounds
 import com.eignex.klause.arithmetic.transcendental.numericalExponential
 import com.eignex.klause.arithmetic.transcendental.numericalLogarithmEndpoint
+import com.eignex.klause.util.CircularFunction
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.acosh
@@ -118,16 +118,15 @@ internal fun numericalLogisticPoint(x: Double, step: () -> Unit): RealBox {
     }
 }
 
-internal fun numericalLogisticBox(box: RealBox, step: () -> Unit): RealBox {
+private inline fun increasingImage(box: RealBox, point: (Double) -> RealBox): RealBox {
     if (box.isEmpty) return RealBox.EMPTY
-    val lo = numericalLogisticPoint(box.lower, step).lower
-    val hi = if (box.isPoint) {
-        numericalLogisticPoint(box.lower, step).upper
-    } else {
-        numericalLogisticPoint(box.upper, step).upper
-    }
+    val lo = point(box.lower).lower
+    val hi = point(if (box.isPoint) box.lower else box.upper).upper
     return RealBox(lo, hi)
 }
+
+internal fun numericalLogisticBox(box: RealBox, step: () -> Unit): RealBox =
+    increasingImage(box) { numericalLogisticPoint(it, step) }
 
 internal fun numericalLogisticInverse(image: RealBox, step: () -> Unit): RealBox {
     if (image.isEmpty || image.upper <= 0.0 || image.lower >= 1.0) return RealBox.EMPTY
@@ -171,12 +170,8 @@ internal fun numericalSinhPoint(x: Double, step: () -> Unit): RealBox {
     return RealBox(lo, maxOf(lo, hi))
 }
 
-internal fun numericalSinhBox(box: RealBox, step: () -> Unit): RealBox {
-    if (box.isEmpty) return RealBox.EMPTY
-    val lo = numericalSinhPoint(box.lower, step).lower
-    val hi = if (box.isPoint) numericalSinhPoint(box.lower, step).upper else numericalSinhPoint(box.upper, step).upper
-    return RealBox(lo, hi)
-}
+internal fun numericalSinhBox(box: RealBox, step: () -> Unit): RealBox =
+    increasingImage(box) { numericalSinhPoint(it, step) }
 
 internal fun numericalCoshPoint(x: Double, step: () -> Unit): RealBox {
     step()
@@ -193,12 +188,8 @@ internal fun numericalCoshPoint(x: Double, step: () -> Unit): RealBox {
 
 internal fun numericalCoshBox(box: RealBox, step: () -> Unit): RealBox {
     if (box.isEmpty) return RealBox.EMPTY
-    val near = when {
-        box.lower > 0.0 -> box.lower
-        box.upper < 0.0 -> -box.upper
-        else -> 0.0
-    }
-    val far = maxOf(abs(box.lower), abs(box.upper))
+    val near = box.nearestMagnitude()
+    val far = box.farthestMagnitude()
     val lo = numericalCoshPoint(near, step).lower
     val hi = numericalCoshPoint(far, step).upper
     return RealBox(lo, maxOf(lo, hi))
@@ -224,11 +215,29 @@ internal fun numericalTanhPoint(x: Double, step: () -> Unit): RealBox {
     return RealBox(lo, maxOf(lo, hi))
 }
 
-internal fun numericalTanhBox(box: RealBox, step: () -> Unit): RealBox {
-    if (box.isEmpty) return RealBox.EMPTY
-    val lo = numericalTanhPoint(box.lower, step).lower
-    val hi = if (box.isPoint) numericalTanhPoint(box.lower, step).upper else numericalTanhPoint(box.upper, step).upper
-    return RealBox(lo, hi)
+internal fun numericalTanhBox(box: RealBox, step: () -> Unit): RealBox =
+    increasingImage(box) { numericalTanhPoint(it, step) }
+
+// Moves `estimate` outward by a growing margin until the increasing function `forward` proves that it bounds the
+// inverse at `y`, and falls back to the trivial nonnegative bound.
+private inline fun provenInverse(
+    y: Double,
+    estimate: Double,
+    margin: Double,
+    attempts: Int,
+    upper: Boolean,
+    forward: (Double) -> RealBox,
+): Double {
+    val dir = if (upper) 1.0 else -1.0
+    var delta = margin
+    repeat(attempts) {
+        val cand = (estimate + dir * delta).coerceAtLeast(0.0)
+        val img = forward(cand)
+        val ok = if (upper) img.lower >= y else img.upper <= y
+        if (ok) return cand
+        delta *= 16.0
+    }
+    return if (upper) Double.POSITIVE_INFINITY else 0.0
 }
 
 internal fun numericalAsinhEndpoint(x: Double, upper: Boolean, step: () -> Unit): Double {
@@ -237,16 +246,7 @@ internal fun numericalAsinhEndpoint(x: Double, upper: Boolean, step: () -> Unit)
     if (x == 0.0) return 0.0
     if (x < 0.0) return -numericalAsinhEndpoint(-x, !upper, step)
     val estimate = asinh(x)
-    val dir = if (upper) 1.0 else -1.0
-    var delta = maxOf(1.0, abs(estimate)) * 1e-12
-    repeat(8) {
-        val cand = (estimate + dir * delta).coerceAtLeast(0.0)
-        val img = numericalSinhPoint(cand, step)
-        val ok = if (upper) img.lower >= x else img.upper <= x
-        if (ok) return cand
-        delta *= 16.0
-    }
-    return if (upper) Double.POSITIVE_INFINITY else 0.0
+    return provenInverse(x, estimate, maxOf(1.0, abs(estimate)) * 1e-12, 8, upper) { numericalSinhPoint(it, step) }
 }
 
 internal fun numericalAsinhBox(box: RealBox, step: () -> Unit): RealBox {
@@ -261,16 +261,7 @@ internal fun numericalAcoshEndpoint(x: Double, upper: Boolean, step: () -> Unit)
     if (x <= 1.0) return 0.0
     if (!x.isFinite()) return Double.POSITIVE_INFINITY
     val estimate = acosh(x)
-    val dir = if (upper) 1.0 else -1.0
-    var delta = maxOf(1.0, abs(estimate)) * 1e-12
-    repeat(8) {
-        val cand = (estimate + dir * delta).coerceAtLeast(0.0)
-        val img = numericalCoshPoint(cand, step)
-        val ok = if (upper) img.lower >= x else img.upper <= x
-        if (ok) return cand
-        delta *= 16.0
-    }
-    return if (upper) Double.POSITIVE_INFINITY else 0.0
+    return provenInverse(x, estimate, maxOf(1.0, abs(estimate)) * 1e-12, 8, upper) { numericalCoshPoint(it, step) }
 }
 
 internal fun numericalAcoshBox(box: RealBox, step: () -> Unit): RealBox {
@@ -288,16 +279,7 @@ internal fun numericalAtanhEndpoint(x: Double, upper: Boolean, step: () -> Unit)
     if (x >= 1.0) return Double.POSITIVE_INFINITY
     if (x < 0.0) return -numericalAtanhEndpoint(-x, !upper, step)
     val estimate = atanh(x)
-    val dir = if (upper) 1.0 else -1.0
-    var delta = maxOf(1.0, abs(estimate)) * 1e-12
-    repeat(8) {
-        val cand = (estimate + dir * delta).coerceAtLeast(0.0)
-        val img = numericalTanhPoint(cand, step)
-        val ok = if (upper) img.lower >= x else img.upper <= x
-        if (ok) return cand
-        delta *= 16.0
-    }
-    return if (upper) Double.POSITIVE_INFINITY else 0.0
+    return provenInverse(x, estimate, maxOf(1.0, abs(estimate)) * 1e-12, 8, upper) { numericalTanhPoint(it, step) }
 }
 
 internal fun numericalAtanhBox(box: RealBox, step: () -> Unit): RealBox {
@@ -347,12 +329,8 @@ internal fun numericalIntPowerBox(box: RealBox, exponent: Int, step: () -> Unit)
     }
     val even = (exponent and 1) == 0
     return if (even) {
-        val near = when {
-            box.lower > 0.0 -> box.lower
-            box.upper < 0.0 -> -box.upper
-            else -> 0.0
-        }
-        val far = maxOf(abs(box.lower), abs(box.upper))
+        val near = box.nearestMagnitude()
+        val far = box.farthestMagnitude()
         val lo = if (near ==
             0.0) 0.0 else if (near.isFinite()) numericalIntPowerPoint(near, exponent, step).lower.coerceAtLeast(0.0)
         else Double.POSITIVE_INFINITY
@@ -383,16 +361,9 @@ internal fun numericalPositiveNthRoot(value: Double, n: Int, upper: Boolean, ste
         2) return if (upper) kotlin.math.sqrt(value).nextUp() else kotlin.math.sqrt(value).nextDown().coerceAtLeast(0.0)
     val estimate = value.pow(1.0 / n.toDouble())
     if (!estimate.isFinite()) return if (upper) Double.POSITIVE_INFINITY else 0.0
-    val dir = if (upper) 1.0 else -1.0
-    var delta = maxOf(1e-15, abs(estimate) * 1e-13)
-    repeat(10) {
-        val cand = (estimate + dir * delta).coerceAtLeast(0.0)
-        val img = numericalIntPowerPoint(cand, n, step)
-        val ok = if (upper) img.lower >= value else img.upper <= value
-        if (ok) return cand
-        delta *= 16.0
+    return provenInverse(value, estimate, maxOf(1e-15, abs(estimate) * 1e-13), 10, upper) {
+        numericalIntPowerPoint(it, n, step)
     }
-    return if (upper) Double.POSITIVE_INFINITY else 0.0
 }
 
 internal fun numericalRationalPowerBox(box: RealBox, exponent: BigFraction, step: () -> Unit): RealBox {

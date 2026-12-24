@@ -85,18 +85,15 @@ class LpModelTest {
     }
 
     @Test
-    fun `objective helpers should clear every previous structural and logical cost`() {
-        val source = LpBuilder().apply {
+    fun `a row objective should clear every previous structural and logical cost`() {
+        val source = singleRowLp(longArrayOf(1L, 1L), Relation.LE, 2L) {
             addVar(0L, 2L, cost = 7L)
             addVar(0L, 2L, cost = 11L)
-            addRow(intArrayOf(0, 1), longArrayOf(1L, 1L), Relation.LE, 2L)
-        }.build(Sense.MINIMIZE)
+        }
         source.cost[2] = 13L
 
-        val single = source.withSingleColumnObjective(1, -1L)
         val row = source.withRowObjective(intArrayOf(0), longArrayOf(3L))
 
-        assertContentEquals(longArrayOf(0L, -1L, 0L), single.cost)
         assertContentEquals(longArrayOf(3L, 0L, 0L), row.cost)
         assertContentEquals(longArrayOf(7L, 11L, 13L), source.cost)
     }
@@ -283,17 +280,9 @@ class LpModelTest {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val model = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
+            listOf(exactEntries(1L)),
             listOf(ExactLpNumber.ofIeee(2.0)),
-            listOf(
-                ExactLpColumn(
-                    ExactLpBounds(
-                        ExactLpSide(ExactLpNumber.ofIeee(1.0)),
-                        ExactLpSide(ExactLpNumber.ofIeee(3.0)),
-                    ),
-                ),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
+            listOf(exactColumn(ExactLpNumber.ofIeee(1.0), ExactLpNumber.ofIeee(3.0)), exactColumn(0L)),
             listOf(ExactLpRow()),
             ExactLpObjective(listOf(one, zero), ExactLpNumber.ofIeee(0.0)),
         )
@@ -320,13 +309,10 @@ class LpModelTest {
                             ExactLpBounds(ExactLpSide(zero), ExactLpSide(if (slot == 2) value else zero)),
                             if (slot == 3) value else zero,
                         ),
-                        ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
+                        exactColumn(0L),
                     ),
                     listOf(ExactLpRow()),
-                    ExactLpObjective(
-                        listOf(if (slot == 4) value else zero, zero),
-                        if (slot == 5) value else zero,
-                    ),
+                    ExactLpObjective(listOf(if (slot == 4) value else zero, zero), if (slot == 5) value else zero),
                 )
 
                 assertNull(model.toIntegerModel(), "slot $slot")
@@ -339,13 +325,7 @@ class LpModelTest {
     @Test
     fun `source metadata and objective units should participate in exact authority`() {
         val zero = ExactLpNumber.of(0L)
-        val model = ExactLpModel(
-            listOf(emptyList()),
-            listOf(zero),
-            listOf(ExactLpColumn(ExactLpBounds()), ExactLpColumn(ExactLpBounds())),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero)),
-        )
+        val model = exactModel(listOf(exactColumn(), exactColumn()), rhs = longArrayOf(0L))
         val variants = listOf(
             model.copy(columns = listOf(model.column(0).copy(tag = 7), model.column(1))),
             model.copy(columns = listOf(model.column(0).copy(integral = false), model.column(1))),
@@ -354,12 +334,10 @@ class LpModelTest {
             model.copy(objective = ExactLpObjective(listOf(zero, zero), scale = ExactLpNumber.of(2L))),
             model.copy(objective = ExactLpObjective(listOf(zero, zero), externalConstant = ExactLpNumber.of(1L))),
             model.copy(objective = ExactLpObjective(listOf(zero, zero), sense = Sense.MAXIMIZE)),
-            ExactLpModel(
-                listOf(emptyList()),
-                listOf(zero),
+            exactModel(
                 listOf(model.column(0).copy(origin = ExactLpNumber.ofIeee(-0.0)), model.column(1)),
-                listOf(ExactLpRow()),
-                model.objective,
+                rhs = longArrayOf(0L),
+                objective = model.objective,
             ),
         )
 
@@ -379,7 +357,7 @@ class LpModelTest {
             val model = ExactLpModel(
                 listOf(listOf(ExactLpEntry(0, number))),
                 listOf(number),
-                listOf(ExactLpColumn(ExactLpBounds(upper = ExactLpSide(number))), ExactLpColumn(ExactLpBounds())),
+                listOf(ExactLpColumn(ExactLpBounds(upper = ExactLpSide(number))), exactColumn()),
                 listOf(ExactLpRow()),
                 ExactLpObjective(listOf(number, ExactLpNumber.of(0L)), number),
             )
@@ -410,15 +388,12 @@ class LpModelTest {
     fun `recenter should preserve source equations and both objective constants`() {
         val zero = ExactLpNumber.of(0L)
         val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
-        val model = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(2L)))),
-            listOf(ExactLpNumber.of(10L)),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(9L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow(strict = true)),
-            ExactLpObjective(
+        val model = exactModel(
+            listOf(exactColumn(0L, 9L), exactColumn(0L)),
+            matrix = listOf(exactEntries(2L)),
+            rhs = longArrayOf(10L),
+            rows = listOf(ExactLpRow(strict = true)),
+            objective = ExactLpObjective(
                 listOf(ExactLpNumber.of(3L), zero),
                 ExactLpNumber.of(5L),
                 ExactLpNumber.of(2L),
@@ -451,10 +426,7 @@ class LpModelTest {
         val model = ExactLpModel(
             listOf(entries),
             rhs,
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(4L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
+            listOf(exactColumn(0L, 4L), exactColumn(0L)),
             listOf(ExactLpRow(global = false, premises = ExactLpPremises(premises))),
             ExactLpObjective(costs),
         )

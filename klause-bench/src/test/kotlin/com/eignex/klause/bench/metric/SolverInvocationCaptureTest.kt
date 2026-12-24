@@ -2,13 +2,14 @@ package com.eignex.klause.bench.metric
 
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.report.Reports
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.stream.Stream
@@ -22,39 +23,29 @@ import kotlin.test.assertTrue
 
 class SolverInvocationCaptureTest {
     @Test
-    fun `a partial MiniZinc frame leaves the captured incumbent intact`() {
-        val directory = Files.createTempDirectory("cli-stdout-").toFile()
+    fun `a partial MiniZinc frame leaves the captured incumbent intact`(@TempDir directory: File) {
         val complete = "x = 2;\n_objective = 2;\n----------\n"
         val stdout = complete + "x = 1;\n_objective = 1;\n"
-        try {
-            val result = SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.MINIZINC,
-                captureDirectory = directory,
-                startProcess = { SolverInvocationFakeProcess("".byteInputStream(), stdout = stdout, exit = 7) })
+        val result = SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.MINIZINC,
+            captureDirectory = directory,
+            startProcess = { SolverInvocationFakeProcess("".byteInputStream(), stdout = stdout, exit = 7) })
 
-            assertEquals("2", result.exactObjective)
-            assertEquals("x = 2;\n_objective = 2;", SolveEvidence.finalWitness(Format.MINIZINC, result.stdout))
-            assertEquals(stdout, directory.resolve("cli.stdout").readText())
-        } finally {
-            directory.deleteRecursively()
-        }
+        assertEquals("2", result.exactObjective)
+        assertEquals("x = 2;\n_objective = 2;", SolveEvidence.finalWitness(Format.MINIZINC, result.stdout))
+        assertEquals(stdout, directory.resolve("cli.stdout").readText())
     }
 
     @Test
-    fun `a failed process retains its complete stdout and stderr artifacts`() {
-        val directory = Files.createTempDirectory("cli-capture-").toFile()
-        try {
-            assertFailsWith<IllegalStateException> {
-                SolverInvocation.invoke(
-                    listOf("sh", "-c", "echo partial; echo failed >&2; exit 7"),
-                    SolverInvocation.Dialect.MINIZINC,
-                    captureDirectory = directory,
-                )
-            }
-            assertEquals("partial\n", directory.resolve("cli.stdout").readText())
-            assertEquals("failed\n", directory.resolve("cli.stderr").readText())
-        } finally {
-            directory.deleteRecursively()
+    fun `a failed process retains its complete stdout and stderr artifacts`(@TempDir directory: File) {
+        assertFailsWith<IllegalStateException> {
+            SolverInvocation.invoke(
+                listOf("sh", "-c", "echo partial; echo failed >&2; exit 7"),
+                SolverInvocation.Dialect.MINIZINC,
+                captureDirectory = directory,
+            )
         }
+        assertEquals("partial\n", directory.resolve("cli.stdout").readText())
+        assertEquals("failed\n", directory.resolve("cli.stderr").readText())
     }
 
     @Test
@@ -70,24 +61,19 @@ class SolverInvocationCaptureTest {
     }
 
     @Test
-    fun `a fake process retains full raw stderr and a separate completion marker`() {
-        val directory = Files.createTempDirectory("cli-stderr-").toFile()
+    fun `a fake process retains full raw stderr and a separate completion marker`(@TempDir directory: File) {
         val trace = "x".repeat(20_000) + "\r\n% WARNING: portfolio arm ls/a quarantined: conflict\n"
-        try {
-            val result = SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.SMT_LIB,
-                captureDirectory = directory,
-                startProcess = { SolverInvocationFakeProcess(trace.byteInputStream(), stdout = "sat\n") })
+        val result = SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.SMT_LIB,
+            captureDirectory = directory,
+            startProcess = { SolverInvocationFakeProcess(trace.byteInputStream(), stdout = "sat\n") })
 
-            assertEquals(trace, directory.resolve("cli.stderr").readText())
-            assertEquals("ls/a quarantined: conflict", result.stats[SolverInvocation.QUARANTINED])
-            assertEquals(StderrCapture.RECORD_CAP, assertNotNull(result.stderr).length)
-            assertFalse(result.stderrComplete)
-            assertTrue(assertNotNull(result.stderrCapture).artifactComplete)
-            assertEquals(result.stderrCapture,
-                Reports.json.decodeFromString<StderrCaptureStatus>(directory.resolve("cli.stderr.json").readText()))
-        } finally {
-            directory.deleteRecursively()
-        }
+        assertEquals(trace, directory.resolve("cli.stderr").readText())
+        assertEquals("ls/a quarantined: conflict", result.stats[SolverInvocation.QUARANTINED])
+        assertEquals(StderrCapture.RECORD_CAP, assertNotNull(result.stderr).length)
+        assertFalse(result.stderrComplete)
+        assertTrue(assertNotNull(result.stderrCapture).artifactComplete)
+        assertEquals(result.stderrCapture,
+            Reports.json.decodeFromString<StderrCaptureStatus>(directory.resolve("cli.stderr.json").readText()))
     }
 
     @Test
@@ -105,64 +91,52 @@ class SolverInvocationCaptureTest {
 
     @ParameterizedTest
     @ValueSource(strings = ["java.lang.IllegalStateException: boom", "\t at solver.solve(Solver.kt:1)"])
-    fun `a fake process crash beyond the prefix retains failed capture evidence`(diagnostic: String) {
-        val directory = Files.createTempDirectory("cli-stderr-").toFile()
+    fun `a fake process crash beyond the prefix retains failed capture evidence`(
+        diagnostic: String,
+        @TempDir directory: File,
+    ) {
         val trace = "klause MPS: declined\n" + " ".repeat(20_000) + diagnostic
-        try {
-            val failure = assertFailsWith<SolverInvocation.Failure> {
-                SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.PB_COMPETITION,
-                    captureDirectory = directory,
-                    startProcess = { SolverInvocationFakeProcess(trace.byteInputStream(), exit = 7) })
-            }
-
-            assertNull(failure.result.stats["unsupported"])
-            assertEquals("7", failure.result.stats["exit"])
-            assertEquals(trace, directory.resolve("cli.stderr").readText())
-            assertTrue(assertNotNull(failure.result.stderrCapture).artifactComplete)
-            assertEquals(failure.result.stderrCapture,
-                Reports.json.decodeFromString<StderrCaptureStatus>(directory.resolve("cli.stderr.json").readText()))
-        } finally {
-            directory.deleteRecursively()
+        val failure = assertFailsWith<SolverInvocation.Failure> {
+            SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.PB_COMPETITION,
+                captureDirectory = directory,
+                startProcess = { SolverInvocationFakeProcess(trace.byteInputStream(), exit = 7) })
         }
+
+        assertNull(failure.result.stats["unsupported"])
+        assertEquals("7", failure.result.stats["exit"])
+        assertEquals(trace, directory.resolve("cli.stderr").readText())
+        assertTrue(assertNotNull(failure.result.stderrCapture).artifactComplete)
+        assertEquals(failure.result.stderrCapture,
+            Reports.json.decodeFromString<StderrCaptureStatus>(directory.resolve("cli.stderr.json").readText()))
     }
 
     @Test
-    fun `a fake process keeps draining after artifact creation fails`() {
-        val directory = Files.createTempDirectory("cli-stderr-").toFile()
+    fun `a fake process keeps draining after artifact creation fails`(@TempDir directory: File) {
         directory.resolve("cli.stderr").mkdir()
-        try {
-            val result = SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.PB_COMPETITION,
-                captureDirectory = directory,
-                startProcess = { SolverInvocationFakeProcess("klause MPS: declined\n".byteInputStream(), exit = 2) })
+        val result = SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.PB_COMPETITION,
+            captureDirectory = directory,
+            startProcess = { SolverInvocationFakeProcess("klause MPS: declined\n".byteInputStream(), exit = 2) })
 
-            assertEquals("MPS: declined", result.stats["unsupported"])
-            assertTrue(result.stderrComplete)
-            val status = assertNotNull(result.stderrCapture)
-            assertTrue(status.eof)
-            assertNotNull(status.artifactFailure)
-            assertFalse(status.artifactComplete)
-        } finally {
-            directory.deleteRecursively()
-        }
+        assertEquals("MPS: declined", result.stats["unsupported"])
+        assertTrue(result.stderrComplete)
+        val status = assertNotNull(result.stderrCapture)
+        assertTrue(status.eof)
+        assertNotNull(status.artifactFailure)
+        assertFalse(status.artifactComplete)
     }
 
     @Test
-    fun `a killed fake process cannot claim a complete stderr artifact`() {
-        val directory = Files.createTempDirectory("cli-stderr-").toFile()
-        try {
-            val result = SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.SMT_LIB,
-                captureDirectory = directory,
-                startProcess = { SolverInvocationFakeProcess("partial\n".byteInputStream(), timeout = true) })
+    fun `a killed fake process cannot claim a complete stderr artifact`(@TempDir directory: File) {
+        val result = SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.SMT_LIB,
+            captureDirectory = directory,
+            startProcess = { SolverInvocationFakeProcess("partial\n".byteInputStream(), timeout = true) })
 
-            assertEquals("hard-timeout", result.stats["killed"])
-            assertFalse(result.stderrComplete)
-            assertTrue(assertNotNull(result.stderrCapture).processKilled)
-            assertFalse(result.stderrCapture.artifactComplete)
-            assertEquals(result.stderrCapture,
-                Reports.json.decodeFromString<StderrCaptureStatus>(directory.resolve("cli.stderr.json").readText()))
-        } finally {
-            directory.deleteRecursively()
-        }
+        assertEquals("hard-timeout", result.stats["killed"])
+        assertFalse(result.stderrComplete)
+        assertTrue(assertNotNull(result.stderrCapture).processKilled)
+        assertFalse(result.stderrCapture.artifactComplete)
+        assertEquals(result.stderrCapture,
+            Reports.json.decodeFromString<StderrCaptureStatus>(directory.resolve("cli.stderr.json").readText()))
     }
 
     @Test
@@ -185,42 +159,32 @@ class SolverInvocationCaptureTest {
     }
 
     @Test
-    fun `a completion marker failure remains visible in the solve metadata`() {
-        val directory = Files.createTempDirectory("cli-stderr-").toFile()
-        try {
-            val result = SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.SMT_LIB,
-                captureDirectory = directory,
-                startProcess = {
-                    directory.resolve("cli.stderr.json").mkdir()
-                    SolverInvocationFakeProcess("complete\n".byteInputStream())
-                })
+    fun `a completion marker failure remains visible in the solve metadata`(@TempDir directory: File) {
+        val result = SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.SMT_LIB,
+            captureDirectory = directory,
+            startProcess = {
+                directory.resolve("cli.stderr.json").mkdir()
+                SolverInvocationFakeProcess("complete\n".byteInputStream())
+            })
 
-            assertTrue(result.stderrComplete)
-            assertNotNull(assertNotNull(result.stderrCapture).metadataFailure)
-            assertTrue(result.stderrCapture.artifactComplete)
-        } finally {
-            directory.deleteRecursively()
-        }
+        assertTrue(result.stderrComplete)
+        assertNotNull(assertNotNull(result.stderrCapture).metadataFailure)
+        assertTrue(result.stderrCapture.artifactComplete)
     }
 
     @Test
-    fun `stdout capture failure after process exit does not claim a forced kill`() {
-        val directory = Files.createTempDirectory("cli-stderr-").toFile()
+    fun `stdout capture failure after process exit does not claim a forced kill`(@TempDir directory: File) {
         directory.resolve("cli.stdout").mkdir()
-        try {
-            val failure = assertFailsWith<SolverInvocation.Failure> {
-                SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.SMT_LIB,
-                    captureDirectory = directory,
-                    startProcess = { SolverInvocationFakeProcess("complete\n".byteInputStream()) })
-            }
-
-            assertNull(failure.result.stats["killed"])
-            assertEquals("0", failure.result.stats["exit"])
-            assertFalse(assertNotNull(failure.result.stderrCapture).processKilled)
-            assertTrue(failure.result.stderrCapture.artifactComplete)
-        } finally {
-            directory.deleteRecursively()
+        val failure = assertFailsWith<SolverInvocation.Failure> {
+            SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.SMT_LIB,
+                captureDirectory = directory,
+                startProcess = { SolverInvocationFakeProcess("complete\n".byteInputStream()) })
         }
+
+        assertNull(failure.result.stats["killed"])
+        assertEquals("0", failure.result.stats["exit"])
+        assertFalse(assertNotNull(failure.result.stderrCapture).processKilled)
+        assertTrue(failure.result.stderrCapture.artifactComplete)
     }
 
     @Test

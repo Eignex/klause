@@ -1,16 +1,15 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.solver.GapBoundedSearch
-import com.eignex.klause.solver.SearchInitializationCancelled
-import com.eignex.klause.solver.SlicePausableSearch
-import com.eignex.klause.solver.SliceWorkAccounting
-import com.eignex.klause.solver.lifetimeCancellation
+import com.eignex.klause.engine.GapBoundedSearch
+import com.eignex.klause.engine.SearchEvent
+import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.engine.SlicePausableSearch
+import com.eignex.klause.engine.SliceWorkAccounting
+import com.eignex.klause.engine.terminationReason
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.solver.result.terminationReason
-import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation
@@ -18,6 +17,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.followStopControl
+import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
 
 // Minimization of a caller-scored objective: a satisfaction traversal that decides every column, scores each model it
@@ -212,10 +213,6 @@ internal class ResumableScoredMinimize(
     }
 
     private fun closeAfter(failure: Throwable) {
-        try {
-            close()
-        } catch (closeFailure: Throwable) {
-            if (closeFailure !== failure) failure.addSuppressed(closeFailure)
-        }
+        failure.suppressing { close() }
     }
 }

@@ -2,14 +2,15 @@ package com.eignex.klause.localsearch.strategy
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random
 import kotlin.test.Test
@@ -22,17 +23,13 @@ class CblsTest {
     // GE/LE factors exclude EQ channeling, so compounds can only be stall swaps. The sum sandwich
     // x0 + x1 = 3 makes every single-variable move worse; swapping preserves the sum while exchanging
     // which contradictory difference row holds. Variable x2 supports the frozen-variable case.
-    private fun stallProblem(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 3,
-        intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
-        factors = arrayOf<Factor>(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 3),
-            Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
-            Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 7),
-        ),
+    private fun stallProblem(): Problem = intProblem(
+        arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
+        Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 3),
+        Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
+        Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 7),
     )
 
     private fun drive(
@@ -95,13 +92,10 @@ class CblsTest {
 
     @Test
     fun `default cbls should descend through an owned global among arithmetic rows`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 2) },
-            arrayOf<Factor>(AllDifferent(intArrayOf(0, 1, 2), 0, 3)) + Array<Factor>(256) {
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)
-            },
+            AllDifferent(intArrayOf(0, 1, 2), 0, 3),
+            *Array<Factor>(256) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2) },
         )
         val state = LocalSearchState(problem.bake(), Random(7))
         state.seedImplicitFeasible()

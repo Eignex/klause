@@ -2,6 +2,7 @@ package com.eignex.klause.count
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -10,9 +11,10 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.util.numbers.BigFraction
@@ -45,12 +47,9 @@ class UniGenTest {
     @Test
     fun `accurate samples should retain unconstrained real declarations`() {
         for (max in listOf(1L, 2L)) {
-            val model = Problem(
+            val model = realProblem(
                 numBoolVars = 1,
-                numIntVars = 1,
                 intDomains = arrayOf(IntDomain(1, max)),
-                factors = emptyArray(),
-                numRealVars = 2,
                 realLower = doubleArrayOf(2.0, Double.NEGATIVE_INFINITY),
                 realUpper = doubleArrayOf(3.0, Double.POSITIVE_INFINITY),
             )
@@ -85,12 +84,8 @@ class UniGenTest {
     @Test
     fun `empty real interval should have no accurate samples`() {
         for (max in listOf(1L, 2L)) {
-            val model = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(1, max)),
-                emptyArray(),
-                numRealVars = 1,
+            val model = realProblem(
+                intDomains = arrayOf(IntDomain(1, max)),
                 realLower = doubleArrayOf(2.0),
                 realUpper = doubleArrayOf(1.0),
             )
@@ -128,12 +123,9 @@ class UniGenTest {
 
     @Test
     fun `accurate sampling should stop with a reason when the count stays undecided`() {
-        val model = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val model = realProblem(
+            Product.real(0, 0, 1),
+            numBoolVars = 1,
             realLower = doubleArrayOf(1.0, 2.0),
             realUpper = doubleArrayOf(1.0, 2.0),
         ).bake()
@@ -154,15 +146,7 @@ class UniGenTest {
 
     @Test
     fun `accurate sampling on unsat should yield nothing`() {
-        val p = Problem(
-            numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(0, false))),
-            ),
-        )
+        val p = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false))))
         val samples = BacktrackSolver(p.bake())
             .samples(SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L), BacktrackParams(randomSeed = 0L))
             .take(5).toList()

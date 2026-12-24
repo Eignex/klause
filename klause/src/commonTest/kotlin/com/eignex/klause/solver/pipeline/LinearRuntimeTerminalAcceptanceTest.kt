@@ -1,45 +1,29 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.linearAuthorityContext
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
 class LinearRuntimeTerminalAcceptanceTest {
-    private val model = Problem(
-        0,
-        0,
-        emptyArray(),
-        arrayOf(
-            Linear(
-                intArrayOf(),
-                doubleArrayOf(),
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                LinearOp.GE,
-                0.0,
-                strict = true,
-            ),
-        ),
-        numRealVars = 1,
-        realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-        realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-    )
+    private val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true))
     private val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
     private val plan = model.prepareExecutionPlan(objective)
     private val source = assertNotNull(
@@ -89,15 +73,7 @@ class LinearRuntimeTerminalAcceptanceTest {
 
     @Test
     fun `a foreign model should not reuse matching public scope labels`() {
-        val other = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val other = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
         val produced = EngineInvocation(plan, ModelIdentity.of(other, objective), scope = source.scope)
         val result = OpenTheoryPipeline.optimizeLinear(source)
 
@@ -120,12 +96,7 @@ class LinearRuntimeTerminalAcceptanceTest {
     fun `matching runtime labels should not erase execution pins from a terminal witness`() {
         val integerModel = Problem(
             numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(0),
-                Bits(1),
-                Bits(1).also { it.set(0) },
-            ),
+            intBounds = nonnegativeInteger(),
             factors = emptyArray(),
         )
         val cost = LinearObjective(intCoefficients = longArrayOf(1))

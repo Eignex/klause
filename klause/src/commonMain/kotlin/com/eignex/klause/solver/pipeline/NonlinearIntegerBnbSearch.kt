@@ -9,7 +9,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.ceilInteger
 import com.eignex.klause.arithmetic.polynomial.exactInteger
 import com.eignex.klause.backtrack.SliceBudget
-import com.eignex.klause.bnb.BnbBoundChange
 import com.eignex.klause.bnb.BnbBranch
 import com.eignex.klause.bnb.BnbBranchChild
 import com.eignex.klause.bnb.BnbBranchSource
@@ -22,14 +21,17 @@ import com.eignex.klause.bnb.BnbNodeAdapter
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.bnb.integerBranchChildren
+import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.ExactLpNumber
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryResource
 import com.eignex.klause.solver.resources.NodeAllowance
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnia.checkNonlinearSource
@@ -42,6 +44,7 @@ import com.eignex.klause.theory.qfnra.QfNraQuery
 import com.eignex.klause.theory.qfnra.QfNraReason
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.QfNraStats
+import com.eignex.klause.theory.qfnra.followedBy
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
@@ -57,7 +60,6 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.floor
 
@@ -314,9 +316,9 @@ private class NonlinearIntegerBnbAdapter(
     }
 
     fun snapshotStats(): QfNraStats {
-        var total = combineQfNraStats(completedStats, boundsInvocation.stats)
+        var total = completedStats.followedBy(boundsInvocation.stats)
         activeQueries.forEach { _, query ->
-            total = combineQfNraStats(total, query.stats)
+            total = total.followedBy(query.stats)
         }
         return total.copy(workSpent = work.spent)
     }
@@ -455,7 +457,7 @@ private class NonlinearIntegerBnbAdapter(
         finalStats: QfNraStats? = null,
     ) {
         if (activeQueries.remove(node.id) != null) {
-            completedStats = combineQfNraStats(completedStats, finalStats ?: query.stats)
+            completedStats = completedStats.followedBy(finalStats ?: query.stats)
         }
         state.pendingQuery = null
         query.close()
@@ -673,41 +675,23 @@ private class NonlinearIntegerBnbAdapter(
         val upCondition = parentCondition.tightenLower(coord, upFraction)
 
         val fits = exactFloor.fitsLong() && exactFloor.toLongExact() < Long.MAX_VALUE
-        val downBounds = if (fits) {
-            listOf(BnbBoundChange(column, upper = true, ExactLpNumber.of(exactFloor.toLongExact())))
-        } else emptyList()
-        val upBounds = if (fits) {
-            listOf(BnbBoundChange(column, upper = false, ExactLpNumber.of(exactFloor.toLongExact() + 1L)))
-        } else emptyList()
-
-        return listOf(
-            BnbBranchChild(
-                boundChanges = downBounds,
-                adapterState = NonlinearBnbNode(downCondition),
-                preferred = !preferUpper,
-                branchColumn = column,
-                branchUpper = true,
-                branchFraction = fraction,
-                estimatedBound = Double.NaN,
-            ),
-            BnbBranchChild(
-                boundChanges = upBounds,
-                adapterState = NonlinearBnbNode(upCondition),
-                preferred = preferUpper,
-                branchColumn = column,
-                branchUpper = false,
-                branchFraction = fraction,
-                estimatedBound = Double.NaN,
-            ),
+        return integerBranchChildren(
+            column = column,
+            floorValue = if (fits) exactFloor.toLongExact() else null,
+            fraction = fraction,
+            preferUpper = preferUpper,
+            downState = NonlinearBnbNode(downCondition),
+            upState = NonlinearBnbNode(upCondition),
         )
     }
 
     private fun isDoubleBranchable(col: Int, value: Double): Boolean {
         val fl = floor(value)
         val frac = value - fl
+        val branchTol = lpIntegralityTolerance()
         return value.isFinite() &&
-            frac > NONLINEAR_BRANCH_TOL && frac < 1.0 - NONLINEAR_BRANCH_TOL &&
-            fl >= columnLower(col) - NONLINEAR_BRANCH_TOL && fl + 1.0 <= columnUpper(col) + NONLINEAR_BRANCH_TOL &&
+            frac > branchTol && frac < 1.0 - branchTol &&
+            fl >= columnLower(col) - branchTol && fl + 1.0 <= columnUpper(col) + branchTol &&
             fl >= Long.MIN_VALUE.toDouble() && fl < Long.MAX_VALUE.toDouble()
     }
 
@@ -737,7 +721,7 @@ private class NonlinearIntegerBnbAdapter(
         if (closed) return
         closed = true
         activeQueries.forEach { _, query ->
-            completedStats = combineQfNraStats(completedStats, query.stats)
+            completedStats = completedStats.followedBy(query.stats)
             query.close()
         }
         activeQueries.clear()
@@ -779,30 +763,3 @@ private fun PolynomialCondition.hasEmptyIntegerWindow(integerCoordinates: List<I
         val hi = upper[id]
         lo != null && hi != null && lo > hi
     }
-
-private fun combineQfNraStats(left: QfNraStats, right: QfNraStats): QfNraStats = QfNraStats(
-    projectedPolynomials = saturatedAdd(left.projectedPolynomials, right.projectedPolynomials),
-    liftedCells = saturatedAdd(left.liftedCells, right.liftedCells),
-    workSpent = saturatedAdd(left.workSpent, right.workSpent),
-    dyadicAttempts = combineOptional(left.dyadicAttempts, right.dyadicAttempts),
-    dyadicBases = combineOptional(left.dyadicBases, right.dyadicBases),
-    coupledWorkDeclines = combineOptional(left.coupledWorkDeclines, right.coupledWorkDeclines),
-    dyadicPreExtractionDeclines = combineOptional(left.dyadicPreExtractionDeclines, right.dyadicPreExtractionDeclines),
-    booleanTheoryRegions = combineOptional(left.booleanTheoryRegions, right.booleanTheoryRegions),
-    booleanTheoryAtoms = combineOptional(left.booleanTheoryAtoms, right.booleanTheoryAtoms),
-    booleanTheoryConstantRefutations = combineOptional(
-        left.booleanTheoryConstantRefutations, right.booleanTheoryConstantRefutations,
-    ),
-    booleanTheoryResourceRefusals = combineOptional(
-        left.booleanTheoryResourceRefusals, right.booleanTheoryResourceRefusals,
-    ),
-    lastBooleanTheoryResource = right.lastBooleanTheoryResource ?: left.lastBooleanTheoryResource,
-    equationalSections = combineOptional(left.equationalSections, right.equationalSections),
-    equationalRootLevels = combineOptional(left.equationalRootLevels, right.equationalRootLevels),
-    envelopeQueries = saturatedAdd(left.envelopeQueries, right.envelopeQueries),
-    envelopeRefutations = saturatedAdd(left.envelopeRefutations, right.envelopeRefutations),
-    envelopeRefinements = saturatedAdd(left.envelopeRefinements, right.envelopeRefinements),
-)
-
-private fun combineOptional(left: Long?, right: Long?): Long? =
-    if (left == null && right == null) null else saturatedAdd(left ?: 0L, right ?: 0L)

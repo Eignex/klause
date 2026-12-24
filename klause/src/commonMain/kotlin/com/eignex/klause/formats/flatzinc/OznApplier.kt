@@ -1,8 +1,8 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.formats.minizinc.*
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryAssignment
 
 /** Renders solver samples through a parsed `.ozn` template. */
 class OznApplier(oznSource: String) {

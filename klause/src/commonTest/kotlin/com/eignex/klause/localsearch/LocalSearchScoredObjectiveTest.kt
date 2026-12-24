@@ -5,6 +5,7 @@ import com.eignex.klause.brute.BruteForceParams
 import com.eignex.klause.brute.BruteForceSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -22,9 +23,12 @@ import com.eignex.klause.localsearch.strategy.ProbSat
 import com.eignex.klause.localsearch.strategy.SimulatedAnnealing
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Assignment
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.BatchObjective
@@ -34,8 +38,6 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.solver.objective.ScopedObjective
 import com.eignex.klause.solver.objective.SelectiveObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
@@ -49,11 +51,9 @@ import kotlin.test.assertTrue
 class LocalSearchScoredObjectiveTest {
     @Test
     fun `minimize should reach the brute force optimum of a caller scored product`() {
-        val problem = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(0, 7) },
-            arrayOf<Factor>(Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 11)),
+        val problem = intProblem(
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 11),
+            *Array(3) { IntDomain(0, 7) },
         ).bake()
         val objective = Objective { s ->
             val gap = s.intValue(0) * s.intValue(1) - s.intValue(2) - 14
@@ -169,11 +169,9 @@ class LocalSearchScoredObjectiveTest {
 
     @Test
     fun `a scoped score should descend through the inputs of a maintained output`() {
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(0, 1_000), IntDomain(2, 2), IntDomain(0, 2_000)),
-            arrayOf<Factor>(Product(a = 0, b = 1, result = 2)),
+        val problem = intProblem(
+            Product(a = 0, b = 1, result = 2),
+            IntDomain(0, 1_000), IntDomain(2, 2), IntDomain(0, 2_000),
         )
         val sweep = assertNotNull(DefinitionalSweep.infer(problem))
         val objective = object : ScopedObjective {

@@ -1,13 +1,15 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EvidenceKind
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
@@ -65,8 +67,11 @@ private fun verifyFiniteWitness(
         return Verification.Rejected("non-finite objective $claimed")
     }
     val evaluated = if (claimed != null) objective?.evaluate(sample) else null
+    val claimTol = objectiveClaimTolerance(
+        problem.semantics.effective.feasibilityTolerance.simplexFeasibilityTolerance(),
+    )
     return if (claimed != null && evaluated != null &&
-        abs(claimed - evaluated) > OBJECTIVE_CLAIM_TOLERANCE * maxOf(1.0, abs(evaluated))
+        abs(claimed - evaluated) > claimTol * maxOf(1.0, abs(evaluated))
     ) {
         Verification.Rejected("objective is $evaluated, not the claimed $claimed")
     } else {

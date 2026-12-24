@@ -1,6 +1,6 @@
 package com.eignex.klause.ir
 
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.toLinearObjective
 import kotlin.test.Test
 import kotlin.test.assertEquals

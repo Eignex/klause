@@ -15,12 +15,11 @@ import kotlin.test.assertTrue
 class RevisedSimplexWorkTest {
     @Test
     fun `a tight work allowance should leave the logical opening usable`() {
-        val source = LpBuilder().apply {
+        val model = LpBuilder().apply {
             val fixed = addVar(0L, 0L)
             addVar(0L, 1L, cost = 1L)
             repeat(8) { addRow(intArrayOf(fixed), longArrayOf(1L), Relation.LE, 0L) }
-        }.build(Sense.MINIMIZE)
-        val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
         RevisedSimplex(model, pricing = LpPricingOptions(crashViolatedLogicals = true)).use { solver ->
             assertNotNull(solver.prepareLogicals(ExecutionControl.Never))
 
@@ -32,7 +31,7 @@ class RevisedSimplexWorkTest {
 
     @Test
     fun `a refused factor build should retain backend work without installed entries`() {
-        RevisedSimplex(cover(), pricing = LpPricingOptions(basisEntryLimit = 1L)).use { solver ->
+        RevisedSimplex(coverModel(), pricing = LpPricingOptions(basisEntryLimit = 1L)).use { solver ->
             val result = solver.solve()
 
             assertNull(result)
@@ -44,7 +43,7 @@ class RevisedSimplexWorkTest {
 
     @Test
     fun `a successful numerical solve should report installed backend entries`() {
-        RevisedSimplex(cover()).use { solver ->
+        RevisedSimplex(coverModel()).use { solver ->
             assertNotNull(solver.solve())
 
             assertTrue(solver.lastMetrics.factorEntriesBuilt > 0L)
@@ -59,7 +58,7 @@ class RevisedSimplexWorkTest {
         var repairAllowance: Long? = null
         val retainedLimit = 1000L
         RevisedSimplex(
-            cover(),
+            coverModel(),
             workLimit = 100000,
             basisSolverFactory = { matrix ->
                 val delegate = KotlinBasisSolver(matrix)
@@ -86,26 +85,13 @@ class RevisedSimplexWorkTest {
         }
     }
 
-    private fun cover(): LpModel {
-        val b = LpBuilder()
-        val x1 = b.addVar(0L, 10L, cost = 1L)
-        val x2 = b.addVar(0L, 10L, cost = 1L)
-        val x3 = b.addVar(0L, 10L, cost = 1L)
-        val x4 = b.addVar(0L, 10L, cost = 1L)
-        b.addRow(intArrayOf(x1, x2), longArrayOf(1L, 1L), Relation.GE, 3L)
-        b.addRow(intArrayOf(x2, x3), longArrayOf(1L, 1L), Relation.GE, 4L)
-        b.addRow(intArrayOf(x3, x4), longArrayOf(1L, 1L), Relation.GE, 5L)
-        b.addRow(intArrayOf(x1, x4), longArrayOf(1L, 1L), Relation.GE, 2L)
-        return b.build(Sense.MINIMIZE)
-    }
-
     @Test
     fun `a work budget should stop the solve and still bound below`() {
-        val full = RevisedSimplex(cover())
+        val full = RevisedSimplex(coverModel())
         val fullResult = assertNotNull(full.solve(null))
         assertTrue(full.lastWorkOps > 2L, "fixture must cost enough work to halve")
 
-        val capped = RevisedSimplex(cover(), workLimit = full.lastWorkOps / 2)
+        val capped = RevisedSimplex(coverModel(), workLimit = full.lastWorkOps / 2)
         val cappedResult = assertNotNull(capped.solve(null))
 
         assertFalse(cappedResult.optimal)
@@ -117,10 +103,10 @@ class RevisedSimplexWorkTest {
 
     @Test
     fun `measuring degeneracy for the budget should not charge the budget`() {
-        val plain = RevisedSimplex(cover())
+        val plain = RevisedSimplex(coverModel())
         assertNotNull(plain.solve(null))
 
-        val tracking = RevisedSimplex(cover(), trackDegeneracy = true)
+        val tracking = RevisedSimplex(coverModel(), trackDegeneracy = true)
         assertNotNull(tracking.solve(null))
 
         assertEquals(plain.lastWorkOps, tracking.lastWorkOps)

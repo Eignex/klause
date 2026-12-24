@@ -10,13 +10,13 @@ import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.model.IntSpec
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SchemaEntry
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.schema.IntHandle
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.pow
+import com.eignex.klause.solution.Assumptions
 import com.eignex.skema.SchemaDef
 import kotlin.test.Test
 import kotlin.test.assertEquals

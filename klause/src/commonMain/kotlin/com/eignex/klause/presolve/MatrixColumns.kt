@@ -185,90 +185,41 @@ internal class MatrixColumns private constructor(
         return domain != null && value !in domain
     }
 
-    fun tightenIntLower(v: Int, newLower: Long, journal: MatrixUndoJournal? = null): Boolean {
-        if (!openIntLower[v] && newLower <= intLower[v]) return false
+    private fun recordInt(v: Int, journal: MatrixUndoJournal?) {
         journal?.recordInt(
             v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
             intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
         )
-        if (!openIntUpper[v] && newLower > intUpper[v]) {
-            openIntLower.clear(v)
-            intLower[v] = newLower
-            intDomains[v] = null
-            infeasible = true
-            intColumnsModified = true
-            return true
-        }
+    }
+
+    fun tightenIntLower(v: Int, newLower: Long, journal: MatrixUndoJournal? = null): Boolean {
+        if (!openIntLower[v] && newLower <= intLower[v]) return false
+        recordInt(v, journal)
         val domain = intDomains[v]
-        if (domain != null) {
-            if (newLower > domain.max) {
-                openIntLower.clear(v)
-                intLower[v] = newLower
-                intDomains[v] = null
-                infeasible = true
-                intColumnsModified = true
-                return true
-            }
-            val narrowed = domain.withMinAtLeast(newLower)
-            if (!openIntUpper[v] && narrowed.min > intUpper[v]) {
-                openIntLower.clear(v)
-                intLower[v] = narrowed.min
-                intDomains[v] = null
-                infeasible = true
-                intColumnsModified = true
-                return true
-            }
-            openIntLower.clear(v)
-            intLower[v] = narrowed.min
-            intDomains[v] = if (narrowed.holeCount > 0L) narrowed else null
-        } else {
-            openIntLower.clear(v)
-            intLower[v] = newLower
-        }
+        val outside = (!openIntUpper[v] && newLower > intUpper[v]) || (domain != null && newLower > domain.max)
+        val narrowed = if (outside) null else domain?.withMinAtLeast(newLower)
+        val bound = narrowed?.min ?: newLower
+        val empty = outside || (!openIntUpper[v] && bound > intUpper[v])
+        openIntLower.clear(v)
+        intLower[v] = bound
+        intDomains[v] = narrowed?.takeIf { !empty && it.holeCount > 0L }
+        if (empty) infeasible = true
         intColumnsModified = true
         return true
     }
 
     fun tightenIntUpper(v: Int, newUpper: Long, journal: MatrixUndoJournal? = null): Boolean {
         if (!openIntUpper[v] && newUpper >= intUpper[v]) return false
-        journal?.recordInt(
-            v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
-        )
-        if (!openIntLower[v] && newUpper < intLower[v]) {
-            openIntUpper.clear(v)
-            intUpper[v] = newUpper
-            intDomains[v] = null
-            infeasible = true
-            intColumnsModified = true
-            return true
-        }
+        recordInt(v, journal)
         val domain = intDomains[v]
-        if (domain != null) {
-            if (newUpper < domain.min) {
-                openIntUpper.clear(v)
-                intUpper[v] = newUpper
-                intDomains[v] = null
-                infeasible = true
-                intColumnsModified = true
-                return true
-            }
-            val narrowed = domain.withMaxAtMost(newUpper)
-            if (!openIntLower[v] && narrowed.max < intLower[v]) {
-                openIntUpper.clear(v)
-                intUpper[v] = narrowed.max
-                intDomains[v] = null
-                infeasible = true
-                intColumnsModified = true
-                return true
-            }
-            openIntUpper.clear(v)
-            intUpper[v] = narrowed.max
-            intDomains[v] = if (narrowed.holeCount > 0L) narrowed else null
-        } else {
-            openIntUpper.clear(v)
-            intUpper[v] = newUpper
-        }
+        val outside = (!openIntLower[v] && newUpper < intLower[v]) || (domain != null && newUpper < domain.min)
+        val narrowed = if (outside) null else domain?.withMaxAtMost(newUpper)
+        val bound = narrowed?.max ?: newUpper
+        val empty = outside || (!openIntLower[v] && bound < intLower[v])
+        openIntUpper.clear(v)
+        intUpper[v] = bound
+        intDomains[v] = narrowed?.takeIf { !empty && it.holeCount > 0L }
+        if (empty) infeasible = true
         intColumnsModified = true
         return true
     }
@@ -278,10 +229,7 @@ internal class MatrixColumns private constructor(
         if (!openIntUpper[v] && value > intUpper[v]) return IntExcludeResult.ALREADY_EXCLUDED
         if (!openIntLower[v] && value == intLower[v]) {
             if (!openIntUpper[v] && intLower[v] == intUpper[v]) {
-                journal?.recordInt(
-                    v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-                    intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
-                )
+                recordInt(v, journal)
                 infeasible = true
                 intColumnsModified = true
                 return IntExcludeResult.INFEASIBLE
@@ -298,10 +246,7 @@ internal class MatrixColumns private constructor(
         if (openIntLower[v] || openIntUpper[v]) return IntExcludeResult.RETAIN_OPEN_INTERIOR
         val domain = intDomains[v] ?: IntDomain(intLower[v], intUpper[v], storageSettings)
         if (value !in domain) return IntExcludeResult.ALREADY_EXCLUDED
-        journal?.recordInt(
-            v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
-        )
+        recordInt(v, journal)
         if (domain.isFixed) {
             intDomains[v] = null
             infeasible = true
@@ -322,10 +267,7 @@ internal class MatrixColumns private constructor(
         val domain = intDomains[v] ?: IntDomain(intLower[v], intUpper[v], storageSettings)
         val narrowed = domain.excludeValues(values)
         if (narrowed == null) {
-            journal?.recordInt(
-                v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-                intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
-            )
+            recordInt(v, journal)
             intDomains[v] = null
             infeasible = true
             intColumnsModified = true
@@ -336,10 +278,7 @@ internal class MatrixColumns private constructor(
         ) {
             return IntExcludeResult.ALREADY_EXCLUDED
         }
-        journal?.recordInt(
-            v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
-        )
+        recordInt(v, journal)
         intLower[v] = narrowed.min
         intUpper[v] = narrowed.max
         intDomains[v] = if (narrowed.holeCount > 0L) narrowed else null
@@ -353,10 +292,7 @@ internal class MatrixColumns private constructor(
             val curHoles = current?.holeCount ?: 0L
             if (curHoles == domain.holeCount && (curHoles == 0L || current == domain)) return false
         }
-        journal?.recordInt(
-            v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
-        )
+        recordInt(v, journal)
         openIntLower.clear(v)
         openIntUpper.clear(v)
         intLower[v] = domain.min
@@ -372,10 +308,7 @@ internal class MatrixColumns private constructor(
         ) {
             return false
         }
-        journal?.recordInt(
-            v, intLower[v], intUpper[v], openIntLower[v], openIntUpper[v],
-            intDomains[v], intColumnsModified, intColumnsWidened, infeasible,
-        )
+        recordInt(v, journal)
         openIntLower.clear(v)
         openIntUpper.clear(v)
         intLower[v] = newLower
@@ -474,16 +407,6 @@ internal class MatrixColumns private constructor(
         realUpper[r] = normalized
         realColumnsModified = true
         return true
-    }
-
-    fun asColumnRanges(): ColumnRanges = object : ColumnRanges {
-        override fun isClosed(v: Int): Boolean = isIntClosed(v)
-        override fun hasLower(v: Int): Boolean = hasIntLower(v)
-        override fun hasUpper(v: Int): Boolean = hasIntUpper(v)
-        override fun min(v: Int): Long = intLower(v)
-        override fun max(v: Int): Long = intUpper(v)
-        override fun domainOrNull(v: Int): IntDomain? = closedIntDomainOrNull(v)
-        override fun hasHoles(v: Int): Boolean = intDomains[v] != null
     }
 
     internal fun restoreBool(
@@ -592,41 +515,25 @@ internal class MatrixColumns private constructor(
         val start = numBoolVars
         if (count == 0) return start
         val nextCount = start + count
-        boolState = boolState.copyOf(nextCount)
-        val nextPins = Bits(nextCount)
-        val nextConsumed = Bits(nextCount)
-        val nextEliminated = Bits(nextCount)
-        for (b in 0 until start) {
-            if (initialBoolPins[b]) nextPins.set(b)
-            if (consumedInitialBoolPins[b]) nextConsumed.set(b)
-            if (eliminatedBools[b]) nextEliminated.set(b)
-        }
-        initialBoolPins = nextPins
-        consumedInitialBoolPins = nextConsumed
-        eliminatedBools = nextEliminated
-        numBoolVars = nextCount
+        resizeBools(nextCount)
         boolColumnsModified = true
         return start
     }
 
     internal fun shrinkBoolColumns(targetCount: Int, savedModified: Boolean) {
         require(targetCount in 0..numBoolVars) { "invalid target bool count $targetCount (current $numBoolVars)" }
-        if (targetCount < numBoolVars) {
-            boolState = boolState.copyOf(targetCount)
-            val nextPins = Bits(targetCount)
-            val nextConsumed = Bits(targetCount)
-            val nextEliminated = Bits(targetCount)
-            for (b in 0 until targetCount) {
-                if (initialBoolPins[b]) nextPins.set(b)
-                if (consumedInitialBoolPins[b]) nextConsumed.set(b)
-                if (eliminatedBools[b]) nextEliminated.set(b)
-            }
-            initialBoolPins = nextPins
-            consumedInitialBoolPins = nextConsumed
-            eliminatedBools = nextEliminated
-            numBoolVars = targetCount
-        }
+        if (targetCount < numBoolVars) resizeBools(targetCount)
         boolColumnsModified = savedModified
+    }
+
+    private fun resizeBools(count: Int) {
+        val kept = minOf(count, numBoolVars)
+        fun resized(bits: Bits) = Bits(count).also { for (b in 0 until kept) if (bits[b]) it.set(b) }
+        boolState = boolState.copyOf(count)
+        initialBoolPins = resized(initialBoolPins)
+        consumedInitialBoolPins = resized(consumedInitialBoolPins)
+        eliminatedBools = resized(eliminatedBools)
+        numBoolVars = count
     }
 
     companion object {
@@ -637,10 +544,7 @@ internal class MatrixColumns private constructor(
         internal fun normalizeZero(value: Double): Double = if (value == 0.0) 0.0 else value
 
         fun fromProblem(problem: Problem): MatrixColumns {
-            val numBools = problem.numBoolVars
             val numInts = problem.numIntVars
-            val numReals = problem.numRealVars
-            val semantics = problem.semantics
 
             val intBounds = problem.intBounds
             val intLo = LongArray(numInts)
@@ -676,27 +580,41 @@ internal class MatrixColumns private constructor(
                 if (clipped.holeCount > 0L) domains[v] = clipped
             }
 
-            val rLo = DoubleArray(numReals) { normalizeZero(problem.realLower[it]) }
-            val rHi = DoubleArray(numReals) { normalizeZero(problem.realUpper[it]) }
-            if (!meetCrossedReals(semantics, rLo, rHi)) infeasible = true
+            return assemble(problem, intLo, intHi, openLo, openHi, domains, infeasible)
+        }
 
+        private fun assemble(
+            problem: Problem,
+            intLower: LongArray,
+            intUpper: LongArray,
+            openIntLower: Bits,
+            openIntUpper: Bits,
+            intDomains: Array<IntDomain?>,
+            infeasible: Boolean,
+            boolState: ByteArray = ByteArray(problem.numBoolVars),
+            initialBoolPins: Bits = Bits(problem.numBoolVars),
+            baseBoolPinCount: Int = 0,
+        ): MatrixColumns {
+            val realLower = DoubleArray(problem.numRealVars) { normalizeZero(problem.realLower[it]) }
+            val realUpper = DoubleArray(problem.numRealVars) { normalizeZero(problem.realUpper[it]) }
+            val realsMeet = meetCrossedReals(problem.semantics, realLower, realUpper)
             return MatrixColumns(
-                numBoolVars = numBools,
-                numIntVars = numInts,
-                numRealVars = numReals,
-                semantics = semantics,
+                numBoolVars = problem.numBoolVars,
+                numIntVars = problem.numIntVars,
+                numRealVars = problem.numRealVars,
+                semantics = problem.semantics,
                 storageSettings = problem.settings.storage,
-                boolState = ByteArray(numBools),
-                initialBoolPins = Bits(numBools),
-                intLower = intLo,
-                intUpper = intHi,
-                openIntLower = openLo,
-                openIntUpper = openHi,
-                intDomains = domains,
-                realLower = rLo,
-                realUpper = rHi,
-                baseBoolPinCount = 0,
-                infeasibleOnLoad = infeasible,
+                boolState = boolState,
+                initialBoolPins = initialBoolPins,
+                intLower = intLower,
+                intUpper = intUpper,
+                openIntLower = openIntLower,
+                openIntUpper = openIntUpper,
+                intDomains = intDomains,
+                realLower = realLower,
+                realUpper = realUpper,
+                baseBoolPinCount = baseBoolPinCount,
+                infeasibleOnLoad = infeasible || !realsMeet,
             )
         }
 
@@ -734,8 +652,6 @@ internal class MatrixColumns private constructor(
         fun fromBakedProblem(problem: BakedProblem): MatrixColumns {
             val numBools = problem.numBoolVars
             val numInts = problem.numIntVars
-            val numReals = problem.numRealVars
-            val semantics = problem.semantics
 
             val rootDomains = problem.rootIntDomainsInPlace
             val intLo = LongArray(numInts) { rootDomains[it].min }
@@ -746,7 +662,6 @@ internal class MatrixColumns private constructor(
                 val d = rootDomains[v]
                 if (d.holeCount > 0L) d else null
             }
-            var infeasible = false
 
             val boolState = ByteArray(numBools)
             val initialBoolPins = Bits(numBools)
@@ -763,27 +678,9 @@ internal class MatrixColumns private constructor(
                 }
             }
 
-            val rLo = DoubleArray(numReals) { normalizeZero(problem.realLower[it]) }
-            val rHi = DoubleArray(numReals) { normalizeZero(problem.realUpper[it]) }
-            if (!meetCrossedReals(semantics, rLo, rHi)) infeasible = true
-
-            return MatrixColumns(
-                numBoolVars = numBools,
-                numIntVars = numInts,
-                numRealVars = numReals,
-                semantics = semantics,
-                storageSettings = problem.settings.storage,
-                boolState = boolState,
-                initialBoolPins = initialBoolPins,
-                intLower = intLo,
-                intUpper = intHi,
-                openIntLower = openLo,
-                openIntUpper = openHi,
-                intDomains = domains,
-                realLower = rLo,
-                realUpper = rHi,
-                baseBoolPinCount = baseBoolPinCount,
-                infeasibleOnLoad = infeasible,
+            return assemble(
+                problem, intLo, intHi, openLo, openHi, domains, infeasible = false,
+                boolState, initialBoolPins, baseBoolPinCount,
             )
         }
     }

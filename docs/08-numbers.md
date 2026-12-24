@@ -141,14 +141,14 @@ interval guaranteed to contain each value. The intervals come from standard powe
 evaluated in rational arithmetic with a proved bound on the remainder. Floating-point
 library functions are not used, because their error is not guaranteed.
 
-If the intervals separate, the order is settled. If they still overlap, nothing has been
-learned. Two different values may be very close, or two different expressions may denote
-the same number, and intervals alone can never establish the second. Klause recognizes a
-set of identities, such as `log(exp(x)) = x` and `sin(x)^2 + cos(x)^2 = 1`. Outside those,
-a comparison can stay undecided no matter how many digits are spent. The number of digits
-is limited as well, so two different values that are extremely close may not be told
-apart. This is the one layer where the arithmetic itself, and not only the search, can
-answer "unknown".
+If the intervals separate, the order is settled. If they still overlap, Klause spends more
+terms and narrows the intervals until they separate, the caller's budget ends or
+intermediate sizes reach the representation limit. Two different expressions may denote
+the same number, and intervals alone can never establish that. Klause recognizes a set of
+identities, such as `log(exp(x)) = x` and `sin(x)^2 + cos(x)^2 = 1`, along with algebraic
+cancellation in sums and products. Outside those, a comparison can stay undecided no
+matter how many digits are spent. This is the one layer where the arithmetic itself, and
+not only the search, can answer "unknown".
 
 ## Where exact numbers are used
 

@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 

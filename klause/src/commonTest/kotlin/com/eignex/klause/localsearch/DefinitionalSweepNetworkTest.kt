@@ -3,14 +3,16 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Assignment
-import com.eignex.klause.solver.objective.FunctionalObjective
+import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import kotlin.random.Random
@@ -30,7 +32,7 @@ class DefinitionalSweepNetworkTest {
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = InvariantNetwork(
             List(71) { i ->
-                if (i == 0) DefinitionalSweep.SweepNode.Bool2Int(0, 0)
+                if (i == 0) LiteralIntDefinition(0, Lit.make(0, true))
                 else DefinitionalSweep.SweepNode.IntDef(
                     FunctionalObjective.Plus(i, FunctionalObjective.Operand.v(i - 1), FunctionalObjective.Operand.c(1)),
                     intArrayOf(i - 1),
@@ -130,7 +132,7 @@ class DefinitionalSweepNetworkTest {
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = InvariantNetwork(
             listOf(
-                DefinitionalSweep.SweepNode.Bool2Int(0, 0),
+                LiteralIntDefinition(0, Lit.make(0, true)),
                 DefinitionalSweep.SweepNode.IntDef(
                     FunctionalObjective.Plus(1, FunctionalObjective.Operand.v(0), FunctionalObjective.Operand.c(10)),
                     intArrayOf(0),
@@ -150,12 +152,7 @@ class DefinitionalSweepNetworkTest {
 
     @Test
     fun `shared definition preparation should resume without exposing unfinished readers`() {
-        val problem = Problem(
-            0,
-            515,
-            Array(515) { IntDomain(0, 9) },
-            Array<Factor>(513) { Product(it, 514, it + 1) },
-        )
+        val problem = intProblem(Array(515) { IntDomain(0, 9) }, *Array<Factor>(513) { Product(it, 514, it + 1) })
         val sweep = assertNotNull(DefinitionalSweep.infer(problem))
         val direct = sweep.network(515, 0)
         val preparation = InvariantNetworkPreparation(sweep, 515, 0)
@@ -183,14 +180,10 @@ class DefinitionalSweepNetworkTest {
             val domains = Array(7) { IntDomain(0, 18) }
             domains[0] = IntDomain(offset.toLong(), offset.toLong() + 3)
             domains[6] = IntDomain(2, 2)
-            val problem = Problem(
-                0,
-                7,
+            val problem = intProblem(
                 domains,
-                arrayOf<Factor>(
-                    Element(0, 4, longArrayOf(1, 2, 3), true, offset),
-                    Product(4, 6, 5),
-                ),
+                Element(0, 4, longArrayOf(1, 2, 3), true, offset),
+                Product(4, 6, 5),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             val network = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(4))).network(7, 0)
@@ -224,12 +217,7 @@ class DefinitionalSweepNetworkTest {
 
     @Test
     fun `definition propagation should preserve implicitly owned outputs`() {
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3)),
-            arrayOf<Factor>(Product(0, 1, 2)),
-        )
+        val problem = intProblem(Product(0, 1, 2), IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 3)).network(3, 0)
         state.moveSink.setOwners(intArrayOf(-1, -1, 7))
@@ -252,7 +240,7 @@ class DefinitionalSweepNetworkTest {
     @Test
     fun `definition traversal should clear a larger cone before visiting an empty cone`() {
         val network = InvariantNetwork(
-            List(40) { DefinitionalSweep.SweepNode.Bool2Int(it, 0) },
+            List(40) { LiteralIntDefinition(it, Lit.make(0, true)) },
             41,
             1,
         )
@@ -279,8 +267,8 @@ class DefinitionalSweepNetworkTest {
     fun `a replacement network should use its own definition cone`() {
         val problem = Problem(1, 2, Array(2) { IntDomain(0, 1) }, emptyArray())
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        val first = InvariantNetwork(listOf(DefinitionalSweep.SweepNode.Bool2Int(0, 0)), 2, 1)
-        val second = InvariantNetwork(listOf(DefinitionalSweep.SweepNode.Bool2Int(1, 0)), 2, 1)
+        val first = InvariantNetwork(listOf(LiteralIntDefinition(0, Lit.make(0, true))), 2, 1)
+        val second = InvariantNetwork(listOf(LiteralIntDefinition(1, Lit.make(0, true))), 2, 1)
         state.invariants = first
         state.recompute()
         state.apply(Move.BoolFlip(0))

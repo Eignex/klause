@@ -5,7 +5,6 @@ import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.MiniZincMode
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -25,25 +24,21 @@ class MiniZincSourceEnumerationTest(private val engine: String, private val sour
 
     @Test
     fun `continuous enumeration should report unknown without a completeness marker`() {
-        val input = File.createTempFile("continuous-enumeration", ".fzn").apply { writeText(sourceText) }
-        try {
-            val context = RunContext(
-                CliOptions(
-                    engine = this@MiniZincSourceEnumerationTest.engine,
-                    allSolutions = true,
-                    parallel = 1,
-                    randomSeed = 17,
-                ),
-            )
-            val session = MiniZincMode.newSession()
-            val solvable = session.load(input.absolutePath, context)
+        val input = sourceFile(".fzn", sourceText)
+        val context = RunContext(
+            CliOptions(
+                engine = this@MiniZincSourceEnumerationTest.engine,
+                allSolutions = true,
+                parallel = 1,
+                randomSeed = 17,
+            ),
+        )
+        val session = MiniZincMode.newSession()
+        val solvable = session.load(input.absolutePath, context)
 
-            val output = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
+        val output = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
 
-            assertTrue("=====UNKNOWN=====" in output.lines(), output)
-            assertTrue("==========" !in output.lines(), output)
-        } finally {
-            input.delete()
-        }
+        assertTrue("=====UNKNOWN=====" in output.lines(), output)
+        assertTrue("==========" !in output.lines(), output)
     }
 }

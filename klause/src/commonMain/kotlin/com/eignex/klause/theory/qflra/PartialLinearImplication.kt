@@ -34,29 +34,6 @@ internal data class PartialLinearProbe(
     val terminal: ComponentResult? = null,
 )
 
-internal data class PartialLinearPropagationStats(
-    val candidateRows: Int,
-    val invocations: Long,
-    val visited: Long,
-    val eligible: Long,
-    val deductions: Long,
-    val numericalDeferrals: Long,
-    val arithmeticEvaluations: Long,
-    val unchangedDeclines: Long,
-    val producerNs: Long,
-    val sourceAssertionNs: Long,
-    val numericalQueryNs: Long,
-    val sourceDefinitionAppends: Long,
-    val sourceDefinitionNs: Long,
-    val sourceBoundCalls: Long,
-    val sourceBoundSides: Long,
-    val sourceBoundNs: Long,
-    val sourceRowVisits: Long,
-    val sourceRowTouches: Long,
-    val sourceRowInvalidations: Long,
-    val operationStops: Long,
-)
-
 internal data class PartialLinearSide(val value: BigFraction, val strict: Boolean)
 
 internal data class PartialLinearInputs(val bound: BigFraction, val sides: List<PartialLinearSide?>)

@@ -252,13 +252,12 @@ class BasisRepairTest {
 
     private fun exactWorkingModel(columns: List<List<Pair<Int, Long>>>): LpModel {
         val rows = columns.maxOfOrNull { column -> column.maxOfOrNull { it.first } ?: -1 }?.plus(1) ?: 0
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            columns.map { column -> column.map { (row, value) -> ExactLpEntry(row, ExactLpNumber.of(value)) } },
-            List(rows) { zero },
-            List(columns.size + rows) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-            List(rows) { ExactLpRow() },
-            ExactLpObjective(List(columns.size + rows) { zero }),
+        val source = exactModel(
+            List(columns.size + rows) { exactColumn(0L) },
+            matrix = columns.map { column ->
+                column.map { (row, value) -> ExactLpEntry(row, ExactLpNumber.of(value)) }
+            },
+            rhs = LongArray(rows),
         )
         return assertNotNull(LpExactState(source).toWorkingModel())
     }

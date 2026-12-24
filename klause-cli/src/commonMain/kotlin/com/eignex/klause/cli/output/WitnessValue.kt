@@ -21,26 +21,15 @@ internal fun WitnessValue.formatHuman(): String = when (this) {
     is WitnessValue.ArrayVal -> elements.joinToString(prefix = "[", postfix = "]") { it.formatHuman() }
 }
 
-internal fun parseDimacsWitness(rendered: String): ParsedWitness {
-    val assignments = mutableListOf<Pair<String, WitnessValue>>()
-    for (token in rendered.trim().split(Regex("\\s+"))) {
-        if (token == "v" || token == "0" || token.isEmpty()) continue
-        val lit = token.toLongOrNull() ?: continue
+internal fun parseDimacsWitness(rendered: String): ParsedWitness = parseTokens(rendered) { token ->
+    token.toLongOrNull()?.takeIf { token != "0" }?.let { lit ->
         val variable = if (lit < 0) (-lit).toString() else lit.toString()
-        assignments += variable to WitnessValue.Bool(lit > 0)
+        variable to WitnessValue.Bool(lit > 0)
     }
-    return ParsedWitness(assignments)
 }
 
-internal fun parseOpbWitness(rendered: String): ParsedWitness {
-    val assignments = mutableListOf<Pair<String, WitnessValue>>()
-    for (token in rendered.trim().split(Regex("\\s+"))) {
-        if (token == "v" || token.isEmpty()) continue
-        val negative = token.startsWith("-")
-        val name = if (negative) token.substring(1) else token
-        assignments += name to WitnessValue.Bool(!negative)
-    }
-    return ParsedWitness(assignments)
+internal fun parseOpbWitness(rendered: String): ParsedWitness = parseTokens(rendered) { token ->
+    token.removePrefix("-") to WitnessValue.Bool(!token.startsWith("-"))
 }
 
 internal fun parseWcnfWitness(rendered: String): ParsedWitness {
@@ -66,18 +55,13 @@ internal fun parseXcspWitness(rendered: String): ParsedWitness {
     return ParsedWitness(assignments)
 }
 
-internal fun parseKeyValueWitness(rendered: String): ParsedWitness {
-    val assignments = mutableListOf<Pair<String, WitnessValue>>()
-    for (token in rendered.trim().split(Regex("\\s+"))) {
-        if (token == "v" || token.isEmpty()) continue
-        val eq = token.indexOf('=')
-        if (eq <= 0) continue
-        val name = token.substring(0, eq)
-        val raw = token.substring(eq + 1)
-        assignments += name to parseScalarValue(raw)
-    }
-    return ParsedWitness(assignments)
+internal fun parseKeyValueWitness(rendered: String): ParsedWitness = parseTokens(rendered) { token ->
+    val eq = token.indexOf('=')
+    if (eq <= 0) null else token.substring(0, eq) to parseScalarValue(token.substring(eq + 1))
 }
+
+private fun parseTokens(rendered: String, assignment: (String) -> Pair<String, WitnessValue>?): ParsedWitness =
+    ParsedWitness(rendered.trim().split(Regex("\\s+")).filter { it != "v" && it.isNotEmpty() }.mapNotNull(assignment))
 
 internal fun parseFlatZincWitness(rendered: String): ParsedWitness {
     val assignments = mutableListOf<Pair<String, WitnessValue>>()

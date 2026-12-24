@@ -1,7 +1,7 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.formats.minizinc.OznParseException
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals

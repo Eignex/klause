@@ -7,11 +7,12 @@ import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.toBacktrackParams
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.Circuit
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -23,22 +24,23 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.ExecutionStrategy
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.PortfolioPlan
 import com.eignex.klause.solver.pipeline.PortfolioPlanRequest
 import com.eignex.klause.solver.pipeline.planPortfolio
 import com.eignex.klause.solver.pipeline.portfolioExecutor
-import com.eignex.klause.solver.problemProfileOf
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -50,6 +52,10 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PortfolioBuilderTest {
+    private fun numericalFactory(problem: BakedProblem, scenario: PortfolioScenario): FinitePortfolioFactory =
+        PortfolioBuilder.factories(problem, scenario, null, null, null, null, problemProfileOf(problem, false),
+            numericalCompletion = true).single()
+
     @Test
     fun `an injected recipe with a core worker name should accept a real objective`() {
         val scenario = PortfolioScenario.sequential(Kind.COP, engine = EngineMix.BACKTRACK, arms = 1)
@@ -58,18 +64,14 @@ class PortfolioBuilderTest {
         val workers = PortfolioBuilder.build(continuous, scenario,
             objective = LinearObjective(realCoefficients = doubleArrayOf(1.0)))
 
-        try {
+        workers.useAll {
             assertFalse(workers.single().auxiliaryProof)
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
     @Test
     fun `a native factory should guide its first descent from accepted canonical incumbents`() {
-        val problem = Problem(8, 0, emptyArray(), arrayOf<Factor>(
-            Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8),
-        )).bake()
+        val problem = boolProblem(8, Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8)).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(7L, 3L, 5L, 9L, 1L, 8L, 2L, 6L))
         val canonical = IncumbentExchange.minimizing<Sample>().apply {
             offer(Sample(BooleanArray(8) { it < 3 }, longArrayOf()), 15.0)
@@ -107,12 +109,10 @@ class PortfolioBuilderTest {
         val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK, sharingMemoryBytes = 0L)
         val workers = PortfolioBuilder.build(problem, scenario)
 
-        try {
+        workers.useAll {
             workers.forEach { it.solve(ExecutionControl.Never) }
             val samples = workers.map { requireNotNull(it.sharingMeter).snapshot().clauses }
             assertTrue(samples.any { (it["seenDeclined"] ?: 0L) > 0L })
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -124,7 +124,7 @@ class PortfolioBuilderTest {
         val baseline = PortfolioBuilder.build(problem, scenario, objective)
         val early = PortfolioBuilder.build(problem, scenario.copy(earlyCoreAdmission = true), objective)
 
-        try {
+        (baseline + early).useAll {
             assertEquals(baseline.map { it.label }, early.map { it.label })
             assertEquals(baseline.filter { it.label != "bt/core-guided" }.map { it.improvementOnly },
                 early.filter { it.label != "bt/core-guided" }.map { it.improvementOnly })
@@ -136,9 +136,6 @@ class PortfolioBuilderTest {
             assertTrue(ordinary.retainInitialProofCoverage && candidate.retainInitialProofCoverage)
             assertFalse(ordinary.earlyCoreTrial)
             assertTrue(candidate.earlyCoreTrial)
-        } finally {
-            baseline.forEach { it.close() }
-            early.forEach { it.close() }
         }
     }
 
@@ -149,13 +146,11 @@ class PortfolioBuilderTest {
         val scenario = PortfolioScenario.sequential(Kind.COP).copy(earlyCoreAdmission = true)
         val workers = PortfolioBuilder.build(problem, scenario, objective)
 
-        try {
+        workers.useAll {
             val core = workers.single { it.label == "bt/core-guided" }
             requireNotNull(core.newResumableSearch({ Double.POSITIVE_INFINITY }, ExecutionControl.Never)).use {
                 assertEquals(2_000L, it.stats.coreGuided.activeMillisLimit)
             }
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -227,16 +222,14 @@ class PortfolioBuilderTest {
         val scenario = PortfolioScenario.sequential(Kind.COP).copy(annotationArm = annotation)
         val objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L))
         for (subcircuit in listOf(false, true)) {
-            val problem = Problem(
-                0,
-                4,
-                Array(4) { IntDomain(0, if (it == 3) 1 else 2) },
-                arrayOf(Circuit(intArrayOf(0, 1, 2), subcircuit = subcircuit)),
+            val problem = intProblem(
+                Circuit(intArrayOf(0, 1, 2), subcircuit = subcircuit),
+                *Array(4) { IntDomain(0, if (it == 3) 1 else 2) },
             ).bake()
 
             val workers = PortfolioBuilder.build(problem, scenario, objective)
 
-            try {
+            workers.useAll {
                 val generic = workers.single { it.label == "bt/annotation" }
                 assertFalse(generic.improvementOnly)
                 assertEquals(ArmFamily.Backtrack, generic.family)
@@ -244,35 +237,16 @@ class PortfolioBuilderTest {
                 assertTrue(generic.controlsObjectiveCutoff)
                 assertNotNull(generic.sourceBinding)
                 assertSame(workers.first().sharingInvocation, generic.sharingInvocation)
-            } finally {
-                workers.forEach { it.close() }
             }
         }
     }
 
     @Test
     fun `numerical completion should materialize finite heuristic workers without theory neighborhoods`() {
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        ).bake()
+        val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.ALNS)) {
             val scenario = PortfolioScenario(cores = 1, arms = 1, kind = Kind.CSP, engine = engine)
-            val factory = PortfolioBuilder.factories(
-                problem,
-                scenario,
-                null,
-                null,
-                null,
-                null,
-                problemProfileOf(problem, false),
-                numericalCompletion = true,
-            ).single()
+            val factory = numericalFactory(problem, scenario)
             val worker = factory.materialize(0, 3L, null)
 
             worker.use {
@@ -286,15 +260,7 @@ class PortfolioBuilderTest {
 
     @Test
     fun `numerical heuristic worker copies should retain the configured source tolerance guarantee`() {
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        ).bake()
+        val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.ALNS)) {
             val scenario = PortfolioScenario(
                 cores = 1,
@@ -305,16 +271,7 @@ class PortfolioBuilderTest {
                 reportLsPhaseTimes = true,
                 toleranceCheck = { it.reals.size == 1 && it.reals[0] in 0.0..1.0 },
             )
-            val factory = PortfolioBuilder.factories(
-                problem,
-                scenario,
-                null,
-                null,
-                null,
-                null,
-                problemProfileOf(problem, false),
-                numericalCompletion = true,
-            ).single()
+            val factory = numericalFactory(problem, scenario)
             val worker = factory.materialize(0, 3L, NodeBudget(10_000))
 
             worker.use {
@@ -329,15 +286,7 @@ class PortfolioBuilderTest {
 
     @Test
     fun `an exhausted containing allowance should not admit a tolerance completion`() {
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        ).bake()
+        val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         var checks = 0
         val scenario = PortfolioScenario(
             cores = 1,
@@ -349,16 +298,7 @@ class PortfolioBuilderTest {
                 true
             },
         )
-        val factory = PortfolioBuilder.factories(
-            problem,
-            scenario,
-            null,
-            null,
-            null,
-            null,
-            problemProfileOf(problem, false),
-            numericalCompletion = true,
-        ).single()
+        val factory = numericalFactory(problem, scenario)
         val worker = factory.materialize(0, 3L, NodeBudget(0))
 
         worker.use {
@@ -375,12 +315,10 @@ class PortfolioBuilderTest {
         val objective = LinearObjective(longArrayOf(1, 2))
         val workers = PortfolioBuilder.build(problem, PortfolioScenario.sequential(Kind.COP), objective)
 
-        try {
+        workers.useAll {
             assertTrue(workers.single { it.label == "bt/core-guided" }.improvementOnly)
             assertTrue(workers.any { it.family == ArmFamily.Backtrack && !it.improvementOnly })
             assertTrue(workers.any { it.family == ArmFamily.LocalSearch && !it.improvementOnly })
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -397,21 +335,14 @@ class PortfolioBuilderTest {
         )
         val workers = PortfolioBuilder.build(problem, scenario, objective)
 
-        try {
+        workers.useAll {
             assertFalse(workers.single().improvementOnly)
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
     @Test
     fun `a restricted public worker should not refute its feasible containing source`() {
-        val problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(Clause(intArrayOf(Lit.make(0, false)))),
-        ).bake()
+        val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, false)))).bake()
         val scenario = PortfolioScenario(
             cores = 1,
             arms = 1,
@@ -459,10 +390,8 @@ class PortfolioBuilderTest {
 
             val workers = PortfolioBuilder.build(problem, scenario)
 
-            try {
+            workers.useAll {
                 for (worker in workers) assertEquals(cores > 1, Signal.ClauseUses in worker.signals)
-            } finally {
-                workers.forEach { it.close() }
             }
         }
     }
@@ -474,25 +403,18 @@ class PortfolioBuilderTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray()).bake()
         val workers = PortfolioBuilder.build(problem, scenario)
 
-        try {
+        workers.useAll {
             assertEquals(
                 listOf("ls/cbls-smooth/ils-basin", "ls/probsat-bandit/fixed", "ls/fjump/fixed"),
                 workers.filter { it.improvementOnly && it.family == ArmFamily.LocalSearch }.map { it.label },
             )
             assertTrue(workers.filter { !it.improvementOnly }.any { it.label == "bt/satOptimized" })
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
-    private val continuous = Problem(
-        numBoolVars = 0,
-        numIntVars = 1,
+    private val continuous = realProblem(
+        Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 2L),
         intDomains = arrayOf(IntDomain(0, 5)),
-        factors = arrayOf<Factor>(
-            Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 2L),
-        ),
-        numRealVars = 1,
         realLower = doubleArrayOf(0.0),
         realUpper = doubleArrayOf(3.0),
     ).bake()
@@ -507,15 +429,13 @@ class PortfolioBuilderTest {
             objective = LinearObjective(realCoefficients = doubleArrayOf(1.0)),
         )
 
-        try {
+        workers.useAll {
             assertEquals(
                 listOf("bt/satOptimized", "bt/lp-default", "bt/conflictDriven"),
                 workers.filter { it.label.startsWith("bt/") }.map { it.label },
             )
             assertEquals(2, workers.count { it.family == ArmFamily.LocalSearch })
             assertFalse(workers.single { it.label == "bt/lp-default" }.improvementOnly)
-        } finally {
-            workers.forEach { it.close() }
         }
     }
 
@@ -527,14 +447,12 @@ class PortfolioBuilderTest {
             val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = ceiling)
             val workers = PortfolioBuilder.build(continuous, scenario)
 
-            try {
+            workers.useAll {
                 assertEquals(
                     listOf("bt/satOptimized", "bt/conflictDriven"),
                     workers.filter { it.label.startsWith("bt/") }.map { it.label },
                 )
                 assertEquals(3, workers.count { it.family == ArmFamily.LocalSearch })
-            } finally {
-                workers.forEach { it.close() }
             }
         }
     }
@@ -551,12 +469,9 @@ class PortfolioBuilderTest {
 
     @Test
     fun `finite mixed portfolios should keep fractional cost improvements across integer branches`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Linear(longArrayOf(-1), intArrayOf(0), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 0)),
-            numRealVars = 1,
+        val source = realProblem(
+            Linear(longArrayOf(-1), intArrayOf(0), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 0),
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         ).bake()
@@ -569,7 +484,7 @@ class PortfolioBuilderTest {
             seed = 17,
             lpCeiling = LpConfig.OFF,
         )
-        val executor = FinitePipeline.portfolioExecutor(source, scenario, objective, null, null, null)
+        val executor = FinitePipeline.portfolioExecutor(source, scenario, objective, null)
 
         val result = executor.use { it.minimize() }
 

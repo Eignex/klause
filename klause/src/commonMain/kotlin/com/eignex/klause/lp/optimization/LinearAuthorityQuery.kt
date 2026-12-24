@@ -1,19 +1,19 @@
 package com.eignex.klause.lp.optimization
 
+import com.eignex.klause.evidence.IntegerPinStatus
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceEvidenceVerifier
+import com.eignex.klause.evidence.SourceInequality
+import com.eignex.klause.evidence.SourceIntegerRowAssumption
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.integerPinBounds
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.simplex.exact.ExactRationalInequality
-import com.eignex.klause.solver.evidence.IntegerPinStatus
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceDerivation
-import com.eignex.klause.solver.evidence.SourceEvidence
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
-import com.eignex.klause.solver.evidence.SourceInequality
-import com.eignex.klause.solver.evidence.SourceIntegerRowAssumption
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.integerPinBounds
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 internal class LinearAuthorityQuery private constructor(
@@ -29,24 +29,15 @@ internal class LinearAuthorityQuery private constructor(
     val cuts: Boolean,
     val activeCuts: Int,
     val activeMixedCuts: Int,
-    val cutMask: Set<Int>?,
-    val checkUnselectedCuts: Boolean,
     val checkedCuts: Set<Int>,
-    val installedCuts: Set<Int>,
     val cutFamilies: Map<Int, CutFamily>,
-    val retainMaskedCuts: Boolean,
 ) {
     val context: SourceProofContext = source.withLinearAuthority()
     val closureRows: List<ExactRationalInequality> = rows.map {
         ExactRationalInequality(it.columns, it.coefficients, it.rhs)
     }
 
-    fun matches(
-        other: SourceProofContext, cuts: Boolean = false, cutMask: Set<Int>? = null,
-        checkUnselectedCuts: Boolean = true,
-        retainMaskedCuts: Boolean = false,
-    ): Boolean = this.cuts == cuts && this.cutMask == cutMask &&
-        this.checkUnselectedCuts == checkUnselectedCuts && this.retainMaskedCuts == retainMaskedCuts &&
+    fun matches(other: SourceProofContext, cuts: Boolean = false): Boolean = this.cuts == cuts &&
         (source === other ||
             (source.scope == other.scope &&
                 source.hasSameLinearData(other) &&
@@ -58,11 +49,8 @@ internal class LinearAuthorityQuery private constructor(
             source: SourceProofContext, template: LinearAuthorityTemplate?, cancellation: ExecutionControl,
             maximumCutProofSteps: Int = 100_000,
             onCutWork: (Long) -> Unit = {},
-            cutMask: Set<Int>? = null,
             consequences: List<SourceEvidence> = emptyList(),
             onCut: (CutFamily, String, Long) -> Unit = { _, _, _ -> },
-            checkUnselectedCuts: Boolean = true,
-            retainMaskedCuts: Boolean = false,
         ): LinearAuthorityQuery? {
             val coordinates = template?.coordinates ?: source.numericCoordinates()
             val numeric = template?.numeric ?: source.numericContext()
@@ -89,10 +77,7 @@ internal class LinearAuthorityQuery private constructor(
             var activeMixedCuts = 0
             var cutVerificationWork = 0L
             val cuts = template?.cuts?.rows.orEmpty()
-            val active = cuts.indices.filter { id ->
-                (checkUnselectedCuts || cutMask == null || id in cutMask) &&
-                    cuts[id].owners.none { it in inactive }
-            }
+            val active = cuts.indices.filter { id -> cuts[id].owner !in inactive }
             val checks = if (active.isEmpty()) emptyList() else {
                 SourceEvidenceVerifier(numeric.atScope(source.scope), maximumSteps = maximumCutProofSteps)
                     .verifyAll(active.map { id ->
@@ -110,14 +95,11 @@ internal class LinearAuthorityQuery private constructor(
             for ((id, cut) in cuts.withIndex()) {
                 if (cancellation()) return null
                 onCut(cut.family, when {
-                    !checkUnselectedCuts && cutMask != null && id !in cutMask -> "RETIRED_CANDIDATE"
                     id !in active -> "INACTIVE_PREMISE"
                     id !in accepted -> "VERIFICATION_DECLINED"
-                    cutMask != null && id !in cutMask -> "UNSELECTED"
                     else -> "INSTALLED"
                 }, 1L)
-                if (cutMask != null && id !in cutMask && !retainMaskedCuts) continue
-                if (id in accepted && (cutMask == null || id in cutMask)) {
+                if (id in accepted) {
                     cutFamilies[cited.size] = cut.family
                     activeCuts++
                     if (cut.mixed) activeMixedCuts++
@@ -149,11 +131,9 @@ internal class LinearAuthorityQuery private constructor(
             else BigFraction.MINUS_ONE
             val costs = coordinates.map { sign * (numeric.objective[it] ?: BigFraction.ZERO) }
             return LinearAuthorityQuery(source, coordinates, cited, rows, inactive,
-                unconditional && (inactive.isEmpty() || retainMaskedCuts),
+                unconditional && inactive.isEmpty(),
                 costs, numeric.objectiveConstant * sign, sign, template?.cuts != null, activeCuts, activeMixedCuts,
-                cutMask?.toSet(), checkUnselectedCuts, accepted.toSet(),
-                accepted.filterTo(HashSet()) { cutMask == null || it in cutMask },
-                cutFamilies.toMap(), retainMaskedCuts)
+                accepted.toSet(), cutFamilies.toMap())
         }
     }
 }

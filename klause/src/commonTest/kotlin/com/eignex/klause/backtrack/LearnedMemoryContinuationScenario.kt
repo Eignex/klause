@@ -1,7 +1,7 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.SharingMemoryStatus
 import com.eignex.util.collections.storage.borrowBackingArray
@@ -11,8 +11,7 @@ import kotlin.test.assertTrue
 
 internal fun learnedMemoryContinuationScenario(permanentCount: Int) {
     val floor = Clause(intArrayOf(8, 10))
-    val session = PropagationSession(Problem(6, 0, emptyArray(),
-        arrayOf(floor, Clause(intArrayOf(1)))), nativeSat = false)
+    val session = PropagationSession(boolProblem(6, floor, Clause(intArrayOf(1))), nativeSat = false)
     repeat(permanentCount) { session.addLearnedClause(floor, 2, permanent = true) }
     session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
     repeat(64) { session.addLearnedClause(Clause(intArrayOf(4, 6)), 9) }

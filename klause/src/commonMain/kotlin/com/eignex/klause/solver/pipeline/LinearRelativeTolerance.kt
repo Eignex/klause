@@ -170,8 +170,18 @@ private class RelativeIntegerRows(
         row.upper?.let { addUpper(terms, it.fraction(), row.indicator) }
     }
 
-    private fun mode(guard: LinearSourceIndicator?): Int = addToleranceChoice(guard,
-        { upper -> addColumn(integer = true, BigFraction.ZERO, BigFraction.ofLong(upper)) }, rows::add)
+    private fun mode(guard: LinearSourceIndicator?): Int {
+        val choice = addColumn(integer = true, BigFraction.ZERO, BigFraction.ofLong(if (guard == null) 1L else 2L))
+        if (guard != null) {
+            // State two is reserved for an inactive source indicator, including nonbinary trigger domains.
+            rows += LinearSourceRow(unit(choice), upper = SemanticRational.ONE, indicator = guard)
+            val enabled = if (guard.whenOne) SemanticRational.ONE else SemanticRational.ZERO
+            for (relative in listOf(false, true)) {
+                rows += LinearSourceRow(unit(guard.column), enabled, enabled, LinearSourceIndicator(choice, relative))
+            }
+        }
+        return choice
+    }
 
     private fun magnitudeRange(weights: Map<Int, BigFraction>): Range? {
         var minimum = BigFraction.ZERO
@@ -302,5 +312,3 @@ private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() e
 private fun larger(left: BigFraction, right: BigFraction): BigFraction = if (left >= right) left else right
 
 private fun BigFraction.semantic(): SemanticRational = SemanticRational.fromFraction(this)
-
-private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

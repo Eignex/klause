@@ -1,19 +1,24 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.LinearSourceTerm
-import com.eignex.klause.ir.LinearSourceVariable
-import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.sourceTerms
+import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.bigIntOf
@@ -30,6 +35,24 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
 class SourceExecutionControlsTest {
+    // A caller either supplies its own finite factory for the captured engine or relies on the resolved options.
+    private fun executionRequest(
+        invocation: PreparedSourceInvocation,
+        options: ExecutionOptions,
+        supplied: Boolean,
+    ): SourceExecutionRequest {
+        val factory = { shape: FiniteSolveShape ->
+            SourceExecutionPolicy().finiteRequest(shape, invocation.request.engine, executionOptions = options)
+        }
+        return SourceExecutionRequest(invocation, options, finiteRequest = if (supplied) factory else null)
+    }
+
+    private fun SourceExecutionRequest.finite(): FiniteSolveRequest =
+        assertNotNull(finiteRequest).invoke(invocation.finiteShape())
+
+    private fun FiniteSolveRequest.scenario(kind: Kind) =
+        buildPortfolioScenario(executionOptions.reader(), randomSeed, cores, kind, EngineMix.MIXED, defaultArms)
+
     @Test
     fun `source binding should retain a shared live deadline when it is rearmed`() {
         val clock = TestTimeSource()
@@ -40,9 +63,7 @@ class SourceExecutionControlsTest {
             override fun deadline() = current.deadline()
         }
         val source = admitSmt("(declare-const x Real) (declare-const y Real) (assert (<= (+ x y) 1))").source
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(source, ExecutionOperation.SATISFY, FiniteEngine.MIXED, cancellation = stop),
-        )
+        val invocation = prepareSource(source, engine = FiniteEngine.MIXED, cancellation = stop)
         val params = TheoryParams(timeout = stop).boundTo(invocation)
 
         current = later
@@ -56,9 +77,7 @@ class SourceExecutionControlsTest {
         val clock = TestTimeSource()
         val stop = ExecutionControl.until(clock.markNow() + 3.seconds)
         val source = admitSmt("(declare-const x Real) (declare-const y Real) (assert (<= (+ x y) 1))").source
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(source, ExecutionOperation.SATISFY, FiniteEngine.MIXED, cancellation = stop),
-        )
+        val invocation = prepareSource(source, engine = FiniteEngine.MIXED, cancellation = stop)
         val params = TheoryParams(timeout = ExecutionControl.until(clock.markNow() + 1.seconds)).boundTo(invocation)
 
         clock += 2.seconds
@@ -71,11 +90,7 @@ class SourceExecutionControlsTest {
         var stopped = false
         val cancellation = ExecutionControl { stopped }
         val source = admitSmt("(declare-const x Real) (declare-const y Real) (assert (<= (+ x y) 1))").source
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                source, ExecutionOperation.SATISFY, FiniteEngine.MIXED, cancellation = cancellation,
-            ),
-        )
+        val invocation = prepareSource(source, engine = FiniteEngine.MIXED, cancellation = cancellation)
         val request = SourceExecutionRequest(invocation, ExecutionOptions())
 
         stopped = true
@@ -87,8 +102,7 @@ class SourceExecutionControlsTest {
     fun `incremental linear control should bind to ordinary source execution`() {
         val parsed = admitSmt("(declare-const x Real) (declare-const y Real) " +
             "(assert (<= (+ (* 2 x) (* 3 y)) 1))")
-        val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(parsed.source)
         for ((options, expected) in listOf(emptyList<String>() to true,
             listOf("open-linear-incremental=true") to true, listOf("open-linear-incremental=false") to false)) {
             val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(options))
@@ -103,32 +117,21 @@ class SourceExecutionControlsTest {
             true to SourceFormat.LP)) {
             val tolerance = if (numerical) SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)) else SemanticRational.ZERO
             val source = LinearSourceProblem(
-                listOf(
-                    LinearSourceVariable("i", true, SemanticRational.ZERO, SemanticRational.ONE),
-                    LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE),
-                ),
+                listOf(sourceVariable("i", true, 0L, 1L), sourceVariable("r", false, 0L, 1L)),
                 emptyList(),
-                LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE))),
-                SourceSemantics(format,
-                    feasibilityTolerance = SourceTolerance(absolute = tolerance)).resolve(),
+                LinearSourceObjective(sourceTerms(1 to 1L)),
+                SourceSemantics(format, feasibilityTolerance = SourceTolerance(absolute = tolerance)).resolve(),
             )
-            val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
+            val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
             assertEquals(numerical, invocation.requestsNumericalJointRepair)
             assertEquals(!numerical, invocation.requestsFiniteNumericalCompanions)
             val options = ExecutionOptions.parse(listOf(
                 "max-flips=11", "max-instructions=17", "source-lp-operations=4", "seed=7",
             ))
             for (supplied in listOf(false, true)) {
-                val request = SourceExecutionRequest(invocation, options, finiteRequest = if (supplied) {
-                    { shape ->
-                        SourceExecutionPolicy().finiteRequest(shape, FiniteEngine.MIXED, executionOptions = options)
-                    }
-                } else null)
-                val finite = assertNotNull(request.finiteRequest).invoke(invocation.finiteShape())
+                val request = executionRequest(invocation, options, supplied)
 
-                val scenario = buildPortfolioScenario(finite.executionOptions.reader(), finite.randomSeed,
-                    finite.cores, Kind.COP, EngineMix.MIXED, finite.defaultArms)
+                val scenario = request.finite().scenario(Kind.COP)
 
                 assertEquals(11L, request.theory.maxFlips)
                 assertEquals(17L, request.theory.maxInstructions)
@@ -141,22 +144,14 @@ class SourceExecutionControlsTest {
     @Test
     fun `finite execution should reject limits without an applicable companion`() {
         val source = admitSmt("(declare-const b Bool) (assert b)").source
-        val invocation = SourceSetup.prepare(SourceSetupRequest(source, ExecutionOperation.SATISFY, FiniteEngine.MIXED))
+        val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
         for (pair in listOf("max-flips=1", "max-instructions=1", "alns-iterations=1", "source-lp-operations=4",
             "source-cuts=false")) {
             val options = ExecutionOptions.parse(listOf(pair))
             for (supplied in listOf(false, true)) {
-                val request = SourceExecutionRequest(invocation, options, finiteRequest = if (supplied) {
-                    { shape ->
-                        SourceExecutionPolicy().finiteRequest(shape, FiniteEngine.MIXED, executionOptions = options)
-                    }
-                } else null)
-                val finite = assertNotNull(request.finiteRequest).invoke(invocation.finiteShape())
+                val finite = executionRequest(invocation, options, supplied).finite()
 
-                assertFailsWith<PipelineConfigException> {
-                    buildPortfolioScenario(finite.executionOptions.reader(), finite.randomSeed,
-                        finite.cores, Kind.CSP, EngineMix.MIXED, finite.defaultArms)
-                }
+                assertFailsWith<PipelineConfigException> { finite.scenario(Kind.CSP) }
             }
         }
     }
@@ -164,28 +159,19 @@ class SourceExecutionControlsTest {
     @Test
     fun `ordinary source cut controls should configure companions without changing the finite recipe`() {
         val source = LinearSourceProblem(listOf(
-            LinearSourceVariable("i", true, SemanticRational.ZERO, SemanticRational.ONE),
-            LinearSourceVariable("r", false, SemanticRational.ZERO, SemanticRational.ONE),
-        ), emptyList(), LinearSourceObjective(listOf(LinearSourceTerm(1, SemanticRational.ONE))))
+            sourceVariable("i", true, 0L, 1L),
+            sourceVariable("r", false, 0L, 1L),
+        ), emptyList(), LinearSourceObjective(sourceTerms(1 to 1L)))
         for ((supplied, options, expected) in listOf(
             Triple(false, emptyList<String>(), true),
             Triple(true, emptyList<String>(), true),
             Triple(false, listOf("source-cuts=false"), false),
             Triple(true, listOf("source-cuts=false"), false),
         )) {
-            val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
-            val executionOptions = ExecutionOptions.parse(options)
-            val request = SourceExecutionRequest(invocation, executionOptions, finiteRequest = if (supplied) {
-                { shape ->
-                    SourceExecutionPolicy().finiteRequest(shape, FiniteEngine.MIXED,
-                        executionOptions = executionOptions)
-                }
-            } else null)
-            val finite = assertNotNull(request.finiteRequest).invoke(invocation.finiteShape())
+            val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
+            val request = executionRequest(invocation, ExecutionOptions.parse(options), supplied)
 
-            val scenario = buildPortfolioScenario(finite.executionOptions.reader(), finite.randomSeed,
-                finite.cores, Kind.COP, EngineMix.MIXED, finite.defaultArms)
+            val scenario = request.finite().scenario(Kind.COP)
 
             assertTrue(invocation.requestsFiniteNumericalCompanions)
             assertEquals(expected, request.theory.sourceCuts)
@@ -200,12 +186,9 @@ class SourceExecutionControlsTest {
         for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK, FiniteEngine.MIXED)) {
             for (enabled in listOf(false, true)) {
                 for (applicationFactory in listOf(false, true)) {
-                    val invocation = SourceSetup.prepare(SourceSetupRequest(source, ExecutionOperation.SATISFY, engine))
+                    val invocation = prepareSource(source, engine = engine)
                     val options = ExecutionOptions.parse(listOf("open-linear-incremental=$enabled"))
-                    val request = SourceExecutionRequest(invocation, options,
-                        finiteRequest = if (applicationFactory) { shape ->
-                            SourceExecutionPolicy().finiteRequest(shape, engine, executionOptions = options)
-                        } else null)
+                    val request = executionRequest(invocation, options, applicationFactory)
 
                     val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(request))
 
@@ -218,10 +201,9 @@ class SourceExecutionControlsTest {
 
     @Test
     fun `finite source execution should reject malformed incremental linear controls`() {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            admitSmt("(declare-const b Bool) (assert b)").source,
-            ExecutionOperation.SATISFY, FiniteEngine.MIXED,
-        ))
+        val invocation = prepareSource(
+            admitSmt("(declare-const b Bool) (assert b)").source, engine = FiniteEngine.MIXED,
+        )
 
         val failure = assertFailsWith<PipelineConfigException> {
             SourceExecutionRequest(invocation, ExecutionOptions.parse(listOf("open-linear-incremental=invalid")))
@@ -232,12 +214,7 @@ class SourceExecutionControlsTest {
 
     @Test
     fun `retired numerical resolution settings should be rejected during source setup`() {
-        val source = SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
-        )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.FIXED,
-        ))
+        val invocation = prepareSource(freeIntegerSource(), engine = FiniteEngine.FIXED)
         val settings = listOf(
             ExecutionOptions.parse(listOf("source-refutation-resolution=true")),
             ExecutionOptions.parse(listOf("source-refutation-resolution=false")),
@@ -252,10 +229,7 @@ class SourceExecutionControlsTest {
     @Test
     fun `portfolio progress control should leave non finite source solving available`() {
         val cases = listOf(
-            SourceAttachment(
-                LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()),
-                ProblemSettings(),
-            ) to SourceExecutionKind.LINEAR,
+            freeIntegerSource() to SourceExecutionKind.LINEAR,
             admitSmt("(declare-const x Real) (assert (> x 0))").source to SourceExecutionKind.LINEAR,
             admitSmt("(declare-const x Real) (assert (= (* x x) 2))").source to SourceExecutionKind.POLYNOMIAL,
             admitSmt("(declare-const x Int) (assert (= (* x x) 2))").source to
@@ -264,9 +238,7 @@ class SourceExecutionControlsTest {
         )
         for ((source, expectedKind) in cases) {
             for (enabled in listOf(false, true)) {
-                val invocation = SourceSetup.prepare(SourceSetupRequest(
-                    source, ExecutionOperation.SATISFY, FiniteEngine.MIXED,
-                ))
+                val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
                 val options = ExecutionOptions.parse(listOf("node-limit=5000", "portfolio-progress=$enabled"))
 
                 val request = SourceExecutionRequest(invocation, options)
@@ -275,13 +247,7 @@ class SourceExecutionControlsTest {
                 assertEquals(5000L, request.nodeBudget?.limit)
             }
         }
-        val linear = SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()),
-            ProblemSettings(),
-        )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            linear, ExecutionOperation.SATISFY, FiniteEngine.MIXED,
-        ))
+        val invocation = prepareSource(freeIntegerSource(), engine = FiniteEngine.MIXED)
         val request = SourceExecutionRequest(
             invocation, ExecutionOptions.parse(listOf("node-limit=5000", "portfolio-progress=false")),
         )
@@ -291,12 +257,7 @@ class SourceExecutionControlsTest {
 
     @Test
     fun `open linear execution should reject malformed portfolio progress controls`() {
-        val source = SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
-        )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.MIXED,
-        ))
+        val invocation = prepareSource(freeIntegerSource(), engine = FiniteEngine.MIXED)
         assertEquals(SourceExecutionKind.LINEAR, SourceSetup.executionKind(invocation))
 
         val failure = assertFailsWith<PipelineConfigException> {
@@ -313,15 +274,11 @@ class SourceExecutionControlsTest {
             "(declare-const x Real) (assert (= (* x x) 2))",
             "(declare-const x Int) (assert (= (* x x) 2))",
             "(declare-const x Real) (assert (= (sin x) 0))",
-        ).map { admitSmt(it).source } + SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
-        )
+        ).map { admitSmt(it).source } + freeIntegerSource()
         val budget = NodeBudget(3)
         budget.spend()
         for (source in sources) {
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-            ))
+            val invocation = prepareSource(source)
 
             val request = SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = budget)
 
@@ -338,9 +295,7 @@ class SourceExecutionControlsTest {
     @Test
     fun `source options should keep node and native arithmetic allowances independent`() {
         val source = admitSmt("(declare-const x Real) (assert (> x 0))").source
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(source)
 
         val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(listOf(
             "node-limit=0", "open-work-limit=unlimited",
@@ -356,9 +311,7 @@ class SourceExecutionControlsTest {
     @Test
     fun `native source unlimited limits should preserve their native sentinels`() {
         val source = admitSmt("(declare-const x Int) (assert (= (* x x) 2))").source
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(source)
 
         val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(listOf(
             "nia-candidates=unlimited", "nia-moves=unlimited", "nra-work-limit=unlimited",
@@ -375,9 +328,7 @@ class SourceExecutionControlsTest {
     @Test
     fun `source native zero work should stop arithmetic without spending the node ledger`() {
         val source = admitSmt("(declare-const x Real) (assert (= (* x x) 2))").source
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(source)
         val request = SourceExecutionRequest(invocation, ExecutionOptions(
             ExecutionOption.nodeLimit(7L), ExecutionOption.nraWorkLimit(0L),
         ))
@@ -396,9 +347,7 @@ class SourceExecutionControlsTest {
             Triple(ExecutionOptions(), 19L, 19L),
             Triple(ExecutionOptions(ExecutionOption.seed(-7L)), 19L, -7L),
         )) {
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                source, ExecutionOperation.SATISFY, FiniteEngine.MIXED,
-            ))
+            val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
 
             val request = SourceExecutionRequest(invocation, options, randomSeed = fallback)
 
@@ -411,9 +360,7 @@ class SourceExecutionControlsTest {
     @Test
     fun `source options should reject conflicting containing allowances`() {
         val source = admitSmt("(declare-const x Real) (assert (> x 0))").source
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(source)
         val budget = NodeBudget(3)
         for (options in listOf(
             ExecutionOptions(ExecutionOption.nodeLimit(2L)),
@@ -430,9 +377,7 @@ class SourceExecutionControlsTest {
     @Test
     fun `a finite application factory should not replace the containing node ledger`() {
         val source = admitSmt("(declare-const b Bool) (assert b)").source
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(source)
         val foreign = SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(4))
         val budget = NodeBudget(4)
         val request = SourceExecutionRequest(
@@ -452,10 +397,7 @@ class SourceExecutionControlsTest {
             "(declare-const x Int) (assert (= (* x x) 2))",
             "(declare-const x Real) (assert (= (sin x) 0))",
         )) {
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                admitSmt(text).source,
-                ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-            ))
+            val invocation = prepareSource(admitSmt(text).source)
 
             val failure = assertFailsWith<PipelineConfigException> {
                 SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions.parse(listOf("unknown=1"))))
@@ -469,11 +411,11 @@ class SourceExecutionControlsTest {
     fun `default finite source controls should retain the selected engine and containing allowance`() {
         val source = admitSmt("(declare-const b Bool) (assert b)").source
         for (engine in FiniteEngine.entries) {
-            val invocation = SourceSetup.prepare(SourceSetupRequest(source, ExecutionOperation.SATISFY, engine))
+            val invocation = prepareSource(source, engine = engine)
             val budget = NodeBudget(4)
 
             val request = SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = budget)
-            val finite = assertNotNull(request.finiteRequest).invoke(invocation.finiteShape())
+            val finite = request.finite()
 
             assertEquals(engine, finite.engine)
             assertSame(invocation, finite.shape.sourceInvocation)
@@ -489,10 +431,7 @@ class SourceExecutionControlsTest {
             "max-decisions=3", "max-flips=7", "max-instructions=11", "alns-iterations=2",
         ))
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            admitSmt("(declare-const x Real) (assert (= (* x x) 2))").source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(admitSmt("(declare-const x Real) (assert (= (* x x) 2))").source)
         val params = SourceExecutionRequest(invocation, options, randomSeed = 17).polynomial.strategy
 
         assertEquals(17L, params.backtrack.randomSeed)
@@ -507,10 +446,7 @@ class SourceExecutionControlsTest {
     fun `nonlinear source controls should retain explicit candidate and move allowances`() {
         val options = ExecutionOptions.parse(listOf("nia-candidates=7", "nia-moves=11", "nra-work-limit=128"))
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            admitSmt("(declare-const x Int) (assert (= (* x x) 2))").source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(admitSmt("(declare-const x Int) (assert (= (* x x) 2))").source)
         val params = assertNotNull(SourceExecutionRequest(invocation, options).nonlinearInteger)
 
         assertEquals(7L, params.maximumCandidates)

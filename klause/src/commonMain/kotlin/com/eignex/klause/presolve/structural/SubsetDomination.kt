@@ -7,8 +7,8 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.presolve.ColumnRanges
 import com.eignex.klause.presolve.MatrixChangeCursor
+import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveInvocation
 import com.eignex.klause.presolve.PresolveMatrix
@@ -62,17 +62,6 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
     private val pendingNormalize = IntArrayList()
     private var allMatrixComplete = false
 
-    fun resetMatrix() {
-        slotNormals.clear()
-        pendingNormalize.clear()
-        previous = emptySet()
-        anchorVersions.clear()
-        version = 0L
-        progress.clear()
-        rememberedPairs = 0
-        allMatrixComplete = false
-    }
-
     // Matrix-native subset domination: reads live MatrixRows and non-linear Factors directly via
     // MatrixChangeCursor, preserves incremental completed-pair skipping, and tombstones dominated slots in place.
     fun removeDominatedOnMatrix(
@@ -94,9 +83,8 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
                 matrix.syncCursor(cursor)
                 return@observe false
             }
-            val hasSlotChanges = !cursor.hasVisitedSlots || matrix.changeLog.hasPendingSlots(cursor)
-            val hasIntChanges = !cursor.hasVisitedIntCols || matrix.changeLog.hasPendingIntCols(cursor)
-            if (!hasSlotChanges && !hasIntChanges && pendingNormalize.isEmpty() && allMatrixComplete) {
+            val unchanged = matrix.changeLog.unchangedSince(cursor, ints = true)
+            if (unchanged && pendingNormalize.isEmpty() && allMatrixComplete) {
                 return@observe false
             }
             try {
@@ -167,7 +155,7 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
             return false
         }
 
-        val ranges = matrix.columns.asColumnRanges()
+        val columns = matrix.columns
         val byAnchor = HashMap<Int, MutableList<Row>>()
         val current = rows.mapTo(HashSet()) { it.signature }
         val changed = (current - previous) + (previous - current)
@@ -188,10 +176,10 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
             val signature = candidate.signature
             val activity = Activity(signature, List(signature.size) { index ->
                 val v = signature.columnAt(index)
-                if (!ranges.isClosed(v)) null else if (signature.coefficientAt(index) >= 0L) {
-                    ranges.max(v)
+                if (!columns.isIntClosed(v)) null else if (signature.coefficientAt(index) >= 0L) {
+                    columns.intUpper(v)
                 } else {
-                    ranges.min(v)
+                    columns.intLower(v)
                 }
             })
             active.add(activity)
@@ -227,7 +215,7 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
                 state.complete = false
             }
             if (state.complete) continue
-            compare(candidate, ranges, byAnchor, state, dropped, scan, invocation)
+            compare(candidate, columns, byAnchor, state, dropped, scan, invocation)
             if (scan.stopped) break
         }
         allMatrixComplete = !scan.stopped
@@ -308,7 +296,7 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
 
     private fun compare(
         candidate: Row,
-        ranges: ColumnRanges,
+        columns: MatrixColumns,
         byAnchor: Map<Int, List<Row>>,
         state: Progress,
         dropped: IntHashSet,
@@ -333,7 +321,7 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
                 }
                 if (!scan.visit(candidate.width)) return
                 invocation?.outcome = PresolveInvocationOutcome.COMPLETE_MISS
-                if (dominates(ranges, dominator, candidate)) {
+                if (dominates(columns, dominator, candidate)) {
                     dropped.add(candidate.factor)
                     state.complete = true
                     return
@@ -369,13 +357,13 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
     }
 
     // Strictly smaller supports make implication chains acyclic, including dropped dominators.
-    private fun dominates(ranges: ColumnRanges, a: Row, b: Row): Boolean = try {
-        dominationWithinBound(ranges, a, b)
+    private fun dominates(columns: MatrixColumns, a: Row, b: Row): Boolean = try {
+        dominationWithinBound(columns, a, b)
     } catch (_: CheckedLongOverflowException) {
         false
     }
 
-    private fun dominationWithinBound(ranges: ColumnRanges, a: Row, b: Row): Boolean {
+    private fun dominationWithinBound(columns: MatrixColumns, a: Row, b: Row): Boolean {
         val narrower = a.signature
         val wider = b.signature
         var scale = 0L
@@ -404,8 +392,8 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
             },
             bound = { index, upper ->
                 val v = wider.columnAt(index)
-                if (!ranges.isClosed(v)) return false
-                if (upper) ranges.max(v) else ranges.min(v)
+                if (!columns.isIntClosed(v)) return false
+                if (upper) columns.intUpper(v) else columns.intLower(v)
             },
         ) { total, coefficient, endpoint ->
             addExact(total, mulExact(coefficient, endpoint))

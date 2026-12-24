@@ -6,7 +6,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 
 class ConstListTest {
 
@@ -26,18 +25,16 @@ class ConstListTest {
     }
 
     @Test
-    fun `wide constants should have no Long reading`() {
+    fun `wide constants should keep a value past the Long range`() {
         val wide = WideConsts(arrayOf(bigIntOf(Long.MAX_VALUE) * bigIntOf(4)))
 
-        assertNull(wide.longsOrNull())
         assertEquals(bigIntOf(Long.MAX_VALUE) * bigIntOf(4), wide.at(0))
     }
 
     @Test
-    fun `real constants should have no Long reading`() {
+    fun `real constants should keep a fractional value`() {
         val real = RealConsts(doubleArrayOf(0.5))
 
-        assertNull(real.longsOrNull())
         assertEquals(0.5, real.at(0))
     }
 

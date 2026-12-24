@@ -1,11 +1,12 @@
 package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.table.internals.positionsByVariable
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.localsearch.forEachCandidate
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 
@@ -21,13 +22,7 @@ internal class RegularInvariant(
     private val acceptingSet: IntHashSet = buildAcceptingSet(accepting)
 
     // A variable repeated across positions falls back to a full DP recompute.
-    private val positionsByVar: MutableIntObjectMap<IntArray> = run {
-        val tmp = MutableIntObjectMap<IntArrayList>()
-        for (i in seq.indices) tmp.getOrPut(seq[i]) { IntArrayList() }.add(i)
-        val out = MutableIntObjectMap<IntArray>()
-        tmp.forEach { v, cols -> out.put(v, cols.toIntArray()) }
-        out
-    }
+    private val positionsByVar: MutableIntObjectMap<IntArray> = positionsByVariable(seq)
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val st = state.refPayload[factorId] as? RegularLsState ?: RegularLsState(seq.size, numStates).also {
@@ -62,26 +57,52 @@ internal class RegularInvariant(
     }
 
     private fun fullDegree(state: LocalSearchState): Int = compressViolation(
-        regularAcceptDistance(seq, numStates, alphabetSize, transitions, q0, acceptingSet) {
-            state.assignment.intValue(seq[it])
-        }.toLong(),
+        acceptDistance { state.assignment.intValue(seq[it]) }.toLong(),
         state.violationSoftCap,
     )
 
     private fun rebuild(state: LocalSearchState, st: RegularLsState) {
-        regularForwardLayers(st.forward, numStates, alphabetSize, transitions, q0) {
-            state.assignment.intValue(seq[it])
-        }
+        for (layer in st.forward) layer.fill(seq.size + 1)
+        st.forward[0][q0] = 0
+        for (i in seq.indices) relaxForward(st.forward[i], st.forward[i + 1], state.assignment.intValue(seq[i]))
         regularBackwardLayers(st.backward, numStates, alphabetSize, transitions, acceptingSet) {
             state.assignment.intValue(seq[it])
         }
-        st.distance = acceptingDistance(st.forward)
+        st.distance = acceptingDistance(st.forward[seq.size])
+    }
+
+    // Lowers the distances in [next] to the best way over one transition from a state reached in [reached].
+    private fun relaxForward(reached: IntArray, next: IntArray, symbol: Long) {
+        val inf = seq.size + 1
+        for (q in 1..numStates) {
+            val base = reached[q]
+            if (base >= inf) continue
+            for (s in 1..alphabetSize) {
+                val nq = regularDelta(transitions, numStates, alphabetSize, q, s.toLong())
+                if (nq == 0) continue
+                val cost = base + (if (s.toLong() == symbol) 0 else 1)
+                if (cost < next[nq]) next[nq] = cost
+            }
+        }
+    }
+
+    // Min symbol changes that turn the word `symbolAt` spells into an accepted one, or seq.size + 1.
+    private inline fun acceptDistance(symbolAt: (Int) -> Long): Int {
+        val inf = seq.size + 1
+        var reached = IntArray(numStates + 1) { inf }
+        reached[q0] = 0
+        for (i in seq.indices) {
+            val next = IntArray(numStates + 1) { inf }
+            relaxForward(reached, next, symbolAt(i))
+            reached = next
+        }
+        return acceptingDistance(reached)
     }
 
     private fun distanceWith(state: LocalSearchState, st: RegularLsState, intVar: Int, newValue: Long): Int {
         val positions = positionsByVar[intVar]
         if (positions == null || positions.size != 1) {
-            return regularAcceptDistance(seq, numStates, alphabetSize, transitions, q0, acceptingSet) {
+            return acceptDistance {
                 if (seq[it] == intVar) newValue else state.assignment.intValue(seq[it])
             }
         }
@@ -103,10 +124,9 @@ internal class RegularInvariant(
         return best
     }
 
-    private fun acceptingDistance(forward: Array<IntArray>): Int {
-        val n = seq.size
-        var best = n + 1
-        for (q in accepting) if (q in 1..numStates && forward[n][q] < best) best = forward[n][q]
+    private fun acceptingDistance(last: IntArray): Int {
+        var best = seq.size + 1
+        for (q in accepting) if (q in 1..numStates && last[q] < best) best = last[q]
         return best
     }
 
@@ -149,12 +169,7 @@ internal class RegularInvariant(
             path[i + 1] = regularDelta(transitions, numStates, alphabetSize, path[i], state.assignment.intValue(seq[i]))
             if (path[i + 1] == 0) return
         }
-        var emitted = 0
-        var attempts = 0
-        while (emitted < AUTOMATON_STRUCTURED_MOVE_CAP &&
-            attempts < AUTOMATON_STRUCTURED_MOVE_CAP * AUTOMATON_MOVE_ATTEMPT_STRIDE
-        ) {
-            attempts++
+        attemptMoves(AUTOMATON_STRUCTURED_MOVE_CAP, AUTOMATON_MOVE_ATTEMPT_STRIDE) {
             val i = state.rng.nextInt(n)
             val cur = state.assignment.intValue(seq[i])
             val q = path[i]
@@ -171,9 +186,9 @@ internal class RegularInvariant(
                 seen++
                 if (state.rng.nextInt(seen) == 0) pick = s
             }
-            if (pick == -1) continue
+            if (pick == -1) return@attemptMoves false
             sink.addChannelingIntSet(state, seq[i], pick.toLong())
-            emitted++
+            true
         }
     }
 
@@ -264,122 +279,12 @@ internal fun regularSymbolAllowed(state: LocalSearchState, seq: IntArray, i: Int
     }
 }
 
-internal fun regularAcceptDistance(
-    seq: IntArray,
-    numStates: Int,
-    alphabetSize: Int,
-    transitions: LongArray,
-    q0: Int,
-    acceptingSet: IntHashSet,
-    getSym: (Int) -> Long,
-): Int {
-    val inf = seq.size + 1
-    var dp = IntArray(numStates + 1) { inf }
-    dp[q0] = 0
-    for (i in seq.indices) {
-        val cur = getSym(i)
-        val ndp = IntArray(numStates + 1) { inf }
-        for (q in 1..numStates) {
-            val base = dp[q]
-            if (base >= inf) continue
-            for (sym in 1..alphabetSize) {
-                val nq = regularDelta(transitions, numStates, alphabetSize, q, sym.toLong())
-                if (nq == 0) continue
-                val cost = base + (if (sym.toLong() == cur) 0 else 1)
-                if (cost < ndp[nq]) ndp[nq] = cost
-            }
-        }
-        dp = ndp
-    }
-    var best = inf
-    for (q in 1..numStates) if (q in acceptingSet && dp[q] < best) best = dp[q]
-    return best
-}
-
-internal fun regularRepairPath(
-    state: LocalSearchState,
-    seq: IntArray,
-    numStates: Int,
-    alphabetSize: Int,
-    transitions: LongArray,
-    q0: Int,
-    acceptingSet: IntHashSet,
-): IntArray? {
-    val n = seq.size
-    val inf = n + 1
-    val dp = Array(n + 1) { IntArray(numStates + 1) { inf } }
-    val parentState = Array(n + 1) { IntArray(numStates + 1) { -1 } }
-    val parentSymbol = Array(n + 1) { IntArray(numStates + 1) { -1 } }
-    dp[0][q0] = 0
-    for (i in 0 until n) {
-        val cur = state.assignment.intValue(seq[i])
-        for (q in 1..numStates) {
-            val base = dp[i][q]
-            if (base >= inf) continue
-            for (s in 1..alphabetSize) {
-                if (!regularSymbolAllowed(state, seq, i, s)) continue
-                val nq = regularDelta(transitions, numStates, alphabetSize, q, s.toLong())
-                if (nq == 0) continue
-                val cost = base + if (s.toLong() == cur) 0 else 1
-                if (cost < dp[i + 1][nq]) {
-                    dp[i + 1][nq] = cost
-                    parentState[i + 1][nq] = q
-                    parentSymbol[i + 1][nq] = s
-                }
-            }
-        }
-    }
-    var best = inf
-    var bestQ = -1
-    for (q in 1..numStates) {
-        if (q in acceptingSet && dp[n][q] < best) {
-            best = dp[n][q]
-            bestQ = q
-        }
-    }
-    if (bestQ == -1) return null
-    val out = IntArray(n)
-    var q = bestQ
-    for (i in n downTo 1) {
-        out[i - 1] = parentSymbol[i][q]
-        q = parentState[i][q]
-    }
-    return out
-}
-
 // Kept so a single-symbol move recombines one column in O(Q·Σ) instead of resweeping the DP.
 private class RegularLsState(n: Int, numStates: Int) {
+    // `forward(i)(q)`: min symbol changes over positions `0 until i` to reach `q` from `q0`.
     val forward = Array(n + 1) { IntArray(numStates + 1) }
     val backward = Array(n + 1) { IntArray(numStates + 1) }
     var distance = 0
-}
-
-// `forward(i)(q)`: min symbol changes over positions `0 until i` to reach `q` from `q0`.
-private inline fun regularForwardLayers(
-    fwd: Array<IntArray>,
-    numStates: Int,
-    alphabetSize: Int,
-    transitions: LongArray,
-    q0: Int,
-    getSym: (Int) -> Long,
-) {
-    val n = fwd.lastIndex
-    val inf = n + 1
-    for (layer in fwd) layer.fill(inf)
-    if (q0 in 1..numStates) fwd[0][q0] = 0
-    for (i in 0 until n) {
-        val cur = getSym(i)
-        for (q in 1..numStates) {
-            val base = fwd[i][q]
-            if (base >= inf) continue
-            for (s in 1..alphabetSize) {
-                val nq = regularDelta(transitions, numStates, alphabetSize, q, s.toLong())
-                if (nq == 0) continue
-                val cost = base + (if (s.toLong() == cur) 0 else 1)
-                if (cost < fwd[i + 1][nq]) fwd[i + 1][nq] = cost
-            }
-        }
-    }
 }
 
 // `backward(i)(q)`: min symbol changes over positions `i until n` to drive `q` to an accepting state.

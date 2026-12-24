@@ -1,16 +1,20 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.CompletedEngineResult
@@ -19,10 +23,9 @@ import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.EvidenceKind
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -81,13 +84,9 @@ class PortfolioEvidenceTest {
 
     @Test
     fun `unrestricted exhaustion should retain refutation only for a complete bound worker`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 0)),
-            arrayOf(
-                Linear(coeffs = intArrayOf(1), vars = intArrayOf(0), op = LinearOp.EQ, bound = 1),
-            ),
+        val source = intProblem(
+            Linear(coeffs = intArrayOf(1), vars = intArrayOf(0), op = LinearOp.EQ, bound = 1),
+            IntDomain(0, 0),
         )
         val objective = LinearObjective()
         val identity = ModelIdentity.of(source, objective)
@@ -294,15 +293,7 @@ class PortfolioEvidenceTest {
                 Sample(booleanArrayOf(), longArrayOf(2))
             }
             val source = if (real) {
-                Problem(
-                    0,
-                    0,
-                    emptyArray(),
-                    emptyArray(),
-                    numRealVars = 1,
-                    realLower = doubleArrayOf(1.0),
-                    realUpper = doubleArrayOf(2.0),
-                )
+                realProblem(realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(2.0))
             } else {
                 Problem(0, 1, arrayOf(IntDomain(1, 2)), emptyArray())
             }

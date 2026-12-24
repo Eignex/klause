@@ -81,7 +81,6 @@ class ForrestTomlinFactorsTest {
         assertTrue(solver.nnz > 3)
         val report = assertNotNull(solver.lastUpdateWork)
         assertEquals(solver.nnz, report.upperEntries + report.transformEntries)
-        assertEquals(null, solver.refactorizeReason)
         for (transpose in listOf(false, true)) {
             val rhs = doubleArrayOf(2.0, 3.0, 4.0)
             spike.scatter(rhs)

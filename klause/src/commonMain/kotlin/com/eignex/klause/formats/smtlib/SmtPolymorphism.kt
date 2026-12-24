@@ -33,7 +33,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
             step()
             val list = command as? SExpr.SList ?: smtUnsupported("expected SMT command")
             val head = list.polynomialHead()
-            collectNames(command)
+            listOf(command).forEachAtom(::step) { names += polynomialSymbol(it.text) }
             if (head in setOf("declare-sort", "define-sort", "declare-datatype", "declare-datatypes",
                     "set-logic", "set-info", "set-option")) {
                 output += command
@@ -348,14 +348,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
             step()
             val sort = work.removeLast()
             if (smtSortParameters(sort, source.sortParameters, cancellation).isEmpty()) sorts += sort
-            when (sort) {
-                is SmtSort.Array -> {
-                    work.addLast(sort.index)
-                    work.addLast(sort.element)
-                }
-                is SmtSort.Uninterpreted -> for (argument in sort.arguments) work.addLast(argument)
-                else -> Unit
-            }
+            work.addAll(sort.children())
         }
         return sorts.toList()
     }
@@ -411,25 +404,10 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
         term.operator.substringAfter(':').substringBefore(':').toIntOrNull()?.let { symbols[it] }
     } else null
 
-    private fun collectNames(expression: SExpr) {
-        val work = ArrayDeque<SExpr>()
-        work.addLast(expression)
-        while (work.isNotEmpty()) {
-            step()
-            when (val node = work.removeLast()) {
-                is SExpr.Atom -> names += polynomialSymbol(node.text)
-                is SExpr.SList -> for (item in node.items) work.addLast(item)
-            }
-        }
-    }
-
-    private fun freshName(): String {
-        while (true) {
-            step()
-            val name = "@klause.poly.${nextName++}"
-            if (names.add(name)) return name
-        }
-    }
+    private fun freshName(): String = generateSequence {
+        step()
+        "@klause.poly.${nextName++}"
+    }.first(names::add)
 
     private fun sortExpression(sort: SmtSort): SExpr = SExprReader(sort.toSmtLib()).readAll().single()
     private fun command(head: String, vararg arguments: SExpr): SExpr =

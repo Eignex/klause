@@ -73,5 +73,3 @@ private data class DeclarationRange(val lower: BigFraction?, val upper: BigFract
 
     fun singleton(): BigFraction? = lower?.takeIf { it == upper }
 }
-
-private fun SemanticRational.fraction() = BigFraction.of(numerator, denominator)

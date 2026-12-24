@@ -3,6 +3,7 @@ package com.eignex.klause.lp.cut
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -71,14 +72,10 @@ class SourceCutPresenceTest {
 
     @Test
     fun `fresh assembly should import portable auxiliary cuts through definitions and source geometry`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             Array(2) { IntDomain(0, 1) },
-            arrayOf(
-                Table(intArrayOf(0, 1), longArrayOf(0L, 1L, 1L, 0L)),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
-            ),
+            Table(intArrayOf(0, 1), longArrayOf(0L, 1L, 1L, 0L)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
         )
         val catalog = LpAuxiliarySources()
         val relaxer = CpToLpRelaxation(problem, null, tableHull = true, auxiliarySources = catalog)
@@ -223,11 +220,10 @@ class SourceCutPresenceTest {
 
     @Test
     fun `interior absence should explain a zero upper and restored membership should invalidate the guard`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 4), IntDomain(0, 5), IntDomain(0, 4)),
-            arrayOf(Table(intArrayOf(0, 1), longArrayOf(0, 5, 2, 2, 4, 0)), AllDifferent(intArrayOf(0, 2), 0, 5)),
+            Table(intArrayOf(0, 1), longArrayOf(0, 5, 2, 2, 4, 0)),
+            AllDifferent(intArrayOf(0, 2), 0, 5),
         )
         val session = PropagationSession(problem)
         val relaxer = CpToLpRelaxation(problem, null, tableHull = true)
@@ -241,7 +237,7 @@ class SourceCutPresenceTest {
         assertEquals(false, session.litTruth(literal))
         val sources = assertNotNull(absent.sourceMap)
         val term = assertNotNull(sources.column(column)).expression()
-        val guard = assertNotNull(sources.presenceGuard(CutPremise.Bound(term, true, BigFraction.ZERO)))
+        val guard = CutPremise.Excluded(CutSource(CutSourceKind.INTEGER, 0), BigFraction.ofLong(2L))
         val cut = SourceCut(
             term,
             Relation.LE,
@@ -291,11 +287,9 @@ class SourceCutPresenceTest {
 
     @Test
     fun `RLT products should require one in both source variables`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 1) },
-            arrayOf(Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 1)),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 1),
         )
         val session = PropagationSession(problem)
         val relaxer = CpToLpRelaxation(problem, null, booleanRlt = true)

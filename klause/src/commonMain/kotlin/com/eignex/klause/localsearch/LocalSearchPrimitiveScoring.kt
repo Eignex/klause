@@ -2,7 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.localsearch.scoring.MoveScoring
-import com.eignex.klause.solver.objective.FunctionalObjective
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
@@ -39,19 +39,10 @@ private fun LocalSearchState.feasibleShapedObjectiveAt(sink: MoveSink, index: In
 
 internal fun LocalSearchState.breakScoreAt(sink: MoveSink, index: Int): Int {
     if (feedsDefinitionsAt(sink, index)) return evaluateMove(sink.moveAt(index)).breakScore
-    return when {
-        sink.isIntSetAt(index) -> {
-            var count = 0
-            forEachIntFactorDelta(sink.varIdAt(index), sink.intValueAt(index)) { _, d -> if (d > 0) count++ }
-            count
-        }
-        sink.isRealSetAt(index) -> {
-            var count = 0
-            forEachRealFactorDelta(sink.varIdAt(index), sink.realValueAt(index)) { _, d -> if (d > 0) count++ }
-            count
-        }
-        else -> boolBreakCount[sink.varIdAt(index)]
-    }
+    if (sink.isBoolFlipAt(index)) return boolBreakCount[sink.varIdAt(index)]
+    var count = 0
+    forEachFactorDeltaAt(sink, index) { _, d -> if (d > 0) count++ }
+    return count
 }
 
 internal fun LocalSearchState.shapedBreakScoreAt(sink: MoveSink, index: Int): Double =
@@ -110,49 +101,27 @@ internal fun LocalSearchState.feasibleObjectiveDeltaAt(obj: Objective?, sink: Mo
 
 internal fun LocalSearchState.netDeltaAt(sink: MoveSink, index: Int): Long {
     if (feedsDefinitionsAt(sink, index)) return evaluateMove(sink.moveAt(index)).netDelta
-    return when {
-        sink.isIntSetAt(index) -> {
-            var sum = 0L
-            forEachIntFactorDelta(sink.varIdAt(index), sink.intValueAt(index)) { _, d -> sum += d }
-            sum
-        }
-        sink.isRealSetAt(index) -> {
-            var sum = 0L
-            forEachRealFactorDelta(sink.varIdAt(index), sink.realValueAt(index)) { _, d -> sum += d }
-            sum
-        }
-        else -> {
-            var sum = 0L
-            forEachBoolFactorDelta(sink.varIdAt(index)) { _, d -> sum += d }
-            sum
-        }
-    }
+    var sum = 0L
+    forEachFactorDeltaAt(sink, index) { _, d -> sum += d }
+    return sum
 }
 
 internal fun LocalSearchState.weightedNetDeltaAt(sink: MoveSink, index: Int): Double {
     val w = weights.factorWeights
     if (feedsDefinitionsAt(sink, index)) return evaluateMove(sink.moveAt(index)).weightedNetDelta
-    return when {
-        sink.isIntSetAt(index) -> {
-            var sum = 0.0
-            forEachIntFactorDelta(sink.varIdAt(index), sink.intValueAt(index)) { fid, d ->
-                if (d != 0) sum += w[fid] * d
-            }
-            sum
-        }
-        sink.isRealSetAt(index) -> {
-            var sum = 0.0
-            forEachRealFactorDelta(sink.varIdAt(index), sink.realValueAt(index)) { fid, d ->
-                if (d != 0) sum += w[fid] * d
-            }
-            sum
-        }
-        else -> {
-            var sum = 0.0
-            forEachBoolFactorDelta(sink.varIdAt(index)) { fid, d -> if (d != 0) sum += w[fid] * d }
-            sum
-        }
-    }
+    var sum = 0.0
+    forEachFactorDeltaAt(sink, index) { fid, d -> if (d != 0) sum += w[fid] * d }
+    return sum
+}
+
+private inline fun LocalSearchState.forEachFactorDeltaAt(
+    sink: MoveSink,
+    index: Int,
+    action: (factorId: Int, delta: Int) -> Unit,
+) = when {
+    sink.isIntSetAt(index) -> forEachIntFactorDelta(sink.varIdAt(index), sink.intValueAt(index), action)
+    sink.isRealSetAt(index) -> forEachRealFactorDelta(sink.varIdAt(index), sink.realValueAt(index), action)
+    else -> forEachBoolFactorDelta(sink.varIdAt(index), action)
 }
 
 internal fun LocalSearchState.repairNetDeltaAt(sink: MoveSink, index: Int, weighted: Boolean): Double {
@@ -204,14 +173,13 @@ internal fun TabuFilter.filterSink(
     output: IntArrayList,
 ) {
     output.clear()
-    val effective = effectiveTenure(state)
-    if (effective <= 0 || input.size == 0) {
+    if (tenure <= 0 || input.size == 0) {
         for (i in 0 until input.size) output.add(input[i])
         return
     }
     var anyTabu = false
     for (i in 0 until input.size) {
-        if (state.tabu.isTabooAt(sink, input[i], effective)) {
+        if (state.tabu.isTabooAt(sink, input[i], tenure)) {
             anyTabu = true
             break
         }
@@ -222,7 +190,7 @@ internal fun TabuFilter.filterSink(
     }
     for (i in 0 until input.size) {
         val idx = input[i]
-        val isTabu = state.tabu.isTabooAt(sink, idx, effective)
+        val isTabu = state.tabu.isTabooAt(sink, idx, tenure)
         if (!isTabu || aspiration.admitsTabuAt(state, sink, idx)) output.add(idx)
     }
     if (output.size == 0) {
@@ -243,8 +211,5 @@ internal fun AspirationCriterion.admitsTabuAt(state: LocalSearchState, sink: Mov
                 (state.objectiveDeltaAt(objective, sink, index) ?: 0.0) < 0.0
             }
         }
-        AspirationCriterion.OrImprovesBestEver -> state.cost + state.netDeltaAt(sink, index) < state.bestCostSeen
-        is AspirationCriterion.Probabilistic -> state.rng.nextDouble() < rate
-        is AspirationCriterion.Cooling -> admitsTabuPrimitive(state)
     }
 }

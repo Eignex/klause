@@ -5,10 +5,8 @@ import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 
 internal class LexLessPropagator(
-    val boolVars: IntArray,
     val intVars: IntArray,
     private val xs: IntArray,
     private val ys: IntArray,
@@ -16,17 +14,7 @@ internal class LexLessPropagator(
 ) : Propagator {
 
     // Propagation reads only bounds, so interior value removals need no wake.
-    override val initialIntEventWatches: IntArray = run {
-        val distinct = IntHashSet()
-        for (v in intVars) distinct.add(v)
-        val out = IntArray(distinct.size * 2)
-        var w = 0
-        distinct.forEach { v ->
-            out[w++] = IntEvent.pack(v, IntEvent.LB_RAISED)
-            out[w++] = IntEvent.pack(v, IntEvent.UB_LOWERED)
-        }
-        out
-    }
+    override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars)
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
         state.propagatorFailures[this]?.let { return state.composeIntVarAtomAntecedents(it) }

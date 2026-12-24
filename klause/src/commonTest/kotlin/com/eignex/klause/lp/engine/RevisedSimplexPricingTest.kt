@@ -55,26 +55,22 @@ class RevisedSimplexPricingTest {
         }
     }
 
-    private fun repeatedPricingModel(): LpModel {
-        val source = LpBuilder().apply {
-            val shared = addVar(0L, 10L, cost = 100L)
-            repeat(6) { position ->
-                val dedicated = addVar(0L, 10L, cost = position.toLong())
-                addRow(intArrayOf(shared, dedicated), longArrayOf(1L, 1L), Relation.GE, 1L)
-            }
-        }.build(Sense.MINIMIZE)
-        return assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
-    }
+    private fun repeatedPricingModel(): LpModel = LpBuilder().apply {
+        val shared = addVar(0L, 10L, cost = 100L)
+        repeat(6) { position ->
+            val dedicated = addVar(0L, 10L, cost = position.toLong())
+            addRow(intArrayOf(shared, dedicated), longArrayOf(1L, 1L), Relation.GE, 1L)
+        }
+    }.build(Sense.MINIMIZE).authorityWorkingModel()
 
     @Test
     fun `large dual steps on a poorly scaled basis should reprice before the next pivot`() {
-        val source = LpBuilder().apply {
+        val model = LpBuilder().apply {
             val smallPivot = addRealVar(0.0, 4_194_304.0, cost = 4.0)
             val unitPivot = addRealVar(0.0, 10.0, cost = 1.0)
             addRealRow(intArrayOf(smallPivot), doubleArrayOf(1.0 / 1_048_576.0), Relation.GE, 2.0)
             addRealRow(intArrayOf(unitPivot), doubleArrayOf(1.0), Relation.GE, 1.0)
-        }.build(Sense.MINIMIZE)
-        val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
 
         RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
             val result = assertNotNull(solver.solve())
@@ -191,13 +187,10 @@ class RevisedSimplexPricingTest {
 
     @Test
     fun `pricing should read current owned coefficients without retaining a column copy`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 10L)
-            addRow(intArrayOf(0), longArrayOf(2L), Relation.LE, 10L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(2L), Relation.LE, 10L) { addVar(0L, 10L) }
         lateinit var matrix: SparseMatrix
         RevisedSimplex(
-            assertNotNull(LpExactState(assertNotNull(model.authoritativeModel())).toWorkingModel()),
+            model.authorityWorkingModel(),
             scalingOptions = LpScalingOptions(enabled = false),
             basisSolverFactory = { columns -> KotlinBasisSolver(columns).also { matrix = columns } },
         ).use { solver ->
@@ -250,11 +243,10 @@ class RevisedSimplexPricingTest {
 
     @Test
     fun `objective adoption should preserve column pricing across a certified basis change`() {
-        val model = LpBuilder().apply {
+        val model = singleRowLp(longArrayOf(1L, 2L), Relation.GE, 4L) {
             addVar(0L, 10L, cost = 1L)
             addVar(0L, 10L, cost = 1L)
-            addRow(intArrayOf(0, 1), longArrayOf(1L, 2L), Relation.GE, 4L)
-        }.build(Sense.MINIMIZE)
+        }
         val trail = LpBoundTrail(assertNotNull(model.authoritativeModel()))
         RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
             val first = assertNotNull(solver.solve())

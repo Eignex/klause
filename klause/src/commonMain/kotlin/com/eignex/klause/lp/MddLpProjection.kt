@@ -60,35 +60,23 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Mdd, boxes: RootB
     if (factor.symbolHi != null) return null
     val seq = factor.seq
 
-    if (!prepareStatesBothBounds(boxes, seq)) return null
+    if (!prepareStatesBothBounds(boxes.problem, seq)) return null
     val reach = prepareForwardReach(factor, boxes::domain) ?: return null
     return LpSizeEstimate(cols = reach.arcCount, rows = reach.arcCount + seq.size + 3L)
 }
 
-private class MddReach(val states: Array<IntHashSet>, val arcCount: Long)
-
-private fun Mdd.forwardReach(domainOf: (Int) -> IntDomain): MddReach? {
-    var result: MddReach? = null
-    sequence<Unit> { result = prepareForwardReach(this@forwardReach, domainOf) }.forEach { }
-    return result
-}
+private fun Mdd.forwardReach(domainOf: (Int) -> IntDomain): LayeredReach? =
+    runLayeredReach { prepareForwardReach(this@forwardReach, domainOf) }
 
 private suspend fun SequenceScope<Unit>.prepareForwardReach(
     factor: Mdd,
     domainOf: (Int) -> IntDomain,
-): MddReach? {
+): LayeredReach? {
     val n = factor.seq.size
     val stride = factor.recordStride
     val trans = factor.transitions
     val starts = factor.layerStarts
-    val pending = arrayOfNulls<IntHashSet>(n + 1)
-    yield(Unit)
-    for (i in pending.indices) {
-        pending[i] = IntHashSet()
-        if ((i + 1) % 256 == 0) yield(Unit)
-    }
-    @Suppress("UNCHECKED_CAST")
-    val reach = pending as Array<IntHashSet>
+    val reach = emptyLayers(n + 1)
     var visits = 0
     reach[0].add(factor.initial)
     var arcCount = 0L
@@ -109,5 +97,5 @@ private suspend fun SequenceScope<Unit>.prepareForwardReach(
         if (reach[layer + 1].isEmpty()) return null
     }
     if (arcCount == 0L || arcCount > MAX_MDD_ARCS) return null
-    return MddReach(reach, arcCount)
+    return LayeredReach(reach, arcCount)
 }

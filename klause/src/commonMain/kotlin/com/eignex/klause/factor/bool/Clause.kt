@@ -11,6 +11,7 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.UnitConsts
@@ -92,13 +93,7 @@ class Clause(literals: IntArray) :
     fun allLiteralsBool(numBoolVars: Int): Boolean {
         val m = pureBoolMemo.toInt()
         if (m >= 0) return m == 1
-        var allBool = true
-        for (lit in literals) {
-            if (Lit.variable(lit) >= numBoolVars) {
-                allBool = false
-                break
-            }
-        }
+        val allBool = literals.all { Lit.variable(it) < numBoolVars }
         pureBoolMemo = if (allBool) 1 else 0
         return allBool
     }
@@ -196,3 +191,7 @@ class Clause(literals: IntArray) :
         }
     }
 }
+
+/** Whether [this] is Boolean columns under clauses alone, at least one of each: the native-SAT lane's model. */
+fun Problem.isClausal(): Boolean =
+    numIntVars == 0 && numRealVars == 0 && numBoolVars > 0 && factors.isNotEmpty() && factors.all { it is Clause }

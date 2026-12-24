@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

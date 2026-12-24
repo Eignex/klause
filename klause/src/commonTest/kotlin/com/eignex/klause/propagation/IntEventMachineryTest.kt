@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.MixedVars
@@ -7,6 +8,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -84,12 +86,7 @@ class IntEventMachineryTest {
     @Test
     fun `a subscriber should wake only on its subscribed kind`() {
         val counter = WakeCounter(v = 0, kind = IntEvent.LB_RAISED)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 5)),
-            factors = listOf(counter),
-        )
+        val problem = intProblem(counter, IntDomain(0, 5))
         val session = PropagationSession(problem)
         session.seed(Assumptions.None)
         val baseline = counter.fires

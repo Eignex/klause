@@ -19,6 +19,7 @@ import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.lowering.postValuePrecedence
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.trueLit
@@ -116,17 +117,7 @@ internal fun Compiler.Builder.elementMatrix(e: XmlElement, matrix: XmlElement) {
 // Null for an array reference or a matrix with variable entries.
 internal fun Compiler.Builder.constMatrixRows(text: String): List<IntArray>? {
     if ('(' !in text) return null
-    val rows = ArrayList<IntArray>()
-    val cur = IntArrayList()
-    forEachTuple(
-        text,
-        cell = { cur.add(it.toIntOrNull() ?: return null) },
-        endRow = {
-            rows.add(cur.toIntArray())
-            cur.clear()
-        },
-    )
-    return rows
+    return tupleRows(text) { it.toIntOrNull() ?: return null }
 }
 
 // Separate axis bounds prevent an out-of-range column from aliasing a valid flattened cell.
@@ -367,19 +358,7 @@ internal fun Compiler.Builder.postLexChain(vectors: List<IntArray>, strict: Bool
 // by index, so no structure is recovered from generated names.
 internal fun Compiler.Builder.matrixRows(text: String): List<IntArray> {
     val t = text.trim()
-    if ('(' in t) {
-        val rows = ArrayList<IntArray>()
-        val cur = IntArrayList()
-        forEachTuple(
-            t,
-            cell = { cur.add(singleTermVar(it)) },
-            endRow = {
-                rows.add(cur.toIntArray())
-                cur.clear()
-            },
-        )
-        return rows
-    }
+    if ('(' in t) return tupleRows(t) { singleTermVar(it) }
     val open = t.indexOf('[')
     require(open > 0) { "<matrix> '$t' is neither tuples nor an array reference" }
     val base = t.substring(0, open)
@@ -426,7 +405,7 @@ internal fun Compiler.Builder.instantiation(e: XmlElement) {
     vars.forEachIndexed { i, v -> factors.add(Linear(intArrayOf(1), intArrayOf(v), LinearOp.EQ, vals[i])) }
 }
 
-// relOp encodes the row as `x[i] − x[i+1] ⟨op⟩ delta`, so `ge`/`gt` are the ascending chain over the reversed
+// namedComparison encodes the row as `x[i] − x[i+1] ⟨op⟩ delta`, so `ge`/`gt` are the ascending chain over the reversed
 // sequence. `eq` and `ne` are not chains.
 private fun orderedChain(vars: IntArray, op: LinearOp, delta: Int): Increasing? {
     if (vars.size < 2) return null
@@ -444,7 +423,7 @@ private fun IntArray.reversedCopy(): IntArray = IntArray(size) { this[size - 1 -
 internal fun Compiler.Builder.ordered(e: XmlElement) {
     val vars = listVars(e)
     val opText = (e.child("operator")?.textContent?.trim() ?: e.attr("operator")).ifBlank { "le" }
-    val (op, delta) = relOp(opText) ?: throw UnsupportedXcsp3Exception("ordered operator '$opText'")
+    val (op, delta) = namedComparison(opText) ?: throw UnsupportedXcsp3Exception("ordered operator '$opText'")
     val lengthsEl = e.child("lengths")
     if (lengthsEl == null) {
         // The chain reasons over prefix minima and suffix maxima of the whole sequence, which pairwise rows cannot.
@@ -782,7 +761,7 @@ internal fun Compiler.Builder.noOverlapMulti(e: XmlElement, originsText: String)
 internal fun Compiler.Builder.reifyLe3(a: Int, b: Int, c: Int): Int =
     reifyLinear(intArrayOf(1, 1, -1), intArrayOf(a, b, c), LinearOp.LE, 0)
 
-internal fun Compiler.Builder.tupleRows(text: String, resolve: (String) -> Int): List<IntArray> {
+private inline fun tupleRows(text: String, resolve: (String) -> Int): List<IntArray> {
     val rows = ArrayList<IntArray>()
     val cur = IntArrayList()
     forEachTuple(

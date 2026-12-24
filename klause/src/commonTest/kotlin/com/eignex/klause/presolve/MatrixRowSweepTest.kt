@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.formats.mps.mpsSemantics
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -12,6 +13,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
@@ -79,15 +82,12 @@ class MatrixRowSweepTest {
             reification = Linear.Reification.IMPLIED,
             activatorLit = Lit.make(0, false),
         )
-        val problem = Problem(
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 10), IntDomain(3, 3)),
+            Clause(intArrayOf(Lit.make(0, true))),
+            ind1,
+            ind2,
             numBoolVars = 1,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 10), IntDomain(3, 3)),
-            factors = listOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                ind1,
-                ind2,
-            ),
         )
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val cursor = matrix.newCursor()
@@ -104,23 +104,20 @@ class MatrixRowSweepTest {
 
     @Test
     fun `reified rows pin their activator when vacuous or violated and drop vacuous sides on intervals`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            factors = listOf(
-                // Always true over [0..2, 0..2]: x0 + x1 <= 10 -> pin b0 = true.
-                Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
-                // Always false over [0..2, 0..2]: x0 + x1 >= 10 -> pin b1 = false.
-                Linear.reified(Lit.make(1, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 10),
-                // Lower side >= -5 is vacuous; upper side <= 2 survives.
-                Linear.exactInterval(
-                    intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
-                    listOf(BigFraction.ONE, BigFraction.ONE),
-                    BigFraction.ofLong(-5L),
-                    BigFraction.ofLong(2L),
-                ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
+            // Always true over [0..2, 0..2]: x0 + x1 <= 10 -> pin b0 = true.
+            Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
+            // Always false over [0..2, 0..2]: x0 + x1 >= 10 -> pin b1 = false.
+            Linear.reified(Lit.make(1, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 10),
+            // Lower side >= -5 is vacuous; upper side <= 2 survives.
+            Linear.exactInterval(
+                intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+                listOf(BigFraction.ONE, BigFraction.ONE),
+                BigFraction.ofLong(-5L),
+                BigFraction.ofLong(2L),
             ),
+            numBoolVars = 2,
         )
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
 
@@ -141,18 +138,14 @@ class MatrixRowSweepTest {
     @Test
     fun `activity tightening narrows an open integer column while leaving real column boxes untouched`() {
         val openHi = Bits(2).apply { set(1) }
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(2L, 0L), longArrayOf(5L, 0L), null, openHi),
-            factors = arrayOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
-                Linear(
-                    intVars = intArrayOf(0), intCoeffs = doubleArrayOf(1.0),
-                    realVars = intArrayOf(0), realCoeffs = doubleArrayOf(2.0),
-                    op = LinearOp.LE, bound = 8.0,
-                ),
+        val problem = realProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
+            Linear(
+                intVars = intArrayOf(0), intCoeffs = doubleArrayOf(1.0),
+                realVars = intArrayOf(0), realCoeffs = doubleArrayOf(2.0),
+                op = LinearOp.LE, bound = 8.0,
             ),
-            numRealVars = 1,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(2L, 0L), longArrayOf(5L, 0L), null, openHi),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -169,17 +162,9 @@ class MatrixRowSweepTest {
 
     @Test
     fun `exact activity sweep leaves non-dyadic real column bounds untouched while keeping refutation`() {
-        val feasible = Problem(
-            numBoolVars = 0,
+        val feasible = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(3.0, 3.0), LinearOp.LE, 1.0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(3.0, 3.0),
-                    op = LinearOp.LE, bound = 1.0,
-                ),
-            ),
-            numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         )
@@ -192,17 +177,9 @@ class MatrixRowSweepTest {
         assertEquals(Double.POSITIVE_INFINITY, feasibleMatrix.columns.realUpper(0))
         assertEquals(Double.POSITIVE_INFINITY, feasibleMatrix.columns.realUpper(1))
 
-        val infeasible = Problem(
-            numBoolVars = 0,
+        val infeasible = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(3.0, 3.0), LinearOp.LE, -1.0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(3.0, 3.0),
-                    op = LinearOp.LE, bound = -1.0,
-                ),
-            ),
-            numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         )
@@ -221,11 +198,7 @@ class MatrixRowSweepTest {
             numBoolVars = 0,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
             factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(1.0, 1.0),
-                    op = LinearOp.GE, bound = 2.00000005,
-                ),
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 2.00000005),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
@@ -242,11 +215,7 @@ class MatrixRowSweepTest {
             numBoolVars = 0,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
             factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(1.0, 1.0),
-                    op = LinearOp.GE, bound = 2.01,
-                ),
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 2.01),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
@@ -282,15 +251,12 @@ class MatrixRowSweepTest {
     fun `source presolve preserves interior holes carved when folding negated reified equalities`() {
         // eq <-> (x == 2), eq <-> (ind == 1), ind == 0 forces eq = false and x != 2.
         // Source presolve must retain the hole x != 2 in x's declared value set rather than dropping it.
-        val problem = Problem(
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 4), IntDomain(0, 1)),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
             numBoolVars = 1,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 4), IntDomain(0, 1)),
-            factors = listOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-            ),
         )
         val reduced = Presolver.runSource(problem, PresolveConfig.parse("off,+strengthen"))
 
@@ -303,16 +269,13 @@ class MatrixRowSweepTest {
 
     @Test
     fun `gcd reduction clamping and diophantine rules respect option toggles`() {
-        val problem = Problem(
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 7), IntDomain(0, 2), IntDomain(0, 2)),
+            // 2*x0 + 3*x1 + 3*x2 == 10 -> x0 == 2 (mod 3), carves {0,1,3,4,6,7} leaving {2,5}.
+            Linear(intArrayOf(2, 3, 3), intArrayOf(0, 1, 2), LinearOp.EQ, 10),
+            // 7*b0 + 3*b1 <= 8 -> clamps to 2*b0 + 2*b1 <= 2 (then gcd -> b0 + b1 <= 1).
+            PseudoBoolean(longArrayOf(7, 3), intArrayOf(Lit.make(0, true), Lit.make(1, true)), PbOp.LE, 8),
             numBoolVars = 2,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 7), IntDomain(0, 2), IntDomain(0, 2)),
-            factors = listOf(
-                // 2*x0 + 3*x1 + 3*x2 == 10 -> x0 == 2 (mod 3), carves {0,1,3,4,6,7} leaving {2,5}.
-                Linear(intArrayOf(2, 3, 3), intArrayOf(0, 1, 2), LinearOp.EQ, 10),
-                // 7*b0 + 3*b1 <= 8 -> clamps to 2*b0 + 2*b1 <= 2 (then gcd -> b0 + b1 <= 1).
-                PseudoBoolean(longArrayOf(7, 3), intArrayOf(Lit.make(0, true), Lit.make(1, true)), PbOp.LE, 8),
-            ),
         )
 
         // With both flags disabled, neither clamping nor Diophantine hole carving runs.
@@ -345,17 +308,11 @@ class MatrixRowSweepTest {
 
     @Test
     fun `indivisible equality refutes and indivisible disequality tombstones during sweep`() {
-        val unsat = Problem(
-            0, 2, Array(2) { IntDomain(0, 5) },
-            listOf(Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 3)),
-        )
+        val unsat = intProblem(Array(2) { IntDomain(0, 5) }, Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 3))
         val mUnsat = assertNotNull(PresolveMatrixCodec.load(unsat, foldSingleVar = false))
         assertTrue(MatrixRowSweep.sweep(mUnsat, mUnsat.newCursor()).infeasible)
 
-        val taut = Problem(
-            0, 2, Array(2) { IntDomain(0, 5) },
-            listOf(Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.NE, 3)),
-        )
+        val taut = intProblem(Array(2) { IntDomain(0, 5) }, Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.NE, 3))
         val mTaut = assertNotNull(PresolveMatrixCodec.load(taut, foldSingleVar = false))
         val res = MatrixRowSweep.sweep(mTaut, mTaut.newCursor())
         assertTrue(res.changed)
@@ -365,12 +322,10 @@ class MatrixRowSweepTest {
 
     @Test
     fun `interrupted sweep preserves cursor so a subsequent sweep finishes remaining work`() {
-        val problem = Problem(
-            0, 4, Array(4) { IntDomain(0, 5) },
-            listOf(
-                Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.LE, 5),
-                Linear(intArrayOf(2, 4), intArrayOf(2, 3), LinearOp.LE, 5),
-            ),
+        val problem = intProblem(
+            Array(4) { IntDomain(0, 5) },
+            Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.LE, 5),
+            Linear(intArrayOf(2, 4), intArrayOf(2, 3), LinearOp.LE, 5),
         )
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val cursor = matrix.newCursor()

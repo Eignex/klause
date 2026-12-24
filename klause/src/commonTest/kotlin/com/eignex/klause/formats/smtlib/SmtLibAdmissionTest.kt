@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.ObjectiveSense
@@ -10,27 +9,27 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TranscendentalTheoryParams
+import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.FiniteSolveRequest
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceFiniteControls
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.pipelineRequest
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.pipeline.prepareSource
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -60,8 +59,7 @@ class SmtLibAdmissionTest {
     @Test
     fun `an open product beside a native arithmetic term should retain both operand coordinates`() {
         for (expression in listOf("(div x 3)", "(mod x 3)", "(abs x)", "(to_int (/ (to_real y) 2.0))")) {
-            val source = admitSmt("(declare-const x Int) (declare-const y Int) " +
-                "(assert (= (* x y) $expression))")
+            val source = admitAssertions("(= (* x y) $expression)", ints = "x y")
 
             val product = source.model.factors.filterIsInstance<Product>().single()
             assertEquals(source.intVarNames.values.toSet(), setOf(product.a, product.b))
@@ -121,8 +119,7 @@ class SmtLibAdmissionTest {
                     "(assert (= (+ x1 x2) 8)) (assert (= x1 (* 3 x3))) (assert (= x2 (* 6 x4))) $product",
             )
 
-            val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK))
+            val invocation = prepareSource(source.source)
 
             assertIs<SourceProblemRoute.Refuted>(invocation.route)
         }
@@ -130,14 +127,9 @@ class SmtLibAdmissionTest {
 
     @Test
     fun `feasible integer scalar equations should retain exact linear witnesses`() {
-        val source = admitSmt(
-            "(declare-const x1 Int) (declare-const x2 Int) (declare-const x3 Int) (declare-const x4 Int) " +
-                "(assert (= (+ x1 x2) 9)) (assert (= x1 (* 3 x3))) (assert (= x2 (* 6 x4)))",
-        )
+        val source = admitAssertions("(= (+ x1 x2) 9)", "(= x1 (* 3 x3))", "(= x2 (* 6 x4))", ints = "x1 x2 x3 x4")
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val witness = source.satisfyingAssignment()
         val values = source.intVarNames.mapValues { (_, id) -> witness.intValue(id).toLong() }
         assertEquals(9L, values.getValue("x1") + values.getValue("x2"))
         assertEquals(3 * values.getValue("x3"), values.getValue("x1"))
@@ -147,20 +139,15 @@ class SmtLibAdmissionTest {
     @Test
     fun `refuted integer premises should not admit unsupported nonlinear syntax`() {
         assertFailsWith<UnsupportedSmtException> {
-            admitSmt("(declare-const x Int) (declare-const y Int) " +
-                "(assert (= (* 2 x) (+ (* 2 y) 1))) (assert (= (^ x (- 1)) 0))")
+            admitAssertions("(= (* 2 x) (+ (* 2 y) 1))", "(= (^ x (- 1)) 0)", ints = "x y")
         }
     }
 
     @Test
     fun `feasible open nonlinear premises should retain exact nonlinear source admission`() {
-        val source = admitSmt(
-            "(declare-const x Int) (declare-const y Int) " +
-                "(assert (= (* 2 x) (+ (* 2 y) 2))) (assert (= (* x y) 0))",
-        )
+        val source = admitAssertions("(= (* 2 x) (+ (* 2 y) 2))", "(= (* x y) 0)", ints = "x y")
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
-            FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(source.source)
 
         assertIs<SourceProblemRoute.NativeFormula>(invocation.route)
     }
@@ -239,9 +226,7 @@ class SmtLibAdmissionTest {
         )
         val source = (input)
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val witness = source.satisfyingAssignment()
         assertTrue(source.model.factors.any { it is Product && it.isMixed })
         assertEquals("2", witness.intValue(source.intVarNames.getValue("n")))
         assertTrue(witness.intValue(source.intVarNames.getValue("q")).toLong() >= 0)
@@ -280,8 +265,7 @@ class SmtLibAdmissionTest {
                 "(assert (= (* (to_real n) x) y)) (check-sat)",
         )
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
-            FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(source.source)
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
             finiteRequest = {
                 FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))
@@ -306,8 +290,7 @@ class SmtLibAdmissionTest {
                 "(assert (>= n 0)) (assert (= x 2)) (assert (= (* (to_real n) x) y)) (check-sat)",
         )
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, ExecutionOperation.SATISFY,
-            FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(source.source)
 
         val route = assertIs<SourceProblemRoute.NativeFormula>(invocation.route)
 
@@ -493,7 +476,7 @@ class SmtLibAdmissionTest {
         )
 
         assertIs<Problem>(input.source.originalSource)
-        assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(input.model).solve(BacktrackParams(randomSeed = 0L)))
+        assertIs<OpenTheoryResult.Sat>(input.solveSource())
     }
 
     @Test
@@ -502,9 +485,7 @@ class SmtLibAdmissionTest {
             val input = admitSmt("(declare-const pi $sort) (assert (= pi $value)) (check-sat)")
             val source = (input)
 
-            val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-            val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
+            val witness = source.satisfyingAssignment()
             val actual = when (sort) {
                 "Int" -> witness.intValue(source.intVarNames.getValue("pi"))
                 "Real" -> witness.realValue(source.realVarNames.getValue("pi"))
@@ -523,9 +504,7 @@ class SmtLibAdmissionTest {
             )
             val source = (input)
 
-            val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-            val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
+            val witness = source.satisfyingAssignment()
             assertEquals("2", witness.intValue(source.intVarNames.getValue("x")))
         }
     }
@@ -556,6 +535,50 @@ class SmtLibAdmissionTest {
     }
 
     @Test
+    fun `transcendental inequality beyond fixed precision should solve under deepening`() {
+        val input = admitSmt(
+            "(set-logic QF_NRAT) " +
+                "(assert (> (exp 1.0) 2.718281828459045235360287471352662497757247093699959574966967)) " +
+                "(check-sat)",
+        )
+        val source = assertIs<TranscendentalProblem>(input.source.originalSource)
+
+        val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
+
+        assertIs<OpenTheoryResult.Sat>(result)
+    }
+
+    @Test
+    fun `unrecognized transcendental equality should not starve a simpler witness`() {
+        val input = admitSmt(
+            "(set-logic QF_NRAT) (declare-const x Real) " +
+                "(assert (and (>= x 0.0) (<= x 2.0) (= (sin (* 2.0 x)) (* 2.0 (sin x) (cos x))))) " +
+                "(check-sat)",
+        )
+        val source = assertIs<TranscendentalProblem>(input.source.originalSource)
+
+        val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result
+
+        assertIs<OpenTheoryResult.Sat>(result)
+    }
+
+    @Test
+    fun `unrecognized transcendental equality should stop cleanly when budget ends`() {
+        val input = admitSmt(
+            "(set-logic QF_NRAT) (assert (= (exp 1.0) (* (exp 0.5) (exp 0.5)))) (check-sat)",
+        )
+        val source = assertIs<TranscendentalProblem>(input.source.originalSource)
+
+        val result = OpenTheoryPipeline.execute(
+            source.pipelineRequest(),
+            TranscendentalTheoryParams(maximumWork = 10_000L),
+            engine = FiniteEngine.BACKTRACK,
+        ).result
+
+        assertIs<OpenTheoryResult.Unknown>(result)
+    }
+
+    @Test
     fun `mixed polynomial objective admission should preserve exact source coefficients and direction`() {
         for ((sense, zeroSquare) in ObjectiveSense.entries.flatMap { sense -> listOf(sense to false, sense to true) }) {
             val direction = if (sense == ObjectiveSense.MINIMIZE) "minimize" else "maximize"
@@ -572,13 +595,13 @@ class SmtLibAdmissionTest {
             assertIs<Problem>(captured.source.originalSource)
             assertEquals(sense, captured.sense)
             assertEquals(
-                QuadraticCoefficient.of(bigIntOf(7), bigIntOf(3)),
+                SemanticRational.of(bigIntOf(7), bigIntOf(3)),
                 assertNotNull(captured.quadraticObjective).constant,
             )
             assertEquals(
                 listOf(
                     QuadraticObjectiveTerm(
-                        QuadraticCoefficient.of(bigIntOf(1), bigIntOf(10)),
+                        SemanticRational.of(bigIntOf(1), bigIntOf(10)),
                         QuadraticVariable.Real(SourceRealId(1)),
                     ),
                 ),

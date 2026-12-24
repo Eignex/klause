@@ -1,16 +1,12 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_HI
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_LO
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SmtLibBooleanDefinitionsTest {
@@ -42,20 +38,7 @@ class SmtLibBooleanDefinitionsTest {
     fun `neutral and repeated operands should retain the source literal truth`() {
         for (expression in listOf("(and p true p)", "(or p false p)")) {
             for (truth in listOf(false, true)) {
-                val source = admitSmt(
-                    """
-                        (declare-const p Bool)
-                        (declare-const q Bool)
-                        (declare-const x Real)
-                        (assert (= p $truth))
-                        (assert (= q $expression))
-                    """.trimIndent(),
-                )
-
-                val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-                val point = assertIs<OpenTheoryResult.Sat>(result).assignment
-                assertEquals(truth, point.boolValue(source.boolVarNames.getValue("q")))
+                assertEquals(truth, definedTruth(expression, truth))
             }
         }
     }
@@ -72,21 +55,14 @@ class SmtLibBooleanDefinitionsTest {
                 "(= false p)" to !truth,
             )
             for ((expression, expected) in expressions) {
-                val source = admitSmt(
-                    """
-                        (declare-const p Bool)
-                        (declare-const q Bool)
-                        (declare-const x Real)
-                        (assert (= p $truth))
-                        (assert (= q $expression))
-                    """.trimIndent(),
-                )
-
-                val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-                val point = assertIs<OpenTheoryResult.Sat>(result).assignment
-                assertEquals(expected, point.boolValue(source.boolVarNames.getValue("q")))
+                assertEquals(expected, definedTruth(expression, truth))
             }
         }
+    }
+
+    // The value of `expression` over a Boolean `p` that is fixed to `truth`.
+    private fun definedTruth(expression: String, truth: Boolean): Boolean {
+        val source = admitAssertions("(= p $truth)", "(= q $expression)", bools = "p q", reals = "x")
+        return source.satisfyingAssignment().boolValue(source.boolVarNames.getValue("q"))
     }
 }

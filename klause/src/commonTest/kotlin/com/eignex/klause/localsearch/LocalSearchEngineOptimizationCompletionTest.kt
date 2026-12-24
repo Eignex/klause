@@ -5,10 +5,8 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
@@ -16,10 +14,11 @@ import com.eignex.klause.localsearch.acceptance.AcceptanceRule
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -88,22 +87,7 @@ class LocalSearchEngineOptimizationCompletionTest {
 
     @Test
     fun `supplied residual incumbents should use charged completion before repair`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.exact(
-                    intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
-                    listOf(BigFraction.ONE, BigFraction.ONE),
-                    LinearOp.GE,
-                    BigFraction.ONE,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val problem = mixedProblem(exactCover())
         val initial = Sample(BooleanArray(0), longArrayOf(0), doubleArrayOf(1.0 - 1e-12))
         val search = LocalSearchEngine(
             LocalSearchModel.open(problem),
@@ -125,21 +109,8 @@ class LocalSearchEngineOptimizationCompletionTest {
 
     @Test
     fun `supplied mixed starts should retain exact finite row checks`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.exact(
-                    intArrayOf(Term.ofIntVar(0)),
-                    listOf(BigFraction.ONE),
-                    LinearOp.GE,
-                    BigFraction.ONE,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
+        val problem = mixedProblem(
+            Linear.exact(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE), LinearOp.GE, BigFraction.ONE),
         )
         val search = LocalSearchEngine(
             LocalSearchModel.open(problem),
@@ -162,22 +133,7 @@ class LocalSearchEngineOptimizationCompletionTest {
 
     @Test
     fun `interrupted residual start completion should resume before repair`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.exact(
-                    intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
-                    listOf(BigFraction.ONE, BigFraction.ONE),
-                    LinearOp.GE,
-                    BigFraction.ONE,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val problem = mixedProblem(exactCover())
         val initial = Sample(BooleanArray(0), longArrayOf(0), doubleArrayOf(1.0 - 1e-12))
         var expired = false
         var interrupted = false
@@ -215,23 +171,8 @@ class LocalSearchEngineOptimizationCompletionTest {
 
     @Test
     fun `worse restart states should retain ordinary completion admission`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
+        val problem = mixedProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
         )
         val initial = Sample(BooleanArray(0), longArrayOf(1), doubleArrayOf(0.0))
         var calls = 0
@@ -270,4 +211,20 @@ class LocalSearchEngineOptimizationCompletionTest {
         assertTrue(restarts > 0)
         assertEquals(1, calls)
     }
+
+    // One binary and one unit-interval real column under `row`.
+    private fun mixedProblem(row: Linear) = realProblem(
+        row,
+        intDomains = arrayOf(IntDomain(0, 1)),
+        realLower = doubleArrayOf(0.0),
+        realUpper = doubleArrayOf(1.0),
+    )
+
+    // The two columns add up to at least one.
+    private fun exactCover() = Linear.exact(
+        intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
+        listOf(BigFraction.ONE, BigFraction.ONE),
+        LinearOp.GE,
+        BigFraction.ONE,
+    )
 }

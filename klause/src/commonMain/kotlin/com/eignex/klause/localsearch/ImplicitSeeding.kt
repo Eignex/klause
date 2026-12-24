@@ -1,18 +1,15 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.propagatedImplicationGraph
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 
 /**
- * Lazily built implicit-solving setup for one solve: elected structured globals, the scope-disjoint seed set, the
- * int-var owner map and the binary-implication graph.
+ * Lazily built implicit-solving setup for one solve: elected structured globals, the scope-disjoint seed set and
+ * the int-var owner map.
  */
 class ImplicitSeeding(
     private val problem: Problem,
     private val projection: LocalSearchProblem = LocalSearchProblem(problem),
-    private val maxImplicationCandidates: Int = IMPLICATION_SEED_MAX_CANDIDATES,
 ) {
 
     private var preparedElected: IntArray? = null
@@ -35,12 +32,6 @@ class ImplicitSeeding(
      *  feasibly, only that global's structured moves change it. Null until the first seeding pass. */
     var ownerInt: IntArray? = null
         private set
-
-    /** Literal-indexed implication graph: `graph(Lit.make(v, value))` lists the literals pinning `v = value` forces.
-     *  Probing covers the first [maxImplicationCandidates] free Booleans; later seeds find none. */
-    val implicationGraph: Array<IntArray> by lazy {
-        problem.propagatedImplicationGraph(maxImplicationCandidates, ExecutionControl.Never)
-    }
 
     private fun electImplicitFactors(): IntArray {
         val out = IntArrayList()

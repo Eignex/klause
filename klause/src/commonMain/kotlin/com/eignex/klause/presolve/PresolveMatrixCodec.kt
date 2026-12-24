@@ -9,6 +9,7 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.internals.CountedLiterals
+import com.eignex.klause.factor.bool.toPbOp
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearConstants
@@ -55,19 +56,7 @@ internal object PresolveMatrixCodec {
         foldSingleVar: Boolean = true,
         seedUnitClauses: Boolean = true,
     ): PresolveMatrix? = PresolveScan(control).use { scan ->
-        if (!chargeColumns(problem, scan)) return null
-        val columns = MatrixColumns.fromProblem(problem)
-        val matrix = PresolveMatrix(problem, columns, objective)
-        val mask = problem.impliedFactorMask
-        for (i in problem.factors.indices) {
-            if (scan.poll()) return null
-            val factor = problem.factors[i]
-            val isImplied = mask?.get(i) == true
-            if (ingestFactor(matrix, factor, isImplied, scan, foldSingleVar, seedUnitClauses) == INGEST_STOPPED) {
-                return null
-            }
-        }
-        matrix
+        ingest(problem, objective, scan, foldSingleVar, seedUnitClauses) { MatrixColumns.fromProblem(problem) }
     }
 
     // Ingests BakedProblem using its root-propagated domains and Boolean pins.
@@ -78,19 +67,29 @@ internal object PresolveMatrixCodec {
         control: ExecutionControl = ExecutionControl.Never,
         foldSingleVar: Boolean = true,
     ): PresolveMatrix? = PresolveScan(control).use { scan ->
+        ingest(problem, objective, scan, foldSingleVar) { MatrixColumns.fromBakedProblem(problem) }
+    }
+
+    private inline fun ingest(
+        problem: Problem,
+        objective: LinearObjective?,
+        scan: PresolveScan,
+        foldSingleVar: Boolean,
+        seedUnitClauses: Boolean = true,
+        columns: () -> MatrixColumns,
+    ): PresolveMatrix? {
         if (!chargeColumns(problem, scan)) return null
-        val columns = MatrixColumns.fromBakedProblem(problem)
-        val matrix = PresolveMatrix(problem, columns, objective)
+        val matrix = PresolveMatrix(problem, columns(), objective)
         val mask = problem.impliedFactorMask
         for (i in problem.factors.indices) {
             if (scan.poll()) return null
             val factor = problem.factors[i]
             val isImplied = mask?.get(i) == true
-            if (ingestFactor(matrix, factor, isImplied, scan, foldSingleVar = foldSingleVar) == INGEST_STOPPED) {
+            if (ingestFactor(matrix, factor, isImplied, scan, foldSingleVar, seedUnitClauses) == INGEST_STOPPED) {
                 return null
             }
         }
-        matrix
+        return matrix
     }
 
     private fun chargeColumns(problem: Problem, scan: PresolveScan): Boolean {
@@ -205,6 +204,14 @@ internal object PresolveMatrixCodec {
         markAsModified: Boolean = false,
     ): Int {
         val columns = matrix.columns
+        fun addSourceRow(row: MatrixRow): Int = matrix.addRow(
+            row = row,
+            implied = isImplied,
+            origin = factor,
+            foldSingleVar = foldSingleVar,
+            markAsModified = markAsModified,
+            control = scan,
+        )
         return when (factor) {
             is Clause -> {
                 if (!scan.fitsPresolveWork(1L + factor.literals.size)) return INGEST_STOPPED
@@ -244,73 +251,23 @@ internal object PresolveMatrixCodec {
                     )
                 }
             } else {
-                matrix.addRow(
-                    row = rowFromLinear(factor),
-                    implied = isImplied,
-                    origin = factor,
-                    foldSingleVar = foldSingleVar,
-                    markAsModified = markAsModified,
-                    control = scan,
-                )
+                addSourceRow(rowFromLinear(factor))
             }
 
-            is PseudoBoolean -> matrix.addRow(
-                row = rowFromPseudoBoolean(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
+            is PseudoBoolean -> addSourceRow(rowFromPseudoBoolean(factor))
 
-            is ReifiedPseudoBoolean -> matrix.addRow(
-                row = rowFromReifiedPseudoBoolean(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
+            is ReifiedPseudoBoolean -> addSourceRow(rowFromReifiedPseudoBoolean(factor))
 
-            is Cardinality -> matrix.addRow(
-                row = rowFromCardinality(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
+            is Cardinality -> addSourceRow(rowFromCardinality(factor))
 
-            is ReifiedCardinality -> matrix.addRow(
-                row = rowFromReifiedCardinality(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
+            is ReifiedCardinality -> addSourceRow(rowFromReifiedCardinality(factor))
 
-            is ExactSearchRow -> matrix.addRow(
-                row = rowFromLinearRow(factor),
-                implied = isImplied,
-                origin = factor,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified,
-                control = scan,
-            )
+            is ExactSearchRow -> addSourceRow(rowFromLinearRow(factor))
 
             else -> {
                 val singleRow = (factor.linearForm as? LinearForm.Conjunction)?.rows?.singleOrNull()
                 if (singleRow != null) {
-                    val mRow = rowFromLinearRowOrNull(singleRow, scan) ?: return INGEST_STOPPED
-                    matrix.addRow(
-                        row = mRow,
-                        implied = isImplied,
-                        origin = factor,
-                        foldSingleVar = foldSingleVar,
-                        markAsModified = markAsModified,
-                        control = scan,
-                    )
+                    addSourceRow(rowFromLinearRowOrNull(singleRow, scan) ?: return INGEST_STOPPED)
                 } else {
                     matrix.addFactor(factor, implied = isImplied, markAsModified = markAsModified, control = scan)
                 }
@@ -394,34 +351,26 @@ internal object PresolveMatrixCodec {
 
     internal fun rowFromCardinality(factor: Cardinality): MatrixRow {
         val lits = factor.literals
-        val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
-        val coeffs = LongArray(lits.size) { 1L }
-        return MatrixRow.ofLong(
-            refs = refs,
-            coeffs = coeffs,
-            hasLower = true,
-            lower = factor.min.toLong(),
-            hasUpper = true,
-            upper = factor.max.toLong(),
-            activator = LinearRow.ALWAYS,
-        )
+        return literalCountRow(lits, LongArray(lits.size) { 1L }, factor.min, factor.max, LinearRow.ALWAYS)
     }
 
     internal fun rowFromReifiedCardinality(factor: ReifiedCardinality): MatrixRow {
         val lits = factor.distinctLiterals
         val weights = factor.literalWeights
-        val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
         val coeffs = LongArray(lits.size) { weights.at(it) }
-        return MatrixRow.ofLong(
-            refs = refs,
+        return literalCountRow(lits, coeffs, factor.min, factor.max, factor.auxBoolVar)
+    }
+
+    private fun literalCountRow(lits: IntArray, coeffs: LongArray, min: Int, max: Int, activator: Int): MatrixRow =
+        MatrixRow.ofLong(
+            refs = IntArray(lits.size) { Term.ofLit(lits[it]) },
             coeffs = coeffs,
             hasLower = true,
-            lower = factor.min.toLong(),
+            lower = min.toLong(),
             hasUpper = true,
-            upper = factor.max.toLong(),
-            activator = factor.auxBoolVar,
+            upper = max.toLong(),
+            activator = activator,
         )
-    }
 
     internal fun rowFromLinearRow(row: LinearRow): MatrixRow {
         val refs = IntArray(row.size) { row.ref(it) }
@@ -449,44 +398,12 @@ internal object PresolveMatrixCodec {
     ): MatrixRow = when (constants) {
         is IntegerConstants -> {
             val coeffs = LongArray(refs.size) { constants.coeff(it) }
-            val b = constants.bound
-            when (op) {
-                LinearOp.LE -> MatrixRow.ofLong(
-                    refs, coeffs, hasLower = false, lower = 0L, hasUpper = true, upper = b,
-                    upperStrict = strict, activator = activator,
-                )
-                LinearOp.GE -> MatrixRow.ofLong(
-                    refs, coeffs, hasLower = true, lower = b, hasUpper = false, upper = 0L,
-                    lowerStrict = strict, activator = activator,
-                )
-                LinearOp.EQ -> MatrixRow.ofLong(
-                    refs, coeffs, hasLower = true, lower = b, hasUpper = true, upper = b,
-                    activator = activator,
-                )
-                LinearOp.NE -> MatrixRow.ofLong(
-                    refs, coeffs, hasLower = false, lower = b, hasUpper = false, upper = 0L,
-                    excluded = true, activator = activator,
-                )
-            }
+            MatrixRow.ofRelation(refs, coeffs, op, constants.bound, strict, activator)
         }
 
         is WideConstants -> {
             val coeffs = Array(refs.size) { constants.exactCoeff(it) }
-            val b = constants.bound
-            when (op) {
-                LinearOp.LE -> MatrixRow.ofWide(
-                    refs, coeffs, lower = null, upper = b, upperStrict = strict, activator = activator,
-                )
-                LinearOp.GE -> MatrixRow.ofWide(
-                    refs, coeffs, lower = b, upper = null, lowerStrict = strict, activator = activator,
-                )
-                LinearOp.EQ -> MatrixRow.ofWide(
-                    refs, coeffs, lower = b, upper = b, activator = activator,
-                )
-                LinearOp.NE -> MatrixRow.ofWide(
-                    refs, coeffs, lower = b, upper = null, excluded = true, activator = activator,
-                )
-            }
+            MatrixRow.ofRelation(refs, coeffs, op, constants.bound, strict, activator)
         }
 
         is RealConstants -> {
@@ -494,24 +411,7 @@ internal object PresolveMatrixCodec {
             val coeffs = DoubleArray(refs.size) { k ->
                 if (k < intSize) constants.intCoefficients.at(k) else constants.realCoefficients.at(k - intSize)
             }
-            val b = constants.bound
-            when (op) {
-                LinearOp.LE -> MatrixRow.ofDouble(
-                    refs, coeffs, lower = Double.NEGATIVE_INFINITY, upper = b,
-                    upperStrict = strict, activator = activator,
-                )
-                LinearOp.GE -> MatrixRow.ofDouble(
-                    refs, coeffs, lower = b, upper = Double.POSITIVE_INFINITY,
-                    lowerStrict = strict, activator = activator,
-                )
-                LinearOp.EQ -> MatrixRow.ofDouble(
-                    refs, coeffs, lower = b, upper = b, activator = activator,
-                )
-                LinearOp.NE -> MatrixRow.ofDouble(
-                    refs, coeffs, lower = b, upper = Double.POSITIVE_INFINITY,
-                    excluded = true, activator = activator,
-                )
-            }
+            MatrixRow.ofRelation(refs, coeffs, op, constants.bound, strict, activator)
         }
     }
 
@@ -750,9 +650,10 @@ internal object PresolveMatrixCodec {
             return emitReifiedBoolInterval(
                 activator = activator,
                 lits = lits,
-                weights = weights,
-                lower = if (hasLower) lower else null,
-                upper = if (hasUpper) upper else null,
+                weights = Array(n) { bigIntOf(weights[it]) },
+                allUnit = allUnit,
+                lower = if (hasLower) bigIntOf(lower) else null,
+                upper = if (hasUpper) bigIntOf(upper) else null,
             )
         }
         if (hasLower && hasUpper && lower == upper) {
@@ -764,59 +665,6 @@ internal object PresolveMatrixCodec {
         }
     }
 
-    private fun emitReifiedBoolInterval(
-        activator: Int,
-        lits: IntArray,
-        weights: LongArray,
-        lower: Long?,
-        upper: Long?,
-    ): List<Factor> {
-        var totalWeight = 0L
-        var overflow = false
-        var allUnit = true
-        for (w in weights) {
-            if (w != 1L) allUnit = false
-            val next = addExactOrNull(totalWeight, w)
-            if (next == null) {
-                overflow = true
-            } else if (!overflow) {
-                totalWeight = next
-            }
-        }
-        if ((lower != null && upper != null && lower > upper) ||
-            (upper != null && upper < 0L) ||
-            (lower != null && !overflow && lower > totalWeight)
-        ) {
-            return listOf(Clause(intArrayOf(Lit.make(activator, false))))
-        }
-        if ((lower == null || lower <= 0L) && (upper == null || (!overflow && upper >= totalWeight))) {
-            return listOf(Clause(intArrayOf(Lit.make(activator, true))))
-        }
-        val hasEffectiveLower = lower != null && lower > 0L
-        val hasEffectiveUpper = upper != null && (overflow || upper < totalWeight)
-        val minClamped = if (hasEffectiveLower) checkNotNull(lower) else 0L
-        val maxClamped = if (hasEffectiveUpper) checkNotNull(upper) else totalWeight
-        if (allUnit) {
-            return listOf(ReifiedCardinality(activator, lits, minClamped.toInt(), maxClamped.toInt()))
-        }
-        val singleOp = singleIntervalOp(hasEffectiveLower, hasEffectiveUpper, minClamped == maxClamped)
-        if (singleOp != null) {
-            val rhs = if (singleOp == LinearOp.LE) maxClamped else minClamped
-            return listOf(emitSingleReifiedBoolLong(activator, lits, weights, singleOp, rhs))
-        }
-        if (!overflow && totalWeight <= Int.MAX_VALUE.toLong()) {
-            return listOf(
-                ReifiedCardinality(
-                    auxBoolVar = activator,
-                    terms = CountedLiterals.ofWeighted(lits, weights, totalWeight.toInt()),
-                    min = minClamped.toInt(),
-                    max = maxClamped.toInt(),
-                ),
-            )
-        }
-        error("cannot materialize reified two-sided Boolean interval with weight sum exceeding Int.MAX_VALUE")
-    }
-
     private fun singleIntervalOp(hasLower: Boolean, hasUpper: Boolean, equal: Boolean): LinearOp? = when {
         hasLower && hasUpper && equal -> LinearOp.EQ
         hasLower && !hasUpper -> LinearOp.GE
@@ -824,28 +672,7 @@ internal object PresolveMatrixCodec {
         else -> null
     }
 
-    private fun emitSingleReifiedBoolLong(
-        activator: Int,
-        lits: IntArray,
-        weights: LongArray,
-        op: LinearOp,
-        rhs: Long,
-    ): Factor {
-        if (lits.none { Lit.variable(it) == activator }) {
-            val pbOp = when (op) {
-                LinearOp.EQ -> PbOp.EQ
-                LinearOp.LE -> PbOp.LE
-                LinearOp.GE -> PbOp.GE
-                LinearOp.NE -> error("pseudo-Boolean does not support NE")
-            }
-            return ReifiedPseudoBoolean(activator, weights, lits, pbOp, rhs)
-        }
-        val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
-        val coeffs = List(weights.size) { BigFraction.ofLong(weights[it]) }
-        return exactRow(refs, coeffs, op, BigFraction.ofLong(rhs), strict = false, activator = activator)
-    }
-
-    private fun emitSingleReifiedBoolWide(
+    private fun emitSingleReifiedBool(
         activator: Int,
         lits: IntArray,
         weights: Array<BigInt>,
@@ -853,13 +680,7 @@ internal object PresolveMatrixCodec {
         rhs: BigInt,
     ): Factor {
         if (lits.none { Lit.variable(it) == activator }) {
-            val pbOp = when (op) {
-                LinearOp.EQ -> PbOp.EQ
-                LinearOp.LE -> PbOp.LE
-                LinearOp.GE -> PbOp.GE
-                LinearOp.NE -> error("pseudo-Boolean does not support NE")
-            }
-            return ReifiedPseudoBoolean(activator, weights, lits, pbOp, rhs)
+            return ReifiedPseudoBoolean(activator, weights, lits, op.toPbOp(), rhs)
         }
         val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
         val coeffs = List(weights.size) { BigFraction.of(weights[it], BIG_ONE) }
@@ -881,7 +702,7 @@ internal object PresolveMatrixCodec {
             return listOf(exactRow(refs, coeffs, LinearOp.NE, rhs, strict = false, activator = activator))
         }
         if (activator != LinearRow.ALWAYS) {
-            return emitReifiedBoolWideInterval(activator, lits, weights, lower, upper)
+            return emitReifiedBoolInterval(activator, lits, weights, allUnit = false, lower, upper)
         }
         if (lower != null && upper != null && lower == upper) {
             return listOf(PseudoBoolean(weights, lits, PbOp.EQ, lower))
@@ -892,10 +713,11 @@ internal object PresolveMatrixCodec {
         }
     }
 
-    private fun emitReifiedBoolWideInterval(
+    private fun emitReifiedBoolInterval(
         activator: Int,
         lits: IntArray,
         weights: Array<BigInt>,
+        allUnit: Boolean,
         lower: BigInt?,
         upper: BigInt?,
     ): List<Factor> {
@@ -914,10 +736,14 @@ internal object PresolveMatrixCodec {
         val hasEffectiveUpper = upper != null && upper < totalWeight
         val minClamped = if (hasEffectiveLower) checkNotNull(lower) else BIG_ZERO
         val maxClamped = if (hasEffectiveUpper) checkNotNull(upper) else totalWeight
+        if (allUnit) {
+            val min = minClamped.toLongExact().toInt()
+            return listOf(ReifiedCardinality(activator, lits, min, maxClamped.toLongExact().toInt()))
+        }
         val singleOp = singleIntervalOp(hasEffectiveLower, hasEffectiveUpper, minClamped == maxClamped)
         if (singleOp != null) {
             val rhs = if (singleOp == LinearOp.LE) maxClamped else minClamped
-            return listOf(emitSingleReifiedBoolWide(activator, lits, weights, singleOp, rhs))
+            return listOf(emitSingleReifiedBool(activator, lits, weights, singleOp, rhs))
         }
         if (totalWeight <= bigIntOf(Int.MAX_VALUE)) {
             return listOf(
@@ -933,7 +759,7 @@ internal object PresolveMatrixCodec {
                 ),
             )
         }
-        error("cannot materialize reified two-sided wide Boolean interval with weight sum exceeding Int.MAX_VALUE")
+        error("cannot materialize reified two-sided Boolean interval with weight sum exceeding Int.MAX_VALUE")
     }
 
     private fun materializeIntRow(row: MatrixRow): List<Factor> = when (row) {
@@ -1192,14 +1018,6 @@ internal object PresolveMatrixCodec {
             if (lower != null) add(exactRow(refs, coeffs, LinearOp.GE, lower, lowerStrict, activator))
             if (upper != null) add(exactRow(refs, coeffs, LinearOp.LE, upper, upperStrict, activator))
         }
-    }
-
-    // Materializes a single live slot back into one or more immutable IR Factors.
-    internal fun materializeSlot(matrix: PresolveMatrix, slot: Int): List<Factor> {
-        matrix.factorOrNull(slot)?.let { return listOf(it) }
-        matrix.originOrNull(slot)?.let { return listOf(it) }
-        val row = matrix.rowOrNull(slot) ?: return emptyList()
-        return materializeRow(row)
     }
 
     private fun singleOpLong(row: MatrixRow.LongRow): Pair<LinearOp, Long> = when {

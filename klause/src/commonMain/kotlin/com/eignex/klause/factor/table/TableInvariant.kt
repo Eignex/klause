@@ -9,9 +9,10 @@ import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.ChannelingSink
 import com.eignex.klause.localsearch.LOCAL_SEARCH_OPERATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.SteppedIntInvariant
+import com.eignex.klause.localsearch.attemptMoves
+import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
@@ -70,16 +71,12 @@ internal class TableInvariant(
 
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (numTuples < 2 && hi == null) return
-        var emitted = 0
-        var attempts = 0
-        while (emitted < TABLE_STRUCTURED_JUMP_CAP &&
-            attempts < TABLE_STRUCTURED_JUMP_CAP * TABLE_JUMP_ATTEMPT_STRIDE
-        ) {
-            attempts++
+        attemptMoves(TABLE_STRUCTURED_JUMP_CAP, TABLE_JUMP_ATTEMPT_STRIDE) {
             val row = state.rng.nextInt(numTuples)
-            val parts = tableBuildTupleMove(state, xs, tuples, arity, hi, row, randomize = true) ?: continue
-            if (parts.isEmpty()) continue
-            if (queueTupleMove(state, parts, sink)) emitted++
+            val parts = tableBuildTupleMove(state, xs, tuples, arity, hi, row, randomize = true)
+                ?: return@attemptMoves false
+            if (parts.isEmpty()) return@attemptMoves false
+            queueTupleMove(state, parts, sink)
         }
     }
 
@@ -331,12 +328,6 @@ internal fun tableCellContains(
     col: Int,
     value: Long,
 ): Boolean = value in tableCellLo(tuples, arity, row, col)..tableCellHi(tuples, hi, arity, row, col)
-
-internal fun tableCellIsPoint(tuples: LongArray, hi: LongArray?, arity: Int, row: Int, col: Int): Boolean =
-    tableCellLo(tuples, arity, row, col) == tableCellHi(tuples, hi, arity, row, col)
-
-internal fun tableCellIsFree(tuples: LongArray, hi: LongArray?, arity: Int, row: Int, col: Int): Boolean =
-    tableCellLo(tuples, arity, row, col) == Long.MIN_VALUE && tableCellHi(tuples, hi, arity, row, col) == Long.MAX_VALUE
 
 internal fun tableColumnMaps(xs: IntArray, arity: Int): Pair<IntIntMap, MutableIntObjectMap<IntArray>> {
     val occ = MutableIntObjectMap<IntArrayList>()

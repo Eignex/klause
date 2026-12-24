@@ -61,6 +61,33 @@ internal class PolynomialBooleanPropagation(
         return assign(root, TRUE)
     }
 
+    // Constant predicates have the same truth at every point.
+    fun assignConstantAtoms(atoms: List<PolynomialAtom>): Boolean {
+        for ((index, node) in nodes.withIndex()) {
+            arithmetic.step()
+            if (node !is FormulaNode.Atom) continue
+            val atom = atoms[node.atom]
+            if (atom.polynomial.mainVariable != null) continue
+            val sign = atom.polynomial.terms.firstOrNull()?.coefficient?.signum() ?: 0
+            if (!assign(index, if (atom.holds(sign)) TRUE else FALSE)) return false
+        }
+        return true
+    }
+
+    // The atoms with a value, each stated so that it holds.
+    fun assignedAtoms(atoms: List<PolynomialAtom>): List<PolynomialAtom> {
+        val result = ArrayList<PolynomialAtom>()
+        for ((index, node) in nodes.withIndex()) {
+            arithmetic.step()
+            if (node !is FormulaNode.Atom) continue
+            val value = values[index]
+            if (value == UNASSIGNED) continue
+            val atom = atoms[node.atom]
+            result.add(if (value == TRUE) atom else atom.complemented())
+        }
+        return result
+    }
+
     private fun buildParents() {
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()

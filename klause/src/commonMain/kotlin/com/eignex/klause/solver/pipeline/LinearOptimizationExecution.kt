@@ -1,11 +1,15 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.result.LinearOptimizationResult
+import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.util.numbers.BigFraction
 
 /**

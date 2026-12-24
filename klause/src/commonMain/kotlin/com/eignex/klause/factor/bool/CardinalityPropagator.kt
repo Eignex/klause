@@ -60,25 +60,11 @@ internal class CardinalityPropagator(
             val b = state.boolValues[Lit.variable(lit)] ?: continue
             if (Lit.evaluate(lit, b)) trueCount++ else falseCount++
         }
-        if (literals.size - falseCount < min) {
-            val out = IntArray(falseCount)
-            var w = 0
-            for (lit in literals) {
-                val b = state.boolValues[Lit.variable(lit)] ?: continue
-                if (!Lit.evaluate(lit, b)) out[w++] = lit
-            }
-            return out
+        return when {
+            literals.size - falseCount < min -> antecedents(state, excludeVar = -1, collectTrue = false, falseCount)
+            trueCount > max -> antecedents(state, excludeVar = -1, collectTrue = true, trueCount)
+            else -> null
         }
-        if (trueCount > max) {
-            val out = IntArray(trueCount)
-            var w = 0
-            for (lit in literals) {
-                val b = state.boolValues[Lit.variable(lit)] ?: continue
-                if (Lit.evaluate(lit, b)) out[w++] = Lit.negate(lit)
-            }
-            return out
-        }
-        return null
     }
 
     // Loads the relevant half as a `≥` reason for cutting-planes analysis: a forced-true own literal selects
@@ -131,8 +117,11 @@ internal class CardinalityPropagator(
             val b = state.boolValues[v] ?: continue
             if (Lit.evaluate(lit, b) == collectTrue) n++
         }
-        if (n == 0) return null
-        val out = IntArray(n)
+        return if (n == 0) null else antecedents(state, excludeVar, collectTrue, n)
+    }
+
+    private fun antecedents(state: PropagationState, excludeVar: Int, collectTrue: Boolean, count: Int): IntArray {
+        val out = IntArray(count)
         var w = 0
         for (lit in literals) {
             val v = Lit.variable(lit)
@@ -245,22 +234,20 @@ internal class CardinalityPropagator(
         val unassigned = literals.size - trueCount - falseCount
         if (trueCount > max) return false
         if (trueCount + unassigned < min) return false
-        if (trueCount == max && unassigned > 0) {
-            val ant = antecedentsForPin(state, excludeVar = -1, collectTrue = true)
-            for (lit in literals) {
-                val v = Lit.variable(lit)
-                if (state.boolValues[v] != null) continue
-                if (!state.pinBool(v, !Lit.isPositive(lit), ant)) return false
-            }
-            return true
+        return when {
+            unassigned == 0 -> true
+            trueCount == max -> pinUnassigned(state, pinTrue = false)
+            trueCount + unassigned == min -> pinUnassigned(state, pinTrue = true)
+            else -> true
         }
-        if (trueCount + unassigned == min && unassigned > 0) {
-            val ant = antecedentsForPin(state, excludeVar = -1, collectTrue = false)
-            for (lit in literals) {
-                val v = Lit.variable(lit)
-                if (state.boolValues[v] != null) continue
-                if (!state.pinBool(v, Lit.isPositive(lit), ant)) return false
-            }
+    }
+
+    private fun pinUnassigned(state: PropagationState, pinTrue: Boolean): Boolean {
+        val ant = antecedentsForPin(state, excludeVar = -1, collectTrue = !pinTrue)
+        for (lit in literals) {
+            val v = Lit.variable(lit)
+            if (state.boolValues[v] != null) continue
+            if (!state.pinBool(v, Lit.isPositive(lit) == pinTrue, ant)) return false
         }
         return true
     }

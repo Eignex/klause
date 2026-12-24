@@ -2,6 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -11,10 +12,10 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -200,13 +201,7 @@ class CoverColumnDominanceTest {
                 ReifiedPseudoBoolean(2, longArrayOf(1), intArrayOf(literal), PbOp.GE, 1),
             )
             for (reader in readers) {
-                val problem = Problem(
-                    3, 0, emptyArray(),
-                    listOf(
-                        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                        reader,
-                    )
-                )
+                val problem = boolProblem(3, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))), reader)
 
                 assertTrue(pins(problem, mapOf(0 to 2L, 1 to 1L), ExecutionControl.Never).isEmpty())
             }
@@ -253,12 +248,10 @@ class CoverColumnDominanceTest {
 
     @Test
     fun `an interrupted index should not overlook a late unsupported reader`() {
-        val problem = Problem(
-            2, 0, emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            )
+        val problem = boolProblem(
+            2,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
         )
         for (limit in 0L..40L) {
             val budget = PresolveBudget(limit)
@@ -297,8 +290,8 @@ class CoverColumnDominanceTest {
         val shape = com.eignex.klause.solver.pipeline.SourceSetup.prepare(
             com.eignex.klause.solver.pipeline.SourceSetupRequest(
                 com.eignex.klause.solver.pipeline.SourceAttachment(document),
-                com.eignex.klause.solver.pipeline.ExecutionOperation.OPTIMIZE,
-                com.eignex.klause.solver.pipeline.FiniteEngine.BACKTRACK,
+                com.eignex.klause.solver.plan.ExecutionOperation.OPTIMIZE,
+                com.eignex.klause.solver.plan.FiniteEngine.BACKTRACK,
             ),
         ).finiteShape()
         val objective = assertNotNull(shape.linearObjective)

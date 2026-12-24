@@ -1,17 +1,20 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.LinearSourceRow
-import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
-import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceCoordinate
+import com.eignex.klause.ir.sourceRow
+import com.eignex.klause.ir.sourceTerms
+import com.eignex.klause.ir.sourceVariable
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.sourceCoordinates
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -39,22 +42,19 @@ class LinearSourceCoordinatesTest(private val realFirst: Boolean, private val ex
 
     @Test
     fun `an integral real backing should retain original typed coordinates and declaration order`() {
-        val x = LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE)
+        val x = sourceVariable("x", true, 0L, 1L)
         val z = LinearSourceVariable("z", false)
         val xColumn = if (realFirst) 1 else 0
         val zColumn = 1 - xColumn
         val source = LinearSourceProblem(
             if (realFirst) listOf(z, x) else listOf(x, z),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(zColumn, SemanticRational.ONE),
-                LinearSourceTerm(xColumn, SemanticRational.ofLong(-3))),
-                SemanticRational.ofLong(2), SemanticRational.ofLong(2))),
-            LinearSourceObjective(listOf(LinearSourceTerm(zColumn, SemanticRational.ONE))),
+            listOf(sourceRow(zColumn to 1L, xColumn to -3L, lower = 2L, upper = 2L)),
+            LinearSourceObjective(sourceTerms(zColumn to 1L)),
             SourceSemantics(SourceFormat.MPS, feasibilityTolerance = if (exact) SourceTolerance() else
                 SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)))).resolve(),
         )
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED))
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
         val plan = assertNotNull(invocation.preparedPlan)
         val working = invocation.finiteShape().problem
         val values = LongArray(2) { if (it == xColumn) 1 else 5 }

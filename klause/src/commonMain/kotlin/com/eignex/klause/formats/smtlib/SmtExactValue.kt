@@ -1,20 +1,20 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.exactRational
-import com.eignex.klause.arithmetic.polynomial.forEachStored
-import com.eignex.klause.arithmetic.real.ExactRealExpression
-import com.eignex.klause.arithmetic.real.ExactRealNodeIdentity
-import com.eignex.klause.arithmetic.real.ExactRealValue
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
-import com.eignex.klause.solver.pipeline.algebraicRealValue
-import com.eignex.klause.solver.pipeline.symbolicRealValue
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.symbolicRealValue
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.ExactRealExpression
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.evaluate
+import com.eignex.klause.util.forEachStored
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.div
@@ -87,45 +87,24 @@ fun smtRootTerm(
 }
 
 /** Render an exact expression without replacing symbolic authority with a decimal approximation. */
-fun smtSymbolicTerm(value: ExactRealValue, cancellation: ExecutionControl = ExecutionControl.Never): String {
-    val expressions = HashMap<ExactRealNodeIdentity, String>()
-    val pending = ArrayDeque<Pair<ExactRealExpression, Boolean>>()
-    pending.addLast(value.expression to false)
-    while (pending.isNotEmpty()) {
-        cancellation.smtValueCheckpoint()
-        val (node, combine) = pending.removeLast()
-        val key = ExactRealNodeIdentity(node)
-        if (key in expressions) continue
-        val children = when (node) {
-            is ExactRealExpression.Function -> listOf(node.argument)
-            is ExactRealExpression.Sum -> node.operands
-            is ExactRealExpression.Product -> node.operands
-            is ExactRealExpression.Power -> listOf(node.base)
-            else -> emptyList()
-        }
-        if (!combine && children.isNotEmpty()) {
-            pending.addLast(node to true)
-            for (child in children.asReversed()) pending.addLast(child to false)
-            continue
-        }
-        expressions[key] = when (node) {
+fun smtSymbolicTerm(value: ExactRealValue, cancellation: ExecutionControl = ExecutionControl.Never): String =
+    value.expression.evaluate({ cancellation.smtValueCheckpoint() }) { node, operands ->
+        when (node) {
             is ExactRealExpression.Algebraic -> smtAlgebraicTerm(node.value, cancellation)
             is ExactRealExpression.Root -> smtRootTerm(node.definingCoefficients, node.rootIndex, cancellation)
             ExactRealExpression.Pi -> "((_ klause-real pi))"
             is ExactRealExpression.Function -> {
-                val arg = expressions.getValue(ExactRealNodeIdentity(node.argument))
+                val arg = operands.single()
                 "((_ klause-real ${node.function.name.lowercase()}) $arg)"
             }
             is ExactRealExpression.Sum ->
-                "(+ ${children.joinToString(" ") { expressions.getValue(ExactRealNodeIdentity(it)) }})"
+                "(+ ${operands.joinToString(" ")})"
             is ExactRealExpression.Product ->
-                "(* ${children.joinToString(" ") { expressions.getValue(ExactRealNodeIdentity(it)) }})"
+                "(* ${operands.joinToString(" ")})"
             is ExactRealExpression.Power ->
-                "(^ ${expressions.getValue(ExactRealNodeIdentity(node.base))} ${node.exponent})"
+                "(^ ${operands.single()} ${node.exponent})"
         }
     }
-    return expressions.getValue(ExactRealNodeIdentity(value.expression))
-}
 
 /** Render one certified source real from any supported sample representation. */
 fun Sample.smtRealValue(id: Int, cancellation: ExecutionControl = ExecutionControl.Never): String {

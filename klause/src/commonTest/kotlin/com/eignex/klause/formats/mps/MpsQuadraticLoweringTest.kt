@@ -1,26 +1,26 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.MipPreparedMetadata
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
-import com.eignex.klause.solver.pipeline.SourceIncumbentPublication
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executeLinearSource
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.pipeline.prepareSource
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -132,13 +132,11 @@ class MpsQuadraticLoweringTest {
         }
         val model = Mps.parse(text)
         var polls = 0
-        val cancelled = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(model, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.FIXED,
-                cancellation = ExecutionControl { ++polls >= 20 },
-            ),
+        val cancelled = prepareSource(
+            SourceAttachment(model, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.FIXED,
+            cancellation = ExecutionControl { ++polls >= 20 },
         )
         val declined = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(cancelled)))
         assertEquals(TerminationReason.Cancelled, declined.reason)
@@ -164,12 +162,8 @@ class MpsQuadraticLoweringTest {
             ENDATA
             """.trimIndent(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(model, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.FIXED,
-            ),
+        val invocation = prepareSource(
+            SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
         )
         val source = assertIs<QuadraticSourceProblem>(invocation.source.originalSource)
 

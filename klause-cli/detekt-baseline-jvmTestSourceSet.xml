@@ -2,7 +2,6 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>StringShouldBeRawString:AmplNlModeTest.kt:AmplNlModeTest$""" g3 1 1 0 1 1 0 0 1 ${if (logical == null) 0 else 1} 1 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 C0 """.trimIndent() + "\n$body\nr\n$row\nb\n$bound\n"</ID>
     <ID>StringShouldBeRawString:AmplNlModeTest.kt:AmplNlModeTest$"\n4 2\nb\n$bound\nk0\nJ1 1\n0 1\n"</ID>
     <ID>StringShouldBeRawString:AmplNlModeTest.kt:AmplNlModeTest$"\nb\n$bound\n"</ID>
     <ID>StringShouldBeRawString:AmplNlModeTest.kt:AmplNlModeTest$"o1\no2\no44\nv0\no44\nv0\no44\no2\nn2\nv0"</ID>

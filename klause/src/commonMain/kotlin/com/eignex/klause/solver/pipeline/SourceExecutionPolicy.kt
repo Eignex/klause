@@ -1,6 +1,8 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.config.pipelineConfigError
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
@@ -8,8 +10,8 @@ import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveEmphasis
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.result.SearchEvent
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 
 /** Caller policy captured independently of source declarations and resolved before worker construction. */

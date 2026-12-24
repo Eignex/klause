@@ -1,7 +1,6 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
@@ -11,27 +10,30 @@ import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegralConstants
+import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.lowering.powerAsProducts
 import com.eignex.klause.model.FloatSpec
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SchemaEntry
+import com.eignex.klause.realProblem
 import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.pow
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.pipelineRequest
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.source
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -133,27 +135,23 @@ class PowerEncodersTest {
                 "constraint float_pow(x, 3.0, y); constraint float_eq(y, 8.0); solve satisfy;",
             exactFloats = true,
         ).problem
-        val fallback = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                if (factor !is Power || target != EncodingTarget.POLYNOMIAL) {
-                    BuiltInEncoderProvider.select(factor, target)
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                        view as Power
-                        val base = encoding.real((view.base as Power.Coordinate.Real).id)
-                        val output = encoding.real((view.result as Power.Coordinate.Real).id)
-                        encoding.polynomial(
-                            PolynomialRealFormula.Atom(
-                                powerAsProducts(base, view.exponent),
-                                PolynomialRelation.EQ,
-                                output,
-                            ),
-                        )
-                        null
-                    }
-                }
-            },
-        )
+        val fallback = replacedEncoders(
+            { factor, target -> factor is Power && target == EncodingTarget.POLYNOMIAL },
+        ) { view, encoding ->
+            view as Power
+            val base = encoding.real((view.base as Power.Coordinate.Real).id)
+            val output = encoding.real((view.result as Power.Coordinate.Real).id)
+            encoding.polynomial(
+                PolynomialRealFormula.Atom(
+                    PolynomialExpression.Product(
+                        listOf(base, PolynomialExpression.Product(listOf(base, base))),
+                    ),
+                    PolynomialRelation.EQ,
+                    output,
+                ),
+            )
+            null
+        }
         for (providers in listOf(FactorProjectionProviders.Default, fallback)) {
             val model = assertNotNull(source.prepareExecutionPlan(providers).polynomialModel)
             val attribution = model.encodingAttributions.first()
@@ -184,12 +182,10 @@ class PowerEncodersTest {
     @Test
     fun `polynomial completion should preserve finite power choices and holes`() {
         for (value in listOf(3.0, 4.0)) {
-            val source = Problem(
-                0,
-                2,
-                arrayOf(IntDomain(-2, 2).excludeValue(0), IntDomain(0, 4)),
-                arrayOf<Factor>(Power(0, 2, 1), Product.mixed(1, 0, 1)),
-                numRealVars = 2,
+            val source = realProblem(
+                Power(0, 2, 1),
+                Product.mixed(1, 0, 1),
+                intDomains = arrayOf(IntDomain(-2, 2).excludeValue(0), IntDomain(0, 4)),
                 realLower = doubleArrayOf(1.0, value),
                 realUpper = doubleArrayOf(1.0, value),
             )

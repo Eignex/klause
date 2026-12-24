@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.lp
 
 import com.eignex.klause.formats.FormatException
+import com.eignex.klause.formats.MipExactSource
 import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipFunctionalConstraint
 import com.eignex.klause.formats.MipGeneralRelation
@@ -9,8 +10,6 @@ import com.eignex.klause.formats.MipPreparedMetadata
 import com.eignex.klause.formats.MipQuadraticTerms
 import com.eignex.klause.formats.captureMipQuadratics
 import com.eignex.klause.formats.captureSemiRange
-import com.eignex.klause.formats.mapMipColumns
-import com.eignex.klause.formats.mipFunctionSource
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
@@ -32,13 +31,10 @@ import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
 import com.eignex.klause.lowering.QuadraticSourceTerm
-import com.eignex.klause.lowering.lowerLinearSource
-import com.eignex.klause.lowering.lowerQuadraticSource
-import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.pipeline.DeferredSource
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.SourceAttachment
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
@@ -142,90 +138,41 @@ class LpModel internal constructor(
         if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
         val captured = captureSource(cancellation)
             ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        val names = rowNames
         return when {
-            hasFunctionConstraints -> prepareFunctions(captured, names, settings, cancellation)
-            captured.isQuadratic -> prepareQuadratic(captured, names, settings, cancellation)
+            semantics.relaxesFeasibility && (hasFunctionConstraints || captured.isQuadratic) -> {
+                val source = captureQuadraticSource(captured, cancellation, functions, expressions)
+                    ?: return DeferredSourceOutcome.Declined(
+                        if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
+                    )
+                DeferredSourceOutcome.Ready(
+                    SourceAttachment(source, settings), metadata = MipPreparedMetadata(rowNames),
+                )
+            }
+            hasFunctionConstraints || captured.isQuadratic -> prepareExact(captured, settings, cancellation)
             else -> DeferredSourceOutcome.Ready(
                 attachment = SourceAttachment(captured.affine, settings),
-                metadata = MipPreparedMetadata(names),
+                metadata = MipPreparedMetadata(rowNames),
             )
         }
     }
 
-    private fun prepareFunctions(
+    private fun prepareExact(
         captured: CapturedLpSource,
-        names: List<String>,
         settings: ProblemSettings,
         cancellation: ExecutionControl,
     ): DeferredSourceOutcome {
-        if (semantics.relaxesFeasibility) {
-            val source = captureQuadraticSource(captured, cancellation, functions, expressions)
-                ?: return DeferredSourceOutcome.Declined(
-                    if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
-                )
-            return DeferredSourceOutcome.Ready(
-                SourceAttachment(source, settings), metadata = MipPreparedMetadata(names),
-            )
-        }
-        val view = if (captured.isQuadratic) {
-            val source = captureQuadraticSource(captured, cancellation, foldDeclarations = true)
+        val quadratic = if (captured.isQuadratic) {
+            captureQuadraticSource(captured, cancellation, foldDeclarations = true)
                 ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-            lowerQuadraticSource(source, source.linearized, settings, cancellation, allowBooleanIndicators = false)
-        } else {
-            lowerLinearSource(
-                captured.affine, settings, numerical = false, cancellation,
-                allowIntegralRealBounds = false, allowBooleanIndicators = false,
-            )
-        } ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        val originalCols = originalColumns(captured.affine, view.columns, cancellation)
-            ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        val functionSource = mipFunctionSource(
-            view.model, originalCols, captured.affine, functions, view.objective,
-            view.objectiveScale, embeddedObjectiveSense ?: ObjectiveSense.MINIMIZE, cancellation, expressions,
-        )?.takeUnless { cancellation() } ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        return DeferredSourceOutcome.Ready(
-            attachment = SourceAttachment(functionSource.problem, settings),
-            metadata = MipPreparedMetadata(
-                rowNames = names,
-                functionColumnNames = functionSource.columnNames,
-                analytic = true,
-            ),
-        )
-    }
-
-    private fun prepareQuadratic(
-        captured: CapturedLpSource,
-        names: List<String>,
-        settings: ProblemSettings,
-        cancellation: ExecutionControl,
-    ): DeferredSourceOutcome {
-        if (semantics.relaxesFeasibility) {
-            val source = captureQuadraticSource(captured, cancellation)
-                ?: return DeferredSourceOutcome.Declined(
-                    if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
-                )
-            return DeferredSourceOutcome.Ready(
-                SourceAttachment(source, settings), metadata = MipPreparedMetadata(names),
-            )
-        }
-        val source = captureQuadraticSource(captured, cancellation, foldDeclarations = true)
-            ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        val view = lowerQuadraticSource(source, source.linearized, settings, cancellation)
-            ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        val originalCols = originalColumns(captured.affine, view.columns, cancellation)
-            ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        return DeferredSourceOutcome.Ready(
-            attachment = SourceAttachment(view.model),
-            quadraticObjective = view.objective?.toQuadraticObjectiveSpec(),
-            sense = embeddedObjectiveSense,
-            metadata = MipPreparedMetadata(rowNames = names, exactColumns = originalCols),
-        )
+        } else null
+        val source = MipExactSource(captured.affine, quadratic, rowNames, settings, cancellation)
+        return if (hasFunctionConstraints) {
+            source.prepareFunctions(functions, expressions, embeddedObjectiveSense ?: ObjectiveSense.MINIMIZE)
+        } else source.prepareQuadratics(embeddedObjectiveSense)
     }
 
     private fun captureSource(cancellation: ExecutionControl): CapturedLpSource? {
         if (cancellation()) return null
-        val logicalBinaries = collectLogicalBinaries(cancellation) ?: return null
         val columnIndices = HashMap<String, Int>(columns.size)
         val variables = ArrayList<LinearSourceVariable>(columns.size)
         val binaryColumns = HashSet<Int>()
@@ -234,17 +181,9 @@ class LpModel internal constructor(
             cancellation.charge(1L)
             if (cancellation()) return null
             columnIndices[column.name] = column.index
-            val logicalBinary = column.name in logicalBinaries
-            if (logicalBinary && column.semi) {
-                lpError("a logical operand cannot be semi-continuous")
-            }
-            val declaredBinary = column.declaredBinary || logicalBinary
-            if (declaredBinary && column.semi) {
-                lpError("column '${column.name}' cannot be both binary and semi-continuous")
-            }
-            val binary = declaredBinary || column.guarded
+            val binary = column.declaredBinary || column.guarded
             if (binary) binaryColumns.add(column.index)
-            val declaration = columnDeclaration(column, declaredBinary, binary)
+            val declaration = columnDeclaration(column, binary)
             variables += if (column.semi) {
                 declaration.captureSemiRange(column.index, extensions, ::lpError)
             } else declaration
@@ -280,53 +219,22 @@ class LpModel internal constructor(
         return CapturedLpSource(affine, quadraticRows, quadraticObjective)
     }
 
-    private fun collectLogicalBinaries(cancellation: ExecutionControl): Set<String>? {
-        val logicalBinaries = HashSet<String>()
-        for (constraint in generalConstraints) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
-            for (name in constraint.binaryColumns) {
-                cancellation.charge(1L)
-                if (cancellation()) return null
-                logicalBinaries.add(name)
-            }
-        }
-        return logicalBinaries
-    }
-
     private fun captureExtensions(
         columnIndices: Map<String, Int>,
         extensions: MutableList<LinearSourceExtension>,
         cancellation: ExecutionControl,
     ): Boolean {
-        for (set in orderedSets) {
+        for (relation in orderedSets + generalConstraints) {
             cancellation.charge(1L)
             if (cancellation()) return false
-            extensions += set.capture(
-                column = { name -> columnIndices.getValue(name) },
-                cancellation = cancellation,
-                error = ::lpError,
-            ) ?: return false
-        }
-        for (constraint in generalConstraints) {
-            cancellation.charge(1L)
-            if (cancellation()) return false
-            extensions += constraint.capture(
-                column = { name -> columnIndices.getValue(name) },
-                cancellation = cancellation,
-                error = ::lpError,
-            ) ?: return false
+            extensions += relation.capture(columnIndices::getValue, cancellation, ::lpError) ?: return false
         }
         return true
     }
 
-    private fun columnDeclaration(
-        column: LpParsedColumn,
-        declaredBinary: Boolean,
-        binary: Boolean,
-    ): LinearSourceVariable {
+    private fun columnDeclaration(column: LpParsedColumn, binary: Boolean): LinearSourceVariable {
         if (!binary) return nonbinaryDeclaration(column)
-        val integerDeclaration = if (column.general && !declaredBinary) {
+        val integerDeclaration = if (column.general && !column.declaredBinary) {
             nonbinaryDeclaration(column)
         } else null
         val lower = integerDeclaration?.lower ?: column.lower?.semantic()
@@ -374,58 +282,45 @@ class LpModel internal constructor(
         return result
     }
 
-    private fun coalesceLinearTerms(
-        raw: List<LpRawTerm>,
-        cancellation: ExecutionControl,
-    ): List<LinearSourceTerm>? {
-        if (raw.isEmpty()) return emptyList()
-        val sums = LinkedHashMap<Int, BigFraction>(raw.size)
-        for (term in raw) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
-            sums[term.column] = (sums[term.column] ?: BigFraction.ZERO) + term.coefficient
+    private fun coalesceLinearTerms(raw: List<LpRawTerm>, cancellation: ExecutionControl): List<LinearSourceTerm>? =
+        coalesceTerms(raw, cancellation, { it.column }, { it.coefficient }) { column, coefficient ->
+            LinearSourceTerm(column, coefficient)
         }
-        val result = ArrayList<LinearSourceTerm>(sums.size)
-        for ((column, sum) in sums) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
-            val coefficient = project(sum)
-            if (!coefficient.isZero) result += LinearSourceTerm(column, coefficient.semantic())
-        }
-        return result
-    }
 
     private fun coalesceQuadraticTerms(
         raw: List<LpRawQuadraticTerm>,
         cancellation: ExecutionControl,
-    ): List<QuadraticSourceTerm>? {
+    ): List<QuadraticSourceTerm>? = coalesceTerms(
+        raw, cancellation, { minOf(it.first, it.second) to maxOf(it.first, it.second) }, { it.coefficient },
+    ) { pair, coefficient -> QuadraticSourceTerm(pair.first, pair.second, coefficient) }
+
+    private inline fun <T, K, R> coalesceTerms(
+        raw: List<T>,
+        cancellation: ExecutionControl,
+        key: (T) -> K,
+        coefficient: (T) -> BigFraction,
+        term: (K, SemanticRational) -> R,
+    ): List<R>? {
         if (raw.isEmpty()) return emptyList()
-        val sums = LinkedHashMap<Pair<Int, Int>, BigFraction>(raw.size)
-        for (term in raw) {
+        val sums = LinkedHashMap<K, BigFraction>(raw.size)
+        for (entry in raw) {
             cancellation.charge(1L)
             if (cancellation()) return null
-            val pair = minOf(term.first, term.second) to maxOf(term.first, term.second)
-            sums[pair] = (sums[pair] ?: BigFraction.ZERO) + term.coefficient
+            val column = key(entry)
+            sums[column] = (sums[column] ?: BigFraction.ZERO) + coefficient(entry)
         }
-        val result = ArrayList<QuadraticSourceTerm>(sums.size)
-        for ((pair, sum) in sums) {
+        val result = ArrayList<R>(sums.size)
+        for ((column, sum) in sums) {
             cancellation.charge(1L)
             if (cancellation()) return null
-            val coefficient = project(sum)
-            if (!coefficient.isZero) result += QuadraticSourceTerm(pair.first, pair.second, coefficient.semantic())
+            val projected = project(sum)
+            if (!projected.isZero) result += term(column, projected.semantic())
         }
         return result
     }
 
     private fun project(value: BigFraction): BigFraction = if (!semantics.relaxesFeasibility) value else
         BigFraction.ofDouble(value.toDouble()) ?: lpError("a sum of LP terms exceeds the finite numerical range")
-
-    private fun originalColumns(
-        affineSource: LinearSourceProblem,
-        coordinates: IntArray,
-        stop: ExecutionControl,
-    ): Map<String, Int>? =
-        affineSource.variableValues.mapMipColumns(coordinates, stop) { name, term -> name to term }?.toMap()
 
     private fun captureQuadraticSource(
         captured: CapturedLpSource,

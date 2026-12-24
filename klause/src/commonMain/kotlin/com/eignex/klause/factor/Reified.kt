@@ -1,17 +1,17 @@
 package com.eignex.klause.factor
 
+import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.BoolVars
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.MixedVars
+import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.ir.SpanIntVars
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.BuiltInScoringProjectionProvider
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.solver.AssignmentCheckCapability
-import com.eignex.klause.solver.ScoringCapability
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet

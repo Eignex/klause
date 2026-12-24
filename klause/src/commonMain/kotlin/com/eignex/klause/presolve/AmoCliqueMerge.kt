@@ -36,11 +36,7 @@ internal object AmoCliqueMerge {
         source: Boolean = false,
         control: ExecutionControl = ExecutionControl.Never,
     ): AmoCliqueMergeResult {
-        if (matrix.infeasible || matrix.numBoolVars == 0) {
-            matrix.syncCursor(cursor)
-            return AmoCliqueMergeResult(changed = false, interrupted = false)
-        }
-        if (cursor.hasVisitedSlots && !matrix.changeLog.hasPendingSlots(cursor)) {
+        if (matrix.idleSince(cursor, empty = matrix.infeasible || matrix.numBoolVars == 0)) {
             return AmoCliqueMergeResult(changed = false, interrupted = false)
         }
         if (control()) return AmoCliqueMergeResult(changed = false, interrupted = true)
@@ -208,6 +204,11 @@ internal object AmoCliqueMerge {
             return if (origin is Cardinality && origin.max == 1) origin.distinctLiterals.toHashSet() else null
         }
         val row = matrix.rowOrNull(slot) as? MatrixRow.LongRow ?: return null
+        return atMostOneLiterals(row)
+    }
+
+    // The literals of a Boolean row that allows at most one of them, or null for any other row.
+    private fun atMostOneLiterals(row: MatrixRow.LongRow): Set<Int>? {
         if (!row.isUnconditional || !row.isBoolOnly || row.excluded || !row.hasUpper || row.size < 2) return null
         var negCount = 0L
         for (k in 0 until row.size) {
@@ -216,10 +217,7 @@ internal object AmoCliqueMerge {
         }
         if (row.upper + negCount != 1L) return null
         val set = HashSet<Int>(row.size)
-        for (k in 0 until row.size) {
-            val v = Lit.variable(Term.lit(row.refs[k]))
-            set.add(Lit.make(v, row.coeffs[k] > 0L))
-        }
+        for (k in 0 until row.size) set.add(Lit.make(Lit.variable(Term.lit(row.refs[k])), row.coeffs[k] > 0L))
         return set
     }
 
@@ -239,21 +237,8 @@ internal object AmoCliqueMerge {
             }
         }
         val row = matrix.rowOrNull(slot) as? MatrixRow.LongRow ?: return null
-        if (!row.isUnconditional || !row.isBoolOnly || row.excluded || !row.hasUpper || row.size < 2) return null
-        var negCount = 0L
-        for (k in 0 until row.size) {
-            val c = row.coeffs[k]
-            if (c == -1L) negCount++ else if (c != 1L) return null
-        }
-        if (row.upper + negCount != 1L) return null
-        if (row.hasLower && row.lower + negCount > 0L) return null
-        fund(row.size)
-        val set = HashSet<Int>(row.size)
-        for (k in 0 until row.size) {
-            val v = Lit.variable(Term.lit(row.refs[k]))
-            set.add(Lit.make(v, row.coeffs[k] > 0L))
-        }
-        return set
+        if (row.hasLower && row.lower > row.upper - 1L) return null
+        return atMostOneLiterals(row)?.also { fund(row.size) }
     }
 
     private fun ExecutionControl.workFunding(): (Long) -> Boolean {

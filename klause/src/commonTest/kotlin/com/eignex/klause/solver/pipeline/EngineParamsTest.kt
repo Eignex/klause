@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.localsearch.ObjectiveGuidance
 import com.eignex.klause.localsearch.movesource.MoveSourceCatalog
 import com.eignex.klause.portfolio.BacktrackCatalog
@@ -29,12 +30,13 @@ class EngineParamsTest {
                 integerRowLearning = true, integerRowAdmission = !admission)
             val settings = listOf("integer-row-admission=$admission")
 
-            val workers = listOf(applyFixedBacktrackParams(base, EngineParams(settings), allowSelectors = true),
-                applyBacktrackParams(base, EngineParams(settings)))
+            val workers = listOf(true, false).map {
+                applyFixedBacktrackParams(base, EngineParams(settings).reader(), allowSelectors = it)
+            }
 
             for (worker in workers) {
                 assertEquals(admission, worker.integerRowAdmission)
-                assertTrue(worker.integerRowLearning)
+                assertEquals(true, worker.integerRowLearning)
             }
         }
     }
@@ -46,8 +48,8 @@ class EngineParamsTest {
             "learned-memory-bytes=4096", "learned-memory-work=1234", "learned-memory-scratch-bytes=789",
         )
 
-        val fixed = applyFixedBacktrackParams(base, EngineParams(settings), allowSelectors = true)
-        val worker = applyBacktrackParams(base, EngineParams(settings))
+        val fixed = applyFixedBacktrackParams(base, EngineParams(settings).reader(), allowSelectors = true)
+        val worker = applyFixedBacktrackParams(base, EngineParams(settings).reader(), allowSelectors = false)
 
         assertEquals(null, base.learnedMemoryBytes)
         for (configured in listOf(fixed, worker)) {
@@ -87,12 +89,12 @@ class EngineParamsTest {
         assertEquals(0, base.rootProbeBatch)
         assertEquals(false, base.rootProbeBinaryGate)
         assertEquals(false, base.rootProbeGeneralGate)
-        val configured = applyBacktrackParams(base, EngineParams(listOf(
+        val configured = applyFixedBacktrackParams(base, EngineParams(listOf(
             "root-simplification=true", "root-simplify-batch=7", "root-probe-batch=3", "root-probe-work=256",
             "root-probe-implications=false",
             "root-probe-binary-gate=true",
             "root-probe-general-gate=true",
-        )))
+        )).reader(), allowSelectors = false)
         assertEquals(true, configured.rootSimplification)
         assertEquals(7, configured.rootSimplifyBatch)
         assertEquals(3, configured.rootProbeBatch)
@@ -104,12 +106,12 @@ class EngineParamsTest {
 
     @Test
     fun `inprocessing spending and trigger controls should reach backtrack workers`() {
-        val configured = applyBacktrackParams(com.eignex.klause.backtrack.BacktrackParams(), EngineParams(listOf(
+        val configured = applyFixedBacktrackParams(com.eignex.klause.backtrack.BacktrackParams(), EngineParams(listOf(
             "inprocessing-work=100", "inprocessing-root-work=11", "inprocessing-probe-work=12",
             "inprocessing-subsume-work=13", "inprocessing-vivify-work=14", "inprocessing-interval=15",
             "inprocessing-growth=16", "inprocessing-cooldown=17", "inprocessing-warmup-work=18",
             "inprocessing-probe-interval=20",
-        )))
+        )).reader(), allowSelectors = false)
 
         assertEquals(listOf(100L, 11L, 12L, 13L, 14L, 15L, 17L, 18L), listOf(configured.inprocessingWork,
             configured.inprocessingRootWork, configured.inprocessingProbeWork, configured.inprocessingSubsumeWork,
@@ -155,7 +157,7 @@ class EngineParamsTest {
 
     private fun scenario(cores: Int, params: List<String> = emptyList(), mix: EngineMix = EngineMix.MIXED) =
         buildPortfolioScenario(
-            EngineParams(params),
+            EngineParams(params).reader(),
             fallbackSeed = null,
             cores = cores,
             kind = Kind.COP,

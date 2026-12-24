@@ -6,16 +6,18 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.componentPlan
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.search
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBoolValue
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSolveParams
+import com.eignex.klause.solver.source
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -26,12 +28,7 @@ import kotlin.test.assertTrue
 class SmtLibSelectionTest {
     @Test
     fun `affine integer conditionals should retain native selection`() {
-        val parsed = admitSmt(
-            """
-            (declare-const b Bool) (declare-const x Int) (declare-const y Int)
-            (assert (and (<= 0 x 2) (<= 0 y 2) (> (ite b (+ x 1) y) 1)))
-            """.trimIndent(),
-        )
+        val parsed = admitAssertions("(and (<= 0 x 2) (<= 0 y 2) (> (ite b (+ x 1) y) 1))", bools = "b", ints = "x y")
 
         val sample = assertIs<SolveResult.Sat>(
             BacktrackSolver(parsed.model.bake())
@@ -49,12 +46,8 @@ class SmtLibSelectionTest {
 
     @Test
     fun `short sparse decision lists should retain a complete default branch`() {
-        val parsed = admitSmt(
-            """
-            (declare-const i Int) (declare-const x Int)
-            (assert (and (<= 0 i 1000) (<= 1 x 2)
-                (= x (ite (= i 3) 1 (ite (= i 999) 2 0)))))
-            """.trimIndent(),
+        val parsed = admitAssertions(
+            "(and (<= 0 i 1000) (<= 1 x 2) (= x (ite (= i 3) 1 (ite (= i 999) 2 0))))", ints = "i x",
         )
 
         val sample = assertIs<SolveResult.Sat>(
@@ -76,12 +69,7 @@ class SmtLibSelectionTest {
 
     @Test
     fun `shared conditions should not select inconsistent arithmetic branches`() {
-        val parsed = admitSmt(
-            """
-            (declare-const b Bool)
-            (assert (= (+ (ite b 0 1) (ite b 1 0)) 0))
-            """.trimIndent(),
-        )
+        val parsed = admitAssertions("(= (+ (ite b 0 1) (ite b 1 0)) 0)", bools = "b")
 
         val result = BacktrackSolver(parsed.model.bake()).solve(BacktrackParams(randomSeed = 0))
 
@@ -92,13 +80,11 @@ class SmtLibSelectionTest {
     @Test
     fun `signed conditional guards should receive point preferences without assigning source Booleans`() {
         for (positive in listOf(false, true)) {
-            val parsed = admitSmt(
-                """
-                (declare-const b Bool) (declare-const x Int) (declare-const y Int)
-                (assert (and (<= (- 4) x 4) (<= (- 4) y 4)))
-                (assert (= x y))
-                (assert (= (+ x y) (ite ${if (positive) "b" else "(not b)"} (+ x 1) (- y 1))))
-                """.trimIndent(),
+            val parsed = admitAssertions(
+                "(and (<= (- 4) x 4) (<= (- 4) y 4))",
+                "(= x y)",
+                "(= (+ x y) (ite ${if (positive) "b" else "(not b)"} (+ x 1) (- y 1)))",
+                bools = "b", ints = "x y",
             )
             val variable = parsed.boolVarNames.getValue("b")
             parsed.model.componentPlan().search(parsed.model, emptyMap()).use { planned ->
@@ -162,13 +148,11 @@ class SmtLibSelectionTest {
     fun `open conditional values should preserve selected signed branches`() {
         for (positive in listOf(false, true)) {
             for (branch in listOf(false, true)) {
-                val parsed = admitSmt(
-                    """
-                    (declare-const b Bool) (declare-const x Int) (declare-const y Int)
-                    (assert (= x y))
-                    (assert (= (+ x y) (ite ${if (positive) "b" else "(not b)"} (+ x 1) (- y 1))))
-                    (assert ${if (branch) "b" else "(not b)"})
-                    """.trimIndent(),
+                val parsed = admitAssertions(
+                    "(= x y)",
+                    "(= (+ x y) (ite ${if (positive) "b" else "(not b)"} (+ x 1) (- y 1)))",
+                    if (branch) "b" else "(not b)",
+                    bools = "b", ints = "x y",
                 )
 
                 val result = BacktrackSolver.source(parsed.model)
@@ -192,12 +176,11 @@ class SmtLibSelectionTest {
     @Test
     fun `negative real conditional guards should retain their source branch`() {
         for (branch in listOf(false, true)) {
-            val parsed = admitSmt(
-                """
-                (declare-const b Bool) (declare-const x Real) (declare-const y Real)
-                (assert ${if (branch) "b" else "(not b)"}) (assert (= x (/ 2 3)))
-                (assert (= y (ite (not b) (+ x (/ 1 3)) (- x (/ 1 3)))))
-                """.trimIndent(),
+            val parsed = admitAssertions(
+                if (branch) "b" else "(not b)",
+                "(= x (/ 2 3))",
+                "(= y (ite (not b) (+ x (/ 1 3)) (- x (/ 1 3))))",
+                bools = "b", reals = "x y",
             )
 
             val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
@@ -221,12 +204,7 @@ class SmtLibSelectionTest {
     @Test
     fun `wide constants should remain exact beside an open conditional branch`() {
         val magnitude = "18446744073709551623"
-        val parsed = admitSmt(
-            """
-            (declare-const b Bool) (declare-const x Int) (declare-const y Int)
-            (assert b) (assert (= y (ite b $magnitude x)))
-            """.trimIndent(),
-        )
+        val parsed = admitAssertions("b", "(= y (ite b $magnitude x))", bools = "b", ints = "x y")
 
         val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
 
@@ -241,13 +219,11 @@ class SmtLibSelectionTest {
     fun `wide conditional digits should share one source condition`() {
         val magnitude = "18446744073709551623"
         for (branch in listOf(true, false)) {
-            val parsed = admitSmt(
-                """
-                (declare-const b Bool) (declare-const y Int)
-                (assert ${if (branch) "b" else "(not b)"})
-                (assert (= y (ite b $magnitude (- $magnitude))))
-                (assert (${if (branch) ">=" else "<="} y ${if (branch) magnitude else "(- $magnitude)"}))
-                """.trimIndent(),
+            val parsed = admitAssertions(
+                if (branch) "b" else "(not b)",
+                "(= y (ite b $magnitude (- $magnitude)))",
+                "(${if (branch) ">=" else "<="} y ${if (branch) magnitude else "(- $magnitude)"})",
+                bools = "b", ints = "y",
             )
 
             val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
@@ -266,12 +242,11 @@ class SmtLibSelectionTest {
     @Test
     fun `real conditionals should retain exact rational affine branches`() {
         for (branch in listOf(true, false)) {
-            val parsed = admitSmt(
-                """
-                (declare-const b Bool) (declare-const x Real) (declare-const y Real)
-                (assert ${if (branch) "b" else "(not b)"}) (assert (= x (/ 2 3)))
-                (assert (= y (ite b (+ x (/ 1 3)) (- x (/ 1 3)))))
-                """.trimIndent(),
+            val parsed = admitAssertions(
+                if (branch) "b" else "(not b)",
+                "(= x (/ 2 3))",
+                "(= y (ite b (+ x (/ 1 3)) (- x (/ 1 3))))",
+                bools = "b", reals = "x y",
             )
 
             val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
@@ -281,22 +256,41 @@ class SmtLibSelectionTest {
                 assertIs<OpenTheoryResult.Sat>(result, result.toString()).assignment
                     .realValue(parsed.realVarNames.getValue("y")),
             )
-            assertEquals(1, parsed.model.factors.count { it is Element && it.isReal })
+            assertEquals(0, parsed.model.numIntVars)
+            assertEquals(ProblemPipeline.EXACT_LRA, parsed.model.componentPlan().theoryPipeline)
+            assertTrue(parsed.model.factors.none { it is Element })
         }
     }
 
     @Test
     fun `shared real conditional guards should not choose incompatible branches`() {
-        val parsed = admitSmt(
-            """
-            (declare-const b Bool) (declare-const x Real) (declare-const y Real)
-            (assert (= x (ite b 0.0 1.0))) (assert (= y (ite b 1.0 0.0)))
-            (assert (= (+ x y) 0.0))
-            """.trimIndent(),
+        val parsed = admitAssertions(
+            "(= x (ite b 0.0 1.0))", "(= y (ite b 1.0 0.0))", "(= (+ x y) 0.0)", bools = "b", reals = "x y",
         )
 
         val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
 
+        assertEquals(0, parsed.model.numIntVars)
+        assertEquals(ProblemPipeline.EXACT_LRA, parsed.model.componentPlan().theoryPipeline)
         assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    @Test
+    fun `real conditionals with strict inequalities should stay in exact LRA`() {
+        val parsed = admitSmt(
+            """
+            (set-logic QF_LRA)
+            (declare-const b Bool) (declare-const x Real) (declare-const y Real)
+            (assert (< x 1.0))
+            (assert (= y (ite b x (+ x 1.0))))
+            (assert (>= y 2.0))
+            """.trimIndent(),
+        )
+
+        assertEquals(0, parsed.model.numIntVars)
+        assertEquals(ProblemPipeline.EXACT_LRA, parsed.model.componentPlan().theoryPipeline)
+        assertIs<OpenTheoryResult.Unsat>(
+            BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100)),
+        )
     }
 }

@@ -649,13 +649,7 @@ internal class CpToLpRelaxation(
                     builder.addVar(lower, upper, intCost(intVar), tag = intVar)
                 }
                 if (region == null) intCol[intVar] = c else sparseIntCol.put(intVar, c)
-                colVarId.add(intVar)
-                colIsBool.add(0)
-                colRealId.add(-1)
-                colRealSign.add(1)
-                colReq.add(null)
-                colPresence.add(null)
-                colPresentUpper.add(0L)
+                registerColumn(intVar)
             }
             return c
         }
@@ -676,17 +670,17 @@ internal class CpToLpRelaxation(
                     upper = hi.takeIf { it.isFinite() },
                     cost = realCost(realVar),
                 )
-                registerRealCol(realVar, sign = 1)
+                registerColumn(real = realVar)
                 if (region == null) realCol[realVar] = c else sparseRealCol.put(realVar, c)
             }
             return c
         }
 
-        private fun registerRealCol(realVar: Int, sign: Int) {
-            colVarId.add(-1)
-            colIsBool.add(0)
-            colRealId.add(realVar)
-            colRealSign.add(sign)
+        private fun registerColumn(variable: Int = -1, bool: Int = 0, real: Int = -1) {
+            colVarId.add(variable)
+            colIsBool.add(bool)
+            colRealId.add(real)
+            colRealSign.add(1)
             colReq.add(null)
             colPresence.add(null)
             colPresentUpper.add(0L)
@@ -701,13 +695,7 @@ internal class CpToLpRelaxation(
                 val hi = if (pinned == false) 0L else 1L
                 c = builder.addVar(lo, hi, boolCost(boolVar), tag = boolVar)
                 if (region == null) boolCol[boolVar] = c else sparseBoolCol.put(boolVar, c)
-                colVarId.add(boolVar)
-                colIsBool.add(1)
-                colRealId.add(-1)
-                colRealSign.add(1)
-                colReq.add(null)
-                colPresence.add(null)
-                colPresentUpper.add(0L)
+                registerColumn(boolVar, bool = 1)
             }
             return c
         }

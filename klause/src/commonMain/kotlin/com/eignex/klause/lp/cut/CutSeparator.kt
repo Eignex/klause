@@ -11,6 +11,7 @@ import com.eignex.klause.lp.engine.CutProvenance
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.lp.statesBothBounds
 import com.eignex.klause.lp.statesLowerBound
@@ -26,6 +27,7 @@ internal class CutContext(
     val session: PropagationSession,
     val cancellation: ExecutionControl = ExecutionControl.Never,
     val onWork: (Long) -> Unit = {},
+    val feasibilityTolerance: Double = problem.semantics.effective.feasibilityTolerance.simplexFeasibilityTolerance(),
 ) {
     fun primalOf(col: Int): Double = if (col in primal.indices) primal[col] else 0.0
 

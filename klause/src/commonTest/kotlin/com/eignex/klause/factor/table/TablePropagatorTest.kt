@@ -4,13 +4,14 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.citedAtoms
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.SurvivorsDomain
 import com.eignex.klause.localsearch.LocalSearchModel
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -20,7 +21,9 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,12 +37,10 @@ class TablePropagatorTest {
 
     @Test
     fun `a smaller table should discard full supports and high words from the preceding sweep`() {
-        val problem = Problem(
-            0, 5, arrayOf(IntDomain(0, 1), IntDomain(0, 130), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
-            arrayOf<Factor>(
-                Table(intArrayOf(0, 1, 2), longArrayOf(0, 0, 0, 1, 130, 1)),
-                Table(intArrayOf(3, 4), longArrayOf(1, 1, 1, 2)),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 130), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
+            Table(intArrayOf(0, 1, 2), longArrayOf(0, 0, 0, 1, 130, 1)),
+            Table(intArrayOf(3, 4), longArrayOf(1, 1, 1, 2)),
         )
         val state = PropagationState(problem, Assumptions.None)
 
@@ -60,9 +61,7 @@ class TablePropagatorTest {
                 else -> ((row / 3 + row % 3) % 3).toLong()
             }
         }
-        val problem = Problem(
-            0, 3, Array(3) { IntDomain(0, 2) }, arrayOf<Factor>(Table(intArrayOf(0, 1, 2), tuples)),
-        )
+        val problem = intProblem(Table(intArrayOf(0, 1, 2), tuples), *Array(3) { IntDomain(0, 2) })
 
         PropagationReasonOracle.assertReasonsImply(problem, "indexed-delta") { state ->
             state.setInt(0, 0) && state.excludeIntValue(1, 1)
@@ -227,12 +226,7 @@ class TablePropagatorTest {
 
     @Test
     fun `sparse unary supports should fold without walking their span`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1_000_000)),
-            arrayOf<Factor>(Table(intArrayOf(0), longArrayOf(1_000_000, 0, 0))),
-        )
+        val problem = intProblem(Table(intArrayOf(0), longArrayOf(1_000_000, 0, 0)), IntDomain(0, 1_000_000))
 
         val model = LocalSearchModel.of(problem.bake())
 
@@ -265,11 +259,9 @@ class TablePropagatorTest {
             Triple(Long.MAX_VALUE - 2, Long.MAX_VALUE - 1, Long.MAX_VALUE),
         )
         for ((base, lower, upper) in cases) {
-            val problem = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(base, base + 2)),
-                arrayOf<Factor>(Table(intArrayOf(0), longArrayOf(lower), longArrayOf(upper))),
+            val problem = intProblem(
+                Table(intArrayOf(0), longArrayOf(lower), longArrayOf(upper)),
+                IntDomain(base, base + 2),
             )
 
             val baked = problem.bake()
@@ -281,13 +273,9 @@ class TablePropagatorTest {
     @Test
     fun `wide table support iteration should stop at the upper Long endpoint`() {
         for (lower in listOf(Long.MAX_VALUE, Long.MAX_VALUE - 1)) {
-            val problem = Problem(
-                0,
-                2,
-                arrayOf(IntDomain(0, 0), IntDomain(Long.MAX_VALUE - 2, Long.MAX_VALUE)),
-                arrayOf<Factor>(
-                    Table(intArrayOf(0, 1), longArrayOf(0, lower), longArrayOf(0, Long.MAX_VALUE)),
-                ),
+            val problem = intProblem(
+                Table(intArrayOf(0, 1), longArrayOf(0, lower), longArrayOf(0, Long.MAX_VALUE)),
+                IntDomain(0, 0), IntDomain(Long.MAX_VALUE - 2, Long.MAX_VALUE),
             )
             val state = PropagationState(problem, Assumptions.None)
 
@@ -300,13 +288,9 @@ class TablePropagatorTest {
 
     @Test
     fun `an interval column should prune to values within the range and domain`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(
-                Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, 2), hi = longArrayOf(0, 5)),
-            ),
+        val problem = intProblem(
+            Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, 2), hi = longArrayOf(0, 5)),
+            IntDomain(0, 0), IntDomain(0, 3),
         )
         val results = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { it.ints.map { v -> v.toInt() } }.toList().toSet()
@@ -316,11 +300,9 @@ class TablePropagatorTest {
     @Test
     fun `an empty live tuple prefix should restore after conflict rollback`() {
         for (base in listOf(0L, 5_000_000_000L)) {
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 2,
-                intDomains = arrayOf(IntDomain(0, 1), IntDomain(base, base + 1)),
-                factors = arrayOf<Factor>(Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, base, 1, base + 1))),
+            val problem = intProblem(
+                Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, base, 1, base + 1)),
+                IntDomain(0, 1), IntDomain(base, base + 1),
             )
             val state = PropagationState(problem, Assumptions.None)
             state.runToFixpoint(allFactors = true)
@@ -343,13 +325,9 @@ class TablePropagatorTest {
 
     @Test
     fun `duplicate ground supports should leave unsupported sparse values filtered`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 1), SurvivorsDomain(-10, 130, longArrayOf(-10, 63, 64, 130))),
-            factors = arrayOf<Factor>(
-                Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, -10, 0, -10, 1, 64, 1, 64, 0, 130)),
-            ),
+        val problem = intProblem(
+            Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, -10, 0, -10, 1, 64, 1, 64, 0, 130)),
+            IntDomain(0, 1), SurvivorsDomain(-10, 130, longArrayOf(-10, 63, 64, 130)),
         )
 
         val session = PropagationSession(problem)
@@ -369,17 +347,13 @@ class TablePropagatorTest {
         for ((first, last) in ranges) {
             val base = -73L
             val members = (0..191).filter { it != 62 && it != 66 }.map { base + it }.toLongArray()
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 2,
-                intDomains = arrayOf(IntDomain(0, 0), SurvivorsDomain(base, base + 191, members)),
-                factors = arrayOf<Factor>(
-                    Table(
-                        xs = intArrayOf(0, 1),
-                        tuples = longArrayOf(0, base + first, 0, base + 189),
-                        hi = longArrayOf(0, base + last, 0, base + 191),
-                    ),
+            val problem = intProblem(
+                Table(
+                    xs = intArrayOf(0, 1),
+                    tuples = longArrayOf(0, base + first, 0, base + 189),
+                    hi = longArrayOf(0, base + last, 0, base + 191),
                 ),
+                IntDomain(0, 0), SurvivorsDomain(base, base + 191, members),
             )
 
             val state = PropagationState(problem, Assumptions.None)
@@ -395,17 +369,13 @@ class TablePropagatorTest {
     fun `nested table filtering should restore supports after failed and sibling branches`() {
         for (base in listOf(0L, 5_000_000_000L)) {
             val members = longArrayOf(base, base + 63, base + 64, base + 130)
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 3,
-                intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 1), SurvivorsDomain(base, base + 130, members)),
-                factors = arrayOf<Factor>(
-                    Table(
-                        xs = intArrayOf(0, 1, 2),
-                        tuples = longArrayOf(0, 0, base, 0, 1, base + 64, 1, 0, base + 63, 2, 1, base + 130),
-                        hi = longArrayOf(0, 0, base + 63, 0, 1, base + 130, 1, 0, base + 64, 2, 1, base + 130),
-                    ),
+            val problem = intProblem(
+                Table(
+                    xs = intArrayOf(0, 1, 2),
+                    tuples = longArrayOf(0, 0, base, 0, 1, base + 64, 1, 0, base + 63, 2, 1, base + 130),
+                    hi = longArrayOf(0, 0, base + 63, 0, 1, base + 130, 1, 0, base + 64, 2, 1, base + 130),
                 ),
+                IntDomain(0, 2), IntDomain(0, 1), SurvivorsDomain(base, base + 130, members),
             )
             val session = PropagationSession(problem)
             assertIs<PropagationResult.Implied>(session.pinInt(0, 0))
@@ -426,17 +396,13 @@ class TablePropagatorTest {
 
     @Test
     fun `interval deductions across support words should be implied by sparse domain reasons`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 1), SurvivorsDomain(0, 130, longArrayOf(0, 63, 64, 130))),
-            factors = arrayOf<Factor>(
-                Table(
-                    xs = intArrayOf(0, 1),
-                    tuples = longArrayOf(0, 0, 0, 64, 1, 63),
-                    hi = longArrayOf(0, 63, 0, 130, 1, 64),
-                ),
+        val problem = intProblem(
+            Table(
+                xs = intArrayOf(0, 1),
+                tuples = longArrayOf(0, 0, 0, 64, 1, 63),
+                hi = longArrayOf(0, 63, 0, 130, 1, 64),
             ),
+            IntDomain(0, 1), SurvivorsDomain(0, 130, longArrayOf(0, 63, 64, 130)),
         )
 
         PropagationReasonOracle.assertReasonsImply(problem, "interval words") { state ->
@@ -446,26 +412,17 @@ class TablePropagatorTest {
 
     @Test
     fun `a table prune should cite only what ruled out the tuples holding the removed values`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 4), IntDomain(0, 3), IntDomain(0, 1)),
-            factors = arrayOf<Factor>(
-                Table(xs = intArrayOf(0, 1, 2), tuples = longArrayOf(0, 0, 0, 1, 0, 0, 2, 1, 0, 3, 2, 0, 4, 3, 0)),
-            ),
+        val problem = intProblem(
+            Table(xs = intArrayOf(0, 1, 2), tuples = longArrayOf(0, 0, 0, 1, 0, 0, 2, 1, 0, 3, 2, 0, 4, 3, 0)),
+            IntDomain(0, 4), IntDomain(0, 3), IntDomain(0, 1),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.excludeIntValue(0, 2L) && state.tightenIntMax(0, 3L) && state.tightenIntMax(2, 0L))
         state.currentFactor = 0
 
         check(state.factorAt(0).propagate(state, 0))
 
-        val cited = state.reasonOf(state.holeReasonFor(1, 1L))!!.map { lit ->
-            val atom = Lit.variable(lit) - problem.numBoolVars
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }
+        val cited = state.citedAtoms(state.holeReasonFor(1, 1L))
         assertEquals(setOf(Triple(0, AtomKind.EQ, 2L)), cited.toSet())
     }
 
@@ -490,13 +447,9 @@ class TablePropagatorTest {
     fun `historical ground support should ignore later removals in repeated cells`() {
         for (shortSupport in listOf(false, true)) {
             val tuples = longArrayOf(0, 0, 0, 1, 1, 1, 2, 1, 2, 3, 2, 3)
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 3,
-                intDomains = Array(3) { IntDomain(0, 3) },
-                factors = arrayOf<Factor>(
-                    Table(intArrayOf(0, 1, 2), tuples, hi = if (shortSupport) tuples else null),
-                ),
+            val problem = intProblem(
+                Table(intArrayOf(0, 1, 2), tuples, hi = if (shortSupport) tuples else null),
+                *Array(3) { IntDomain(0, 3) },
             )
             val state = PropagationState(problem, Assumptions.None)
             assertNull(state.runToFixpoint(allFactors = true))
@@ -509,10 +462,7 @@ class TablePropagatorTest {
             check(state.excludeIntValue(0, 2))
             assertNull(state.runToFixpoint(allFactors = false))
 
-            val cited = assertNotNull(state.reasonOf(reason)).map { lit ->
-                val atom = Lit.variable(lit) - problem.numBoolVars
-                Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-            }
+            val cited = state.citedAtoms(reason)
 
             assertEquals(listOf(Triple(0, AtomKind.EQ, 1L)), cited)
         }
@@ -522,13 +472,9 @@ class TablePropagatorTest {
     fun `delayed table reasons should retain historical holes across sibling branches`() {
         for (base in listOf(1L, 5_000_000_000L)) {
             val values = longArrayOf(0, base, base + 1, base + 2, base + 3)
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 2,
-                intDomains = Array(2) { SurvivorsDomain(0, base + 3, values) },
-                factors = arrayOf<Factor>(
-                    Table(xs = intArrayOf(0, 1), tuples = values.flatMap { listOf(it, it) }.toLongArray()),
-                ),
+            val problem = intProblem(
+                Table(xs = intArrayOf(0, 1), tuples = values.flatMap { listOf(it, it) }.toLongArray()),
+                *Array<IntDomain>(2) { SurvivorsDomain(0, base + 3, values) },
             )
             val state = PropagationState(problem, Assumptions.None)
             assertNull(state.runToFixpoint(allFactors = true))
@@ -542,16 +488,10 @@ class TablePropagatorTest {
             val second = assertNotNull(state.holeReasonFor(1, base + 1))
             check(state.excludeIntValue(0, base + 2) && state.tightenIntMax(0, base + 2))
 
-            val cited = assertNotNull(state.reasonOf(reason)).map { lit ->
-                val atom = Lit.variable(lit) - problem.numBoolVars
-                Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-            }
+            val cited = state.citedAtoms(reason)
 
             assertEquals(listOf(Triple(0, AtomKind.EQ, base)), cited)
-            val secondCited = assertNotNull(state.reasonOf(second)).map { lit ->
-                val atom = Lit.variable(lit) - problem.numBoolVars
-                Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-            }
+            val secondCited = state.citedAtoms(second)
             assertEquals(listOf(Triple(0, AtomKind.EQ, base + 1)), secondCited)
             state.undoTo(mark)
             state.levelToDecisionVar.add(problem.numBoolVars)
@@ -559,10 +499,7 @@ class TablePropagatorTest {
             check(state.excludeIntValue(0, base + 2))
             assertNull(state.runToFixpoint(allFactors = false))
             assertTrue(base in state.intDomains[1] && base + 1 in state.intDomains[1])
-            val sibling = assertNotNull(state.reasonOf(state.holeReasonFor(1, base + 2))).map { lit ->
-                val atom = Lit.variable(lit) - problem.numBoolVars
-                Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-            }
+            val sibling = state.citedAtoms(state.holeReasonFor(1, base + 2))
             assertEquals(listOf(Triple(0, AtomKind.EQ, base + 2)), sibling)
         }
     }

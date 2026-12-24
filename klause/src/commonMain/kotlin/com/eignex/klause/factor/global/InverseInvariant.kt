@@ -2,10 +2,12 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.reginTryAugment
+import com.eignex.klause.factor.violationChange
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.attemptMoves
+import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap
@@ -22,7 +24,6 @@ internal class InverseInvariant(
     private val selfInverse: Boolean = fOffset == gOffset && f.contentEquals(g)
 
     private fun fValueToGIndex(j: Long): Long = j - gOffset
-    private fun gValueToFIndex(i: Long): Long = i - fOffset
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         state.refPayload[factorId] = InverseState(countBrokenPairs(state))
@@ -41,16 +42,14 @@ internal class InverseInvariant(
         val current = state.assignment.intValue(intVar)
         if (current == newValue) return 0
         val after = simulateViolations(state, intVar, newValue)
-        return compressViolation(after.toLong(), state.violationSoftCap) -
-            compressViolation(s.violated.toLong(), state.violationSoftCap)
+        return state.violationChange(before = s.violated.toLong(), after = after.toLong())
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
         val s = state.refPayload[factorId] as InverseState
         val before = s.violated
         s.violated = countBrokenPairs(state)
-        return compressViolation(s.violated.toLong(), state.violationSoftCap) -
-            compressViolation(before.toLong(), state.violationSoftCap)
+        return state.violationChange(before = before.toLong(), after = s.violated.toLong())
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true
@@ -98,29 +97,24 @@ internal class InverseInvariant(
         }
         val n = f.size
         if (n < 2) return
-        var emitted = 0
-        var attempts = 0
-        while (emitted < GLOBAL_STRUCTURED_MOVE_CAP &&
-            attempts < GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE
-        ) {
-            attempts++
+        attemptMoves(GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) {
             val i1 = state.rng.nextInt(n)
             val i2 = state.rng.nextInt(n)
-            if (i1 == i2) continue
+            if (i1 == i2) return@attemptMoves false
             val a = state.assignment.intValue(f[i1])
             val b = state.assignment.intValue(f[i2])
-            if (a == b) continue
+            if (a == b) return@attemptMoves false
             val gIdxA = fValueToGIndex(a)
             val gIdxB = fValueToGIndex(b)
-            if (gIdxA !in g.indices || gIdxB !in g.indices) continue
+            if (gIdxA !in g.indices || gIdxB !in g.indices) return@attemptMoves false
             val gA = g[gIdxA.toInt()]
             val gB = g[gIdxB.toInt()]
             val newGA = i2.toLong() + fOffset
             val newGB = i1.toLong() + fOffset
-            if (b !in state.rootDomains[f[i1]]) continue
-            if (a !in state.rootDomains[f[i2]]) continue
-            if (newGA !in state.rootDomains[gA]) continue
-            if (newGB !in state.rootDomains[gB]) continue
+            if (b !in state.rootDomains[f[i1]]) return@attemptMoves false
+            if (a !in state.rootDomains[f[i2]]) return@attemptMoves false
+            if (newGA !in state.rootDomains[gA]) return@attemptMoves false
+            if (newGB !in state.rootDomains[gB]) return@attemptMoves false
             sink.addCompound(
                 listOf(
                     Move.IntSet(f[i1], b),
@@ -129,7 +123,7 @@ internal class InverseInvariant(
                     Move.IntSet(gB, newGB),
                 ),
             )
-            emitted++
+            true
         }
     }
 
@@ -138,20 +132,15 @@ internal class InverseInvariant(
     private fun proposeInvolutionMoves(state: LocalSearchState, sink: MoveSink) {
         val n = f.size
         if (n < 2) return
-        var emitted = 0
-        var attempts = 0
-        while (emitted < GLOBAL_STRUCTURED_MOVE_CAP &&
-            attempts < GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE
-        ) {
-            attempts++
+        attemptMoves(GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) {
             val a = state.rng.nextInt(n)
             val paLong = state.assignment.intValue(f[a]) - gOffset
             val b = state.rng.nextInt(n)
             val pbLong = state.assignment.intValue(f[b]) - gOffset
-            if (paLong !in 0 until n || pbLong !in 0 until n) continue
+            if (paLong !in 0 until n || pbLong !in 0 until n) return@attemptMoves false
             val pa = paLong.toInt()
             val pb = pbLong.toInt()
-            val ok = when {
+            when {
                 pa == a && pb == b && a != b -> emitInvolution(state, sink, intArrayOf(a, b), intArrayOf(b, a))
 
                 pa != a && pb != b && b != a && b != pa && pb != a && pb != pa ->
@@ -161,7 +150,6 @@ internal class InverseInvariant(
 
                 else -> false
             }
-            if (ok) emitted++
         }
     }
 
@@ -239,54 +227,28 @@ internal class InverseInvariant(
         return true
     }
 
-    private fun countBrokenPairs(state: LocalSearchState): Int {
-        var bad = 0
-        for (i in f.indices) {
-            val j = state.assignment.intValue(f[i])
-            val gIdx = fValueToGIndex(j)
-            if (gIdx !in g.indices) {
-                bad++
-                continue
-            }
-            val gVal = state.assignment.intValue(g[gIdx.toInt()])
-            if (gVal != i.toLong() + fOffset) bad++
-        }
-        for (i in g.indices) {
-            val j = state.assignment.intValue(g[i])
-            val fIdx = gValueToFIndex(j)
-            if (fIdx !in f.indices) {
-                bad++
-                continue
-            }
-            val fVal = state.assignment.intValue(f[fIdx.toInt()])
-            if (fVal != i.toLong() + gOffset) bad++
-        }
-        return bad
-    }
+    private fun countBrokenPairs(state: LocalSearchState): Int = simulateViolations(state, intVar = -1, newValue = 0L)
 
-    private fun simulateViolations(state: LocalSearchState, intVar: Int, newValue: Long): Int {
+    private fun simulateViolations(state: LocalSearchState, intVar: Int, newValue: Long): Int =
+        brokenPairs(state, f, g, fOffset, gOffset, intVar, newValue) +
+            brokenPairs(state, g, f, gOffset, fOffset, intVar, newValue)
+
+    // The entries of `from` that `to` does not map back, with `intVar` read as `newValue`.
+    private fun brokenPairs(
+        state: LocalSearchState, from: IntArray, to: IntArray, fromOffset: Int, toOffset: Int,
+        intVar: Int, newValue: Long,
+    ): Int {
         var bad = 0
-        for (i in f.indices) {
-            val j = if (f[i] == intVar) newValue else state.assignment.intValue(f[i])
-            val gIdx = fValueToGIndex(j)
-            if (gIdx !in g.indices) {
+        for (i in from.indices) {
+            val j = if (from[i] == intVar) newValue else state.assignment.intValue(from[i])
+            val target = j - toOffset
+            if (target !in to.indices) {
                 bad++
                 continue
             }
-            val gv = g[gIdx.toInt()]
-            val gVal = if (gv == intVar) newValue else state.assignment.intValue(gv)
-            if (gVal != i.toLong() + fOffset) bad++
-        }
-        for (i in g.indices) {
-            val j = if (g[i] == intVar) newValue else state.assignment.intValue(g[i])
-            val fIdx = gValueToFIndex(j)
-            if (fIdx !in f.indices) {
-                bad++
-                continue
-            }
-            val fv = f[fIdx.toInt()]
-            val fVal = if (fv == intVar) newValue else state.assignment.intValue(fv)
-            if (fVal != i.toLong() + gOffset) bad++
+            val back = to[target.toInt()]
+            val backValue = if (back == intVar) newValue else state.assignment.intValue(back)
+            if (backValue != i.toLong() + fromOffset) bad++
         }
         return bad
     }

@@ -1,0 +1,45 @@
+package com.eignex.klause.lp.engine
+
+import kotlin.test.assertNotNull
+
+internal fun exactColumn(
+    lower: Long? = null,
+    upper: Long? = null,
+    integral: Boolean = true,
+): ExactLpColumn = ExactLpColumn(
+    ExactLpBounds(
+        lower?.let { ExactLpSide(ExactLpNumber.of(it)) },
+        upper?.let { ExactLpSide(ExactLpNumber.of(it)) },
+    ),
+    integral = integral,
+)
+
+internal fun exactColumn(lower: ExactLpNumber, upper: ExactLpNumber? = null): ExactLpColumn =
+    ExactLpColumn(ExactLpBounds(ExactLpSide(lower), upper?.let { ExactLpSide(it) }))
+
+// One matrix column, listing its coefficient in every row from the first.
+internal fun exactEntries(vararg coefficients: Long): List<ExactLpEntry> =
+    coefficients.mapIndexed { row, value -> ExactLpEntry(row, ExactLpNumber.of(value)) }
+
+// `columns` lists the structural columns and then one slack for every row.
+internal fun exactModel(
+    columns: List<ExactLpColumn>,
+    rhs: LongArray = longArrayOf(),
+    matrix: List<List<ExactLpEntry>> = List(columns.size - rhs.size) { emptyList() },
+    rows: List<ExactLpRow> = List(rhs.size) { ExactLpRow() },
+    costs: LongArray = LongArray(columns.size),
+    objective: ExactLpObjective = ExactLpObjective(costs.map { ExactLpNumber.of(it) }),
+): ExactLpModel = ExactLpModel(matrix, rhs.map { ExactLpNumber.of(it) }, columns, rows, objective)
+
+// One refinement of `state` for the solver that owns it, charged to that solver's own cache.
+internal fun LpScopedSolver.refine(
+    state: LpExactState,
+    limits: LpRefinementLimits,
+    basis: Basis? = null,
+    witness: ExactLpWitness? = null,
+): LpRefinementResult = refineLp(
+    assertNotNull(state.toWorkingModel()),
+    LpRefinementRequest(this, refinementCache, limits),
+    basis = basis,
+    witness = witness,
+)

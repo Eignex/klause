@@ -1,9 +1,11 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -23,9 +25,7 @@ class SeedCoreProjectionTest(private val nativeSat: Boolean, private val pinValu
 
     @Test
     fun `projection omits an unrelated earlier assumption`() {
-        val problem = Problem(3, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(1, !pinValue), Lit.make(2, !pinValue))),
-        )).bake()
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(1, !pinValue), Lit.make(2, !pinValue)))).bake()
         val session = PropagationSession(problem, nativeSat = nativeSat)
         val pins = Assumptions(bools = mapOf(0 to pinValue, 1 to pinValue, 2 to pinValue))
         val conflict = assertIs<PropagationResult.Unsat>(session.seed(pins))
@@ -64,9 +64,7 @@ class SeedCoreProjectionTest(private val nativeSat: Boolean, private val pinValu
 
     @Test
     fun `cancellation retains the certified prefix`() {
-        val problem = Problem(3, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(1, !pinValue), Lit.make(2, !pinValue))),
-        )).bake()
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(1, !pinValue), Lit.make(2, !pinValue)))).bake()
         val session = PropagationSession(problem, nativeSat = nativeSat)
         val pins = Assumptions(bools = mapOf(0 to pinValue, 1 to pinValue, 2 to pinValue))
         val conflict = assertIs<PropagationResult.Unsat>(session.seed(pins))

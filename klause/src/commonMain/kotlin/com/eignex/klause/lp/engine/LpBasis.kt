@@ -15,6 +15,13 @@ internal enum class VarStatus {
     FREE,
 }
 
+// Where a column rests on one side of its box. An equality is recognized only where exact bounds back it.
+internal fun LpModel.sideStatus(column: Int, upper: Boolean): VarStatus = when {
+    exactState != null && fixed(column) -> VarStatus.FIXED
+    upper -> VarStatus.AT_UPPER
+    else -> VarStatus.AT_LOWER
+}
+
 internal fun VarStatus.allowsReducedCost(value: Double, tolerance: Double): Boolean = when (this) {
     VarStatus.AT_LOWER -> value >= -tolerance
     VarStatus.AT_UPPER -> value <= tolerance
@@ -54,6 +61,26 @@ internal fun Basis.validFor(model: ExactLpModel): Boolean {
             VarStatus.FREE -> bounds.lower == null && bounds.upper == null
         }
     }
+}
+
+// The basis itself when it fits `model`. If global cuts were appended after it was captured, it is extended with
+// their slack columns. Null when neither gives a valid basis.
+internal fun Basis.adaptedTo(model: ExactLpModel): Basis? {
+    if (validFor(model)) return this
+    val prevRows = basicVars.size
+    val prevVars = status.size
+    val prevN = prevVars - prevRows
+    if (prevN == model.n && prevRows < model.m) {
+        val headings = IntArray(model.m) { i ->
+            if (i < prevRows) basicVars[i] else model.n + i
+        }
+        val statuses = Array(model.numVars) { j ->
+            if (j < prevVars) status[j] else VarStatus.BASIC
+        }
+        val extended = Basis(headings, statuses, captureEligible = false)
+        if (extended.validFor(model)) return extended
+    }
+    return null
 }
 
 // Appended structural columns are zero in the previous rows; the appended rows' logicals complete a block

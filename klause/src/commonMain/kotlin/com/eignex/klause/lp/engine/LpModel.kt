@@ -188,42 +188,28 @@ internal class LpModel(
                 dHasLower,
             )
         }
-        return LpModel(
-            n = n, m = m, csc = csc, rhs = rhs, cost = cost,
-            upper = newUpper, hasUpper = newHasUpper, loShift = loShift,
-            objConstant = objConstant, sense = sense, tag = tag,
-            lower = newLower, hasLower = newHasLower,
-            rowGlobal = rowGlobal, rowStrict = rowStrict, rowPremises = rowPremises, flippedRhs = flippedRhs,
-            colContinuous = colContinuous, doubleView = dv,
-        )
+        return copy(lower = newLower, hasLower = newHasLower, upper = newUpper, hasUpper = newHasUpper, doubleView = dv)
     }
 
-    // Replaces every structural and logical cost with a single column objective. Objective arrays are copied so
-    // retained models and their proof snapshots keep the objective they were built with.
-    fun withSingleColumnObjective(col: Int, unitCost: Long): LpModel {
-        require(exactState == null) { "exact state objectives require the bound trail" }
-        val cost = LongArray(numVars)
-        cost[col] = unitCost
-        val constant = mulExact(unitCost, loShift[col])
-        val dv = doubleView?.copyObjective(unitCost.roundsInBinary64())
-        if (dv != null) {
-            dv.cost.fill(0.0)
-            dv.cost[col] = unitCost.toDouble()
-            dv.objConstant = dv.cost[col] * dv.loShift[col]
-        }
-        return LpModel(
-            n = n, m = m, csc = csc, rhs = rhs, cost = cost,
-            upper = upper, hasUpper = hasUpper, loShift = loShift,
-            objConstant = constant, sense = sense, tag = tag,
-            lower = lower, hasLower = hasLower,
-            rowGlobal = rowGlobal, rowStrict = rowStrict, rowPremises = rowPremises, flippedRhs = flippedRhs,
-            colContinuous = colContinuous,
-            doubleView = dv,
-        )
-    }
+    private fun copy(
+        cost: LongArray = this.cost,
+        objConstant: Long = this.objConstant,
+        lower: LongArray = this.lower,
+        hasLower: BooleanArray = this.hasLower,
+        upper: LongArray = this.upper,
+        hasUpper: BooleanArray = this.hasUpper,
+        doubleView: LpDoubleView?,
+    ) = LpModel(
+        n = n, m = m, csc = csc, rhs = rhs, cost = cost,
+        upper = upper, hasUpper = hasUpper, loShift = loShift,
+        objConstant = objConstant, sense = sense, tag = tag,
+        lower = lower, hasLower = hasLower,
+        rowGlobal = rowGlobal, rowStrict = rowStrict, rowPremises = rowPremises, flippedRhs = flippedRhs,
+        colContinuous = colContinuous, doubleView = doubleView,
+    )
 
-    // Tests whether a direction aᵢᵀx is bounded. Replaces every structural and logical cost without modifying
-    // retained models.
+    // Replaces every structural and logical cost. Objective arrays are copied so retained models and their proof
+    // snapshots keep the objective they were built with.
     fun withRowObjective(cols: IntArray, coeffs: LongArray): LpModel {
         require(exactState == null) { "exact state objectives require the bound trail" }
         require(cols.size == coeffs.size && cols.all { it in 0 until n })
@@ -243,15 +229,7 @@ internal class LpModel(
             }
             dv.objConstant = dc
         }
-        return LpModel(
-            n = n, m = m, csc = csc, rhs = rhs, cost = cost,
-            upper = upper, hasUpper = hasUpper, loShift = loShift,
-            objConstant = constant, sense = sense, tag = tag,
-            lower = lower, hasLower = hasLower,
-            rowGlobal = rowGlobal, rowStrict = rowStrict, rowPremises = rowPremises, flippedRhs = flippedRhs,
-            colContinuous = colContinuous,
-            doubleView = dv,
-        )
+        return copy(cost = cost, objConstant = constant, doubleView = dv)
     }
 
     fun slackCol(i: Int): Int = n + i
@@ -283,7 +261,7 @@ internal class LpDoubleView(
     val cost: DoubleArray,
     override val upper: DoubleArray,
     override val hasUpper: BooleanArray,
-    // Mutable because `LpModel.withSingleColumnObjective` replaces it along with a copied `cost`.
+    // Mutable because `LpModel.withRowObjective` replaces it along with a copied `cost`.
     var objConstant: Double,
     val loShift: DoubleArray,
     // `colVal`, `cost` or `loShift` rounded on conversion or when summing repeated entries. The engines and exact
@@ -639,8 +617,6 @@ internal class LpBuilder {
         if (finiteHi != null) contHi.put(j, finiteHi) else openAboveCols.add(j)
         return j
     }
-
-    fun addOpenAboveRealVar(lower: Double, cost: Double): Int = addRealVar(lower, null, cost)
 
     // Forces the model onto the double view.
     fun addRealRow(

@@ -1,7 +1,6 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
@@ -13,10 +12,14 @@ import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.requireVariableCounts
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
+import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.saturatedAdd
 
 internal data class QfNraParams(
     val cancellation: ExecutionControl = ExecutionControl.Never,
@@ -47,6 +50,32 @@ internal data class QfNraStats(
     val envelopeRefutations: Long = 0,
     val envelopeRefinements: Long = 0,
 )
+
+internal fun QfNraStats.followedBy(next: QfNraStats): QfNraStats = QfNraStats(
+    projectedPolynomials = saturatedAdd(projectedPolynomials, next.projectedPolynomials),
+    liftedCells = saturatedAdd(liftedCells, next.liftedCells),
+    workSpent = saturatedAdd(workSpent, next.workSpent),
+    dyadicAttempts = addMeasured(dyadicAttempts, next.dyadicAttempts),
+    dyadicBases = addMeasured(dyadicBases, next.dyadicBases),
+    coupledWorkDeclines = addMeasured(coupledWorkDeclines, next.coupledWorkDeclines),
+    dyadicPreExtractionDeclines = addMeasured(dyadicPreExtractionDeclines, next.dyadicPreExtractionDeclines),
+    booleanTheoryRegions = addMeasured(booleanTheoryRegions, next.booleanTheoryRegions),
+    booleanTheoryAtoms = addMeasured(booleanTheoryAtoms, next.booleanTheoryAtoms),
+    booleanTheoryConstantRefutations = addMeasured(
+        booleanTheoryConstantRefutations, next.booleanTheoryConstantRefutations,
+    ),
+    booleanTheoryResourceRefusals = addMeasured(booleanTheoryResourceRefusals, next.booleanTheoryResourceRefusals),
+    lastBooleanTheoryResource = next.lastBooleanTheoryResource ?: lastBooleanTheoryResource,
+    equationalSections = addMeasured(equationalSections, next.equationalSections),
+    equationalRootLevels = addMeasured(equationalRootLevels, next.equationalRootLevels),
+    envelopeQueries = saturatedAdd(envelopeQueries, next.envelopeQueries),
+    envelopeRefutations = saturatedAdd(envelopeRefutations, next.envelopeRefutations),
+    envelopeRefinements = saturatedAdd(envelopeRefinements, next.envelopeRefinements),
+)
+
+// Null while neither side measured the quantity.
+private fun addMeasured(left: Long?, right: Long?): Long? =
+    if (left == null && right == null) null else saturatedAdd(left ?: 0, right ?: 0)
 
 internal enum class QfNraReason { Interrupted, WorkLimit, ResourceLimit }
 
@@ -243,7 +272,7 @@ internal class QfNraQuery(
                         val coordinates = (0 until realCount).associateWith {
                             algebraic.rational(fixed[it] ?: step.point[it])
                         }
-                        resume(prepareSampleCheck(normalized, coordinates, boolCount, arithmetic, algebraic))
+                        awaitResult(prepareSampleCheck(normalized, coordinates, boolCount, arithmetic, algebraic))
                             .assignment
                     } ?: return null
                     val witness = pruning.centeredWitness(accepted, centering, ::check)
@@ -361,11 +390,7 @@ internal class QfNraQuery(
                     val sections = checkNotNull(work.equationalSections)
                     work.equationalSections = sections + minOf(1L, Long.MAX_VALUE - sections)
                 }
-                var reduction: PolynomialAffineReduction? = null
-                while (reduction == null) {
-                    reduction = reducing.next()
-                    if (reduction == null) yield(null)
-                }
+                val reduction = awaitResult(reducing)
                 if (reduction.inconsistent) continue
                 reducedRegionObserver?.let { observer -> arithmetic.execution.handoff { observer(reduction.atoms) } }
                 val activeFormula = if (reduction.changed) {
@@ -450,11 +475,7 @@ internal class QfNraQuery(
                             val sections = checkNotNull(work.equationalSections)
                             work.equationalSections = sections + minOf(1L, Long.MAX_VALUE - sections)
                         }
-                        var projection: PolynomialProjection? = null
-                        while (projection == null) {
-                            projection = pending.next()
-                            if (projection == null) yield(null)
-                        }
+                        val projection = awaitResult(pending)
                         if (projection.inconsistentEquations) break
                         work.projectedPolynomials += minOf(
                             projection.polynomialCount,
@@ -463,16 +484,16 @@ internal class QfNraQuery(
                         yield(null)
                         val lifting = prepareCellSearch(activeFormula, activeRegion, projection,
                             arithmetic, algebraic, work, fixed, if (complete) null else family)
-                        val candidate = resume(lifting).point
+                        val candidate = awaitResult(lifting).point
                         if (candidate != null) {
                             val checked = acceptWitness {
-                                val assignment = checkNotNull(resume(prepareSampleCheck(activeFormula, candidate,
-                                    boolCount, arithmetic, algebraic, activeRegion)).assignment)
+                                val assignment = checkNotNull(awaitResult(prepareSampleCheck(activeFormula,
+                                    candidate, boolCount, arithmetic, algebraic, activeRegion)).assignment)
                                 val regionChecked = if (!reduction.changed) assignment else {
-                                    val point = resume(reduction.prepareReconstruction(assignment, arithmetic,
-                                        algebraic))
-                                    checkNotNull(resume(prepareSampleCheck(reducedFormula, point, boolCount, arithmetic,
-                                        algebraic, region)).assignment)
+                                    val point = awaitResult(reduction.prepareReconstruction(assignment,
+                                        arithmetic, algebraic))
+                                    checkNotNull(awaitResult(prepareSampleCheck(reducedFormula, point,
+                                        boolCount, arithmetic, algebraic, region)).assignment)
                                 }
                                 restoreSourceWitness(regionChecked, normalized, formulaReduction, algebraic)
                             }
@@ -514,15 +535,9 @@ internal class QfNraQuery(
         algebraic: AlgebraicArithmetic,
     ): QfNraAssignment {
         if (!reduction.requiresOriginalCheck) return assignment
-        val point = resume(reduction.prepareReconstruction(assignment, arithmetic, algebraic))
-        return checkNotNull(resume(prepareSampleCheck(normalized, point, boolCount, arithmetic, algebraic)).assignment)
-    }
-
-    private suspend fun <T : Any> SequenceScope<QfNraResult?>.resume(cursor: Iterator<T?>): T {
-        while (true) {
-            cursor.next()?.let { return it }
-            yield(null)
-        }
+        val point = awaitResult(reduction.prepareReconstruction(assignment, arithmetic, algebraic))
+        val checked = awaitResult(prepareSampleCheck(normalized, point, boolCount, arithmetic, algebraic))
+        return checkNotNull(checked.assignment)
     }
 
     private suspend fun <T> SequenceScope<QfNraResult?>.acceptWitness(
@@ -656,7 +671,7 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
             failure = caught
             throw caught
         } finally {
-            preservingFailure(failure) {
+            failure.suppressing {
                 try {
                     execution?.flush()
                 } finally {
@@ -693,7 +708,7 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
             failure = caught
             throw caught
         } finally {
-            preservingFailure(failure) {
+            failure.suppressing {
                 try {
                     execution?.flush()
                 } finally {
@@ -727,7 +742,7 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
             failure = caught
             throw caught
         } finally {
-            preservingFailure(failure) {
+            failure.suppressing {
                 try {
                     execution?.flush()
                 } finally {
@@ -743,14 +758,4 @@ internal class QfNraWork(params: QfNraParams) : ArithmeticBudget(params.cancella
         booleanTheoryRegions, booleanTheoryAtoms, booleanTheoryConstantRefutations,
         booleanTheoryResourceRefusals, lastBooleanTheoryResource, equationalSections, equationalRootLevels,
         envelopeQueries, envelopeRefutations, envelopeRefinements)
-}
-
-@Suppress("TooGenericExceptionCaught") // settlement retains the primary observer or arithmetic failure
-private inline fun preservingFailure(primary: Throwable?, cleanup: () -> Unit) {
-    try {
-        cleanup()
-    } catch (failure: Throwable) {
-        if (primary == null) throw failure
-        if (failure !== primary) primary.addSuppressed(failure)
-    }
 }

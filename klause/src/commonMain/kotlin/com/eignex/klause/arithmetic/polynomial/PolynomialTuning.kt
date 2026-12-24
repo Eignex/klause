@@ -3,9 +3,8 @@ package com.eignex.klause.arithmetic.polynomial
 // Every tuning constant of polynomial and algebraic arithmetic, in one place so that each can be read against
 // the others. The caller-set limits are in `PolynomialLimits`.
 
-// Dense storage: the coefficient slots of a dense univariate polynomial, the side of an elimination matrix, and the
-// cells an optional matrix may take under the automatic limit.
-internal const val DENSE_COEFFICIENT_SLOTS: Int = 65_536
+// Dense storage: the side of an elimination matrix, and the cells an optional matrix may take under the automatic
+// limit.
 internal const val DENSE_MATRIX_SIDE: Int = 128
 internal const val OPTIONAL_MATRIX_CELLS: Long = 262_144L
 

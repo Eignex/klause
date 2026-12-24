@@ -38,11 +38,12 @@ class RevisedSimplexSingletonStartTest {
 
     @Test
     fun `a singleton opening should consume its invocation pivot allowance`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val model = ExactLpModel(listOf(listOf(ExactLpEntry(0, one))), listOf(one),
-            listOf(ExactLpColumn(ExactLpBounds()), ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)))),
-            listOf(ExactLpRow()), ExactLpObjective(listOf(one, zero)))
+        val model = exactModel(
+            listOf(exactColumn(), exactColumn(0L, 0L)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(1L),
+            costs = longArrayOf(1L, 0L),
+        )
         val working = assertNotNull(LpExactState(model).toWorkingModel())
         RevisedSimplex(working).use { solver ->
             assertNotNull(solver.prepareLogicals(ExecutionControl.Never))

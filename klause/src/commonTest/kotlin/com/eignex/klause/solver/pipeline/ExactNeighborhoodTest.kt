@@ -1,11 +1,16 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.neighborhood.ExactNeighborhood
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodProposal
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -15,6 +20,19 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class ExactNeighborhoodTest {
+    // Refutes every candidate and keeps the condition of each.
+    private class RefutingCompletion : ExactNeighborhoodCompletion {
+        val conditions = ArrayList<ExactNeighborhoodCondition>()
+
+        override fun check(
+            condition: ExactNeighborhoodCondition,
+            cancellation: ExecutionControl,
+        ): ExactNeighborhoodResult {
+            conditions += condition
+            return ExactNeighborhoodResult.Refuted
+        }
+    }
+
     @Test
     fun `a progressing private pause should retain the remaining instruction grant`() {
         var work = 0L
@@ -107,11 +125,8 @@ class ExactNeighborhoodTest {
     @Test
     fun `a paused root operation should resume without spending a candidate allowance`() {
         var preparations = 0
-        var checks = 0
-        val search = ExactNeighborhood(0, emptyList(), ExactNeighborhoodCompletion { _, _ ->
-            checks++
-            ExactNeighborhoodResult.Refuted
-        }, coordinateValues = { emptyList() }, maximumMoves = 1,
+        val completion = RefutingCompletion()
+        val search = ExactNeighborhood(0, emptyList(), completion, coordinateValues = { emptyList() }, maximumMoves = 1,
             prepareBooleanCenter = { ++preparations > 1 }, centerPreparationPending = { preparations == 1 })
 
         assertFalse(search.advance(ExecutionControl.Never, 10))
@@ -119,7 +134,7 @@ class ExactNeighborhoodTest {
         assertTrue(search.advance(ExecutionControl.Never, 10))
 
         assertEquals(2, preparations)
-        assertEquals(1, checks)
+        assertEquals(1, completion.conditions.size)
     }
 
     @Test
@@ -165,12 +180,10 @@ class ExactNeighborhoodTest {
 
     @Test
     fun `root coordinate copying should resume after a completed oversized preparation`() {
-        val conditions = ArrayList<ExactNeighborhoodCondition>()
+        val completion = RefutingCompletion()
         var nativeWork = 0L
-        val search = ExactNeighborhood(0, List(2) { BigFraction.ZERO }, ExactNeighborhoodCompletion { condition, _ ->
-            conditions += condition
-            ExactNeighborhoodResult.Refuted
-        }, coordinateValues = { emptyList() }, maximumMoves = 1, nativeWork = { nativeWork },
+        val search = ExactNeighborhood(0, List(2) { BigFraction.ZERO }, completion,
+            coordinateValues = { emptyList() }, maximumMoves = 1, nativeWork = { nativeWork },
             prepareBooleanCenter = {
                 nativeWork += 10
                 true
@@ -179,43 +192,35 @@ class ExactNeighborhoodTest {
 
         assertFalse(search.advance(ExecutionControl.Never, 1))
         assertFalse(search.advance(ExecutionControl.Never, 1))
-        assertTrue(conditions.isEmpty())
+        assertTrue(completion.conditions.isEmpty())
         assertTrue(search.advance(ExecutionControl.Never, 10))
 
-        assertEquals(mapOf(0 to BigFraction.ofLong(3), 1 to BigFraction.ofLong(4)), conditions.single().lower)
+        assertEquals(mapOf(0 to BigFraction.ofLong(3), 1 to BigFraction.ofLong(4)),
+            completion.conditions.single().lower)
         assertEquals(11L, search.work)
     }
 
     @Test
     fun `root copying should spend instructions only on guided coordinates`() {
-        val conditions = ArrayList<ExactNeighborhoodCondition>()
-        val search = ExactNeighborhood(0, List(4) { BigFraction.ZERO }, ExactNeighborhoodCompletion { condition, _ ->
-            conditions += condition
-            ExactNeighborhoodResult.Refuted
-        }, coordinateValues = { emptyList() }, maximumMoves = 1, prepareBooleanCenter = { true },
+        val completion = RefutingCompletion()
+        val search = ExactNeighborhood(0, List(4) { BigFraction.ZERO }, completion,
+            coordinateValues = { emptyList() }, maximumMoves = 1, prepareBooleanCenter = { true },
             rootCoordinateValue = { BigFraction.ONE }, rootCoordinateCount = 2)
 
         val done = search.advance(ExecutionControl.Never, 3)
 
         assertTrue(done)
         assertEquals(mapOf(0 to BigFraction.ONE, 1 to BigFraction.ONE, 2 to BigFraction.ZERO, 3 to BigFraction.ZERO),
-            conditions.single().lower)
+            completion.conditions.single().lower)
         assertEquals(3L, search.work)
     }
 
     @Test
     fun `root Boolean copying should resume without checking a partial center`() {
         val visited = ArrayList<Int>()
-        val conditions = ArrayList<ExactNeighborhoodCondition>()
+        val completion = RefutingCompletion()
         val search = ExactNeighborhood(
-            3,
-            emptyList(),
-            ExactNeighborhoodCompletion { condition, _ ->
-                conditions += condition
-                ExactNeighborhoodResult.Refuted
-            },
-            coordinateValues = { emptyList() },
-            maximumMoves = 1,
+            3, emptyList(), completion, coordinateValues = { emptyList() }, maximumMoves = 1,
             prepareBooleanCenter = { true },
             rootBooleanValue = { variable ->
                 visited += variable
@@ -228,27 +233,20 @@ class ExactNeighborhoodTest {
         )
 
         assertFalse(search.advance(ExecutionControl.Never, 1))
-        assertTrue(conditions.isEmpty())
+        assertTrue(completion.conditions.isEmpty())
         assertTrue(search.advance(ExecutionControl.Never, 10))
 
         assertEquals(listOf(0, 1, 2), visited)
-        assertEquals(mapOf(0 to true, 1 to false, 2 to false), conditions.single().bools)
+        assertEquals(mapOf(0 to true, 1 to false, 2 to false), completion.conditions.single().bools)
         assertEquals(4L, search.work)
     }
 
     @Test
     fun `cancellation should withhold a partially copied Boolean center`() {
         var cancelled = false
-        var checks = 0
+        val completion = RefutingCompletion()
         val search = ExactNeighborhood(
-            2,
-            emptyList(),
-            ExactNeighborhoodCompletion { _, _ ->
-                checks++
-                ExactNeighborhoodResult.Refuted
-            },
-            coordinateValues = { emptyList() },
-            maximumMoves = 1,
+            2, emptyList(), completion, coordinateValues = { emptyList() }, maximumMoves = 1,
             prepareBooleanCenter = { true },
             rootBooleanValue = {
                 cancelled = true
@@ -258,52 +256,37 @@ class ExactNeighborhoodTest {
 
         assertFalse(search.advance(ExecutionControl { cancelled }, 10))
 
-        assertEquals(0, checks)
+        assertEquals(0, completion.conditions.size)
         assertEquals(1L, search.work)
         assertEquals(0.0, search.stats.ls.completions.sum)
     }
 
     @Test
     fun `Boolean center preparation should not exceed the instruction allowance`() {
-        var checks = 0
+        val completion = RefutingCompletion()
         val search = ExactNeighborhood(
-            2,
-            emptyList(),
-            ExactNeighborhoodCompletion { _, _ ->
-                checks++
-                ExactNeighborhoodResult.Refuted
-            },
-            coordinateValues = { emptyList() },
-            maximumInstructions = 1,
-            prepareBooleanCenter = { true },
-            rootBooleanValue = { true },
+            2, emptyList(), completion, coordinateValues = { emptyList() }, maximumInstructions = 1,
+            prepareBooleanCenter = { true }, rootBooleanValue = { true },
         )
 
         assertTrue(search.advance(ExecutionControl.Never, 10))
 
-        assertEquals(0, checks)
+        assertEquals(0, completion.conditions.size)
         assertEquals(1L, search.work)
         assertIs<SolveResult.Unknown>(search.solveResult(TerminationReason.BudgetExhausted))
     }
 
     @Test
     fun `declined root preparation should keep incomplete move accounting`() {
-        var checks = 0
+        val completion = RefutingCompletion()
         val search = ExactNeighborhood(
-            1,
-            emptyList(),
-            ExactNeighborhoodCompletion { _, _ ->
-                checks++
-                ExactNeighborhoodResult.Refuted
-            },
-            coordinateValues = { emptyList() },
-            maximumMoves = 1,
+            1, emptyList(), completion, coordinateValues = { emptyList() }, maximumMoves = 1,
             prepareBooleanCenter = { false },
         )
 
         assertTrue(search.advance(ExecutionControl.Never, 10))
 
-        assertEquals(0, checks)
+        assertEquals(0, completion.conditions.size)
         assertEquals(1.0, search.stats.ls.completionsUndecided.sum)
         assertIs<SolveResult.Unknown>(search.solveResult(TerminationReason.BudgetExhausted))
     }
@@ -311,11 +294,7 @@ class ExactNeighborhoodTest {
     @Test
     fun `a refuted neighborhood should not refute the source`() {
         val search = ExactNeighborhood(
-            0,
-            listOf(BigFraction.ZERO),
-            ExactNeighborhoodCompletion { _, _ -> ExactNeighborhoodResult.Refuted },
-            coordinateValues = { emptyList() },
-            maximumMoves = 3,
+            0, listOf(BigFraction.ZERO), RefutingCompletion(), coordinateValues = { emptyList() }, maximumMoves = 3,
         )
 
         search.advance(ExecutionControl.Never, 3)
@@ -326,43 +305,29 @@ class ExactNeighborhoodTest {
 
     @Test
     fun `a zero move allowance should never invoke completion`() {
-        var checks = 0
+        val completion = RefutingCompletion()
         val search = ExactNeighborhood(
-            0,
-            emptyList(),
-            ExactNeighborhoodCompletion { _, _ ->
-                checks++
-                ExactNeighborhoodResult.Refuted
-            },
-            coordinateValues = { emptyList() },
-            nodeBudget = NodeBudget(0).allowance,
+            0, emptyList(), completion, coordinateValues = { emptyList() }, nodeBudget = NodeBudget(0).allowance,
         )
 
         search.advance(ExecutionControl.Never, 10)
 
-        assertEquals(0, checks)
+        assertEquals(0, completion.conditions.size)
         assertEquals(0.0, search.stats.ls.moves.sum)
     }
 
     @Test
     fun `failed coordinate repairs should widen retained search windows across slices`() {
-        val windows = ArrayList<ExactNeighborhoodCondition>()
+        val completion = RefutingCompletion()
         val search = ExactNeighborhood(
-            0,
-            listOf(BigFraction.ZERO),
-            ExactNeighborhoodCompletion { query, _ ->
-                windows += query
-                ExactNeighborhoodResult.Refuted
-            },
-            coordinateValues = { emptyList() },
-            maximumMoves = 8,
+            0, listOf(BigFraction.ZERO), completion, coordinateValues = { emptyList() }, maximumMoves = 8,
         )
 
         search.advance(ExecutionControl.Never, 3)
         search.advance(ExecutionControl.Never, 5)
 
-        assertEquals(BigFraction.ZERO, windows.first().lower[0])
-        assertTrue(windows.any { requireNotNull(it.upper[0]) > BigFraction.ONE })
+        assertEquals(BigFraction.ZERO, completion.conditions.first().lower[0])
+        assertTrue(completion.conditions.any { requireNotNull(it.upper[0]) > BigFraction.ONE })
         assertEquals(8.0, search.stats.ls.moves.sum)
     }
 

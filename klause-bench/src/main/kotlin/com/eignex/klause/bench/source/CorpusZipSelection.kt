@@ -7,8 +7,6 @@ import java.io.File
 import java.io.InputStream
 import java.net.URI
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.util.HexFormat
@@ -22,9 +20,7 @@ internal class CorpusZipSelection(private val downloads: CorpusDownload) {
         val plainName = member.name.removeSuffix(".xz")
         require(plainName.isNotEmpty() && plainName !in setOf(".", ".."))
         require(member.sha256.matches(Regex("[0-9a-f]{64}")))
-        Files.createDirectories(directory.toPath())
-        val partial = Files.createTempFile(directory.toPath(), ".member-", ".partial")
-        try {
+        CorpusFiles.replace(directory.resolve(plainName), ".member-", ".partial") { partial ->
             CorpusRangeChannel(uri, downloads).use { channel ->
                 // Local headers for unrelated members can span the entire multi-gigabyte archive.
                 ZipFile.builder().setSeekableByteChannel(channel).setIgnoreLocalFileHeader(true).get().use { zip ->
@@ -54,10 +50,6 @@ internal class CorpusZipSelection(private val downloads: CorpusDownload) {
                     println("[corpus] ${channel.receipt()}")
                 }
             }
-            val target = directory.resolve(plainName).toPath()
-            Files.move(partial, target, ATOMIC_MOVE, REPLACE_EXISTING)
-        } finally {
-            Files.deleteIfExists(partial)
         }
     }
 

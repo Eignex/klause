@@ -7,7 +7,6 @@ import com.eignex.klause.cli.output.parseKeyValueWitness
 import com.eignex.klause.cli.output.parseOpbWitness
 import com.eignex.klause.cli.output.parseWcnfWitness
 import com.eignex.klause.cli.output.parseXcspWitness
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -54,167 +53,100 @@ class StructuredOutputTest {
 
     @Test
     fun `json output emits a clean structured object for flatzinc optimization with statistics`() {
-        val fzn = File.createTempFile("json-opt", ".fzn").apply {
-            writeText(
-                "var 1..4: x :: output_var;\n" +
-                    "var 1..4: y :: output_var;\n" +
-                    "constraint int_ne(x, y);\n" +
-                    "constraint int_lin_le([1, 1], [x, y], 5);\n" +
-                    "solve maximize x;\n",
-            )
-            deleteOnExit()
-        }
-        var code = -1
-        val out = captureStdout {
-            code = runCli(arrayOf("-o", "json", "-s", "-e", "cp", fzn.absolutePath))
-        }.trim()
+        val fzn = sourceFile(
+            ".fzn",
+            "var 1..4: x :: output_var;\n" +
+                "var 1..4: y :: output_var;\n" +
+                "constraint int_ne(x, y);\n" +
+                "constraint int_lin_le([1, 1], [x, y], 5);\n" +
+                "solve maximize x;\n",
+        )
+        val out = acceptedCli("-o", "json", "-s", "-e", "cp", fzn.absolutePath).trim()
 
-        assertEquals(0, code)
         assertTrue(out.startsWith("{") && out.endsWith("}"), out)
-        assertTrue("\"format\": \"minizinc\"" in out, out)
-        assertTrue("\"status\": \"optimal\"" in out, out)
-        assertTrue("\"objective\": 4" in out, out)
-        assertTrue("\"x\": 4" in out, out)
-        assertTrue("\"y\": 1" in out, out)
-        assertTrue("\"statistics\": {" in out, out)
-        assertTrue("\"solveTime\":" in out, out)
+        assertMentions(
+            out,
+            """"format": "minizinc"""", """"status": "optimal"""", """"objective": 4""", """"x": 4""", """"y": 1""",
+            """"statistics": {""", """"solveTime":""",
+        )
         assertFalse("----------" in out, out)
         assertFalse("%%%klause-arm:" in out, out)
     }
 
     @Test
     fun `json output emits clean json without comment lines for mps sources`() {
-        val mps = File.createTempFile("json-mps", ".mps").apply {
-            writeText(
-                "NAME          TINY\n" +
-                    "ROWS\n" +
-                    " N  OBJ\n" +
-                    " L  C1\n" +
-                    "COLUMNS\n" +
-                    "    X1        OBJ                 -1\n" +
-                    "    X1        C1                   1\n" +
-                    "RHS\n" +
-                    "    RHS1      C1                   3\n" +
-                    "BOUNDS\n" +
-                    " LO BND       X1                   0\n" +
-                    "ENDATA\n",
-            )
-            deleteOnExit()
-        }
-        var code = -1
-        val out = captureStdout {
-            code = runCli(arrayOf("--output", "json", mps.absolutePath))
-        }.trim()
+        val mps = sourceFile(
+            ".mps",
+            "NAME          TINY\n" +
+                "ROWS\n" +
+                " N  OBJ\n" +
+                " L  C1\n" +
+                "COLUMNS\n" +
+                "    X1        OBJ                 -1\n" +
+                "    X1        C1                   1\n" +
+                "RHS\n" +
+                "    RHS1      C1                   3\n" +
+                "BOUNDS\n" +
+                " LO BND       X1                   0\n" +
+                "ENDATA\n",
+        )
+        val out = acceptedCli("--output", "json", mps.absolutePath).trim()
 
-        assertEquals(0, code)
         assertTrue(out.startsWith("{") && out.endsWith("}"), out)
         assertFalse("c numericalSemantics=" in out, out)
         assertFalse("c optimalityTolerance=" in out, out)
-        assertTrue("\"format\": \"mps\"" in out, out)
-        assertTrue("\"status\": \"optimal\"" in out, out)
-        assertTrue("\"objective\": -3" in out, out)
-        assertTrue("\"X1\": 3" in out, out)
+        assertMentions(out, """"format": "mps"""", """"status": "optimal"""", """"objective": -3""", """"X1": 3""")
     }
 
     @Test
     fun `json output returns solutions array when enumerating with -a`() {
-        val fzn = File.createTempFile("json-enum", ".fzn").apply {
-            writeText("var 1..2: x :: output_var;\nsolve satisfy;\n")
-            deleteOnExit()
-        }
-        var code = -1
-        val out = captureStdout {
-            code = runCli(arrayOf("-o", "json", "-a", fzn.absolutePath))
-        }.trim()
+        val fzn = sourceFile(".fzn", "var 1..2: x :: output_var;\nsolve satisfy;\n")
+        val out = acceptedCli("-o", "json", "-a", fzn.absolutePath).trim()
 
-        assertEquals(0, code)
-        assertTrue("\"status\": \"satisfiable\"" in out, out)
-        assertTrue("\"solutions\": [" in out, out)
-        assertTrue("\"x\": 1" in out, out)
-        assertTrue("\"x\": 2" in out, out)
+        assertMentions(out, """"status": "satisfiable"""", """"solutions": [""", """"x": 1""", """"x": 2""")
     }
 
     @Test
     fun `human output and plain alias render readable assignments and multi-solution blocks`() {
-        val cnf = File.createTempFile("human-sat", ".cnf").apply {
-            writeText("p cnf 2 2\n1 0\n-2 0\n")
-            deleteOnExit()
-        }
-        var code = -1
-        val out = captureStdout {
-            code = runCli(arrayOf("--output", "human", cnf.absolutePath))
-        }
+        val out = solveSource(".cnf", "p cnf 2 2\n1 0\n-2 0\n", "--output", "human")
 
-        assertEquals(0, code)
-        assertTrue("status: satisfiable" in out, out)
-        assertTrue("1 = true" in out, out)
-        assertTrue("2 = false" in out, out)
+        assertMentions(out, "status: satisfiable", "1 = true", "2 = false")
         assertFalse("s SATISFIABLE" in out, out)
 
-        val fzn = File.createTempFile("plain-enum", ".fzn").apply {
-            writeText("var 1..2: x :: output_var;\nsolve satisfy;\n")
-            deleteOnExit()
-        }
-        val plainOut = captureStdout {
-            assertEquals(0, runCli(arrayOf("-o", "plain", "-a", fzn.absolutePath)))
-        }
-        assertTrue("status: satisfiable (2 solutions)" in plainOut, plainOut)
-        assertTrue("solution 1:" in plainOut, plainOut)
-        assertTrue("solution 2:" in plainOut, plainOut)
+        val plainOut = solveSource(".fzn", "var 1..2: x :: output_var;\nsolve satisfy;\n", "-o", "plain", "-a")
+        assertMentions(plainOut, "status: satisfiable (2 solutions)", "solution 1:", "solution 2:")
     }
 
     @Test
     fun `status output and quiet alias omit variable assignments`() {
-        val fzn = File.createTempFile("status-opt", ".fzn").apply {
-            writeText("var 1..5: x :: output_var;\nsolve maximize x;\n")
-            deleteOnExit()
-        }
+        val fzn = sourceFile(".fzn", "var 1..5: x :: output_var;\nsolve maximize x;\n")
         for (mode in listOf("status", "quiet")) {
-            var code = -1
-            val out = captureStdout {
-                code = runCli(arrayOf("-o", mode, fzn.absolutePath))
-            }
-            assertEquals(0, code, mode)
-            assertTrue("status: optimal" in out, out)
-            assertTrue("objective: 5" in out, out)
+            val out = acceptedCli("-o", mode, fzn.absolutePath)
+            assertMentions(out, "status: optimal", "objective: 5")
             assertFalse("x = " in out, out)
         }
     }
 
     @Test
     fun `json output reports the source semantics of an exact solve`() {
-        val fzn = File.createTempFile("json-exact", ".fzn").apply {
-            writeText("var 1..5: x :: output_var;\nsolve maximize x;\n")
-            deleteOnExit()
-        }
-        val out = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-o", "json", "-e", "cp", fzn.absolutePath)))
-        }.trim()
+        val out = solveSource(
+            ".fzn",
+            "var 1..5: x :: output_var;\nsolve maximize x;\n",
+            "--exact", "-o", "json", "-e", "cp",
+        ).trim()
 
         assertTrue(out.startsWith("{") && out.endsWith("}"), out)
-        assertTrue("\"status\": \"optimal\"" in out, out)
-        assertTrue("\"sourceSemantics\": {" in out, out)
-        assertTrue("\"absolute-tolerance\": 0" in out, out)
+        assertMentions(out, """"status": "optimal"""", """"sourceSemantics": {""", """"absolute-tolerance": 0""")
     }
 
     @Test
     fun `invalid output mode and non-auto output on smtlib scripts exit two`() {
-        val cnf = File.createTempFile("bad-out", ".cnf").apply {
-            writeText("p cnf 1 1\n1 0\n")
-            deleteOnExit()
-        }
-        var badCode = -1
-        val badErr = captureStderr { badCode = runCli(arrayOf("-o", "yaml", cnf.absolutePath)) }
-        assertEquals(2, badCode, badErr)
+        val cnf = sourceFile(".cnf", "p cnf 1 1\n1 0\n")
+        val badErr = refusedCli("-o", "yaml", cnf.absolutePath)
         assertTrue("--output" in badErr, badErr)
 
-        val smt = File.createTempFile("smt-out", ".smt2").apply {
-            writeText("(declare-const b Bool)(assert b)(check-sat)")
-            deleteOnExit()
-        }
-        var smtCode = -1
-        val smtErr = captureStderr { smtCode = runCli(arrayOf("-o", "json", smt.absolutePath)) }
-        assertEquals(2, smtCode, smtErr)
+        val smt = sourceFile(".smt2", "(declare-const b Bool)(assert b)(check-sat)")
+        val smtErr = refusedCli("-o", "json", smt.absolutePath)
         assertTrue("SMT-LIB" in smtErr, smtErr)
     }
 }

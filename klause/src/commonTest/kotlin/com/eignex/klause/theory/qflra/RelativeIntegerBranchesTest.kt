@@ -3,10 +3,10 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceFragment
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
+import com.eignex.klause.openBounds
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
 import com.eignex.klause.solver.search.SearchAtomRegistry
@@ -18,7 +18,6 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.minus
 import kotlin.test.Test
@@ -29,17 +28,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RelativeIntegerBranchesTest {
+    private fun relatedColumns(upper: Int) = intProblem(
+        openBounds(2),
+        Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, upper),
+        Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
+        numBoolVars = 1,
+    )
+
     @Test
     fun `relative splits should retain both original coordinate outcomes across retraction`() {
-        val open = Bits.full(2)
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
-            factors = arrayOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
-            ),
-        )
+        val model = relatedColumns(upper = 1)
         val component = ExactLiraSearchComponent(model).also { it.useIntegerDifferenceStructure() }
         val session = SearchComponentSet(listOf(component))
             .session(atoms = SearchAtomRegistry(1))
@@ -66,15 +64,12 @@ class RelativeIntegerBranchesTest {
 
     @Test
     fun `registered relative bounds should explain original comparison consequences`() {
-        val open = Bits.full(2)
-        val model = Problem(
+        val model = intProblem(
+            openBounds(2),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
             numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
-            factors = arrayOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            ),
         )
         val component = ExactLiraSearchComponent(model).also { it.useIntegerDifferenceStructure() }
         val session = SearchComponentSet(listOf(component))
@@ -93,15 +88,7 @@ class RelativeIntegerBranchesTest {
 
     @Test
     fun `unused registered relative names should impose no complementary bound at a leaf`() {
-        val open = Bits.full(2)
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
-            factors = arrayOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 3),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
-            ),
-        )
+        val model = relatedColumns(upper = 3)
         val component = ExactLiraSearchComponent(model).also { it.useIntegerDifferenceStructure() }
         val session = SearchComponentSet(listOf(component))
             .session(atoms = SearchAtomRegistry(1))
@@ -120,15 +107,7 @@ class RelativeIntegerBranchesTest {
 
     @Test
     fun `declined relative atom capacity should retain an original source witness`() {
-        val open = Bits.full(2)
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
-            factors = arrayOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
-            ),
-        )
+        val model = relatedColumns(upper = 1)
         val component = ExactLiraSearchComponent(model).also { it.useIntegerDifferenceStructure() }
         val session = SearchComponentSet(listOf(component))
             .session(atoms = SearchAtomRegistry(1, maxAtoms = 0))

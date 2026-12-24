@@ -1,5 +1,13 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceInequality
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourcePremise
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
@@ -8,17 +16,14 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.openBounds
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.presolvedModelSignature
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceInequality
-import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourcePremise
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -31,12 +36,7 @@ class OpenTheoryRequestTest {
 
     @Test
     fun `ordinary real optimization should certify a free improving ray`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
+        val model = realProblem(
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -51,12 +51,7 @@ class OpenTheoryRequestTest {
 
     @Test
     fun `ordinary requests should use the source owner exact rows and objective`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
+        val model = realProblem(
             realLower = doubleArrayOf(1.0 / 3.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -84,15 +79,7 @@ class OpenTheoryRequestTest {
     fun `exact declarative rows should keep constant objective authority without finite propagation`() {
         val third = BigFraction.ofLong(3).reciprocal()
         val row = ExactSearchRow.of(intArrayOf(Term.ofRealVar(0)), listOf(third), LinearOp.EQ, BigFraction.ONE)
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(row),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val model = realProblem(row)
         val request = OpenTheoryRequest(model, LinearObjective(constant = 7))
 
         val result = assertIs<OpenTheoryExecution.Optimize>(OpenTheoryPipeline.execute(request)).result
@@ -144,15 +131,11 @@ class OpenTheoryRequestTest {
 
     @Test
     fun `preparation should report LP work used to close an open side`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         // Fully open diamond keeps single-row FBBT and dual fixing from closing any side before LP runs.
         val request = OpenTheoryRequest(
             model = Problem(
                 numBoolVars = 0,
-                intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+                intBounds = openBounds(2),
                 factors = arrayOf<Factor>(
                     Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 7),
                     Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 3),

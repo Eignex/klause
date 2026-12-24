@@ -2,8 +2,9 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.CpSearchComponent
+import com.eignex.klause.solver.plan.ComponentResponsibility
+import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
 import com.eignex.klause.solver.search.SearchAtomRegistry
-import com.eignex.klause.solver.search.SearchBranchProposal
 import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchComponentSet
@@ -13,7 +14,6 @@ import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SourceCoordinateAgreement
 import com.eignex.klause.solver.search.SourceCoordinateAgreementComponent
-import com.eignex.klause.stats.HintIndexOutcome
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.util.ExecutionControl
@@ -24,8 +24,6 @@ internal class SearchComponentOpening(
     val theorySolveStop: ExecutionControl?,
     private val resources: SearchInvocationResources,
 ) {
-    private val proposals = ArrayList<SearchBranchProposal>()
-
     fun candidateHints(defaultComponent: SearchComponent? = null): SearchCandidateHints {
         var accounted = false
         try {
@@ -35,26 +33,19 @@ internal class SearchComponentOpening(
             }
             if (direct == null) {
                 accounted = true
-                smtStats?.hintUsage?.index(HintIndexOutcome.NO_PROVIDER)
+                smtStats?.hintUsage?.providerMissing()
             } else {
                 accounted = true
             }
             return direct ?: SearchCandidateHints.None
         } finally {
-            if (!accounted) smtStats?.hintUsage?.index(HintIndexOutcome.ABORTED)
+            if (!accounted) smtStats?.hintUsage?.indexAborted()
         }
     }
 
     fun <T : AutoCloseable> own(resource: T): T = resources.own(resource)
 
     fun ownComponent(component: SearchComponent) = resources.ownComponent(component)
-
-    fun registerBranchProposal(proposal: SearchBranchProposal) {
-        check(proposal !in proposals) { "branch proposal already registered" }
-        proposals += proposal
-    }
-
-    fun branchProposals(): List<SearchBranchProposal> = proposals.toList()
 }
 
 internal class PreparedSearchRegistration(
@@ -114,7 +105,7 @@ internal class PreparedSearchRegistrations(
                 }
                 components + SourceCoordinateAgreementComponent(participants, { session.model() }, supported)
             } else components
-            session = SearchComponentSet(installed, proposals = opening.branchProposals()).session(
+            session = SearchComponentSet(installed).session(
                 maxChecks, cancellation, learnedDb, SearchAtomRegistry(boolCount),
             )
             if (arithmetic.size > 1) {

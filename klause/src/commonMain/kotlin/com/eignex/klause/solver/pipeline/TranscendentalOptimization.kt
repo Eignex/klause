@@ -1,29 +1,46 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SearchInitializationCancelled
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.PolynomialTheoryStats
+import com.eignex.klause.solver.open.QuadraticIncumbentPublication
+import com.eignex.klause.solver.open.QuadraticOptimizationExecution
+import com.eignex.klause.solver.open.SourceIncumbentPublication
+import com.eignex.klause.solver.open.SourcePublicationObserver
+import com.eignex.klause.solver.open.TranscendentalAssignment
+import com.eignex.klause.solver.open.TranscendentalOptimizationExecution
+import com.eignex.klause.solver.open.TranscendentalTheoryParams
+import com.eignex.klause.solver.open.TranscendentalTheoryRequest
+import com.eignex.klause.solver.open.withSourceSemantics
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedExecution
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.result.QuadraticCertificate
 import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
@@ -36,16 +53,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.TimeSource
-
-/** Source optimization result and cumulative native arithmetic diagnostics for real function constraints. */
-data class TranscendentalOptimizationExecution(
-    /** Checked incumbent or source-wide proof, in the common open optimization format. */
-    val result: OpenTheoryExecution.Optimize,
-    /** Total native work across the feasibility query and all strict improvement queries. */
-    val workSpent: Long,
-    /** A required arithmetic representation exceeded its configured capacity. */
-    val representationDeclined: Boolean,
-)
 
 internal fun TranscendentalOptimizationExecution.asQuadraticExecution(
     source: Problem,
@@ -129,7 +136,7 @@ internal fun optimizeTranscendental(
     }
     val traversal = if (engine == FiniteEngine.FIXED) engine else FiniteEngine.BACKTRACK
     return publication.execute {
-        NonlinearRealWorkerAdapter.Transcendental(completion?.problem ?: request.problem, params, traversal,
+        TranscendentalWorkerAdapter(completion?.problem ?: request.problem, params, traversal,
             composition = completion).use { worker ->
             TranscendentalDescent(worker, params, objective, sense, publication, validate).use { descent ->
                 val result = requireNotNull(descent.advance(ExecutionControl.Never, Long.MAX_VALUE, -1L))
@@ -142,7 +149,7 @@ internal fun optimizeTranscendental(
 }
 
 internal class TranscendentalDescent(
-    private val worker: NonlinearRealWorkerAdapter.Transcendental,
+    private val worker: TranscendentalWorkerAdapter,
     private val params: TranscendentalTheoryParams,
     private val objective: TranscendentalExpression,
     private val sense: ObjectiveSense,
@@ -271,36 +278,21 @@ internal class TranscendentalDescent(
     }
 }
 
-internal fun TranscendentalExpression.supportsTranscendentalObjective(): Boolean {
-    val pending = ArrayDeque<TranscendentalExpression>()
-    pending.addLast(this)
-    while (pending.isNotEmpty()) {
-        when (val expression = pending.removeLast()) {
-            is TranscendentalExpression.Constant, is TranscendentalExpression.Variable -> Unit
-            is TranscendentalExpression.Sum -> pending.addAll(expression.operands)
-            is TranscendentalExpression.Product -> pending.addAll(expression.operands)
-            is TranscendentalExpression.Power -> pending.addLast(expression.base)
-            else -> return false
-        }
-    }
-    return true
-}
-
 private fun TranscendentalProblem.objectiveExpression(spec: QuadraticObjectiveSpec): TranscendentalExpression {
     fun variable(value: QuadraticVariable): TranscendentalExpression = when (value) {
         is QuadraticVariable.Bool -> TranscendentalExpression.Conditional(
-            TranscendentalFormula.BooleanVariable(value.id), constant(QuadraticCoefficient.ONE),
-            constant(QuadraticCoefficient.ZERO),
+            TranscendentalFormula.BooleanVariable(value.id), constant(SemanticRational.ONE),
+            constant(SemanticRational.ZERO),
         )
         is QuadraticVariable.Int -> TranscendentalExpression.Variable(SourceRealId(integerCoordinates[value.id.index]))
         is QuadraticVariable.Real -> TranscendentalExpression.Variable(SourceRealId(realCoordinates[value.id.index]))
     }
     val summands = buildList {
-        if (spec.constant != QuadraticCoefficient.ZERO) add(constant(spec.constant))
+        if (spec.constant != SemanticRational.ZERO) add(constant(spec.constant))
         for (term in spec.terms) {
-            if (term.coefficient == QuadraticCoefficient.ZERO) continue
+            if (term.coefficient == SemanticRational.ZERO) continue
             val factors = buildList {
-                if (term.coefficient != QuadraticCoefficient.ONE) add(constant(term.coefficient))
+                if (term.coefficient != SemanticRational.ONE) add(constant(term.coefficient))
                 add(variable(term.first))
                 term.second?.let { add(variable(it)) }
             }
@@ -308,12 +300,12 @@ private fun TranscendentalProblem.objectiveExpression(spec: QuadraticObjectiveSp
         }
     }
     return when (summands.size) {
-        0 -> constant(QuadraticCoefficient.ZERO)
+        0 -> constant(SemanticRational.ZERO)
         1 -> summands.single()
         else -> TranscendentalExpression.Sum(summands)
     }
 }
 
-private fun constant(coefficient: QuadraticCoefficient) = TranscendentalExpression.Constant(
+private fun constant(coefficient: SemanticRational) = TranscendentalExpression.Constant(
     PolynomialExpression.Constant.of(coefficient.numerator, coefficient.denominator),
 )

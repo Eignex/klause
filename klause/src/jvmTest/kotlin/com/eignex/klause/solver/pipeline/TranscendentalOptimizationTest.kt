@@ -1,13 +1,21 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.SourceIncumbentPublication
+import com.eignex.klause.solver.open.SourcePublicationObserver
+import com.eignex.klause.solver.open.TranscendentalTheoryParams
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.open.toExactString
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -34,14 +42,12 @@ class TranscendentalOptimizationTest {
         ).source.originalSource)
 
         private fun finiteInvocation(): PreparedSourceInvocation {
-            val factors = Problem(
-                0, 2, arrayOf(IntDomain(0, 0), IntDomain(0, 1)), arrayOf(AllDifferent(intArrayOf(0, 1), 0, 2)),
-                numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+            val factors = realProblem(
+                AllDifferent(intArrayOf(0, 1), 0, 2),
+                intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 1)),
             )
             val source = objectiveSource("(declare-const i Int) (declare-const j Int)").withFactors(factors)
-            return SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, factors.settings),
-                ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK))
+            return prepareSource(SourceAttachment(source, factors.settings), ExecutionOperation.OPTIMIZE)
         }
     }
 
@@ -86,10 +92,7 @@ class TranscendentalOptimizationTest {
         val source = objectiveSource()
         val cap = 2500L
         var charged = 0L
-        val meter = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting = WorkMeter { charged += it }
-        }
+        val meter = ExecutionControl(accounting = WorkMeter { charged += it })
         val params = TranscendentalTheoryParams(maximumWork = cap, cancellation = meter)
 
         val execution = OpenTheoryPipeline.optimize(source.pipelineRequest(), params)
@@ -107,7 +110,7 @@ class TranscendentalOptimizationTest {
         var publications = 0
         val params = TranscendentalTheoryParams(cancellation = ExecutionControl { publications == 2 })
         val publication = SourcePublicationObserver { publications++ }
-        NonlinearRealWorkerAdapter.Transcendental(source, params, FiniteEngine.BACKTRACK).use { worker ->
+        TranscendentalWorkerAdapter(source, params, FiniteEngine.BACKTRACK).use { worker ->
             TranscendentalDescent(worker, params, requireNotNull(source.objective), source.objectiveSense,
                 publication).use { descent ->
                 assertNull(descent.advance(ExecutionControl.Never, Long.MAX_VALUE, 1L))
@@ -169,8 +172,7 @@ class TranscendentalOptimizationTest {
         val attachment = parsed.source.withWitnessValidator { _, _ ->
             if (++checked == 1) SourceEvidenceCheck.Checked else SourceEvidenceCheck.Unavailable("test decline")
         }
-        val invocation = SourceSetup.prepare(SourceSetupRequest(attachment, ExecutionOperation.OPTIMIZE,
-            FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(attachment, ExecutionOperation.OPTIMIZE)
         val accepted = ArrayList<BigFraction>()
 
         val execution = assertIs<SourceExecutionResult.TranscendentalOptimization>(SourceSetup.execute(

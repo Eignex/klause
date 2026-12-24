@@ -5,53 +5,56 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.compile.CompiledSchema
 import com.eignex.klause.compile.bindResult
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.withSourceSemantics
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
-import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryStats
+import com.eignex.klause.solver.open.QuadraticOptimizationExecution
+import com.eignex.klause.solver.open.SourceIncumbentPublication
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.withNearestReals
+import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.ExecutionOptions
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.FiniteSolveRequest
 import com.eignex.klause.solver.pipeline.FiniteSolveResult
 import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
 import com.eignex.klause.solver.pipeline.NativeSourceExecution
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
-import com.eignex.klause.solver.pipeline.OpenTheoryExecution
-import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
-import com.eignex.klause.solver.pipeline.PolynomialTheoryStats
-import com.eignex.klause.solver.pipeline.PreparedPlanDecline
 import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
-import com.eignex.klause.solver.pipeline.QuadraticOptimizationExecution
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceFiniteControls
-import com.eignex.klause.solver.pipeline.SourceIncumbentPublication
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
-import com.eignex.klause.solver.pipeline.TheoryParams
-import com.eignex.klause.solver.pipeline.admission
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.maximizeSourceObjective
-import com.eignex.klause.solver.pipeline.withNearestReals
-import com.eignex.klause.solver.pipeline.withSourceSemantics
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
@@ -60,7 +63,7 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.reserveWork
 
 /**
- * Source-aware strategy selected by [BacktrackSolver.source] or [LocalSearchSolver.source].
+ * Source-aware strategy selected by the `source` factories of [BacktrackSolver] and [LocalSearchSolver].
  * Each operation arranges shared preparation and exact completion over [source], with private invocation state.
  * Published coordinates retain the source namespaces, including exact continuous and wide integer values.
  * The source arrays and factor payloads are borrowed read-only for this strategy's lifetime.

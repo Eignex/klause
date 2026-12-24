@@ -99,19 +99,16 @@ class WeightScheduleTest {
     }
 
     @Test
-    fun `fractional feedback should re-anchor on restart and reset`() {
-        for (reset in listOf(false, true)) {
-            val ws = WeightSchedule(bumpAfter = 1)
-            val w = doubleArrayOf(1.0)
-            ws.observeStep(4L, 23L, 0.1)
-            if (reset) ws.reset()
-            ws.observeStep(0L, 23L, 0.9)
+    fun `fractional feedback should re-anchor on restart`() {
+        val ws = WeightSchedule(bumpAfter = 1)
+        val w = doubleArrayOf(1.0)
+        ws.observeStep(4L, 23L, 0.1)
+        ws.observeStep(0L, 23L, 0.9)
 
-            ws.observeStep(1L, 23L, 0.8)
-            ws.applyTo(w, doubleArrayOf(1.0), intArrayOf(0), Random(0))
+        ws.observeStep(1L, 23L, 0.8)
+        ws.applyTo(w, doubleArrayOf(1.0), intArrayOf(0), Random(0))
 
-            assertEquals(1.0, w[0], "reset=$reset")
-        }
+        assertEquals(1.0, w[0])
     }
 
     @Test

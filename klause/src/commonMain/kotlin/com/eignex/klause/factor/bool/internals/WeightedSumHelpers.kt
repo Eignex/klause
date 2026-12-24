@@ -48,19 +48,6 @@ internal inline fun reifiedDegree(aux: Boolean, holds: Boolean, violatedDegree: 
     else -> 1
 }
 
-internal fun linearResidual(sum: Long, op: LinearOp, bound: Long, softCap: Int): Int = when (op) {
-    LinearOp.LE -> compressViolation(sum - bound, softCap)
-
-    LinearOp.GE -> compressViolation(bound - sum, softCap)
-
-    LinearOp.EQ -> {
-        val d = sum - bound
-        compressViolation(if (d < 0) -d else d, softCap)
-    }
-
-    LinearOp.NE -> 1
-}
-
 internal fun snapLinearTarget(op: LinearOp, bound: Long, coeff: Long, sumWithout: Long, wantHolds: Boolean): Long? {
     if (coeff == 0L) return null
     val c = coeff
@@ -115,18 +102,12 @@ internal fun pbDegree(sum: Long, op: PbOp, bound: Long, softCap: Int): Int {
     return compressViolation(pbDistance(sum, op, bound), softCap)
 }
 
-internal fun buildSignedWeightByVar(weights: LongConstList, literals: IntArray, exclude: Int = -1): IntLongMap =
-    signedWeightByVar(literals, exclude) { weights.at(it) }
-
-internal fun buildSignedWeightByVar(weights: LongArray, literals: IntArray, exclude: Int = -1): IntLongMap =
-    signedWeightByVar(literals, exclude) { weights[it] }
-
-private inline fun signedWeightByVar(literals: IntArray, exclude: Int, weightAt: (Int) -> Long): IntLongMap {
+internal fun buildSignedWeightByVar(weights: LongConstList, literals: IntArray, exclude: Int = -1): IntLongMap {
     val signs = MutableIntLongMap()
     for (i in literals.indices) {
         val v = Lit.variable(literals[i])
         if (v == exclude) continue
-        val w = weightAt(i)
+        val w = weights.at(i)
         signs.addTo(v, if (Lit.isPositive(literals[i])) w else -w)
     }
     val keys = IntArrayList(signs.size)
@@ -145,111 +126,13 @@ internal fun signedFlipDelta(state: LocalSearchState, signedByVar: IntLongMap, b
     return if (pre) -signed else signed
 }
 
-internal inline fun reifiedBoolDelta(
-    state: LocalSearchState,
-    factorId: Int,
-    boolVar: Int,
-    auxBoolVar: Int,
-    signedByVar: IntLongMap,
-    degreeAt: (total: Long, aux: Boolean, softCap: Int) -> Int,
-): Int {
-    val aux = state.assignment.boolValue(auxBoolVar)
-    val total = state.longPayload[factorId]
-    val cap = state.violationSoftCap
-    return if (boolVar == auxBoolVar) {
-        val change = signedFlipDelta(state, signedByVar, auxBoolVar, current = true)
-        degreeAt(total + change, !aux, cap) - degreeAt(total, aux, cap)
-    } else {
-        val change = signedFlipDelta(state, signedByVar, boolVar, current = true)
-        degreeAt(total + change, aux, cap) - degreeAt(total, aux, cap)
+// Moves one variable's break and make counts from the score change its flip had to the one it has.
+internal fun LocalSearchState.updateBreakMake(boolVar: Int, preDelta: Int, postDelta: Int) {
+    if ((preDelta > 0) != (postDelta > 0)) {
+        if (postDelta > 0) boolBreakCount[boolVar]++ else boolBreakCount[boolVar]--
     }
-}
-
-internal inline fun reifiedBoolApply(
-    state: LocalSearchState,
-    factorId: Int,
-    boolVar: Int,
-    auxBoolVar: Int,
-    signedByVar: IntLongMap,
-    degreeAt: (total: Long, aux: Boolean, softCap: Int) -> Int,
-): Int {
-    val oldTotal = state.longPayload[factorId]
-    val cap = state.violationSoftCap
-    if (boolVar == auxBoolVar) {
-        val change = signedFlipDelta(state, signedByVar, auxBoolVar, current = false)
-        val newTotal = oldTotal + change
-        if (change != 0L) state.longPayload[factorId] = newTotal
-        val newAux = state.assignment.boolValue(auxBoolVar)
-        return degreeAt(newTotal, newAux, cap) - degreeAt(oldTotal, !newAux, cap)
-    }
-    val change = signedFlipDelta(state, signedByVar, boolVar, current = false)
-    val newTotal = oldTotal + change
-    state.longPayload[factorId] = newTotal
-    val aux = state.assignment.boolValue(auxBoolVar)
-    return degreeAt(newTotal, aux, cap) - degreeAt(oldTotal, aux, cap)
-}
-
-internal inline fun reifiedBoolUpdateBreakMake(
-    state: LocalSearchState,
-    factorId: Int,
-    flippedVar: Int,
-    auxBoolVar: Int,
-    signedByVar: IntLongMap,
-    boolVars: IntArray,
-    degreeAt: (total: Long, aux: Boolean, softCap: Int) -> Int,
-) {
-    val newTotal = state.longPayload[factorId]
-    val newAux = state.assignment.boolValue(auxBoolVar)
-    val oldAux: Boolean
-    val oldTotal: Long
-    if (flippedVar == auxBoolVar) {
-        oldAux = !newAux
-        val signedAux = signedByVar[auxBoolVar]
-        oldTotal = if (signedAux == 0L) newTotal else newTotal - if (newAux) signedAux else -signedAux
-    } else {
-        oldAux = newAux
-        val signedFlipped = signedByVar[flippedVar]
-        if (signedFlipped == 0L) return
-        val flippedPost = state.assignment.boolValue(flippedVar)
-        val changeV = if (flippedPost) signedFlipped else -signedFlipped
-        oldTotal = newTotal - changeV
-    }
-    val cap = state.violationSoftCap
-    val oldDeg = degreeAt(oldTotal, oldAux, cap)
-    val newDeg = degreeAt(newTotal, newAux, cap)
-    for (u in boolVars) {
-        val preDelta: Int
-        val postDelta: Int
-        if (u == auxBoolVar) {
-            val signedAux = signedByVar[auxBoolVar]
-            val preChangeAux = if (signedAux == 0L) 0L else if (oldAux) -signedAux else signedAux
-            val postChangeAux = if (signedAux == 0L) 0L else if (newAux) -signedAux else signedAux
-            preDelta = degreeAt(oldTotal + preChangeAux, !oldAux, cap) - oldDeg
-            postDelta = degreeAt(newTotal + postChangeAux, !newAux, cap) - newDeg
-        } else {
-            val signedU = signedByVar[u]
-            if (signedU == 0L) {
-                preDelta = 0
-                postDelta = 0
-            } else {
-                val uPost = state.assignment.boolValue(u)
-                val uPre = if (u == flippedVar) !uPost else uPost
-                val preChangeU = if (uPre) -signedU else signedU
-                val postChangeU = if (uPost) -signedU else signedU
-                preDelta = degreeAt(oldTotal + preChangeU, oldAux, cap) - oldDeg
-                postDelta = degreeAt(newTotal + postChangeU, newAux, cap) - newDeg
-            }
-        }
-        val preBreak = preDelta > 0
-        val preMake = preDelta < 0
-        val postBreak = postDelta > 0
-        val postMake = postDelta < 0
-        if (preBreak != postBreak) {
-            if (postBreak) state.boolBreakCount[u]++ else state.boolBreakCount[u]--
-        }
-        if (preMake != postMake) {
-            if (postMake) state.boolMakeCount[u]++ else state.boolMakeCount[u]--
-        }
+    if ((preDelta < 0) != (postDelta < 0)) {
+        if (postDelta < 0) boolMakeCount[boolVar]++ else boolMakeCount[boolVar]--
     }
 }
 
@@ -574,22 +457,6 @@ internal fun buildParityByVar(boolVars: IntArray, literals: IntArray): CoeffLook
     return CoeffLookup.build(boolVars, parities)
 }
 
-internal fun buildSignedLitsByVar(literals: IntArray, exclude: Int = -1): IntLongMap {
-    val signs = MutableIntLongMap()
-    for (lit in literals) {
-        val v = Lit.variable(lit)
-        if (v == exclude) continue
-        signs.addTo(v, if (Lit.isPositive(lit)) 1L else -1L)
-    }
-    val keys = IntArrayList(signs.size)
-    val values = LongArrayList(signs.size)
-    signs.forEach { k, value ->
-        keys.add(k)
-        values.add(value)
-    }
-    return IntLongMap.build(keys = keys.toIntArray(), values = values.toLongArray(), absent = 0)
-}
-
 internal inline fun nonReifiedBoolUpdateBreakMakeLoop(
     state: LocalSearchState,
     flippedVar: Int,
@@ -611,15 +478,6 @@ internal inline fun nonReifiedBoolUpdateBreakMakeLoop(
         val newChangeU = if (uPost) -signedU else signedU
         val preDelta = degreeAt(oldSum + oldChangeU, cap) - oldDeg
         val postDelta = degreeAt(newSum + newChangeU, cap) - newDeg
-        val preBreak = preDelta > 0
-        val preMake = preDelta < 0
-        val postBreak = postDelta > 0
-        val postMake = postDelta < 0
-        if (preBreak != postBreak) {
-            if (postBreak) state.boolBreakCount[u]++ else state.boolBreakCount[u]--
-        }
-        if (preMake != postMake) {
-            if (postMake) state.boolMakeCount[u]++ else state.boolMakeCount[u]--
-        }
+        state.updateBreakMake(u, preDelta, postDelta)
     }
 }

@@ -1,14 +1,14 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -95,37 +95,32 @@ class ResumableMinimizeMixedRoundingTest {
 
     @Test
     fun `mixed root proposals should improve a declined completion before tree branching`() {
-        val problem = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(0, 1) },
-            arrayOf<Factor>(
-                Linear(
-                    intArrayOf(0, 1),
-                    doubleArrayOf(1.0, 1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
-                Linear(
-                    intArrayOf(1, 2),
-                    doubleArrayOf(1.0, 1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
-                Linear(
-                    intArrayOf(0, 2),
-                    doubleArrayOf(1.0, 1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0, 1),
+                doubleArrayOf(1.0, 1.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.GE,
+                1.0,
             ),
-            numRealVars = 1,
+            Linear(
+                intArrayOf(1, 2),
+                doubleArrayOf(1.0, 1.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.GE,
+                1.0,
+            ),
+            Linear(
+                intArrayOf(0, 2),
+                doubleArrayOf(1.0, 1.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.GE,
+                1.0,
+            ),
+            intDomains = Array(3) { IntDomain(0, 1) },
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         ).bake()
@@ -160,29 +155,17 @@ class ResumableMinimizeMixedRoundingTest {
     fun `mixed directed rounding should complete fractional capacity proposals before branching`() {
         for (sign in listOf(1L, -1L)) {
             val domain = if (sign > 0L) IntDomain(0L, 5L) else IntDomain(-5L, 0L)
-            val problem = Problem(
-                0,
-                1,
-                arrayOf(domain),
-                arrayOf<Factor>(
-                    Linear(
-                        intArrayOf(0),
-                        doubleArrayOf(sign.toDouble()),
-                        intArrayOf(0),
-                        doubleArrayOf(-1.0),
-                        LinearOp.GE,
-                        0.0,
-                    ),
-                    Linear(
-                        IntArray(0),
-                        DoubleArray(0),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.GE,
-                        0.4,
-                    ),
+            val problem = realProblem(
+                Linear(
+                    intArrayOf(0),
+                    doubleArrayOf(sign.toDouble()),
+                    intArrayOf(0),
+                    doubleArrayOf(-1.0),
+                    LinearOp.GE,
+                    0.0,
                 ),
-                numRealVars = 1,
+                realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.4),
+                intDomains = arrayOf(domain),
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(1.0),
             ).bake()
@@ -214,21 +197,16 @@ class ResumableMinimizeMixedRoundingTest {
 
     @Test
     fun `mixed tolerance rounding should complete its reals before any decision`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf<Factor>(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.EQ,
-                    1.3,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.EQ,
+                1.3,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.5),
         ).bake()

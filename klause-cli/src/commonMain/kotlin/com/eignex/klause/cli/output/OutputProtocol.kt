@@ -1,10 +1,10 @@
 package com.eignex.klause.cli.output
 
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
-import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 

@@ -9,6 +9,9 @@ import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.toBacktrackParams
+import com.eignex.klause.ir.SearchHints
+import com.eignex.klause.ir.ValueSelection
+import com.eignex.klause.ir.VariableSelection
 import com.eignex.klause.propagation.bake
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -19,14 +22,14 @@ import kotlin.test.assertTrue
 
 class FlatZincSearchAnnotationTest {
 
-    private fun searchHints(program: FlatZincProgram): FlatZincSearchHints = assertNotNull(program.searchHints)
+    private fun searchHints(program: FlatZincProgram): SearchHints = assertNotNull(program.searchHints)
 
     private fun tieredVar(program: FlatZincProgram): TieredVariableSelector =
         toParams(program).variableSelector as TieredVariableSelector
 
     private fun toParams(program: FlatZincProgram): BacktrackParams {
         val hints = searchHints(program)
-        return hints.toSearchHints().toBacktrackParams(program.problem.numBoolVars, program.problem.numIntVars)
+        return hints.toBacktrackParams(program.problem.numBoolVars, program.problem.numIntVars)
     }
 
     @Test
@@ -56,8 +59,8 @@ class FlatZincSearchAnnotationTest {
         val hints = searchHints(program)
         assertEquals(1, hints.tiers.size)
         val tier = hints.tiers[0]
-        assertEquals(FlatZincSearchVarSelector.SmallestDomain, tier.varSelector)
-        assertEquals(FlatZincSearchValueSelector.IndomainMin, tier.valueSelector)
+        assertEquals(VariableSelection.SmallestDomain, tier.varSelector)
+        assertEquals(ValueSelection.Minimum, tier.valueSelector)
         val varH = tieredVar(program)
         assertEquals(1, varH.tiers.size)
         assertContentEquals(intArrayOf(assertNotNull(program.intVarsByName["x"])), varH.tiers[0].intVars)
@@ -98,10 +101,10 @@ class FlatZincSearchAnnotationTest {
         """.trimIndent()
         val program = parseFlatZinc(src)
         val hints = searchHints(program)
-        assertEquals(FlatZincSearchVarSelector.InputOrder, hints.tiers[0].varSelector)
-        assertEquals(FlatZincSearchValueSelector.IndomainMax, hints.tiers[0].valueSelector)
-        assertEquals(FlatZincSearchVarSelector.SmallestDomain, hints.tiers[1].varSelector)
-        assertEquals(FlatZincSearchValueSelector.IndomainMin, hints.tiers[1].valueSelector)
+        assertEquals(VariableSelection.InputOrder, hints.tiers[0].varSelector)
+        assertEquals(ValueSelection.Maximum, hints.tiers[0].valueSelector)
+        assertEquals(VariableSelection.SmallestDomain, hints.tiers[1].varSelector)
+        assertEquals(ValueSelection.Minimum, hints.tiers[1].valueSelector)
         val varH = tieredVar(program)
         assertEquals(2, varH.tiers.size)
         assertEquals(TierVarSelect.InputOrder, varH.tiers[0].varSelect)
@@ -154,7 +157,7 @@ class FlatZincSearchAnnotationTest {
         """.trimIndent()
         val program = parseFlatZinc(src)
         val hints = searchHints(program)
-        assertEquals(FlatZincSearchVarSelector.InputOrder, hints.tiers[0].varSelector)
+        assertEquals(VariableSelection.InputOrder, hints.tiers[0].varSelector)
     }
 
     @Test
@@ -166,8 +169,8 @@ class FlatZincSearchAnnotationTest {
         """.trimIndent()
         val program = parseFlatZinc(src)
         val hints = searchHints(program)
-        assertEquals(FlatZincSearchVarSelector.SmallestDomain, hints.tiers[0].varSelector)
-        assertEquals(FlatZincSearchVarSelector.LargestDomain, hints.fallbackVarSelector)
+        assertEquals(VariableSelection.SmallestDomain, hints.tiers[0].varSelector)
+        assertEquals(VariableSelection.LargestDomain, hints.fallbackVarSelector)
     }
 
     @Test

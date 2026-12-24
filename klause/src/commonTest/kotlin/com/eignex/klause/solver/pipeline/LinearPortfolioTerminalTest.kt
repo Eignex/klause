@@ -1,33 +1,41 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.bnb.linear.linearValue
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceInequality
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourcePremise
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioIncumbents
+import com.eignex.klause.portfolio.PortfolioInvocation
+import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceInequality
-import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourcePremise
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.LinearOptimizationResult
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.linearAuthorityContext
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -38,25 +46,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LinearPortfolioTerminalTest {
-    private val model = Problem(
-        0,
-        0,
-        emptyArray(),
-        arrayOf(
-            Linear(
-                intArrayOf(),
-                doubleArrayOf(),
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                LinearOp.GE,
-                0.0,
-                strict = true,
-            ),
-        ),
-        numRealVars = 1,
-        realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-        realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-    )
+    private val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true))
     private val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
     private val request = OpenTheoryRequest(model, objective)
     private val source = assertNotNull(request.linearAuthorityContext(ExecutionControl.Never))
@@ -65,15 +55,7 @@ class LinearPortfolioTerminalTest {
 
     @Test
     fun `a rejected runtime binding should close the unbound retained handle`() {
-        val other = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val other = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val foreign = EngineInvocation(request.preparedPlan, ModelIdentity.of(other, objective), scope = source.scope)
         val descent = RationalTheoryDescent(model, objective, TheoryParams(), source)
 
@@ -88,31 +70,15 @@ class LinearPortfolioTerminalTest {
     fun `weaker execution pins should not erase the retained source query`() {
         val pinnedModel = Problem(
             numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(0),
-                Bits(1),
-                Bits(1).also { it.set(0) },
-            ),
+            intBounds = nonnegativeInteger(),
             factors = emptyArray(),
         )
         val cost = LinearObjective(intCoefficients = longArrayOf(1))
         val pinnedRequest = OpenTheoryRequest(pinnedModel, cost)
         val captured = assertNotNull(pinnedRequest.linearAuthorityContext(ExecutionControl.Never))
         val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val original = SourceProofContext(
-            captured.scope.copy(
-                condition = SourceCondition(
-                    lower = mapOf(integer to BigFraction.ONE),
-                    upper = mapOf(integer to BigFraction.ONE),
-                ),
-            ),
-            captured.coordinates,
-            captured.premises,
-            captured.objective,
-            captured.objectiveConstant,
-            captured.semanticsChecker,
-        )
+        val pin = mapOf(integer to BigFraction.ONE)
+        val original = captured.restrictedTo(SourceCondition(lower = pin, upper = pin))
         val runtime = EngineInvocation(
             pinnedRequest.preparedPlan,
             ModelIdentity.of(pinnedModel, cost),
@@ -147,25 +113,16 @@ class LinearPortfolioTerminalTest {
 
     @Test
     fun `a moving integer ray should keep its full direction through shared terminal acceptance`() {
-        val mixed = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(0),
-                Bits(1),
-                Bits(1).also { it.set(0) },
+        val mixed = realProblem(
+            Linear(
+                intArrayOf(0),
+                doubleArrayOf(-1.0),
+                intArrayOf(0),
+                doubleArrayOf(10.0),
+                LinearOp.GE,
+                0.0,
             ),
-            factors = arrayOf(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(-1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(10.0),
-                    LinearOp.GE,
-                    0.0,
-                ),
-            ),
-            numRealVars = 1,
+            intBounds = nonnegativeInteger(),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -192,25 +149,7 @@ class LinearPortfolioTerminalTest {
 
     @Test
     fun `a maximized strict limit should keep original units through the shared hook`() {
-        val upper = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    1.0,
-                    strict = true,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val upper = realProblem(realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0, strict = true))
         val maximized = OpenTheoryRequest(upper, objective, maximize = true)
         val original = assertNotNull(maximized.linearAuthorityContext(ExecutionControl.Never))
         val minimized = assertNotNull(maximized.minimizedObjective)
@@ -233,12 +172,7 @@ class LinearPortfolioTerminalTest {
     fun `the shared pool should keep the captured non dyadic source objective value`() {
         val third = BigFraction.ofLong(3).reciprocal()
         val real = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-        val exactModel = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
+        val exactModel = realProblem(
             realLower = doubleArrayOf(1.0 / 3.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -275,18 +209,9 @@ class LinearPortfolioTerminalTest {
     fun `a witness only arm should not publish its private linear terminal`() {
         val accepted = ArrayList<LinearOptimizationResult>()
         val factory = PortfolioArmFactory(request.preparedPlan, 0, ArmFamily.LocalSearch) { slot ->
-            PortfolioWorker.ofMinimize("repair", 0, resumable = {
-                LinearPortfolioSearch(
-                    RationalTheoryDescent(
-                        model,
-                        objective,
-                        TheoryParams(cancellation = slot.cancellation),
-                        source,
-                    ),
-                    binding,
-                )
-            }) { _, _, _, _ -> error("linear search is retained") }
-                .bindSource(SourceWorkerBinding(binding, provesResults = false))
+            retainedWorker("repair", binding) {
+                RationalTheoryDescent(model, objective, TheoryParams(cancellation = slot.cancellation), source)
+            }.bindSource(SourceWorkerBinding(binding, provesResults = false))
         }
         val terminal = LinearPortfolioTerminal(binding, source, ExecutionControl.Never) { accepted += it }
         val invocation = PortfolioInvocation(
@@ -309,17 +234,9 @@ class LinearPortfolioTerminalTest {
     fun `a different prepared invocation should not publish matching source labels`() {
         val foreign = EngineInvocation(model.prepareExecutionPlan(objective), identity, scope = source.scope)
         val factory = PortfolioArmFactory(request.preparedPlan, 0, ArmFamily.Backtrack) { slot ->
-            PortfolioWorker.ofMinimize("foreign", 0, resumable = {
-                LinearPortfolioSearch(
-                    RationalTheoryDescent(
-                        model,
-                        objective,
-                        TheoryParams(cancellation = slot.cancellation),
-                        source,
-                    ),
-                    foreign,
-                )
-            }) { _, _, _, _ -> error("linear search is retained") }.bindSource(SourceWorkerBinding(foreign))
+            retainedWorker("foreign", foreign) {
+                RationalTheoryDescent(model, objective, TheoryParams(cancellation = slot.cancellation), source)
+            }.bindSource(SourceWorkerBinding(foreign))
         }
         assertFailsWith<IllegalArgumentException> {
             PortfolioInvocation(
@@ -333,6 +250,11 @@ class LinearPortfolioTerminalTest {
         }
     }
 
+    private fun retainedWorker(label: String, runtime: EngineInvocation, descent: () -> RationalTheoryDescent) =
+        PortfolioWorker.ofMinimize(label, 0, resumable = { LinearPortfolioSearch(descent(), runtime) }) { _, _, _, _ ->
+            error("linear search is retained")
+        }
+
     private fun acceptedTerminals(
         request: OpenTheoryRequest,
         model: Problem,
@@ -344,17 +266,9 @@ class LinearPortfolioTerminalTest {
     ): List<LinearOptimizationResult> {
         val accepted = ArrayList<LinearOptimizationResult>()
         val factory = PortfolioArmFactory(request.preparedPlan, 0, ArmFamily.Backtrack) { slot ->
-            PortfolioWorker.ofMinimize("linear", 0, resumable = {
-                LinearPortfolioSearch(
-                    RationalTheoryDescent(
-                        model,
-                        cost,
-                        TheoryParams(cancellation = slot.cancellation),
-                        original,
-                    ),
-                    runtime,
-                )
-            }) { _, _, _, _ -> error("linear search is retained") }.bindSource(SourceWorkerBinding(runtime))
+            retainedWorker("linear", runtime) {
+                RationalTheoryDescent(model, cost, TheoryParams(cancellation = slot.cancellation), original)
+            }.bindSource(SourceWorkerBinding(runtime))
         }
         val terminal = LinearPortfolioTerminal(runtime, original, ExecutionControl.Never) { accepted += it }
         val invocation = PortfolioInvocation(

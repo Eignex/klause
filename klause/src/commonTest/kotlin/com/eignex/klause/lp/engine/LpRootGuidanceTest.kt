@@ -8,13 +8,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpRootGuidanceTest {
-    private val zero = ExactLpNumber.of(0L)
-    private val model = ExactLpModel(
-        listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)))),
-        listOf(ExactLpNumber.of(-1L)),
-        List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-        listOf(ExactLpRow()),
-        ExactLpObjective(listOf(zero, zero)),
+    private val model = exactModel(
+        List(2) { exactColumn(0L) }, matrix = listOf(exactEntries(1L)), rhs = longArrayOf(-1L),
     )
 
     @Test
@@ -55,12 +50,10 @@ class LpRootGuidanceTest {
     @Test
     fun `owner cancellation during conflict certification should discard the conflict`() {
         var cancelled = false
-        val observer = object : LpCertificationObserver {
+        val observer = object : SilentCertificationObserver() {
             override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
                 cancelled = true
             }
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
         }
         LpScopedSolver(LpExactState(model), ExecutionControl { cancelled }).use { owner ->
             val guide = owner.advanceRootGuidance(100_000L, LpFloatAllowance(100_000L, 100), ReconstructionLimits(),

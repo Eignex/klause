@@ -1,11 +1,14 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.values
+import com.eignex.klause.solution.Assumptions
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -17,12 +20,7 @@ import kotlin.test.assertTrue
 
 class PropagationStateTest {
     private fun state(domains: Array<IntDomain>): PropagationState {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = domains.size,
-            intDomains = domains,
-            factors = emptyArray(),
-        )
+        val p = intColumns(*domains)
         return PropagationState(p, Assumptions.None)
     }
 
@@ -112,8 +110,7 @@ class PropagationStateTest {
 
     @Test
     fun `a conflicting Boolean pin should preserve the first value until undo`() {
-        val state = PropagationState(Problem(2, 0, emptyArray(), emptyArray()), Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(Problem(2, 0, emptyArray(), emptyArray()))
         assertTrue(state.pinBool(0, false))
         val mark = state.mark()
         assertTrue(state.pinLit(Lit.make(1, true)))
@@ -199,25 +196,8 @@ class PropagationStateTest {
         assertEquals(2, d.values.size)
     }
 
-    private fun freshState(numVars: Int, hi: Int): PropagationState {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = numVars,
-            intDomains = Array(numVars) { IntDomain(0, hi.toLong()) },
-            factors = arrayOf<Factor>(),
-        )
-        return PropagationState(problem, Assumptions.None).also { it.undoLogging = true }
-    }
-
-    private fun materializeAllAtoms(s: PropagationState, numVars: Int, hi: Int) {
-        for (v in 0 until numVars) {
-            for (k in 0..hi) {
-                s.atomVarGe(v, k.toLong())
-                s.atomVarLe(v, k.toLong())
-                s.atomVarEq(v, k.toLong())
-            }
-        }
-    }
+    private fun freshState(numVars: Int, hi: Int): PropagationState =
+        recordingState(intColumns(*Array(numVars) { IntDomain(0, hi.toLong()) }))
 
     private fun enterLevel(s: PropagationState, v: Int) {
         s.levelToDecisionVar.add(s.problem.numBoolVars + v)
@@ -349,12 +329,7 @@ class PropagationStateTest {
 
     // One static factor so learned-clause ids start above 0.
     private fun emptyState(numBool: Int): PropagationState {
-        val p = Problem(
-            numBoolVars = numBool,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))),
-        )
+        val p = boolProblem(numBool, Clause(intArrayOf(Lit.make(0, true))))
         return PropagationState(p, Assumptions.None)
     }
 
@@ -393,15 +368,12 @@ class PropagationStateTest {
     }
 
     private fun state(): PropagationState {
-        val p = Problem(
-            numBoolVars = 4,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 4)),
+        val p = intProblem(
+            arrayOf(IntDomain(0, 4)),
             // Two static factors so learned-clause ids start at numFactors = 2.
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(1, true))),
-            ),
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, true))),
+            numBoolVars = 4,
         )
         return PropagationState(p, Assumptions.None)
     }
@@ -448,12 +420,7 @@ class PropagationStateTest {
     @Test
     fun `the incremental bound should match the full scan across pins and backtracks`() {
         val weights = longArrayOf(5, -3, 2, -7, 4)
-        val p = Problem(
-            numBoolVars = 5,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
-        )
+        val p = boolProblem(5, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
         val s = PropagationSession(p)
         s.seed(Assumptions.None)
         assertTrue(s.installObjectiveBoolBound(weights))

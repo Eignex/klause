@@ -1,22 +1,19 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ArithmeticPublication
-import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.reportLinearOptimization
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceInequality
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourcePremise
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceInequality
-import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourcePremise
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.optimizeLinear
-import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -58,28 +55,19 @@ class LinearOptimizationOutputTest(
 
     @Test
     fun `a late exhausted budget should preserve a completed linear verdict`() {
-        var completed: Verdict? = null
         var retained: LinearOptimizationResult? = null
-        var metadata: VerdictContext? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean = true
-            override fun onVerdictContext(context: VerdictContext) {
-                metadata = context
-            }
+        val output = object : RecordingOutput(SmtLibOutput()) {
             override fun onLinearResult(result: LinearOptimizationResult) {
                 retained = result
-            }
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
             }
         }
 
         reportLinearOptimization(result, { "point" }, output, ArithmeticPublication(output), false, 0L, true,
             budgetExhausted = { exhausted })
 
-        assertEquals(expected, completed?.name)
+        assertEquals(expected, output.verdict?.name)
         assertSame(result, retained)
-        assertEquals(exhausted, assertNotNull(metadata).budgetExhausted)
-        assertEquals(result.reason, assertNotNull(metadata).terminationReason)
+        assertEquals(exhausted, assertNotNull(output.verdictContext).budgetExhausted)
+        assertEquals(result.reason, assertNotNull(output.verdictContext).terminationReason)
     }
 }

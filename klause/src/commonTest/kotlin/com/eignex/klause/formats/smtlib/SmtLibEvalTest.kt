@@ -1,8 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheoryResult
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -34,9 +32,7 @@ class SmtLibEvalTest {
                 "(assert (= x (half 3))) (assert (= x 1.5))",
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
 
     @Test
@@ -50,9 +46,7 @@ class SmtLibEvalTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
 
     @Test
@@ -66,9 +60,7 @@ class SmtLibEvalTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
 
     @Test
@@ -79,9 +71,7 @@ class SmtLibEvalTest {
         )) {
             val source = admitSmt(text)
 
-            val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-            assertIs<OpenTheoryResult.Sat>(result)
+            assertIs<OpenTheoryResult.Sat>(source.solveSource())
         }
     }
 }

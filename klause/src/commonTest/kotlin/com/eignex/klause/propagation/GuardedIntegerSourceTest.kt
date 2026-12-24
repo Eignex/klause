@@ -1,15 +1,14 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
-import com.eignex.klause.solver.search.SearchConflictResolution
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
 import com.eignex.klause.solver.search.SearchSession
@@ -72,14 +71,10 @@ class GuardedIntegerSourceTest {
                     listOf(BigFraction.ofLong(2), BigFraction.MINUS_ONE), LinearOp.LE, BigFraction.ZERO),
             )), pbLearning = false).apply { enableIntegerRowLearning() }
         val cp = CpSearchComponent(native, intArrayOf(4, 7, 9))
-        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(9, 7)))
+        val shared = startedSession(0, cp, decisions = listOf(SearchDecision.IntAtMost(9, 7)))
         assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(4, 2)))
-        val backjump = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(shared)).conflict
-        shared.popTo(backjump.decisionLevel)
 
-        assertIs<SearchLearnedConflictResult.Resume>(backjump.apply(shared))
+        assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
 
         assertEquals(1L, shared.intUpperBound(4))
         assertTrue((native.learnedLifecycle()["learningIntegerConsumed"] ?: 0L) > 0L)
@@ -118,14 +113,10 @@ class GuardedIntegerSourceTest {
             Linear.implied(guard, longArrayOf(2L, 1L), intArrayOf(0, 1), LinearOp.LE, 7L),
         )), pbLearning = false).apply { enableIntegerRowLearning() }
         val cp = CpSearchComponent(native, intArrayOf(4, 7))
-        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(1))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(guard)))
+        val shared = startedSession(1, cp, decisions = listOf(SearchDecision.Bool(guard)))
         assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(4, 2)))
-        val backjump = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(shared)).conflict
-        shared.popTo(backjump.decisionLevel)
 
-        assertIs<SearchLearnedConflictResult.Resume>(backjump.apply(shared))
+        assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
 
         assertEquals(1L, shared.intUpperBound(4))
         assertTrue((native.learnedLifecycle()["learningIntegerConsumed"] ?: 0L) > 0L)
@@ -182,10 +173,9 @@ class GuardedIntegerSourceTest {
 
     @Test
     fun `a guard pinned after the historical boundary should withhold the source row`() {
-        val state = PropagationState(Problem(1, 1, arrayOf(IntDomain(0, 6)), arrayOf(
+        val state = recordingState(Problem(1, 1, arrayOf(IntDomain(0, 6)), arrayOf(
             Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
-        )), Assumptions.None)
-        state.undoLogging = true
+        )))
         val before = state.undo.size
         assertTrue(state.pinBool(0, true))
 
@@ -196,10 +186,8 @@ class GuardedIntegerSourceTest {
     @Test
     fun `distinct signed guards should withhold arithmetic resolution`() {
         for (right in listOf(Lit.make(0, false), Lit.make(1, true))) {
-            val left = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
-                longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3), true, Lit.make(0, true)))
-            val other = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(1, 2),
-                longArrayOf(-1, 1), intArrayOf(1, 2), LinearOp.LE, 3), true, right))
+            val left = atMostRow(intArrayOf(0, 1), longArrayOf(1, 1), 3, guard = Lit.make(0, true))
+            val other = atMostRow(intArrayOf(1, 2), longArrayOf(-1, 1), 3, guard = right)
 
             assertNull(left.resolve(other, 1))
         }
@@ -227,9 +215,7 @@ class GuardedIntegerSourceTest {
             assertEquals(guard, learned.row.guard)
             assertEquals(4L, learned.row.coefficient(0).toLongExact())
             assertEquals(-1L, learned.row.coefficient(2).toLongExact())
-            val backjump = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(shared)).conflict
-            shared.popTo(backjump.decisionLevel)
-            assertIs<SearchLearnedConflictResult.Resume>(backjump.apply(shared))
+            assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
             assertEquals(1L, native.intDomain(0).max)
             shared.popTo(0)
             val state = native.explanationState

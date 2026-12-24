@@ -1,5 +1,16 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
+import com.eignex.klause.bnb.linear.linearValue
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceEvidenceVerifier
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -11,28 +22,29 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.optimization.linearCoordinatesSupported
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceDerivation
-import com.eignex.klause.solver.evidence.SourceEvidence
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.floorDouble
-import com.eignex.klause.solver.result.LinearOptimizationResult
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheorySolveState
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.linearAuthorityContext
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -418,11 +430,7 @@ internal class RationalTheoryDescent(
         try {
             callback(candidate)
         } catch (failure: Throwable) {
-            try {
-                close()
-            } catch (cleanup: Throwable) {
-                failure.addSuppressed(cleanup)
-            }
+            failure.suppressing { close() }
             throw failure
         }
     }

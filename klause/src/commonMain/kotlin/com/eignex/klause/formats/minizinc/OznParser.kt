@@ -50,8 +50,7 @@ internal class OznParser(private val tokens: List<OznToken>) {
             val annotationLine = peek().line
             advance()
             expectIdent()
-            if (peekPunct("(")) {
-                advance()
+            if (acceptPunct("(")) {
                 var depth = 1
                 while (depth > 0 && peek().kind != OznTokenKind.EOF) {
                     val t = advance()
@@ -65,61 +64,45 @@ internal class OznParser(private val tokens: List<OznToken>) {
                 if (depth != 0) throw OznParseException("unterminated annotation at line $annotationLine")
             }
         }
-        val init = if (peekPunct("=")) {
-            advance()
-            parseExpr()
-        } else {
-            null
-        }
+        val init = if (acceptPunct("=")) parseExpr() else null
         return OznItem.VarDecl(name, init)
     }
 
     // Values come from initializers, so the declared type is consumed and discarded.
     private fun parseType() {
-        if (peekKeyword("array")) {
-            advance()
+        if (acceptKeyword("array")) {
             expectPunct("[")
-            parseCommaSeparated(parseExpr()) { parseExpr() }
+            parseExprs()
             expectPunct("]")
             expectKeyword("of")
             parseType()
             return
         }
-        if (peekKeyword("set")) {
-            advance()
+        if (acceptKeyword("set")) {
             expectKeyword("of")
             expectKeyword("int")
             return
         }
-        if (peekKeyword("var")) advance() // tolerate `var int`
-        when {
-            peekKeyword("int") -> advance()
-            peekKeyword("bool") -> advance()
-            peekKeyword("float") -> advance()
-            else -> parseExpr()
-        }
+        acceptKeyword("var") // tolerate `var int`
+        if (!acceptKeyword("int") && !acceptKeyword("bool") && !acceptKeyword("float")) parseExpr()
     }
 
     private fun parseExpr(): OznExpr = parseLogical()
 
     private fun parseIf(): OznExpr {
         expectKeyword("if")
-        val branches = ArrayList<Pair<OznExpr, OznExpr>>()
-        val cond = parseExpr()
-        expectKeyword("then")
-        val thenE = parseExpr()
-        branches.add(cond to thenE)
-        while (peekKeyword("elseif")) {
-            advance()
-            val c = parseExpr()
-            expectKeyword("then")
-            val t = parseExpr()
-            branches.add(c to t)
-        }
+        val branches = arrayListOf(parseBranch())
+        while (acceptKeyword("elseif")) branches.add(parseBranch())
         expectKeyword("else")
         val elseE = parseExpr()
         expectKeyword("endif")
         return OznExpr.If(branches, elseE)
+    }
+
+    private fun parseBranch(): Pair<OznExpr, OznExpr> {
+        val condition = parseExpr()
+        expectKeyword("then")
+        return condition to parseExpr()
     }
 
     private fun parseLet(): OznExpr {
@@ -129,10 +112,9 @@ internal class OznParser(private val tokens: List<OznToken>) {
         while (!peekPunct("}")) {
             decls.add(parseVarDecl())
             if (peekPunct("}")) break
-            if (!peekPunct(";") && !peekPunct(",")) {
+            if (!acceptPunct(";") && !acceptPunct(",")) {
                 throw OznParseException("expected `;`, `,` or `}` at line ${peek().line}")
             }
-            advance()
         }
         expectPunct("}")
         expectKeyword("in")
@@ -140,112 +122,83 @@ internal class OznParser(private val tokens: List<OznToken>) {
         return OznExpr.Let(decls, body)
     }
 
-    // Boolean connectives, loosest to tightest: implication (`->`/`<-`, right-associative), then
-    // disjunction (`\/`), then conjunction (`/\`) — matching MiniZinc, so `a \/ b /\ c` is `a \/ (b /\ c)`.
-    private fun parseLogical(): OznExpr = parseImplication()
+    // Boolean connectives, loosest to tightest: equivalence (`<->`), implication (`->`/`<-`),
+    // disjunction (`\/`/`xor`), then conjunction (`/\`) — matching MiniZinc precedence.
+    private fun parseLogical(): OznExpr = parseEquivalence()
+
+    private fun parseEquivalence(): OznExpr =
+        parseLeftAssociative({ parseImplication() }) { it.kind == OznTokenKind.PUNCT && it.text == "<->" }
 
     private fun parseImplication(): OznExpr {
         val left = parseDisjunction()
-        if (peek().kind == OznTokenKind.PUNCT && (peek().text == "->" || peek().text == "<-")) {
+        if (peekPunct("->") || peekPunct("<-")) {
             val op = advance().text
             return OznExpr.Binary(op, left, parseImplication())
         }
         return left
     }
 
-    private fun parseDisjunction(): OznExpr {
-        var left = parseConjunction()
-        while (peek().kind == OznTokenKind.PUNCT && peek().text == "\\/") {
+    private inline fun parseLeftAssociative(operand: () -> OznExpr, isOperator: (OznToken) -> Boolean): OznExpr {
+        var left = operand()
+        while (isOperator(peek())) {
             val op = advance().text
-            left = OznExpr.Binary(op, left, parseConjunction())
+            left = OznExpr.Binary(if (op == "==") "=" else op, left, operand())
         }
         return left
     }
 
-    private fun parseConjunction(): OznExpr {
-        var left = parseComparison()
-        while (peek().kind == OznTokenKind.PUNCT && peek().text == "/\\") {
-            val op = advance().text
-            left = OznExpr.Binary(op, left, parseComparison())
-        }
-        return left
+    private fun parseDisjunction(): OznExpr = parseLeftAssociative({ parseConjunction() }) {
+        (it.kind == OznTokenKind.PUNCT && it.text == "\\/") ||
+            (it.kind == OznTokenKind.KEYWORD && it.text == "xor")
     }
 
-    private fun parseComparison(): OznExpr {
-        var left = parseRange()
-        while (true) {
-            val t = peek()
-            val isCmp = t.kind == OznTokenKind.PUNCT && t.text in setOf("<", "<=", ">", ">=", "=", "==", "!=")
-            val isIn = t.kind == OznTokenKind.KEYWORD && t.text == "in"
-            if (!isCmp && !isIn) break
-            val op = advance().text
-            val right = parseRange()
-            left = OznExpr.Binary(if (op == "==") "=" else op, left, right)
-        }
-        return left
+    private fun parseConjunction(): OznExpr =
+        parseLeftAssociative({ parseComparison() }) { it.kind == OznTokenKind.PUNCT && it.text == "/\\" }
+
+    private fun parseComparison(): OznExpr = parseLeftAssociative({ parseSetRelation() }) {
+        it.kind == OznTokenKind.PUNCT && it.text in setOf("<", "<=", ">", ">=", "=", "==", "!=")
     }
 
-    private fun parseAdditive(): OznExpr {
-        var left = parseMultiplicative()
-        while (peek().kind == OznTokenKind.PUNCT && peek().text in setOf("+", "-", "++")) {
-            val op = advance().text
-            val right = parseMultiplicative()
-            left = OznExpr.Binary(op, left, right)
-        }
-        return left
+    private fun parseSetRelation(): OznExpr = parseLeftAssociative({ parseSetUnion() }) {
+        it.kind == OznTokenKind.KEYWORD && it.text in setOf("in", "subset", "superset")
     }
 
-    private fun parseMultiplicative(): OznExpr {
-        var left = parseUnary()
-        while (true) {
-            val t = peek()
-            val isPunct = t.kind == OznTokenKind.PUNCT && t.text in setOf("*", "/")
-            val isKw = t.kind == OznTokenKind.KEYWORD && t.text in setOf("div", "mod")
-            if (!isPunct && !isKw) break
-            val op = advance().text
-            val right = parseUnary()
-            left = OznExpr.Binary(op, left, right)
-        }
-        return left
+    private fun parseSetUnion(): OznExpr = parseLeftAssociative({ parseSetIntersect() }) {
+        it.kind == OznTokenKind.KEYWORD && it.text in setOf("union", "diff", "symdiff")
+    }
+
+    private fun parseSetIntersect(): OznExpr = parseLeftAssociative({ parseRange() }) {
+        it.kind == OznTokenKind.KEYWORD && it.text == "intersect"
+    }
+
+    private fun parseAdditive(): OznExpr = parseLeftAssociative({ parseMultiplicative() }) {
+        it.kind == OznTokenKind.PUNCT && it.text in setOf("+", "-", "++")
+    }
+
+    private fun parseMultiplicative(): OznExpr = parseLeftAssociative({ parseUnary() }) {
+        val isPunct = it.kind == OznTokenKind.PUNCT && it.text in setOf("*", "/")
+        isPunct || (it.kind == OznTokenKind.KEYWORD && it.text in setOf("div", "mod"))
     }
 
     // `..` binds looser than the arithmetic operators but tighter than comparison, so `1..n-1` is
     // `1..(n-1)` — the ubiquitous MiniZinc index-set idiom — not `(1..n)-1`.
     private fun parseRange(): OznExpr {
         val left = parseAdditive()
-        if (peek().kind == OznTokenKind.PUNCT && peek().text == "..") {
-            advance()
-            val right = parseAdditive()
-            return OznExpr.Range(left, right)
-        }
-        return left
+        return if (acceptPunct("..")) OznExpr.Range(left, parseAdditive()) else left
     }
 
     private fun parseUnary(): OznExpr {
-        val t = peek()
-        if (t.kind == OznTokenKind.PUNCT && (t.text == "-" || t.text == "+")) {
+        if (peekPunct("-") || peekPunct("+") || peekKeyword("not")) {
             val op = advance().text
-            val operand = parseUnary()
-            return OznExpr.Unary(op, operand)
-        }
-        if (t.kind == OznTokenKind.KEYWORD && t.text == "not") {
-            advance()
-            val operand = parseUnary()
-            return OznExpr.Unary("not", operand)
+            return OznExpr.Unary(op, parseUnary())
         }
         return parsePostfix()
     }
 
     private fun parsePostfix(): OznExpr {
         var atom = parseAtom()
-        while (peek().kind == OznTokenKind.PUNCT && peek().text == "[") {
-            advance()
-            val idx = ArrayList<OznExpr>()
-            idx.add(parseExpr())
-            while (peekPunct(",")) {
-                advance()
-                idx.add(parseExpr())
-            }
+        while (acceptPunct("[")) {
+            val idx = parseExprs()
             expectPunct("]")
             atom = OznExpr.Subscript(atom, idx)
         }
@@ -254,8 +207,8 @@ internal class OznParser(private val tokens: List<OznToken>) {
 
     private fun parseAtom(): OznExpr {
         val t = peek()
-        if (t.kind == OznTokenKind.KEYWORD && t.text == "if") return parseIf()
-        if (t.kind == OznTokenKind.KEYWORD && t.text == "let") return parseLet()
+        if (peekKeyword("if")) return parseIf()
+        if (peekKeyword("let")) return parseLet()
         return when (t.kind) {
             OznTokenKind.INT -> {
                 advance()
@@ -279,9 +232,8 @@ internal class OznParser(private val tokens: List<OznToken>) {
 
             OznTokenKind.IDENT, OznTokenKind.KEYWORD -> {
                 val name = advance().text
-                if (peekPunct("(")) {
-                    advance()
-                    val args = if (peekPunct(")")) emptyList() else parseExprList(stopPunct = ")")
+                if (acceptPunct("(")) {
+                    val args = if (peekPunct(")")) emptyList() else parseExprs()
                     expectPunct(")")
                     return OznExpr.Call(name, args)
                 }
@@ -309,36 +261,14 @@ internal class OznParser(private val tokens: List<OznToken>) {
 
     private fun parseArrayOrComprehension(): OznExpr {
         expectPunct("[")
-        if (peekPunct("]")) {
-            advance()
-            return OznExpr.ArrayLit(emptyList())
-        }
+        if (acceptPunct("]")) return OznExpr.ArrayLit(emptyList())
         // Lower row-table `[| ... |]` syntax to `array2d(...)`.
-        if (peekPunct("|")) {
-            advance()
+        if (acceptPunct("|")) {
             val rows = ArrayList<List<OznExpr>>()
             while (true) {
-                val row = ArrayList<OznExpr>()
-                if (!peekPunct("|")) {
-                    row.add(parseExpr())
-                    while (peekPunct(",")) {
-                        advance()
-                        row.add(parseExpr())
-                    }
-                }
-                if (row.isNotEmpty()) rows.add(row)
-                if (peekPunct("|")) {
-                    advance()
-                    if (peekPunct("]")) {
-                        advance()
-                        break
-                    }
-                } else if (peekPunct("]")) {
-                    advance()
-                    break
-                } else {
-                    break
-                }
+                if (!peekPunct("|")) rows.add(parseExprs())
+                val separated = acceptPunct("|")
+                if (acceptPunct("]") || !separated) break
             }
             val n = rows.size
             val m = rows.firstOrNull()?.size ?: 0
@@ -352,34 +282,25 @@ internal class OznParser(private val tokens: List<OznToken>) {
                 ),
             )
         }
-        val first = parseExpr()
-        if (peekPunct("|")) {
-            advance()
-            val gens = parseGenerators()
-            expectPunct("]")
-            return OznExpr.Comprehension(first, gens, isSet = false)
-        }
-        val elements = parseCommaSeparated(first) { parseExpr() }
-        expectPunct("]")
-        return OznExpr.ArrayLit(elements)
+        return parseElementsOrComprehension("]", isSet = false)
     }
 
     private fun parseSetOrComprehension(): OznExpr {
         expectPunct("{")
-        if (peekPunct("}")) {
-            advance()
-            return OznExpr.SetLit(emptyList())
-        }
+        if (acceptPunct("}")) return OznExpr.SetLit(emptyList())
+        return parseElementsOrComprehension("}", isSet = true)
+    }
+
+    private fun parseElementsOrComprehension(close: String, isSet: Boolean): OznExpr {
         val first = parseExpr()
-        if (peekPunct("|")) {
-            advance()
-            val gens = parseGenerators()
-            expectPunct("}")
-            return OznExpr.Comprehension(first, gens, isSet = true)
+        val result = if (acceptPunct("|")) {
+            OznExpr.Comprehension(first, parseGenerators(), isSet)
+        } else {
+            val elements = parseCommaSeparated(first) { parseExpr() }
+            if (isSet) OznExpr.SetLit(elements) else OznExpr.ArrayLit(elements)
         }
-        val elements = parseCommaSeparated(first) { parseExpr() }
-        expectPunct("}")
-        return OznExpr.SetLit(elements)
+        expectPunct(close)
+        return result
     }
 
     private fun parseGenerators(): List<OznExpr.Generator> = parseCommaSeparated(parseGenerator()) { parseGenerator() }
@@ -392,43 +313,27 @@ internal class OznParser(private val tokens: List<OznToken>) {
             val save = pos
             advance()
             if (peek().kind == OznTokenKind.IDENT) {
-                val nxt = peek().text
-                advance()
+                val nxt = advance().text
                 if (peekKeyword("in") || peekPunct(",")) {
                     names.add(nxt)
                     continue
-                } else {
-                    pos = save
-                    break
                 }
-            } else {
-                pos = save
-                break
             }
+            pos = save
+            break
         }
         expectKeyword("in")
         val source = parseExpr()
-        val where: OznExpr? = if (peekKeyword("where")) {
-            advance()
-            parseExpr()
-        } else {
-            null
-        }
+        val where = if (acceptKeyword("where")) parseExpr() else null
         return OznExpr.Generator(names, source, where)
     }
 
-    private fun parseExprList(stopPunct: String): List<OznExpr> {
-        if (peek().kind == OznTokenKind.PUNCT && peek().text == stopPunct) return emptyList()
-        return parseCommaSeparated(parseExpr()) { parseExpr() }
-    }
+    private fun parseExprs(): List<OznExpr> = parseCommaSeparated(parseExpr()) { parseExpr() }
 
     private fun <T> parseCommaSeparated(first: T, parseItem: () -> T): MutableList<T> {
         val list = ArrayList<T>()
         list.add(first)
-        while (peekPunct(",")) {
-            advance()
-            list.add(parseItem())
-        }
+        while (acceptPunct(",")) list.add(parseItem())
         return list
     }
 
@@ -445,29 +350,25 @@ internal class OznParser(private val tokens: List<OznToken>) {
         return t.kind == OznTokenKind.PUNCT && t.text == p
     }
 
+    private fun acceptKeyword(kw: String): Boolean = peekKeyword(kw).also { if (it) advance() }
+
+    private fun acceptPunct(p: String): Boolean = peekPunct(p).also { if (it) advance() }
+
     private fun expectKeyword(kw: String) {
-        val t = peek()
-        if (t.kind != OznTokenKind.KEYWORD || t.text != kw) {
-            throw OznParseException("expected keyword `$kw`, got `${t.text}` at line ${t.line}")
-        }
-        advance()
+        if (!acceptKeyword(kw)) failExpected("keyword `$kw`")
     }
 
     private fun expectPunct(p: String) {
-        val t = peek()
-        if (t.kind != OznTokenKind.PUNCT || t.text != p) {
-            throw OznParseException("expected `$p`, got `${t.text}` at line ${t.line}")
-        }
-        advance()
+        if (!acceptPunct(p)) failExpected("`$p`")
     }
 
     private fun expectIdent(): String {
-        val t = peek()
-        if (t.kind != OznTokenKind.IDENT) {
-            throw OznParseException("expected identifier, got `${t.text}` at line ${t.line}")
-        }
+        if (peek().kind != OznTokenKind.IDENT) failExpected("identifier")
         return advance().text
     }
+
+    private fun failExpected(expected: String): Nothing =
+        throw OznParseException("expected $expected, got `${peek().text}` at line ${peek().line}")
 
     private fun parseLongLiteral(t: OznToken): Long = t.text.toLongOrNull()
         ?: throw OznParseException("integer literal `${t.text}` out of 64-bit range at line ${t.line}")

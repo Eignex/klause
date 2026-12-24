@@ -1,5 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.engine.PortfolioLifecycleKind
+import com.eignex.klause.engine.SearchEvent
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.mps.Mps
@@ -12,16 +17,18 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
-import com.eignex.klause.portfolio.PortfolioLifecycleKind
+import com.eignex.klause.portfolio.PortfolioInvocationResources
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SearchEvent
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.linearAuthorityContext
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -43,8 +50,9 @@ class FiniteNumericalCompanionsTest {
                 "BOUNDS\n UP B X 1\n UP B Y 5\nENDATA\n",
         ).toLinearSourceProblem())
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED))
+        val invocation = prepareSource(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED,
+        )
 
         assertFalse(invocation.requestsFiniteNumericalCompanions)
     }
@@ -185,7 +193,7 @@ class FiniteNumericalCompanionsTest {
             val plan = model.prepareExecutionPlan(objective, preferFinite = true)
             val scenario = PortfolioScenario.sequential(Kind.COP)
 
-            val result = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
+            val result = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null,
                 plan, ExecutionControl.Never, numericalCompletion = true,
                 numericalCompanions = FiniteNumericalOptions()).use {
                 it.minimize(ExecutionControl { true }, null)
@@ -280,7 +288,7 @@ class FiniteNumericalCompanionsTest {
         val plan = model.prepareExecutionPlan(objective, preferFinite = true)
         val events = mutableListOf<SearchEvent.WorkerAdmission>()
         val scenario = PortfolioScenario.sequential(Kind.COP)
-        val executor = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null,
+        val executor = FinitePipeline.portfolioExecutor(model, scenario, objective,
             { _, event -> if (event is SearchEvent.WorkerAdmission) events += event },
             null, plan, ExecutionControl.Never, numericalCompletion = true,
             numericalCompanions = FiniteNumericalOptions())
@@ -321,9 +329,9 @@ class FiniteNumericalCompanionsTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val plan = model.prepareExecutionPlan(objective, preferFinite = true)
         val scenario = PortfolioScenario.sequential(Kind.COP)
-        val baseline = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
+        val baseline = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null,
             plan, ExecutionControl.Never, numericalCompletion = true)
-        val candidate = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null, null, null,
+        val candidate = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null,
             plan, ExecutionControl.Never, numericalCompletion = true, numericalCompanions = FiniteNumericalOptions())
 
         baseline.use { before ->

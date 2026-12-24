@@ -1,23 +1,20 @@
 package com.eignex.klause.lp.optimization
 
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
 import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.LpCertificationObserver
-import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpRootGuidance
-import com.eignex.klause.lp.engine.LpSolveMetrics
+import com.eignex.klause.lp.engine.SilentCertificationObserver
 import com.eignex.klause.simplex.exact.ExactRationalInequality
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -29,24 +26,27 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LinearAuthoritySessionTest {
-    private val observer = object : LpCertificationObserver {
-        override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
-        override fun observeExactInput(accepted: Boolean) = Unit
-        override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
-    }
+    private val observer = SilentCertificationObserver()
     private val scope = SourceScope(SourceRevision("session-fixture", "exact-affine"))
+    private val unitCosts = List(2) { BigFraction.ONE }
+    private val rows = listOf(exactRow(0L, 0 to -1L), exactRow(0L, 1 to -1L), exactRow(-1L, 0 to -1L, 1 to -1L))
+    private val extended = rows + exactRow(-2L, 0 to -1L, 1 to -1L)
+
+    private fun model(rows: List<ExactRationalInequality>, inactive: Set<Int> = emptySet()) =
+        assertNotNull(LinearAuthorityModel.prepare(rows, 2, ExecutionControl.Never, inactive))
+
+    private fun LinearAuthoritySession.guide(
+        packed: LinearAuthorityModel,
+        costs: List<BigFraction> = unitCosts,
+        policy: SparseSourceLpPolicy = SparseSourceLpPolicy(),
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ): LpRootGuidance? =
+        advance(packed, costs, BigFraction.ZERO, scope, cancellation, policy, observer) { guidance, _, _ -> guidance }
 
     @Test
     fun `a grant pause during append inspection should resume within the admitted operation budget`() {
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(1), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.MINUS_ONE }, BigFraction.MINUS_ONE),
-        )
-        val root = assertNotNull(LinearAuthorityModel.prepare(rows, 2, ExecutionControl.Never))
-        val extended = assertNotNull(LinearAuthorityModel.prepare(rows + ExactRationalInequality(
-            intArrayOf(0, 1), List(2) { BigFraction.MINUS_ONE }, BigFraction.ofLong(-2)), 2, ExecutionControl.Never))
-        val costs = List(2) { BigFraction.ONE }
+        val root = model(rows)
+        val appended = model(extended)
         val funding = SourceLpFunding(100_000_000L, 100_000_000L)
         val budget = SourceLpBudget(maxOperations = 2, funding = funding)
         funding.grant(100_000_000L)
@@ -54,19 +54,16 @@ class LinearAuthoritySessionTest {
         LinearAuthoritySession(budget, { name, _ ->
             if (pause && name == "OwnerAppendInspectionWork") funding.grant(0L)
         }).use { session ->
-            session.advance(root, costs, BigFraction.ZERO, scope, ExecutionControl.Never,
-                SparseSourceLpPolicy(), observer) { guidance, _, _ -> guidance }
+            session.guide(root)
             pause = true
 
-            val stopped = session.advance(extended, costs, BigFraction.ZERO, scope, ExecutionControl.Never,
-                SparseSourceLpPolicy(), observer) { guidance, _, _ -> guidance }
+            val stopped = session.guide(appended)
 
             assertNull(stopped)
             assertEquals(2, budget.operations)
             pause = false
             funding.grant(100_000_000L)
-            val resumed = assertNotNull(session.advance(extended, costs, BigFraction.ZERO, scope,
-                ExecutionControl.Never, SparseSourceLpPolicy(), observer) { guidance, _, _ -> guidance })
+            val resumed = assertNotNull(session.guide(appended))
             assertEquals(BigFraction.ofLong(2), assertNotNull(resumed.bound).value)
             assertEquals(2, budget.operations)
             assertEquals(1L, session.preparations)
@@ -75,14 +72,6 @@ class LinearAuthoritySessionTest {
 
     @Test
     fun `an appended source row should retract and restore within the retained owner`() {
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(1), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.MINUS_ONE }, BigFraction.MINUS_ONE),
-        )
-        val extended = rows + ExactRationalInequality(intArrayOf(0, 1),
-            List(2) { BigFraction.MINUS_ONE }, BigFraction.ofLong(-2))
-        val costs = List(2) { BigFraction.ONE }
         LinearAuthoritySession(SourceLpBudget()).use { session ->
             for ((input, inactive, expected) in listOf(
                 Triple(rows, emptySet(), BigFraction.ONE),
@@ -90,10 +79,7 @@ class LinearAuthoritySessionTest {
                 Triple(extended, setOf(3), BigFraction.ONE),
                 Triple(extended, emptySet(), BigFraction.ofLong(2)),
             )) {
-                val result = assertNotNull(session.advance(
-                    assertNotNull(LinearAuthorityModel.prepare(input, 2, ExecutionControl.Never, inactive)),
-                    costs, BigFraction.ZERO, scope, ExecutionControl.Never, SparseSourceLpPolicy(), observer,
-                ) { guidance, _, _ -> guidance })
+                val result = assertNotNull(session.guide(model(input, inactive)))
                 assertEquals(expected, assertNotNull(result.bound).value)
             }
             assertEquals(1L, session.preparations)
@@ -102,23 +88,14 @@ class LinearAuthoritySessionTest {
 
     @Test
     fun `changed equality packing should rebuild instead of appending an incompatible logical row`() {
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(1), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.ONE }, BigFraction.ofLong(2)),
-        )
-        val extended = rows + ExactRationalInequality(intArrayOf(0, 1),
-            List(2) { BigFraction.MINUS_ONE }, BigFraction.ofLong(-2))
+        val upper = listOf(exactRow(0L, 0 to -1L), exactRow(0L, 1 to -1L), exactRow(2L, 0 to 1L, 1 to 1L))
+        val equality = upper + exactRow(-2L, 0 to -1L, 1 to -1L)
         val policy = SparseSourceLpPolicy(rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES)
         val costs = List(2) { BigFraction.MINUS_ONE }
         LinearAuthoritySession(SourceLpBudget()).use { session ->
-            session.advance(assertNotNull(LinearAuthorityModel.prepare(rows, 2, ExecutionControl.Never)),
-                costs, BigFraction.ZERO, scope, ExecutionControl.Never, policy, observer) { guidance, _, _ -> guidance }
+            session.guide(model(upper), costs, policy)
 
-            val changed = assertNotNull(session.advance(
-                assertNotNull(LinearAuthorityModel.prepare(extended, 2, ExecutionControl.Never)),
-                costs, BigFraction.ZERO, scope, ExecutionControl.Never, policy, observer,
-            ) { guidance, _, _ -> guidance })
+            val changed = assertNotNull(session.guide(model(equality), costs, policy))
 
             assertEquals(BigFraction.ofLong(-2), assertNotNull(changed.bound).value)
             assertEquals(2L, session.preparations)
@@ -127,64 +104,40 @@ class LinearAuthoritySessionTest {
 
     @Test
     fun `cancelled append inspection should retain charged work without publishing changed guidance`() {
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(1), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.MINUS_ONE }, BigFraction.MINUS_ONE),
-        )
-        val extended = rows + ExactRationalInequality(intArrayOf(0, 1),
-            List(2) { BigFraction.MINUS_ONE }, BigFraction.ofLong(-2))
-        val costs = List(2) { BigFraction.ONE }
         val budget = SourceLpBudget()
         var stopped = false
         LinearAuthoritySession(budget, { name, _ -> if (name == "OwnerAppendInspectionWork") stopped = true })
             .use { session ->
-                session.advance(assertNotNull(LinearAuthorityModel.prepare(rows, 2, ExecutionControl.Never)),
-                    costs, BigFraction.ZERO, scope, ExecutionControl.Never, SparseSourceLpPolicy(), observer,
-                ) { guidance, _, _ -> guidance }
+                session.guide(model(rows))
                 val before = budget.measuredPreparationWork
 
-                val cancelled = session.advance(
-                    assertNotNull(LinearAuthorityModel.prepare(extended, 2, ExecutionControl.Never)),
-                    costs, BigFraction.ZERO, scope, ExecutionControl { stopped }, SparseSourceLpPolicy(), observer,
-                ) { guidance, _, _ -> guidance }
+                val cancelled = session.guide(model(extended), cancellation = ExecutionControl { stopped })
 
                 assertNull(cancelled)
                 assertTrue(stopped)
                 assertTrue(budget.measuredPreparationWork > before)
                 stopped = false
-                val restored = assertNotNull(session.advance(
-                    assertNotNull(LinearAuthorityModel.prepare(rows, 2, ExecutionControl.Never)),
-                    costs, BigFraction.ZERO, scope, ExecutionControl.Never, SparseSourceLpPolicy(), observer,
-                ) { guidance, _, _ -> guidance })
+                val restored = assertNotNull(session.guide(model(rows)))
                 assertEquals(BigFraction.ONE, assertNotNull(restored.bound).value)
             }
     }
 
     @Test
     fun `suspending a row after a packed equality should preserve scoped bounds and the numerical owner`() {
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.ofLong(2)),
-            ExactRationalInequality(intArrayOf(1), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(1), listOf(BigFraction.ONE), BigFraction.ofLong(2)),
-            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.ONE }, BigFraction.ONE),
-            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.MINUS_ONE }, BigFraction.MINUS_ONE),
-            ExactRationalInequality(intArrayOf(0, 1), listOf(BigFraction.ONE, BigFraction.MINUS_ONE), BigFraction.ZERO),
+        val packedRows = listOf(
+            exactRow(0L, 0 to -1L), exactRow(2L, 0 to 1L), exactRow(0L, 1 to -1L), exactRow(2L, 1 to 1L),
+            exactRow(1L, 0 to 1L, 1 to 1L), exactRow(-1L, 0 to -1L, 1 to -1L), exactRow(0L, 0 to 1L, 1 to -1L),
         )
-        val root = assertNotNull(LinearAuthorityModel.prepare(rows, 2, ExecutionControl.Never))
-        val retired = assertNotNull(LinearAuthorityModel.prepare(rows, 2, ExecutionControl.Never, setOf(6)))
+        val root = model(packedRows)
+        val retired = model(packedRows, setOf(6))
         val costs = listOf(BigFraction.MINUS_ONE, BigFraction.ZERO)
         val policy = SparseSourceLpPolicy(rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES)
         LinearAuthoritySession(SourceLpBudget()).use { session ->
-            val first = assertNotNull(session.advance(root, costs, BigFraction.ZERO, scope,
-                ExecutionControl.Never, policy, observer) { guidance, _, _ -> guidance })
+            val first = assertNotNull(session.guide(root, costs, policy))
             assertEquals(BigFraction.ofLong(2).reciprocal().negated(), assertNotNull(first.bound).value)
 
-            val changed = assertNotNull(session.advance(retired, costs, BigFraction.ZERO, scope,
-                ExecutionControl.Never, policy, observer) { guidance, _, _ -> guidance })
-            val restored = assertNotNull(session.advance(root, costs, BigFraction.ZERO, scope,
-                ExecutionControl.Never, policy, observer) { guidance, _, _ -> guidance })
+            val changed = assertNotNull(session.guide(retired, costs, policy))
+            val restored = assertNotNull(session.guide(root, costs, policy))
 
             assertEquals(BigFraction.MINUS_ONE, assertNotNull(changed.bound).value)
             assertEquals(assertNotNull(first.bound).value, assertNotNull(restored.bound).value)
@@ -194,19 +147,14 @@ class LinearAuthoritySessionTest {
 
     @Test
     fun `batched source rebinding should preserve witnesses strict rows and scope retraction`() {
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.ofLong(5)),
-            ExactRationalInequality(intArrayOf(1), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(1), listOf(BigFraction.ONE), BigFraction.ofLong(5)),
-            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.ONE }, BigFraction.ofLong(9), true),
+        val boxed = listOf(
+            exactRow(0L, 0 to -1L), exactRow(5L, 0 to 1L), exactRow(0L, 1 to -1L), exactRow(5L, 1 to 1L),
+            exactRow(9L, 0 to 1L, 1 to 1L, strict = true),
         )
-        val costs = List(2) { BigFraction.ONE }
-        val packed = assertNotNull(LinearAuthorityModel.prepare(rows, 2, ExecutionControl.Never))
-        val child = assertNotNull(LinearAuthorityModel.prepare(rows + ExactRationalInequality(intArrayOf(0),
-            listOf(BigFraction.MINUS_ONE), BigFraction.ofLong(-2)), 2, ExecutionControl.Never))
+        val packed = model(boxed)
+        val child = model(boxed + exactRow(-2L, 0 to -1L))
         val model = assertNotNull(SparseSourceLp.prepare(packed.rows,
-            packed.columns.map { it.copy(bounds = ExactLpBounds()) }, costs, BigFraction.ZERO,
+            packed.columns.map { it.copy(bounds = ExactLpBounds()) }, unitCosts, BigFraction.ZERO,
             SparseSourceLpPolicy(), ExecutionControl.Never).prepared).model
         LinearAuthoritySession(SourceLpBudget()).use { session ->
             val owner = assertNotNull(session.bind(packed, model.objective, ExecutionControl.Never, { model }, scope))
@@ -228,19 +176,12 @@ class LinearAuthoritySessionTest {
 
     @Test
     fun `unchanged funding stops should cache until the query allowance is promoted`() {
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(1), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.MINUS_ONE }, BigFraction.MINUS_ONE),
-        )
-        val packed = assertNotNull(LinearAuthorityModel.prepare(rows, 2, ExecutionControl.Never))
-        val costs = List(2) { BigFraction.ONE }
+        val packed = model(rows)
         val budget = SourceLpBudget(maxOperations = 1)
         val policy = SparseSourceLpPolicy(floating = LpFloatAllowance(100_000L, 1), quantum = 100_000L)
         LinearAuthoritySession(budget).use { session ->
-            fun advance(policy: SparseSourceLpPolicy): LpRootGuidance = assertNotNull(session.advance(
-                packed, costs, BigFraction.ZERO, scope, ExecutionControl.Never, policy, observer,
-            ) { guidance, _, _ -> guidance })
+            fun advance(policy: SparseSourceLpPolicy): LpRootGuidance =
+                assertNotNull(session.guide(packed, policy = policy))
             val stopped = advance(policy)
             val work = budget.measuredFloatWork
             val preparation = budget.measuredPreparationWork
@@ -261,9 +202,8 @@ class LinearAuthoritySessionTest {
 
     @Test
     fun `funding spent during preparation should preserve its admission before binding`() {
-        val packed = assertNotNull(LinearAuthorityModel.prepare(listOf(
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.MINUS_ONE),
-        ), 1, ExecutionControl.Never))
+        val packed = assertNotNull(LinearAuthorityModel.prepare(listOf(exactRow(-1L, 0 to -1L)), 1,
+            ExecutionControl.Never))
         val funding = SourceLpFunding(1_000_000L, 1_000_000L)
         var interrupt = true
         val budget = SourceLpBudget(maxOperations = 1, funding = funding, onWork = { work ->
@@ -272,18 +212,15 @@ class LinearAuthoritySessionTest {
                 funding.charge(funding.availableWork)
             }
         })
-        val policy = SparseSourceLpPolicy()
         LinearAuthoritySession(budget).use { session ->
             funding.grant(100_000L)
-            val stopped = session.advance(packed, listOf(BigFraction.ONE), BigFraction.ZERO, scope,
-                ExecutionControl.Never, policy, observer) { guidance, _, _ -> guidance }
+            val stopped = session.guide(packed, listOf(BigFraction.ONE))
             val preparation = budget.measuredPreparationWork
 
             assertNull(stopped)
             assertTrue(funding.paused)
             funding.grant(100_000L)
-            val resumed = session.advance(packed, listOf(BigFraction.ONE), BigFraction.ZERO, scope,
-                ExecutionControl.Never, policy, observer) { guidance, _, _ -> guidance }
+            val resumed = session.guide(packed, listOf(BigFraction.ONE))
 
             assertNotNull(assertNotNull(resumed).primal)
             assertTrue(preparation > 0L)
@@ -294,12 +231,7 @@ class LinearAuthoritySessionTest {
 
     @Test
     fun `a caller funded query should pass the unfunded pivot ceiling without another preparation`() {
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(1), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.MINUS_ONE }, BigFraction.MINUS_ONE),
-        )
-        val packed = assertNotNull(LinearAuthorityModel.prepare(rows, 2, ExecutionControl.Never))
+        val packed = model(rows)
         val funding = SourceLpFunding(1_000_000L, 1_000_000L)
         val budget = SourceLpBudget(maxOperations = 1, funding = funding)
         val policy = SparseSourceLpPolicy(floating = LpFloatAllowance(100_000L, 1), quantum = 1L)
@@ -308,8 +240,7 @@ class LinearAuthoritySessionTest {
             var result: LpRootGuidance? = null
             repeat(16) {
                 if (result?.primal == null) {
-                    result = session.advance(packed, List(2) { BigFraction.ONE }, BigFraction.ZERO, scope,
-                        ExecutionControl.Never, policy, observer) { guidance, _, _ -> guidance }
+                    result = session.guide(packed, policy = policy)
                     funding.grant(100_000L)
                 }
             }

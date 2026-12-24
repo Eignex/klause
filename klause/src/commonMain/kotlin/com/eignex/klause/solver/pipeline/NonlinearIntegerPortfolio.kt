@@ -1,12 +1,25 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
+import com.eignex.klause.portfolio.PortfolioInvocation
+import com.eignex.klause.portfolio.PortfolioInvocationControls
+import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialTheoryExecution
+import com.eignex.klause.solver.open.PolynomialTheoryStats
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.arm
+import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.stats.SolveStats
 
 internal class NonlinearIntegerPortfolio(
@@ -24,22 +37,9 @@ internal class NonlinearIntegerPortfolio(
         val identity = ModelIdentity.of(request.problem)
         val binding = EngineInvocation(plan, identity, sourceAssumptions = polynomial.strategy.assumptions)
         val workers = ArrayList<NonlinearIntegerInvocation>()
-        val admitted = plan.capabilities.admission(engine).arms
-        val selected = if (engine == FiniteEngine.MIXED && ExecutionStrategy.COMPLETE in admitted) {
-            listOf(ExecutionStrategy.COMPLETE)
-        } else admitted
-        val factories = selected.map { strategy ->
-            val arm = when (strategy) {
-                ExecutionStrategy.COMPLETE -> 0
-                ExecutionStrategy.LOCAL_SEARCH -> 1
-                ExecutionStrategy.ALNS -> 2
-                ExecutionStrategy.MIXED -> error("admission supplies participating arms")
-            }
-            val family = when (arm) {
-                0 -> ArmFamily.Backtrack
-                1 -> ArmFamily.LocalSearch
-                else -> ArmFamily.Lns
-            }
+        val factories = plan.capabilities.admission(engine).portfolioArms(engine).map { strategy ->
+            val arm = strategy.arm
+            val family = NonlinearRealWorkerAdapter.armFamily(arm)
             PortfolioArmFactory(plan, arm, family, binding = {
                 SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs)
             }) { slot ->

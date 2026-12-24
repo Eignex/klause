@@ -1,9 +1,9 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
@@ -11,6 +11,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class SmtFixedModelTest {
+    private val unreadValues = modelValues { error(it) }
+
+    private fun modelValues(read: (String) -> SmtValue): SmtModelValues = object : SmtModelValues {
+        override fun checkpoint(units: Long) = Unit
+        override fun boolean(name: String): Boolean = error(name)
+        override fun integer(name: String): String = error(name)
+        override fun real(name: String): String = error(name)
+        override fun value(name: String): SmtValue = read(name)
+    }
+
     @Test
     fun `declared pi keeps its retained value instead of the real-function constant`() {
         val parsed = admitSmt("(declare-const pi Real)")
@@ -179,12 +189,8 @@ class SmtFixedModelTest {
 
     @Test
     fun `division queries reuse the checked zero divisor interpretation`() {
-        val values = object : SmtModelValues {
-            override fun checkpoint(units: Long) = Unit
-            override fun boolean(name: String): Boolean = error(name)
-            override fun integer(name: String): String = error(name)
-            override fun real(name: String): String = error(name)
-            override fun value(name: String): SmtValue = when (name) {
+        val values = modelValues { name ->
+            when (name) {
                 "@operation:div" -> SmtValue.Function(listOf(SmtSort.Int, SmtSort.Int),
                     listOf(listOf(SmtValue.Integer("3"), SmtValue.Integer("0")) to SmtValue.Integer("7")),
                     SmtValue.Integer("9"))
@@ -213,13 +219,7 @@ class SmtFixedModelTest {
             smtSelectorInterpretationKey("value", boolBox, SmtSort.Bool) to
                 SmtValue.Function(listOf(boolBox), emptyList(), SmtValue.Boolean(true)),
         )
-        val values = object : SmtModelValues {
-            override fun checkpoint(units: Long) = Unit
-            override fun boolean(name: String): Boolean = error(name)
-            override fun integer(name: String): String = error(name)
-            override fun real(name: String): String = error(name)
-            override fun value(name: String): SmtValue = interpretations[name] ?: error(name)
-        }
+        val values = modelValues { interpretations[it] ?: error(it) }
         val model = SmtFixedModel(source, SmtSourceModel(emptyList()), values, ExecutionControl.Never)
 
         val integer = model.evaluate(SExprReader("((as value Int) (as none (Box Int)))").readAll().single())
@@ -274,14 +274,7 @@ class SmtFixedModelTest {
     @Test
     fun `datatype operators named like real extensions retain constructor and selector semantics`() {
         val source = SExprReader("(declare-datatype Box ((exp (log Real))))").readAll()
-        val values = object : SmtModelValues {
-            override fun checkpoint(units: Long) = Unit
-            override fun boolean(name: String): Boolean = error(name)
-            override fun integer(name: String): String = error(name)
-            override fun real(name: String): String = error(name)
-            override fun value(name: String): SmtValue = error(name)
-        }
-        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), values, ExecutionControl.Never)
+        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
 
         val constructed = model.evaluate(SExprReader("(exp 0.0)").readAll().single())
         val selected = model.evaluate(SExprReader("(log (exp 0.0))").readAll().single())
@@ -293,14 +286,7 @@ class SmtFixedModelTest {
     @Test
     fun `match catch all variable may share a constructor name from another datatype`() {
         val source = SExprReader("(declare-datatype A ((a))) (declare-datatype B ((b)))").readAll()
-        val values = object : SmtModelValues {
-            override fun checkpoint(units: Long) = Unit
-            override fun boolean(name: String): Boolean = error(name)
-            override fun integer(name: String): String = error(name)
-            override fun real(name: String): String = error(name)
-            override fun value(name: String): SmtValue = error(name)
-        }
-        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), values, ExecutionControl.Never)
+        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
 
         val matched = model.evaluate(SExprReader("(match a ((b (= b a))))").readAll().single())
 
@@ -310,14 +296,7 @@ class SmtFixedModelTest {
     @Test
     fun `match catch all variable binds quoted underscore symbol`() {
         val source = SExprReader("(declare-datatype A ((a1) (a2)))").readAll()
-        val values = object : SmtModelValues {
-            override fun checkpoint(units: Long) = Unit
-            override fun boolean(name: String): Boolean = error(name)
-            override fun integer(name: String): String = error(name)
-            override fun real(name: String): String = error(name)
-            override fun value(name: String): SmtValue = error(name)
-        }
-        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), values, ExecutionControl.Never)
+        val model = SmtFixedModel(source, SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
 
         val matched = model.evaluate(SExprReader("(let ((|_| a2)) (match a1 ((|_| |_|))))").readAll().single())
 

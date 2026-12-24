@@ -13,18 +13,17 @@ import com.eignex.klause.lowering.WeightedUnitCosts
 import com.eignex.klause.lowering.appendClauseViolationDefinition
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.Assignment
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.ExecutionStrategy
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FinitePipelineRequest
 import com.eignex.klause.solver.pipeline.SourceAttachment
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.heuristicHints
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.pipeline.prepareSource
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -59,10 +58,12 @@ class LocalSearchWorkerBooleanCostsTest(
         val attached = if (wcnf) baseProblem else Problem(baseProblem.numBoolVars, 0,
             emptyArray(), baseProblem.factors)
         val canonical = costs.objective().toLinearObjective().let { if (minimize) it else it.negated() }
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
+        val invocation = prepareSource(
             SourceAttachment(attached, intArrayOf(), boolFolds),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH, canonical,
-        ))
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.LOCAL_SEARCH,
+            objective = canonical,
+        )
         val shape = invocation.finiteShape()
         val preparation = FinitePipeline.prepare(FinitePipelineRequest(shape.problem, FiniteEngine.LOCAL_SEARCH,
             shape.linearObjective, PresolveConfig.NONE, preparedPlan = shape.preparedPlan))

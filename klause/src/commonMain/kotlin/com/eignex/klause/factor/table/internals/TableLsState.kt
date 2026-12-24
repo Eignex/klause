@@ -1,5 +1,7 @@
 package com.eignex.klause.factor.table.internals
 
+import com.eignex.klause.util.GenerationMarks
+
 // Distance buckets retain the exact minimum without a row scan after every coordinate edit.
 // Restoration through indexed edits can change bucket order, so repair ties use row order.
 internal class TableLsState(val dist: IntArray, arity: Int) {
@@ -8,8 +10,7 @@ internal class TableLsState(val dist: IntArray, arity: Int) {
     private val previous = IntArray(dist.size) { -1 }
     private val counts = IntArray(arity + 1)
     private val probeCounts = IntArray(arity + 1)
-    private var probeSeen: IntArray? = null
-    private var probeStamp = 0
+    private var probeSeen: GenerationMarks? = null
     val minDist: Int get() = counts.indexOfFirst { it != 0 }
 
     init {
@@ -30,22 +31,10 @@ internal class TableLsState(val dist: IntArray, arity: Int) {
 
     fun beginProbe(repeated: Boolean) {
         counts.copyInto(probeCounts)
-        if (repeated) {
-            if (probeSeen == null) probeSeen = IntArray(dist.size)
-            if (probeStamp == Int.MAX_VALUE) {
-                probeSeen?.fill(0)
-                probeStamp = 0
-            }
-            probeStamp++
-        }
+        if (repeated) (probeSeen ?: GenerationMarks(dist.size).also { probeSeen = it }).clear()
     }
 
-    fun visitProbeRow(row: Int): Boolean {
-        val seen = checkNotNull(probeSeen)
-        if (seen[row] == probeStamp) return false
-        seen[row] = probeStamp
-        return true
-    }
+    fun visitProbeRow(row: Int): Boolean = checkNotNull(probeSeen).add(row)
 
     fun scoreProbeRow(row: Int, delta: Int) {
         probeCounts[dist[row]]--

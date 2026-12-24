@@ -1,131 +1,48 @@
 package com.eignex.klause.factor.circuit
 
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
-import com.eignex.klause.factor.circuit.internals.buildSuccWatches
-import com.eignex.klause.factor.circuit.internals.circuitReachesAll
-import com.eignex.klause.factor.circuit.internals.cpGateShouldSkip
+import com.eignex.klause.factor.circuit.internals.CandidateArcs
+import com.eignex.klause.factor.circuit.internals.SuccessorReason
+import com.eignex.klause.factor.circuit.internals.changedArcs
 import com.eignex.klause.factor.circuit.internals.excludeClaimedSuccessors
+import com.eignex.klause.factor.circuit.internals.reachedNodes
+import com.eignex.klause.factor.circuit.internals.shortFixedCycle
 import com.eignex.klause.factor.circuit.internals.tightenSuccToRange
 import com.eignex.klause.factor.circuit.internals.walkPredChain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
+import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.propagation.ReasonLiterals
-import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.util.collections.IntArrayList
 
 internal class CircuitPropagator(private val succ: IntArray, private val n: Int) : Propagator {
 
-    override val initialIntEventWatches: IntArray = buildSuccWatches(succ)
+    override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(succ)
     override val consumesIntEventDelta: Boolean = true
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this] ?: fixedSubtour(state)?.let { cycle ->
-            Reason(state).apply { for (v in cycle) fixedVar(v) }.build()
-        }
+        state.propagatorFailures[this]
+            ?: shortFixedCycle(state, succ, limit = n, selfLoops = true)?.let { explain(state).fixedOn(it).build() }
             ?: collectHoleAndBoundAntecedents(state, succ)
 
-    private fun fail(reason: Reason): Boolean {
+    private fun fail(reason: SuccessorReason): Boolean {
         reason.state.propagatorFailures[this] = reason.build() ?: IntArray(0)
         return false
     }
 
-    // Clause-form literals, each false in the current state.
-    private inner class Reason(val state: PropagationState) {
-        private val cited = ReasonLiterals()
+    private fun explain(state: PropagationState) = SuccessorReason(state, succ)
 
-        fun add(lit: Int): Reason = apply { cited.add(lit) }
+    private fun SuccessorReason.fixed(i: Int): SuccessorReason =
+        add(Lit.make(state.atomVarEq(succ[i], state.intDomains[succ[i]].min), false))
 
-        fun addAll(ant: IntArray?): Reason = apply { cited.addAll(ant) }
+    private fun SuccessorReason.fixedOn(nodes: IntArray): SuccessorReason = apply { for (i in nodes) fixed(i) }
 
-        fun fixed(i: Int): Reason = fixedVar(succ[i])
-
-        fun fixedVar(v: Int): Reason = add(Lit.make(state.atomVarEq(v, state.intDomains[v].min), false))
-
-        fun lower(v: Int): Reason {
-            val d = state.intDomains[v]
-            if (d.min > state.rootDomains[v].min) add(Lit.make(state.atomVarGe(v, d.min), false))
-            return this
-        }
-
-        fun upper(v: Int): Reason {
-            val d = state.intDomains[v]
-            if (d.max < state.rootDomains[v].max) add(Lit.make(state.atomVarLe(v, d.max), false))
-            return this
-        }
-
-        fun lacks(u: Int, target: Int): Reason = add(
-            if (state.undoLogging) {
-                state.exclusionLiteral(succ[u], target.toLong(), state.undo.size)
-            } else if (target.toLong() in state.rootDomains[succ[u]]) {
-                Lit.make(state.atomVarEq(succ[u], target.toLong()), true)
-            } else {
-                Lit.NONE
-            },
-        )
-
-        // No arc leaves the set, except possibly to also.
-        fun closed(inside: BooleanArray, also: Int = -1): Reason {
-            for (u in 0 until n) {
-                if (!inside[u]) continue
-                for (t in 0 until n) {
-                    if (!inside[t] && t != also && t.toLong() !in state.intDomains[succ[u]]) lacks(u, t)
-                }
-            }
-            return this
-        }
-
-        // No arc enters the set.
-        fun unentered(inside: BooleanArray): Reason {
-            for (u in 0 until n) {
-                if (inside[u]) continue
-                for (t in 0 until n) if (inside[t] && t.toLong() !in state.intDomains[succ[u]]) lacks(u, t)
-            }
-            return this
-        }
-
-        fun build(): IntArray? = if (state.currentLevel == 0) null else cited.literals()
-    }
-
-    // Successor variables on a fixed-edge cycle shorter than n, or null.
-    private fun fixedSubtour(state: PropagationState): IntArray? {
-        val nextFixed = IntArray(n) { -1 }
-        for (i in 0 until n) {
-            val d = state.intDomains[succ[i]]
-            if (d.min == d.max && d.min in 0 until n) nextFixed[i] = d.min.toInt()
-        }
-        val state0 = IntArray(n) // 0 unvisited, 1 on current path, 2 done
-        val pos = IntArray(n) { -1 }
-        val path = IntArrayList()
-        for (start in 0 until n) {
-            if (state0[start] != 0) continue
-            path.clear()
-            var cur = start
-            while (cur != -1 && state0[cur] == 0) {
-                state0[cur] = 1
-                pos[cur] = path.size
-                path.add(cur)
-                cur = nextFixed[cur]
-            }
-            if (cur != -1 && cur in 0 until n && pos[cur] >= 0) {
-                val cycleStart = pos[cur]
-                val cycleLen = path.size - cycleStart
-                if (cycleLen < n) {
-                    return IntArray(cycleLen) { succ[path[cycleStart + it]] }
-                }
-            }
-            for (k in 0 until path.size) {
-                state0[path[k]] = 2
-                pos[path[k]] = -1
-            }
-        }
-        return null
-    }
+    private fun SuccessorReason.build(): IntArray? = if (state.currentLevel == 0) null else literals()
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         state.propagatorFailures.remove(this)
-        if (state.cpGateShouldSkip(factorId)) return true
+        val arcs = state.changedArcs(factorId, succ) ?: return true
         if (!tightenSuccToRange(state, succ, n)) return false
         if (n == 1) {
             val v = succ[0]
@@ -140,15 +57,15 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
             val v = succ[i]
             val d = state.intDomains[v]
             if (d.min == i.toLong() && d.min < d.max) {
-                val ant = Reason(state).lower(v).build()
-                if (!state.tightenIntMin(v, d.min + 1, ant)) return fail(Reason(state).addAll(ant).upper(v))
+                val ant = explain(state).lower(v).build()
+                if (!state.tightenIntMin(v, d.min + 1, ant)) return fail(explain(state).addAll(ant).upper(v))
             } else if (d.max == i.toLong() && d.min < d.max) {
-                val ant = Reason(state).upper(v).build()
-                if (!state.tightenIntMax(v, d.max - 1, ant)) return fail(Reason(state).addAll(ant).lower(v))
+                val ant = explain(state).upper(v).build()
+                if (!state.tightenIntMax(v, d.max - 1, ant)) return fail(explain(state).addAll(ant).lower(v))
             } else if (d.min == d.max && d.min == i.toLong()) {
-                return fail(Reason(state).fixed(i))
-            } else if (i.toLong() in d && !state.excludeIntValue(v, i.toLong(), Reason(state).build())) {
-                return fail(Reason(state).fixed(i))
+                return fail(explain(state).fixed(i))
+            } else if (i.toLong() in d && !state.excludeIntValue(v, i.toLong(), explain(state).build())) {
+                return fail(explain(state).fixed(i))
             }
         }
         val pred = IntArray(n) { -1 }
@@ -157,49 +74,19 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
             val d = state.intDomains[v]
             if (d.min == d.max) {
                 val target = d.min.toInt()
-                if (pred[target] != -1) return fail(Reason(state).fixed(i).fixed(pred[target]))
+                if (pred[target] != -1) return fail(explain(state).fixed(i).fixed(pred[target]))
                 pred[target] = i
             }
         }
         if (!excludeClaimed(state, pred)) return false
-        val visited = BooleanArray(n)
-        val posOnPath = IntArray(n) { -1 }
-        val path = IntArrayList()
-        for (start in 0 until n) {
-            if (visited[start]) continue
-            path.clear()
-            var cur = start
-            while (cur in 0 until n && !visited[cur] && posOnPath[cur] < 0) {
-                posOnPath[cur] = path.size
-                path.add(cur)
-                val sV = succ[cur]
-                val sD = state.intDomains[sV]
-                if (sD.min != sD.max) {
-                    cur = -2
-                    break
-                }
-                cur = sD.min.toInt()
-            }
-            if (cur in 0 until n && posOnPath[cur] >= 0) {
-                val cycleLen = path.size - posOnPath[cur]
-                if (cycleLen < n) {
-                    val r = Reason(state)
-                    for (k in posOnPath[cur] until path.size) r.fixed(path[k])
-                    return fail(r)
-                }
-            }
-            for (k in 0 until path.size) {
-                visited[path[k]] = true
-                posOnPath[path[k]] = -1
-            }
-        }
+        shortFixedCycle(state, succ, limit = n, selfLoops = true)?.let { return fail(explain(state).fixedOn(it)) }
         for (i in succ.indices) {
             val v = succ[i]
             val d = state.intDomains[v]
             if (d.min == d.max) continue
             val c = walkPredChain(pred, i, n)
             // The fixed edges of the chain ending at i: they claim every node on it but its head.
-            val chain = Reason(state)
+            val chain = explain(state)
             var k = pred[i]
             var steps = 0
             while (k != -1 && steps < n) {
@@ -213,32 +100,34 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
             val ant = chain.build()
             if (chainNodes == n) {
                 // Every other node is claimed, so i closes the circuit at its head.
-                if (start.toLong() !in d) return fail(Reason(state).addAll(ant).lacks(i, start))
-                if (!state.tightenIntMin(v, start.toLong(), ant)) return fail(Reason(state).addAll(ant).lacks(i, start))
-                if (!state.tightenIntMax(v, start.toLong(), ant)) return fail(Reason(state).addAll(ant).lacks(i, start))
+                if (start.toLong() !in d || !state.tightenIntMin(v, start.toLong(), ant) ||
+                    !state.tightenIntMax(v, start.toLong(), ant)
+                ) {
+                    return fail(explain(state).addAll(ant).lacks(i, start))
+                }
             } else {
                 // Moving to the chain's head would close a cycle short of n.
                 if (start.toLong() == d.min && d.min < d.max) {
-                    val own = Reason(state).addAll(ant).lower(v).build()
-                    if (!state.tightenIntMin(v, d.min + 1, own)) return fail(Reason(state).addAll(own).upper(v))
+                    val own = explain(state).addAll(ant).lower(v).build()
+                    if (!state.tightenIntMin(v, d.min + 1, own)) return fail(explain(state).addAll(own).upper(v))
                 } else if (start.toLong() == d.max && d.min < d.max) {
-                    val own = Reason(state).addAll(ant).upper(v).build()
-                    if (!state.tightenIntMax(v, d.max - 1, own)) return fail(Reason(state).addAll(own).lower(v))
+                    val own = explain(state).addAll(ant).upper(v).build()
+                    if (!state.tightenIntMax(v, d.max - 1, own)) return fail(explain(state).addAll(own).lower(v))
                 } else if (d.min == d.max && d.min == start.toLong()) {
-                    return fail(Reason(state).addAll(ant).fixed(i))
+                    return fail(explain(state).addAll(ant).fixed(i))
                 } else if (!state.excludeIntValue(v, start.toLong(), ant)) {
-                    return fail(Reason(state).addAll(ant).fixed(i))
+                    return fail(explain(state).addAll(ant).fixed(i))
                 }
             }
         }
-        if (n >= 2 && !stronglyConnected(state)) return false
+        if (n >= 2 && !stronglyConnected(state, arcs)) return false
         if (n >= 2 && !dominatorFilter(state)) return false
         return true
     }
 
     private fun excludeClaimed(state: PropagationState, claimed: IntArray): Boolean =
         excludeClaimedSuccessors(state, succ, claimed) { variable, target, owner, competitor ->
-            val reason = Reason(state).fixed(owner)
+            val reason = explain(state).fixed(owner)
             if (state.excludeIntValue(variable, target, reason.build())) true else fail(reason.fixed(competitor))
         }
 
@@ -263,7 +152,7 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
         }
         val idom = computeDominators(succAdj, predAdj, total, source)
         // Source cannot reach every node: no arc leaves what it reaches.
-        for (v in 0 until n) if (idom[v] == -1) return fail(Reason(state).closed(reachedAvoiding(succAdj, source, -1)))
+        for (v in 0 until n) if (idom[v] == -1) return fail(explain(state).closed(reachedAvoiding(succAdj, source, -1)))
         // y dominates x when, without y, the source reaches nothing past the arcs it lacks: those are the reason.
         val cut = HashMap<Int, IntArray?>()
         for (x in 1 until n) {
@@ -273,10 +162,10 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
                 val y = dvals[k]
                 if (y != x && dominates(idom, source, y, x)) {
                     val ant = cut.getOrPut(y) {
-                        Reason(state).closed(reachedAvoiding(succAdj, source, y), also = y).build()
+                        explain(state).closed(reachedAvoiding(succAdj, source, y), also = y).build()
                     }
                     if (!state.excludeIntValue(succ[x], y.toLong(), ant)) {
-                        return fail(Reason(state).addAll(ant).lower(succ[x]).upper(succ[x]))
+                        return fail(explain(state).addAll(ant).lower(succ[x]).upper(succ[x]))
                     }
                 }
             }
@@ -285,24 +174,11 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
     }
 
     // The nodes the source's arcs reach without passing `avoid`, node 0 standing in for the source; -1 avoids none.
-    private fun reachedAvoiding(succAdj: Array<IntArrayList>, source: Int, avoid: Int): BooleanArray {
-        val seen = BooleanArray(n)
-        val stack = IntArrayList()
-        seen[0] = true
-        stack.add(source)
-        while (!stack.isEmpty()) {
-            val u = stack[stack.size - 1]
-            stack.removeAtSwap(stack.size - 1)
-            val a = succAdj[u]
-            for (j in 0 until a.size) {
-                val w = a[j]
-                if (w == avoid || seen[w]) continue
-                seen[w] = true
-                stack.add(w)
-            }
+    private fun reachedAvoiding(succAdj: Array<IntArrayList>, source: Int, avoid: Int): BooleanArray =
+        reachedNodes(n, root = 0) { u, frontier ->
+            val targets = succAdj[if (u == 0) source else u]
+            for (j in 0 until targets.size) if (targets[j] != avoid) frontier.visit(targets[j])
         }
-        return seen
-    }
 
     // idom(source) = source; -1 for nodes the source cannot reach.
     private fun computeDominators(
@@ -381,54 +257,12 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
     // The candidate-successor digraph must be strongly connected, tested as forward and reverse
     // reachability from node 0. Per-arc SCC pruning reduces to this check: an arc between two SCCs
     // exists only when the graph is already not strongly connected.
-    private fun stronglyConnected(state: PropagationState): Boolean {
-        val rev = Array(n) { IntArrayList() }
-        for (i in 0 until n) {
-            state.intDomains[succ[i]].values.forEach { k -> if (k in 0 until n) rev[k.toInt()].add(i) }
-        }
-        val arc = { _: Int, v: Int -> v in 0 until n }
-        val counts = { _: Int -> true }
-        fun reaches(forward: Boolean) = state.circuitReachesAll(
-            succ,
-            n,
-            root = 0,
-            forward = forward,
-            rev = rev,
-            target = n,
-            arcAllowed = arc,
-            counts = counts,
-        )
-        if (!reaches(forward = true)) return fail(Reason(state).closed(reach(state, rev, forward = true)))
-        if (!reaches(forward = false)) return fail(Reason(state).unentered(reach(state, rev, forward = false)))
+    private fun stronglyConnected(state: PropagationState, arcs: CandidateArcs): Boolean {
+        val forward = arcs.reached(state, root = 0, forward = true)
+        if (!forward.all { it }) return fail(explain(state).closed(forward))
+        arcs.indexReversed(state)
+        val backward = arcs.reached(state, root = 0, forward = false)
+        if (!backward.all { it }) return fail(explain(state).unentered(backward))
         return true
-    }
-
-    // The nodes node 0 reaches over candidate arcs (`forward`), or that reach it.
-    private fun reach(state: PropagationState, rev: Array<IntArrayList>, forward: Boolean): BooleanArray {
-        val seen = BooleanArray(n)
-        val stack = IntArrayList()
-        seen[0] = true
-        stack.add(0)
-        while (!stack.isEmpty()) {
-            val u = stack[stack.size - 1]
-            stack.removeAtSwap(stack.size - 1)
-            if (forward) {
-                state.intDomains[succ[u]].values.forEach { t ->
-                    if (t in 0 until n && !seen[t.toInt()]) {
-                        seen[t.toInt()] = true
-                        stack.add(t.toInt())
-                    }
-                }
-            } else {
-                val p = rev[u]
-                for (j in 0 until p.size) {
-                    if (!seen[p[j]]) {
-                        seen[p[j]] = true
-                        stack.add(p[j])
-                    }
-                }
-            }
-        }
-        return seen
     }
 }

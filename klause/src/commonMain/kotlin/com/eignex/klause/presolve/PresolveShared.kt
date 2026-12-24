@@ -105,28 +105,14 @@ internal object PresolveShared {
         realLower: DoubleArray = problem.realLower,
         realUpper: DoubleArray = problem.realUpper,
     ): BakedProblem {
-        val base = BakedProblem(
-            settings = problem.settings,
-            semantics = problem.semantics,
-            numBoolVars = numBoolVars,
-            numIntVars = problem.numIntVars,
-            intDomains = intDomains,
-            factors = factors,
+        val base = BakedProblem.overSameColumns(
+            problem, intDomains, factors.toTypedArray(),
             seedDeductions = seedDeductions,
-            cancellation = cancellation,
-            alreadyFolded = false,
-            numRealVars = problem.numRealVars,
+            numBoolVars = numBoolVars,
+            hasSymmetryBreaking = false,
             realLower = realLower,
             realUpper = realUpper,
-            // No pass renumbers the integer namespace, so the open-side marks still address the same columns.
-            // A side a pass tightened only leaves the LP column wider than needed, which stays sound;
-            // dropping the marks would cost the LP its open-range reasoning and the search its cutoff bound.
-            packedOpenIntLo = problem.intBounds.openLowerBits,
-            packedOpenIntHi = problem.intBounds.openUpperBits,
-            projectionProviders = problem.projectionProviders,
-            projectionSelection = problem.factorProjections?.let { captured ->
-                { view -> captured.forEngineView(view) }
-            },
+            cancellation = cancellation,
         )
         return RootBaker.reseed(base, bakeConfig)
     }

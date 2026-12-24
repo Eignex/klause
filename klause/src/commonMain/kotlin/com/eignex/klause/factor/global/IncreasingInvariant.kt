@@ -1,28 +1,21 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.RescoredInvariant
 import com.eignex.klause.factor.arithmetic.internals.predecessorOrNull
 import com.eignex.klause.factor.arithmetic.internals.successorOrNull
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.floorOrNull
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.solution.Move
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedSub
 
 // Violation is the summed overshoot `Σ max(0, xs(i) + gap − xs(i+1))`, so flattening a steep inversion
 // scores. The cascading compounds re-monotonise the whole chain in one move, which a pairwise
 // decomposition cannot express.
-internal class IncreasingInvariant(private val xs: IntArray, private val gap: Int) : Invariant {
-
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
-        for (i in 0 until xs.size - 1) {
-            if (violates(state.assignment.intValue(xs[i]), state.assignment.intValue(xs[i + 1]))) return true
-        }
-        return false
-    }
+internal class IncreasingInvariant(private val xs: IntArray, private val gap: Int) : RescoredInvariant() {
 
     private fun violates(a: Long, b: Long): Boolean = if (gap == 0) a > b else a >= b
 
@@ -32,36 +25,14 @@ internal class IncreasingInvariant(private val xs: IntArray, private val gap: In
         else -> predecessorOrNull(value)
     }
 
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        degree(state.violationSoftCap) { state.assignment.intValue(xs[it]) }
-
-    override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
-        val cap = state.violationSoftCap
-        val before = degree(cap) { state.assignment.intValue(xs[it]) }
-        val after = degree(cap) {
-            val v = xs[it]
-            if (v == intVar) newValue else state.assignment.intValue(v)
-        }
-        return after - before
-    }
-
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val cap = state.violationSoftCap
-        val after = degree(cap) { state.assignment.intValue(xs[it]) }
-        val before = degree(cap) {
-            val v = xs[it]
-            if (v == intVar) oldValue else state.assignment.intValue(v)
-        }
-        return after - before
-    }
-
-    private inline fun degree(softCap: Int, valueAt: (Int) -> Long): Int {
+    override fun score(state: LocalSearchState, changed: Int, value: Long): Int {
+        fun valueAt(i: Int): Long = if (xs[i] == changed) value else state.assignment.intValue(xs[i])
         var raw = 0L
         for (i in 0 until xs.size - 1) {
             val overshoot = saturatedAdd(saturatedSub(valueAt(i), valueAt(i + 1)), gap.toLong())
             if (overshoot > 0L) raw = saturatedAdd(raw, overshoot)
         }
-        return compressViolation(raw, softCap)
+        return compressViolation(raw, state.violationSoftCap)
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true

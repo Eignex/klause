@@ -2,8 +2,9 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.solver.Assignment
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
@@ -64,6 +65,8 @@ internal class WeightedClauseOccurrences private constructor(
 internal class PreparedWeightedClauseObjective(
     val objective: WeightedClauseObjective,
     val occurrences: WeightedClauseOccurrences,
+    val extendPooled: ((Sample, ExecutionControl) -> Sample?)? = null,
+    val projectPooled: ((Sample, ExecutionControl) -> Sample?)? = null,
 ) : Objective by objective
 
 internal class WeightedClauseScoring(

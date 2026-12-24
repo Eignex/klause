@@ -2,25 +2,26 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.UnresolvedRealLeafFixture
+import com.eignex.klause.boolProblem
+import com.eignex.klause.engine.ResumableOptimizer
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.ResumableSolver
+import com.eignex.klause.engine.SlicePausableSearch
+import com.eignex.klause.engine.Solver
 import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.ResumableOptimizer
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.ResumableSolver
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SlicePausableSearch
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.Solver
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -148,6 +149,44 @@ internal class ScriptedSearch(
     override val work: Long get() = spent
 }
 
+// A scripted search without pausable slices. `onOffer` reads each slice's allowance before it runs, and `verdict`
+// decides afterwards whether that slice ends the search.
+internal open class ObservedSearch(
+    private val base: ScriptedSearch,
+    private val onOffer: (sliceMillis: Long, sliceNodes: Long) -> Unit = { _, _ -> },
+    private val verdict: () -> MinimizeResult? = { null },
+) : ResumableSearch by base {
+    override fun runSlice(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? {
+        onOffer(sliceMillis, sliceNodes)
+        base.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
+        return verdict()
+    }
+}
+
+// A search that never finishes. `spend` maps a slice's node allowance to the work charged for it.
+internal open class ChargedSearch(private val spend: (sliceNodes: Long) -> Long) : ResumableSearch {
+    private var spent = 0L
+
+    override fun runSlice(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? {
+        spent += spend(sliceNodes)
+        return null
+    }
+
+    override val isDone: Boolean get() = false
+    override val stats: SolveStats get() = SolveStats.EMPTY
+    override val work: Long get() = spent
+}
+
 internal class ThrowingSolver : Solver<BacktrackParams> {
     override val problem = Problem(0, 0, emptyArray(), emptyArray()).bake()
     var solves = 0
@@ -180,13 +219,38 @@ internal fun trackingWorker(label: String, armId: Int, handle: ResumableSearch):
     objective = LinearObjective(),
 )
 
-internal fun exactlyOneOver(n: Int): Problem = Problem(
-    numBoolVars = n,
-    numIntVars = 0,
-    intDomains = emptyArray(),
-    factors = arrayOf<Factor>(
-        Cardinality.exactlyOne(IntArray(n) { Lit.make(it, true) }),
-    ),
+internal fun proofWorker(
+    label: String,
+    armId: Int,
+    handle: ResumableSearch,
+    retainCoverage: Boolean = false,
+): PortfolioWorker = trackingWorker(label, armId, handle).also {
+    it.auxiliaryProof = true
+    it.improvementOnly = true
+    it.retainInitialProofCoverage = retainCoverage
+}
+
+// Runs `block` and closes every worker afterwards.
+internal inline fun List<PortfolioWorker>.useAll(block: () -> Unit) {
+    try {
+        block()
+    } finally {
+        forEach { it.close() }
+    }
+}
+
+internal fun exactlyOneOver(n: Int): Problem = boolProblem(
+    n,
+    Cardinality.exactlyOne(IntArray(n) { Lit.make(it, true) }),
+)
+
+internal fun UnresolvedRealLeafFixture.worker(label: String, armId: Int): PortfolioWorker = PortfolioWorker.of(
+    label,
+    armId,
+    solver.session(),
+    params,
+    objective = objective,
+    withBound = { p, bound -> p.copy(objectiveBoundSupplier = bound) },
 )
 
 internal fun btArms(problem: Problem, n: Int, objective: LinearObjective? = null): List<PortfolioWorker> =
@@ -208,12 +272,7 @@ internal fun endlessCountedPortfolio(
     minShares: DoubleArray = DoubleArray(0),
     clock: TimeSource.WithComparableMarks = TickingTimeSource(),
 ): Portfolio {
-    val problem = Problem(
-        numBoolVars = 3,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = arrayOf<Factor>(Cardinality.atLeastOne(IntArray(3) { Lit.make(it, true) })),
-    )
+    val problem = boolProblem(3, Cardinality.atLeastOne(IntArray(3) { Lit.make(it, true) }))
     val objective = LinearObjective(boolWeights = longArrayOf(1L, 1L, 1L))
     val arms = List(2) { i ->
         val session = LocalSearchSolver(problem.bake()).session()

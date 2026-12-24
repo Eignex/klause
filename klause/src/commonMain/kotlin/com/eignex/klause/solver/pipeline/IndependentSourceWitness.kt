@@ -4,9 +4,20 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.SourceCoordinateWitness
+import com.eignex.klause.solver.open.SourceRealCoordinate
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.preparationStopReason
+import com.eignex.klause.solver.open.symbolicRealValue
+import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
@@ -21,7 +32,11 @@ internal fun solveIndependentFinite(projections: PreparedFactorProjections, para
     val result = try {
         if (stop()) return OpenTheoryExecution.Satisfy(
             OpenTheoryResult.Unknown(params.preparationStopReason(stop), SolveStats.EMPTY))
-        BacktrackSolver(projections.problem.bake(projections, stop), LpSolveContext.Production).solve(BacktrackParams(
+        val solveContext = LpSolveContext.forProblem(
+            projections.problem,
+            projections.problem.semantics.relaxesFeasibility,
+        )
+        BacktrackSolver(projections.problem.bake(projections, stop), solveContext).solve(BacktrackParams(
             maxDecisions = params.maxDecisions,
             maxInstructions = params.maxInstructions,
             nodeBudget = params.nodeBudget,

@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.formats.smtlib.SmtLibProblem
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
@@ -7,8 +8,10 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -27,9 +30,7 @@ class OpenTheoryMinimizeTest {
         val source = parsed.model.withSourceSemantics(SourceSemantics(SourceFormat.IR,
             feasibilityTolerance = SourceTolerance(SemanticRational.ONE),
             optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve())
-        val objective = LinearObjective(intCoefficients = LongArray(source.numIntVars).also {
-            it[parsed.intVarNames.getValue("x")] = 1L
-        })
+        val objective = parsed.weighting("x", 1L)
 
         val result = OpenTheoryMinimizer(source, objective,
             gapTolerance = OptimalityTolerance(SemanticRational.of(bigIntOf(100)))).minimize()
@@ -44,9 +45,7 @@ class OpenTheoryMinimizeTest {
         val source = parsed.model.withSourceSemantics(SourceSemantics(SourceFormat.IR,
             feasibilityTolerance = SourceTolerance(SemanticRational.ONE),
             optimalityTolerance = OptimalityTolerance(SemanticRational.of(bigIntOf(100)))).resolve())
-        val objective = LinearObjective(intCoefficients = LongArray(source.numIntVars).also {
-            it[parsed.intVarNames.getValue("x")] = 1L
-        })
+        val objective = parsed.weighting("x", 1L)
 
         val result = OpenTheoryMinimizer(source, objective).minimize()
 
@@ -64,9 +63,8 @@ class OpenTheoryMinimizeTest {
             (assert (<= x 5))
                 """.trimIndent(),
             )
-        val x = parsed.intVarNames.getValue("x")
-        val positive = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = 1L })
-        val negative = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = -1L })
+        val positive = parsed.weighting("x", 1L)
+        val negative = parsed.weighting("x", -1L)
         val first = OpenTheoryMinimizer(parsed.model, positive)
         assertEquals("2", assertIs<OpenTheoryOptimum.Optimal>(first.minimize()).value.toString())
 
@@ -77,6 +75,12 @@ class OpenTheoryMinimizeTest {
             assertIs<OpenTheoryOptimum.Optimal>(second.replacingObjective(positive).minimize()).value.toString(),
         )
     }
+
+    private fun SmtLibProblem.weighting(name: String, weight: Long) =
+        LinearObjective(intCoefficients = LongArray(model.numIntVars).also { it[intVarNames.getValue(name)] = weight })
+
+    private fun SmtLibProblem.minimize(objective: LinearObjective, params: TheoryParams = TheoryParams()) =
+        OpenTheoryMinimizer(model, objective).minimize(params)
 
     private fun modelOf(body: String) = admitSmt(
         """
@@ -97,18 +101,18 @@ class OpenTheoryMinimizeTest {
         """.trimIndent(),
     )
 
+    private fun atLeastThree() = modelOf(
+        """
+            (declare-const x Int)
+            (assert (>= x 3))
+        """.trimIndent(),
+    )
+
     @Test
     fun `minimizing an open column should descend to the bound its rows imply`() {
-        val parsed = modelOf(
-            """
-                (declare-const x Int)
-                (assert (>= x 3))
-            """.trimIndent(),
-        )
-        val x = parsed.intVarNames.getValue("x")
-        val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = 1L })
+        val parsed = atLeastThree()
 
-        val result = OpenTheoryMinimizer(parsed.model, objective).minimize()
+        val result = parsed.minimize(parsed.weighting("x", 1L))
 
         val optimum = assertIs<OpenTheoryOptimum.Optimal>(result)
         assertEquals("3", optimum.value.toString())
@@ -118,8 +122,7 @@ class OpenTheoryMinimizeTest {
     @Test
     fun `a sliced descent should reach the optimum an unsliced one proves`() {
         val parsed = stepped()
-        val x = parsed.intVarNames.getValue("x")
-        val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = -1L })
+        val objective = parsed.weighting("x", -1L)
         val minimizer = OpenTheoryMinimizer(parsed.model, objective)
         val unsliced = assertIs<OpenTheoryOptimum.Optimal>(minimizer.minimize())
 
@@ -135,8 +138,7 @@ class OpenTheoryMinimizeTest {
     @Test
     fun `a round refuting another arm bound should leave the optimum to that arm`() {
         val parsed = stepped()
-        val x = parsed.intVarNames.getValue("x")
-        val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = 1L })
+        val objective = parsed.weighting("x", 1L)
         val minimizer = OpenTheoryMinimizer(parsed.model, objective)
 
         val result = minimizer.descent(TheoryParams()) { BIG_ZERO }.use { descent ->
@@ -151,10 +153,8 @@ class OpenTheoryMinimizeTest {
     @Test
     fun `a repeated opening bound should not be closed twice`() {
         val parsed = modelOf("(declare-const x Int)")
-        val x = parsed.intVarNames.getValue("x")
-        val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = 1L })
 
-        val result = OpenTheoryMinimizer(parsed.model, objective).minimize()
+        val result = parsed.minimize(parsed.weighting("x", 1L))
 
         assertIs<OpenTheoryOptimum.Unbounded>(result)
         assertEquals(2.0, result.stats.lp.standalonePasses.sum)
@@ -169,25 +169,16 @@ class OpenTheoryMinimizeTest {
                 (assert (<= x 1))
             """.trimIndent(),
         )
-        val x = parsed.intVarNames.getValue("x")
-        val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = 1L })
 
-        assertIs<OpenTheoryOptimum.Infeasible>(OpenTheoryMinimizer(parsed.model, objective).minimize())
+        assertIs<OpenTheoryOptimum.Infeasible>(parsed.minimize(parsed.weighting("x", 1L)))
     }
 
     @Test
     fun `a budget spent before the first witness should bound the optimum by nothing`() {
-        val parsed = modelOf(
-            """
-                (declare-const x Int)
-                (assert (>= x 3))
-            """.trimIndent(),
-        )
-        val x = parsed.intVarNames.getValue("x")
-        val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = 1L })
+        val parsed = atLeastThree()
 
-        val result = OpenTheoryMinimizer(parsed.model, objective)
-            .minimize(TheoryParams(cancellation = ExecutionControl { true }))
+        val stopped = TheoryParams(cancellation = ExecutionControl { true })
+        val result = parsed.minimize(parsed.weighting("x", 1L), stopped)
 
         assertIs<OpenTheoryOptimum.Bounded>(result)
         assertNull(result.incumbent)
@@ -198,9 +189,8 @@ class OpenTheoryMinimizeTest {
     fun `a proved optimum should be attained by the assignment reported with it`() {
         val parsed = stepped()
         val x = parsed.intVarNames.getValue("x")
-        val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = 1L })
 
-        val result = assertIs<OpenTheoryOptimum.Optimal>(OpenTheoryMinimizer(parsed.model, objective).minimize())
+        val result = assertIs<OpenTheoryOptimum.Optimal>(parsed.minimize(parsed.weighting("x", 1L)))
 
         assertEquals("0", result.value.toString())
         assertEquals("0", result.assignment.intValue(x))
@@ -211,21 +201,14 @@ class OpenTheoryMinimizeTest {
         val values = listOf(2L, 4L).map { decisions ->
             val parsed = stepped()
             val x = parsed.intVarNames.getValue("x")
-            val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = -1L })
+            val objective = parsed.weighting("x", -1L)
 
-            val minimizer = OpenTheoryMinimizer(
-                parsed.model,
-                objective,
-                PresolveConfig.NONE,
-                solutionSetSensitive = false,
-                presolveCancellation = ExecutionControl.Never,
-                presolveBudget = null,
-            )
+            val minimizer = OpenTheoryMinimizer(parsed.model, objective, PresolveConfig.NONE)
             val result = assertIs<OpenTheoryOptimum.Bounded>(
                 minimizer.minimize(TheoryParams(maxDecisions = decisions)),
             )
 
-            assertEquals(com.eignex.klause.solver.result.TerminationReason.BudgetExhausted, result.reason)
+            assertEquals(com.eignex.klause.result.TerminationReason.BudgetExhausted, result.reason)
             val incumbent = assertNotNull(result.incumbent)
             val value = assertNotNull(result.value)
             val yValue = incumbent.intValue(parsed.intVarNames.getValue("y")).toInt()
@@ -240,16 +223,8 @@ class OpenTheoryMinimizeTest {
     @Test
     fun `default integer point guidance should attain a source optimum within two decisions`() {
         val parsed = stepped()
-        val x = parsed.intVarNames.getValue("x")
-        val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = 1L })
-        val minimizer = OpenTheoryMinimizer(
-            parsed.model,
-            objective,
-            PresolveConfig.NONE,
-            solutionSetSensitive = false,
-            presolveCancellation = ExecutionControl.Never,
-            presolveBudget = null,
-        )
+        val objective = parsed.weighting("x", 1L)
+        val minimizer = OpenTheoryMinimizer(parsed.model, objective, PresolveConfig.NONE)
 
         val result = assertIs<OpenTheoryOptimum.Optimal>(minimizer.minimize(TheoryParams(maxDecisions = 2)))
 
@@ -257,16 +232,15 @@ class OpenTheoryMinimizeTest {
         for (variable in listOf("x", "y", "z")) {
             assertEquals("0", result.assignment.intValue(parsed.intVarNames.getValue(variable)))
         }
-        assertTrue(result.stats.openHints.usage.componentSelections > 0L)
+        assertTrue(result.stats.openHints.componentSelections > 0L)
     }
 
     @Test
     fun `an objective no row bounds below should be unbounded`() {
         val parsed = modelOf("(declare-const x Int)")
         val x = parsed.intVarNames.getValue("x")
-        val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = 1L })
 
-        val result = assertIs<OpenTheoryOptimum.Unbounded>(OpenTheoryMinimizer(parsed.model, objective).minimize())
+        val result = assertIs<OpenTheoryOptimum.Unbounded>(parsed.minimize(parsed.weighting("x", 1L)))
 
         assertEquals(result.value.toString(), result.witness.intValue(x))
         assertTrue(result.stats.smt.sourceLp.operations > 0)
@@ -283,10 +257,8 @@ class OpenTheoryMinimizeTest {
                 (assert (= y 4))
             """.trimIndent(),
         )
-        val x = parsed.intVarNames.getValue("x")
-        val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = 1L })
 
-        assertIs<OpenTheoryOptimum.Unbounded>(OpenTheoryMinimizer(parsed.model, objective).minimize())
+        assertIs<OpenTheoryOptimum.Unbounded>(parsed.minimize(parsed.weighting("x", 1L)))
     }
 
     @Test
@@ -298,9 +270,8 @@ class OpenTheoryMinimizeTest {
             """.trimIndent(),
         )
         val x = parsed.intVarNames.getValue("x")
-        val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars).also { it[x] = 1L })
 
-        val result = assertIs<OpenTheoryOptimum.Optimal>(OpenTheoryMinimizer(parsed.model, objective).minimize())
+        val result = assertIs<OpenTheoryOptimum.Optimal>(parsed.minimize(parsed.weighting("x", 1L)))
 
         assertEquals("170141183460469231731687303715884105728", result.value.toString())
         assertEquals("170141183460469231731687303715884105728", result.assignment.intValue(x))
@@ -308,17 +279,10 @@ class OpenTheoryMinimizeTest {
 
     @Test
     fun `an objective weighting no column should be optimal at its constant`() {
-        val parsed = admitSmt(
-            """
-                (set-logic QF_LIA)
-                (declare-const x Int)
-                (assert (>= x 3))
-                (check-sat)
-            """.trimIndent(),
-        )
+        val parsed = atLeastThree()
         val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars), constant = 4L)
 
-        val result = OpenTheoryMinimizer(parsed.model, objective).minimize()
+        val result = parsed.minimize(objective)
 
         assertEquals("4", assertIs<OpenTheoryOptimum.Optimal>(result).value.toString())
     }
@@ -334,9 +298,7 @@ class OpenTheoryMinimizeTest {
             """.trimIndent(),
         )
 
-        val result = assertIs<OpenTheoryOptimum.Optimal>(
-            OpenTheoryMinimizer(parsed.model, LinearObjective(constant = 4L)).minimize(),
-        )
+        val result = assertIs<OpenTheoryOptimum.Optimal>(parsed.minimize(LinearObjective(constant = 4L)))
 
         assertEquals("4", result.value.toString())
         assertTrue(TheoryCompletion.parseRational(result.assignment.realValue(0)) >= BigFraction.ONE)

@@ -4,7 +4,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RealVars
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.VarList
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE

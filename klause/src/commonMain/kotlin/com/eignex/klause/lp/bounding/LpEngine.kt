@@ -42,6 +42,7 @@ import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpCounterResults
+import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
@@ -62,6 +63,7 @@ import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ResumableLpSolver
+import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.newPersistentLpSolver
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LeafRealResult
@@ -84,10 +86,8 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.RootLpPoint
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SharedRootLpPoint
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
@@ -99,6 +99,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.constructionLongArray
 import com.eignex.klause.util.linearRowActivity
+import com.eignex.klause.util.runAll
+import com.eignex.klause.util.suppressing
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -190,21 +192,7 @@ internal class PendingRootSolve(
         }
     }
 
-    @Suppress("TooGenericExceptionCaught") // Cleanup must preserve primary cursor failure while closing the solver.
-    override fun close() {
-        var failure: Throwable? = null
-        try {
-            cursor.close()
-        } catch (primary: Throwable) {
-            failure = primary
-        }
-        try {
-            solver.close()
-        } catch (closeFailure: Throwable) {
-            if (failure != null) failure.addSuppressed(closeFailure) else failure = closeFailure
-        }
-        if (failure != null) throw failure
-    }
+    override fun close() = runAll(cursor::close, solver::close)
 }
 
 internal enum class LpRounding { NEAREST, UP, DOWN }
@@ -318,6 +306,27 @@ internal class LpEngine(
 
     internal fun takePendingRootSolve(): PendingRootSolve? = pendingRootSolve.also { pendingRootSolve = null }
 
+    // Opens a resumable root solve under the remaining primal work, closing the solver when that fails.
+    @Suppress("TooGenericExceptionCaught") // Closing the solver must preserve any failure of opening it.
+    internal fun openPendingRootSolve(
+        relaxation: LpRelaxation,
+        sourceProblem: Problem?,
+        solver: ResumableLpSolver,
+        invocation: MutableExecutionControl,
+    ): PendingRootSolve {
+        val allowance = LpFloatAllowance(rootPrimalWorkBudget(), 0)
+        (solver as? RevisedSimplex)?.enableProgressTrace()
+        val cursor = try {
+            solver.openSolve(allowance)
+        } catch (failure: Throwable) {
+            failure.suppressing { solver.close() }
+            throw failure
+        }
+        return PendingRootSolve(
+            relaxation, sourceProblem, solver, cursor, LpSolveMetrics(), invocation, nextPendingRootContinuation(),
+        )
+    }
+
     internal fun closePendingRootSolve() {
         val pending = pendingRootSolve ?: return
         pendingRootSolve = null
@@ -403,10 +412,8 @@ internal class LpEngine(
     }
 
     // Retain the model and discrete warm-start caches; only native factor-owning solvers are released.
-    @Suppress("TooGenericExceptionCaught") // cleanup must preserve arbitrary failures from owned solvers
     internal fun releasePersistentSolvers() {
         rootProgress = null
-        var failure: Throwable? = null
         val node = nodeSimplex
         nodeSimplex = null
         val gated = gatedFilter?.simplex
@@ -414,24 +421,11 @@ internal class LpEngine(
         gatedResolved = false
         val rootSolve = pendingRootSolve
         pendingRootSolve = null
-        for (solver in listOfNotNull(node, gated, rootSolve)) {
-            try {
-                solver.close()
-            } catch (closeFailure: Throwable) {
-                failure?.addSuppressed(closeFailure) ?: run { failure = closeFailure }
-            }
-        }
-        try {
-            leafSolver?.releaseSolvers()
-        } catch (closeFailure: Throwable) {
-            failure?.addSuppressed(closeFailure) ?: run { failure = closeFailure }
-        }
-        try {
-            propagator.releaseSolver()
-        } catch (closeFailure: Throwable) {
-            failure?.addSuppressed(closeFailure) ?: run { failure = closeFailure }
-        }
-        failure?.let { throw it }
+        runAll(
+            { listOfNotNull(node, gated, rootSolve).runAll { it.close() } },
+            { leafSolver?.releaseSolvers() },
+            propagator::releaseSolver,
+        )
     }
 
     override fun close() {
@@ -1211,6 +1205,7 @@ internal class LpEngine(
         cancellation = params.cancellation,
         onPreparationWork = ::noteNodeOverhead,
         observe = { family, stage, outcome -> sink.lp.cutLifecycle.event(family, stage, outcome) },
+        feasibilityTolerance = solveContext.feasibilityTolerance,
     )
 
     val lpGlobalCuts: List<Cut> get() = cutPool.cuts().filter { it.global }
@@ -2048,6 +2043,7 @@ internal class LpEngine(
                         workLimit = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: 0L,
                         factory = solveContext.engineFactory,
                         pricing = pricingOptions,
+                        feasibilityTolerance = solveContext.feasibilityTolerance,
                     )
                 } catch (failure: Throwable) {
                     gatedResolved = false

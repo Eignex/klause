@@ -75,10 +75,8 @@ class PolynomialFormulaReductionTest {
                 "(assert (and (= x (+ (* y y) 1)) (= y 2) (= b (> x 4))))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 500_000))
+        val point = source.satisfyingAssignment(QfNraParams(maximumWork = 500_000))
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(2, point.realCount)
         assertEquals(BigFraction.ofLong(5), point.realValue(0).rational)
         assertEquals(BigFraction.ofLong(2), point.realValue(1).rational)
@@ -95,8 +93,7 @@ class PolynomialFormulaReductionTest {
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val reduction = PolynomialFormulaReduction.prepare(formula, source.realCount, arithmetic)
-            .asSequence().filterNotNull().single()
+        val reduction = formula.reduced(source.realCount, arithmetic)
 
         assertFalse(reduction.inconsistent)
         assertEquals(1, reduction.eliminatedCount)
@@ -113,8 +110,7 @@ class PolynomialFormulaReductionTest {
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val reduction = PolynomialFormulaReduction.prepare(formula, source.realCount, arithmetic)
-            .asSequence().filterNotNull().single()
+        val reduction = formula.reduced(source.realCount, arithmetic)
 
         assertFalse(reduction.inconsistent)
         assertEquals(0, reduction.eliminatedCount)
@@ -130,8 +126,7 @@ class PolynomialFormulaReductionTest {
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val reduction = PolynomialFormulaReduction.prepare(formula, source.realCount, arithmetic)
-            .asSequence().filterNotNull().single()
+        val reduction = formula.reduced(source.realCount, arithmetic)
 
         assertFalse(reduction.inconsistent)
         assertEquals(1, reduction.eliminatedCount)
@@ -150,8 +145,7 @@ class PolynomialFormulaReductionTest {
             val arithmetic = PolynomialArithmetic()
             val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-            val reduction = PolynomialFormulaReduction.prepare(formula, source.realCount, arithmetic)
-                .asSequence().filterNotNull().single()
+            val reduction = formula.reduced(source.realCount, arithmetic)
 
             assertFalse(reduction.inconsistent)
             assertEquals(if (prefix) 2 else 1, reduction.eliminatedCount)
@@ -168,8 +162,7 @@ class PolynomialFormulaReductionTest {
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val reduction = PolynomialFormulaReduction.prepare(formula, source.realCount, arithmetic)
-            .asSequence().filterNotNull().single()
+        val reduction = formula.reduced(source.realCount, arithmetic)
 
         assertFalse(reduction.inconsistent)
         assertEquals(1, reduction.eliminatedCount)
@@ -185,8 +178,7 @@ class PolynomialFormulaReductionTest {
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val reduction = PolynomialFormulaReduction.prepare(formula, source.realCount, arithmetic)
-            .asSequence().filterNotNull().single()
+        val reduction = formula.reduced(source.realCount, arithmetic)
         val regions = reduction.formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
 
         assertFalse(reduction.inconsistent)
@@ -202,10 +194,8 @@ class PolynomialFormulaReductionTest {
                 "(and (not b) (= x0 1) (= x1 0))))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 500_000))
+        val point = source.satisfyingAssignment(QfNraParams(maximumWork = 500_000))
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(false, point.boolValue(0))
         assertEquals(BigFraction.ONE, point.realValue(0).rational)
         assertEquals(BigFraction.ZERO, point.realValue(1).rational)
@@ -219,10 +209,8 @@ class PolynomialFormulaReductionTest {
                 "$declarations (assert (and (= (* x0 x1) 0) (= x$zero 0) (> x$positive 2)))",
             )
 
-            val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-                QfNraParams(maximumWork = 500_000))
+            val point = source.satisfyingAssignment(QfNraParams(maximumWork = 500_000))
 
-            val point = assertIs<QfNraResult.Satisfiable>(result).assignment
             assertEquals(BigFraction.ZERO, point.realValue(zero).rational)
             assertTrue(requireNotNull(point.realValue(positive).rational) > BigFraction.ofLong(2))
         }
@@ -237,8 +225,7 @@ class PolynomialFormulaReductionTest {
                 "(< x0 0) (or b (not b))))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 500_000))
+        val result = source.solve(QfNraParams(maximumWork = 500_000))
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -251,10 +238,8 @@ class PolynomialFormulaReductionTest {
                 "(assert (and (= x0 0) (= (* x1 x1) 0) (or b (> x0 0))))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 500_000))
+        val point = source.satisfyingAssignment(QfNraParams(maximumWork = 500_000))
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertTrue(point.boolValue(0))
         assertEquals(BigFraction.ZERO, point.realValue(0).rational)
     }
@@ -267,10 +252,8 @@ class PolynomialFormulaReductionTest {
                 "(= (* x1 x1) 2) (> x1 0)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 500_000))
+        val point = source.satisfyingAssignment(QfNraParams(maximumWork = 500_000))
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ofLong(3), point.realValue(0).rational)
         assertEquals(BigFraction.ofLong(9), point.realValue(2).rational)
         assertNull(point.realValue(1).rational)
@@ -286,10 +269,8 @@ class PolynomialFormulaReductionTest {
         for ((truth, expected) in listOf(true to 4L, false to 7L)) {
             val condition = PolynomialCondition(bools = mapOf(0 to truth))
 
-            val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-                QfNraParams(maximumWork = 500_000), condition)
+            val point = source.satisfyingAssignment(QfNraParams(maximumWork = 500_000), condition)
 
-            val point = assertIs<QfNraResult.Satisfiable>(result).assignment
             assertEquals(BigFraction.ofLong(expected), point.realValue(0).rational)
         }
     }
@@ -305,8 +286,7 @@ class PolynomialFormulaReductionTest {
             val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
             val arithmetic = PolynomialArithmetic(limits = PolynomialLimits(maxDenseCoefficients = 3))
 
-            val reduction = PolynomialFormulaReduction.prepare(formula, source.realCount, arithmetic)
-                .asSequence().filterNotNull().single()
+            val reduction = formula.reduced(source.realCount, arithmetic)
 
             assertFalse(reduction.inconsistent)
             assertEquals(if (prefix) 1 else 0, reduction.eliminatedCount)
@@ -344,14 +324,9 @@ class PolynomialFormulaReductionTest {
         val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
         var spent = 0L
         val meter = WorkMeter { spent += it }
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= 80_000L
-            override val accounting: WorkMeter get() = meter
-        }
+        val cancellation = ExecutionControl({ spent >= 80_000L }, meter)
 
-        val reduction = PolynomialFormulaReduction.prepare(
-            formula, source.realCount, PolynomialArithmetic(cancellation),
-        ).asSequence().filterNotNull().single()
+        val reduction = formula.reduced(source.realCount, PolynomialArithmetic(cancellation))
 
         assertFalse(reduction.inconsistent)
         assertEquals(chainLength, reduction.eliminatedCount)
@@ -373,14 +348,9 @@ class PolynomialFormulaReductionTest {
         val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
         var spent = 0L
         val meter = WorkMeter { spent += it }
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= 40_000L
-            override val accounting: WorkMeter get() = meter
-        }
+        val cancellation = ExecutionControl({ spent >= 40_000L }, meter)
 
-        val reduction = PolynomialFormulaReduction.prepare(
-            formula, source.realCount, PolynomialArithmetic(cancellation),
-        ).asSequence().filterNotNull().single()
+        val reduction = formula.reduced(source.realCount, PolynomialArithmetic(cancellation))
 
         assertEquals(length, reduction.eliminatedCount)
         assertFalse(reduction.inconsistent)

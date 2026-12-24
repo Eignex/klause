@@ -1,20 +1,16 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.ClauseTier
 import com.eignex.klause.propagation.LearnedReferenceScope
 import com.eignex.klause.propagation.NativeCapConfiguration
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.result.SearchEvent
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.storage.borrowBackingArray
-import com.eignex.util.collections.storage.primitiveCapacityBytes
 
 // Never discards permanent or glue clauses.
 internal fun forgetIfOverCap(
@@ -72,18 +68,8 @@ internal fun forgetWindow(
             lbd <= params.lbdGlueThreshold
         } else {
             val used = session.learnedClauseUsedSinceReduction(index)
-            val tier = session.learnedClauseTier(index).takeUnless { it == ClauseTier.UNSET } ?: when {
-                lbd <= params.lbdGlueThreshold -> ClauseTier.CORE
-                lbd <= params.midLbdThreshold -> ClauseTier.MID
-                else -> ClauseTier.LOCAL
-            }
-            val next = when (tier) {
-                ClauseTier.CORE -> ClauseTier.CORE
-                ClauseTier.MID -> if (used) ClauseTier.MID else ClauseTier.LOCAL
-                ClauseTier.LOCAL -> if (used) ClauseTier.MID else ClauseTier.LOCAL
-                ClauseTier.UNSET -> error("tier was resolved")
-            }
-            session.setLearnedClauseTier(index, next)
+            val tier = session.learnedClauseTier(index).resolved(lbd, params.lbdGlueThreshold, params.midLbdThreshold)
+            session.setLearnedClauseTier(index, tier.afterReduction(used))
             session.clearLearnedClauseUsed(index)
             tier != ClauseTier.LOCAL || used
         }
@@ -100,25 +86,11 @@ internal class VivificationPass(startCursor: Int = 0) : InprocessingPass {
     var cursor = startCursor
         private set
     private var revision = -1L
-    private var rows = ArrayList<IntArray>()
-    private var lbds = IntArrayList()
-    private var origins = IntArrayList()
-    private var dropped = IntHashSet()
-    private var attached = 0
+    private var batch = DerivedClauseBatch()
     private var preparing = true
 
-    override fun retainedMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.ownedReferences(rows, rows.size.toLong(), protected)
-        for (row in rows) {
-            sample.step()
-            sample.owned(row, row.size.toLong() * Int.SIZE_BYTES, protected)
-        }
-        val lbdData = lbds.borrowBackingArray()
-        val originData = origins.borrowBackingArray()
-        sample.owned(lbdData, lbdData.size.toLong() * Int.SIZE_BYTES, protected)
-        sample.owned(originData, originData.size.toLong() * Int.SIZE_BYTES, protected)
-        sample.owned(dropped, dropped.primitiveCapacityBytes, protected)
-    }
+    override fun retainedMemory(sample: SharingMemoryObservation, protected: Boolean) =
+        batch.retainedMemory(sample, protected)
 
     override fun reset() {
         cursor = 0
@@ -126,11 +98,7 @@ internal class VivificationPass(startCursor: Int = 0) : InprocessingPass {
     }
 
     private fun clear() {
-        rows = ArrayList()
-        lbds = IntArrayList()
-        origins = IntArrayList()
-        dropped = IntHashSet()
-        attached = 0
+        batch = DerivedClauseBatch()
         preparing = true
         revision = -1L
     }
@@ -167,30 +135,13 @@ internal class VivificationPass(startCursor: Int = 0) : InprocessingPass {
                 budget.note("Eligible")
                 val strengthened = vivifyClause(session, literals, params, budget) ?: continue
                 if (strengthened.size !in 2 until literals.size) continue
-                rows.add(strengthened)
-                lbds.add(minOf(session.learnedClauseLbd(index), strengthened.size))
-                origins.add(session.learnedClauseOrigin(index))
-                dropped.add(index)
+                batch.replace(session, index, strengthened)
             }
             preparing = false
         }
         if (budget.stopped()) return
-        while (attached < rows.size) {
-            val row = rows[attached]
-            if (!budget.visit(row.size * 2 + 1)) return
-            val before = session.work
-            session.addRootDerivedClause(Clause(row), lbds[attached], origins[attached], false)
-            budget.note("AttachmentWork", session.work - before + row.size * 2 + 1L)
-            budget.note("Shortened")
-            attached++
-        }
-        if (!dropped.isEmpty()) {
-            if (budget.stopped()) return
-            val before = session.work
-            session.forgetLearnedClauses { index, _ -> index !in dropped }
-            budget.note("RetirementWork", session.work - before)
-            cursor = 0
-        }
+        if (!batch.install(session, budget)) return
+        if (!batch.dropped.isEmpty()) cursor = 0
         clear()
     }
 }

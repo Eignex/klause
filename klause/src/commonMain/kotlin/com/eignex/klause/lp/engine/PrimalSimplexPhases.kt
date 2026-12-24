@@ -12,6 +12,8 @@ internal class PrimalSimplexPhases(
     private val observations: SimplexObservations,
     private val operations: PrimalBasisOperations,
     private val monitor: SimplexPhaseMonitor,
+    private val tolerance: Double = SIMPLEX_TOLERANCE,
+    private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ) {
     private val basicVar = basis.basicVar
     private val status = basis.status
@@ -21,8 +23,6 @@ internal class PrimalSimplexPhases(
     private val work = control.work
     private val progressTrace: SimplexProgressTrace? get() = monitor.trace
     private var phaseOneRatio: PrimalPhaseOneRatio? = null
-    private val tolerance = 1e-7
-    private val feasibilityTolerance = 1e-7
 
     // The improving ray of the last UNBOUNDED stop over all columns, scaled. A basic rate the ratio test read as no
     // movement, under its tolerance toward a finite bound, is zero, as that test treated it.
@@ -33,21 +33,6 @@ internal class PrimalSimplexPhases(
         observations.termination = reason
         return PrimalPhaseResult.FAILED
     }
-
-    private fun seat(source: LpScalingView, side: VarStatus, column: Int): Double = when (side) {
-        VarStatus.AT_UPPER -> source.upperD(column)
-        VarStatus.AT_LOWER, VarStatus.FIXED -> source.lowerD(column)
-        VarStatus.FREE, VarStatus.BASIC -> 0.0
-    }
-
-    private fun sideStatus(model: LpModel, column: Int, upper: Boolean): VarStatus =
-        if (model.exactState != null && model.fixed(column)) {
-            VarStatus.FIXED
-        } else if (upper) {
-            VarStatus.AT_UPPER
-        } else {
-            VarStatus.AT_LOWER
-        }
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount", "LongMethod")
     suspend fun repair(
@@ -215,11 +200,11 @@ internal class PrimalSimplexPhases(
                 return PrimalPhaseResult.NUMERICAL_FAILURE
             }
             if (phaseOneIncrementalValues) {
-                val enteringValue = seat(numerical, status[q], q) + dir * tMax
+                val enteringValue = numerical.seat(status[q], q) + dir * tMax
                 advancePhaseOneValues(spike, beta, dir * tMax, leaving, enteringValue)
             }
             val evicted = basicVar[leaving]
-            status[evicted] = sideStatus(model, evicted, leavingToUpper)
+            status[evicted] = model.sideStatus(evicted, leavingToUpper)
             basicVar[leaving] = q
             status[q] = VarStatus.BASIC
             observations.pivots++
@@ -508,7 +493,7 @@ internal class PrimalSimplexPhases(
             progress.primalDegenerate = if (tMax <= tolerance) progress.primalDegenerate + 1 else 0
             progressTrace?.step(SimplexPhase.PRIMAL_OBJECTIVE, tMax, tolerance)
             val evicted = basicVar[leaving]
-            val leavingSide = sideStatus(model, evicted, leavingToUpper)
+            val leavingSide = model.sideStatus(evicted, leavingToUpper)
             var computedPivotRow = false
             val currentDuals = duals
             if (carryDuals && dualUpdates < PRIMAL_DUAL_REFRESH_INTERVAL - 1) {
@@ -538,7 +523,7 @@ internal class PrimalSimplexPhases(
             }
             val carriedValues = valueUpdates < PRIMAL_VALUE_REFRESH_INTERVAL - 1 &&
                 carryPhaseTwoPivotValues(
-                    spike, beta, leaving, seat(numerical, leavingSide, evicted), seat(numerical, status[q], q),
+                    spike, beta, leaving, numerical.seat(leavingSide, evicted), numerical.seat(status[q], q),
                 )
             status[evicted] = leavingSide
             basicVar[leaving] = q
@@ -659,7 +644,7 @@ internal class PrimalSimplexPhases(
         val driftAllowance = 0.25 * tolerance
         val rowNorm = pivotRow.nrm2()
         if (!step.isFinite() || !spikePivot.isFinite() ||
-            pivotError > abs(alpha) * PIVOT_RELATIVE_ERROR || abs(step) * pivotError > driftAllowance ||
+            pivotError > abs(alpha) * pivotRelativeError(tolerance) || abs(step) * pivotError > driftAllowance ||
             !(abs(entries[leaving] - 1.0) <= driftAllowance / maxOf(1.0, abs(step))) ||
             !(abs(step) * rowNorm <= driftAllowance / ROUNDING_MARGIN)
         ) return false

@@ -19,14 +19,13 @@ class ExactPointFeasibleTest {
         val y = builder.addRealVar(0.0, 1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(2_000_003.0), Relation.EQ, 1.0)
         builder.addRealRow(intArrayOf(y), doubleArrayOf(2_000_029.0), Relation.EQ, 1.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
 
         LpScopedSolver(state).use { owner ->
-            val result = recoverExactPointWitness(
-                assertNotNull(state.toWorkingModel()),
+            val result = owner.recoverPoint(
+                state,
                 doubleArrayOf(1.0 / 2_000_003.0, 1.0 / 2_000_029.0),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits()),
-                ExecutionControl.Never,
+                LpRefinementLimits(),
             )
 
             assertEquals(0, result.repairs)
@@ -60,7 +59,7 @@ class ExactPointFeasibleTest {
             Relation.LE,
             0.0,
         )
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
 
         LpScopedSolver(state).use { owner ->
             val model = assertNotNull(state.toWorkingModel())
@@ -91,15 +90,10 @@ class ExactPointFeasibleTest {
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 0.5)
         builder.addRealRow(intArrayOf(y), doubleArrayOf(1.0), Relation.GE, 0.625)
         builder.addRealRow(intArrayOf(z), doubleArrayOf(1.0), Relation.GE, 0.625)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
 
         LpScopedSolver(state).use { owner ->
-            val result = recoverExactPointWitness(
-                assertNotNull(state.toWorkingModel()),
-                doubleArrayOf(0.5, 0.625, 0.625),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits()),
-                ExecutionControl.Never,
-            )
+            val result = owner.recoverPoint(state, doubleArrayOf(0.5, 0.625, 0.625), LpRefinementLimits())
 
             assertNull(result.witness)
             assertEquals(0, result.repairs)
@@ -113,15 +107,10 @@ class ExactPointFeasibleTest {
         val x = builder.addRealVar(0.0, 1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.EQ, 0.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.EQ, 1.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
 
         LpScopedSolver(state).use { owner ->
-            val result = recoverExactPointWitness(
-                assertNotNull(state.toWorkingModel()),
-                doubleArrayOf(0.5),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits()),
-                ExecutionControl.Never,
-            )
+            val result = owner.recoverPoint(state, doubleArrayOf(0.5), LpRefinementLimits())
 
             assertNull(result.witness)
             assertEquals(LpRefinementDecline.CANDIDATE, result.decline)
@@ -133,15 +122,10 @@ class ExactPointFeasibleTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 2.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0, strict = true)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
 
         LpScopedSolver(state).use { owner ->
-            val result = recoverExactPointWitness(
-                assertNotNull(state.toWorkingModel()),
-                doubleArrayOf(1.0),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits()),
-                ExecutionControl.Never,
-            )
+            val result = owner.recoverPoint(state, doubleArrayOf(1.0), LpRefinementLimits())
 
             assertNull(result.witness)
             assertEquals(0, result.repairs)
@@ -152,7 +136,7 @@ class ExactPointFeasibleTest {
     fun `a cancelled point attempt should retain only spent source work`() {
         val builder = LpBuilder()
         builder.addRealVar(0.0, 1.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
 
         LpScopedSolver(state).use { owner ->
             val request = LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits())
@@ -174,15 +158,10 @@ class ExactPointFeasibleTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.EQ, 1e40)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
 
         LpScopedSolver(state).use { owner ->
-            val result = recoverExactPointWitness(
-                assertNotNull(state.toWorkingModel()),
-                doubleArrayOf(0.5),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits(maxBits = 24)),
-                ExecutionControl.Never,
-            )
+            val result = owner.recoverPoint(state, doubleArrayOf(0.5), LpRefinementLimits(maxBits = 24))
 
             assertNull(result.witness)
             assertEquals(LpRefinementDecline.BITS, result.decline)
@@ -251,4 +230,13 @@ class ExactPointFeasibleTest {
         assertTrue(witness.primal.single() != decimal)
         assertNull(checkedLpWitness(model, listOf(decimal)))
     }
+
+    // One recovery of `primal` on the state its owner holds, charged to the owner's own cache.
+    private fun LpScopedSolver.recoverPoint(state: LpExactState, primal: DoubleArray, limits: LpRefinementLimits) =
+        recoverExactPointWitness(
+            assertNotNull(state.toWorkingModel()),
+            primal,
+            LpRefinementRequest(this, refinementCache, limits),
+            ExecutionControl.Never,
+        )
 }

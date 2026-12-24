@@ -16,14 +16,12 @@ internal class SchedulingArm(
     val improvementOnly: Boolean = false,
     val restartingSearch: Boolean = false,
     val permitsSourceProofs: Boolean = true,
-    val canonicalIncumbentIsCutoff: Boolean = false,
     val acceptsInstructionBudget: Boolean = false,
     val constructionNanos: Long = 0L,
 )
 
 internal class ArmSnapshot(
     val canContinuePreparation: Boolean = false,
-    val incumbentTrialPending: Boolean = false,
     val preparationPending: Boolean = true,
     val bootstrapPending: Boolean = false,
     val hasResumableSearch: Boolean = false,

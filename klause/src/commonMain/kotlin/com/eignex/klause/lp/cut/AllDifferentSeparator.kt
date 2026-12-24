@@ -68,8 +68,9 @@ internal class AllDifferentSeparator : CutSeparator {
             val global = liveIntervalsAreDeclared(ctx, vars)
             var lpSum = 0.0
             for (c in cols) lpSum += ctx.primalOf(c)
-            val violatedMin = lpSum < minSum - CUT_VIOLATION_TOLERANCE
-            val violatedMax = lpSum > maxSum + CUT_VIOLATION_TOLERANCE
+            val violationTolerance = cutViolationTolerance(ctx.feasibilityTolerance)
+            val violatedMin = lpSum < minSum - violationTolerance
+            val violatedMax = lpSum > maxSum + violationTolerance
             if (violatedMin || violatedMax) {
                 val terms = SparseLongRow.take(cols, LongArray(cols.size) { 1L })
                 if (violatedMin) {

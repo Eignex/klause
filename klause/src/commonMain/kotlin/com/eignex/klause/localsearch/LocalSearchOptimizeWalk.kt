@@ -1,18 +1,18 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.objective.objectiveSumIsWide
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
-import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.RootLpPoint
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.lp.bounding.RootLpPoint
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
@@ -45,7 +45,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     val completer: CandidateCompletion? = holding ?: completion
     // An infeasible start was never graded, so nothing is lost by moving its coordinates.
     val startCompleter = holding?.let { CandidateCompletion(it::nearest) } ?: completion
-    traceStart(state, params.initialAssignment, params.randomSeed, "initial-descent")
     val progress = LocalSearchProgress(state, params, warm, sink, checkpoint)
     // An objective whose sum can pass the 64-bit range is scored from snapshots, which sum it exactly; the live
     // assignment's Long evaluation would wrap.
@@ -66,21 +65,34 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
 
     // Publishes each improvement and, before a restart, adopts a fresher and better peer assignment as the
     // anchor. Skipped under assumption pins a foreign assignment may violate.
+    val weightedObjective = objective as? PreparedWeightedClauseObjective
     val pooled = PooledIncumbents(
-        exchange = params.pooledIncumbents.takeIf { weighted == null },
+        exchange = params.pooledIncumbents,
         importEnabled = effectiveAssumptions.isEmpty,
-        evaluate = {
-            if (scorer == null) objective.evaluate(it) else scorer.incumbentScore(it) ?: Double.POSITIVE_INFINITY
+        evaluate = { sample ->
+            when {
+                weightedObjective != null ->
+                    weightedObjective.objective.evaluateExact(sample, params.cancellation)?.toDouble()
+                        ?: Double.POSITIVE_INFINITY
+                scorer == null -> objective.evaluate(sample)
+                else -> scorer.incumbentScore(sample) ?: Double.POSITIVE_INFINITY
+            }
         },
         timing = timing,
+        extend = weightedObjective?.extendPooled?.let { f -> { sample -> f(sample, params.cancellation) } },
+        project = weightedObjective?.projectPooled?.let { f -> { sample -> f(sample, params.cancellation) } },
     )
 
     // Restart policies require a feasible anchor; residual violation cannot certify one.
     fun restartAnchor(): Sample? {
         pooled.poll(bestObj)?.let { (sample, obj) ->
-            bestObj = obj
-            bestSample = sample
-            scored?.incumbentScore = obj
+            val exact = weightedObjective?.objective?.evaluateExact(sample, params.cancellation)
+            if (weightedObjective == null || exact != null) {
+                bestObj = obj
+                bestSample = sample
+                bestWeightedCost = exact
+                scored?.incumbentScore = obj
+            }
         }
         // A refused point that scores below the incumbent still marks the region worth searching.
         return scored?.refusedAnchor() ?: bestSample
@@ -99,10 +111,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     // Completed points in a row that moved off the walk's point without beating the incumbent. The walk can pick the
     // same move again from each, so they spend the resample allowance too.
     var completionMisses = 0
-    val satisfyStrategy: SourceDrivenStrategy = if (unified) descentStrategy else strategy
-    // Feed round stats to the unwrapped restart policy so an adaptive one is detected even when a
-    // definitional-sweep wrapper stands in for shouldRestart/restart.
-    val roundFeedback = LocalSearchEngine.RoundFeedback.of(satisfyStrategy, configuredRestart)
     var cancelCountdown = 0
     var lastCheckMs = 0L
     var nextMoveCompletion = 0L
@@ -341,7 +349,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                         continue
                     }
                     restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
-                    traceEnd(RepairEndpoint.FeasibleStall, state)
                     val anchor = restartAnchor()
                     restartAndRepair(
                         state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor),
@@ -376,7 +383,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                                 else revertMove(state, m, checkNotNull(savedSnap))
                             }
                         }
-                        if (costBefore != 0L) roundFeedback?.record(costBefore, state.cost, totalFlips + 1)
                         flipsSinceRestart++
                         totalFlips++
                         continue
@@ -397,7 +403,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     feasibleMisses = 0
                     completionMisses = 0
                     restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
-                    traceEnd(RepairEndpoint.PolicyLocalOptimum, state)
                     val anchor = restartAnchor()
                     restartAndRepair(
                         state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor),
@@ -418,10 +423,8 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             restartCount++
             flipsSinceRestart = 0
             totalFlips++
-            roundFeedback?.endRound()
             continue
         }
-        val costBefore = state.cost
         val move = timing.inPhase("selection") {
             if (unified) descentStrategy.pickMove(state, params.cancellation)
             else strategy.pickMove(state, params.cancellation)
@@ -438,7 +441,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             restartCount++
             flipsSinceRestart = 0
             totalFlips++
-            roundFeedback?.endRound() // a restart ends the round; don't span it
             continue
         }
         applyMoveSteps(state, move, params, checkpoint, timing) {
@@ -452,10 +454,8 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         }
         flipsSinceRestart++
         totalFlips++
-        roundFeedback?.record(costBefore, state.cost, totalFlips)
     }
     reportProgress()
-    traceEnd(RepairEndpoint.Censored, state)
     val reason = if (cancelled) TerminationReason.Cancelled else TerminationReason.BudgetExhausted
     sink.stop()
     sink.timedOut = reason == TerminationReason.BudgetExhausted

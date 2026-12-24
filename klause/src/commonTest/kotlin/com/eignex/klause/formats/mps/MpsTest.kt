@@ -48,25 +48,7 @@ class MpsTest {
 
     @Test
     fun `absolute tolerance should leave a nominally fixed real power exponent variable`() {
-        val model = Mps.parse(
-            """
-            NAME POWER
-            ROWS
-             N COST
-            COLUMNS
-                x COST 0
-                degree COST 0
-            BOUNDS
-             LO B x 1
-             UP B x 2
-             FX B degree 2
-            NLOBJ
-                POW -1 -1
-                VARIABLE x 0
-                VARIABLE degree 0
-            ENDATA
-            """.trimIndent(),
-        )
+        val model = Mps.parse(power("FX B degree 2"))
 
         val source = model.preparedQuadratic()
 
@@ -76,22 +58,15 @@ class MpsTest {
 
     @Test
     fun `a following tree root should distinguish a free format nonlinear row header`() {
-        val model = Mps.parse(
+        val model = parseNonlinearRows(
             """
-            NAME NONLINEAR
-            ROWS
-             N COST
-            COLUMNS
-                E COST 1
-            NLCONS
-                FIRST L 3
-                PLUS -1 -1
-                VARIABLE E 0
-                VARIABLE E 0
-                SQUARE -1 -1
-                VARIABLE E 0
-            ENDATA
-            """.trimIndent(),
+            |    FIRST L 3
+            |    PLUS -1 -1
+            |    VARIABLE E 0
+            |    VARIABLE E 0
+            |    SQUARE -1 -1
+            |    VARIABLE E 0
+            """,
         )
 
         assertEquals(listOf("FIRST", "VARIABLE"), model.rowNames)
@@ -99,25 +74,18 @@ class MpsTest {
 
     @Test
     fun `a nonlinear row header and a leaf root should be resolved through adjacent records`() {
-        val model = Mps.parse(
+        val model = parseNonlinearRows(
             """
-            NAME NONLINEAR
-            ROWS
-             N COST
-            COLUMNS
-                E COST 1
-            NLCONS
-             FIRST L 3
-                PLUS -1 -1
-                VARIABLE E 0
-             VARIABLE E -1
-                UMINUS -1 -1
-                VARIABLE E 0
-             LAST G 0
-             PLUS -1 -1
-             VARIABLE E 0
-            ENDATA
-            """.trimIndent(),
+            | FIRST L 3
+            |    PLUS -1 -1
+            |    VARIABLE E 0
+            | VARIABLE E -1
+            |    UMINUS -1 -1
+            |    VARIABLE E 0
+            | LAST G 0
+            | PLUS -1 -1
+            | VARIABLE E 0
+            """,
         )
 
         assertEquals(listOf("FIRST", "VARIABLE", "LAST"), model.rowNames)
@@ -125,21 +93,14 @@ class MpsTest {
 
     @Test
     fun `a nonlinear MPS row should accept a variable named like a row sense`() {
-        val model = Mps.parse(
+        val model = parseNonlinearRows(
             """
-            NAME NONLINEAR
-            ROWS
-             N COST
-            COLUMNS
-                E COST 1
-            NLCONS
-             FIRST L 3
-                VARIABLE E -1
-                PLUS E 4
-                SQUARE -1 -1
-                VARIABLE E 0
-            ENDATA
-            """.trimIndent(),
+            | FIRST L 3
+            |    VARIABLE E -1
+            |    PLUS E 4
+            |    SQUARE -1 -1
+            |    VARIABLE E 0
+            """,
         )
 
         val rows = model.preparedQuadratic().linearized.rows
@@ -804,9 +765,26 @@ class MpsTest {
         assertTrue(model.variables.first { it.name == "B" }.integer)
         assertNotNull(model.toLinearSourceProblem())
     }
+
+    // Reads the records that `rows` states after a margin as the nonlinear rows over one variable `E`.
+    private fun parseNonlinearRows(rows: String): MpsModel = Mps.parse(
+        """
+        |NAME NONLINEAR
+        |ROWS
+        | N COST
+        |COLUMNS
+        |    E COST 1
+        |NLCONS
+        $rows
+        |ENDATA
+        """.trimMargin(),
+    )
 }
 
-private val semiIntegerPower = """
+private val semiIntegerPower = power("LO B degree 1.25", "SI B degree 1.75")
+
+// The objective raises `x` to a `degree` with the given bound records.
+private fun power(vararg degreeBounds: String): String = """
     NAME POWER
     ROWS
      N COST
@@ -816,8 +794,7 @@ private val semiIntegerPower = """
     BOUNDS
      LO B x 1
      UP B x 2
-     LO B degree 1.25
-     SI B degree 1.75
+     ${degreeBounds.joinToString("\n     ")}
     NLOBJ
         POW -1 -1
         VARIABLE x 0

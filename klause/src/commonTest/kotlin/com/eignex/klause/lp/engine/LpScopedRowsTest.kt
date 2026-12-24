@@ -22,7 +22,7 @@ class LpScopedRowsTest {
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
         val before = trail.state
         val one = ExactLpNumber.of(1L)
-        val logical = ExactLpColumn(ExactLpBounds())
+        val logical = exactColumn()
 
         for (columns in listOf(intArrayOf(-1), intArrayOf(2), intArrayOf(0, 0), intArrayOf(1, 0))) {
             val row = LpScopedRow(0L, ExactLpRowTerms.fromColumns(columns) { one }, one, logical)
@@ -40,10 +40,9 @@ class LpScopedRowsTest {
             addVar(0L, 4L)
         }.build(Sense.MINIMIZE)
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
-        val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val two = ExactLpNumber.of(2L)
-        val logical = ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))
+        val logical = exactColumn(0L)
         val premise = ExactLpPremises(emptyList(), listOf(41))
         assertTrue(trail.assertBound(1, false, ExactLpSide(one), 10L))
         assertTrue(trail.push())
@@ -69,7 +68,7 @@ class LpScopedRowsTest {
         assertEquals(premise, trail.state.activeSide(0, false)?.side?.premises)
         assertEquals(before.model.column(2), trail.state.model.column(1))
         assertFalse(trail.state.rows.row(0).active)
-        assertEquals(listOf(ExactLpEntry(0, one)), trail.state.model.entries(1))
+        assertEquals(exactEntries(1L), trail.state.model.entries(1))
         assertTrue(trail.pop(1))
         assertTrue(trail.state.rows.row(0).active)
         assertFalse(trail.state.rows.row(1).active)
@@ -89,7 +88,7 @@ class LpScopedRowsTest {
                         0L,
                         listOf(0 to ExactLpNumber.of(1L)),
                         ExactLpNumber.of(2L),
-                        ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)))),
+                        exactColumn(0L),
                     ),
                     true,
                 ),
@@ -116,7 +115,7 @@ class LpScopedRowsTest {
             0L,
             listOf(0 to ExactLpNumber.of(1L)),
             ExactLpNumber.of(2L),
-            ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)))),
+            exactColumn(0L),
             ExactLpRow(global = false),
         )
 
@@ -129,10 +128,7 @@ class LpScopedRowsTest {
 
     @Test
     fun `surviving logical bounds should prevent suspension of their row`() {
-        val source = LpBuilder().apply {
-            val x = addVar(0L, 2L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 2L)
-        }.build(Sense.MINIMIZE)
+        val source = singleRowLp(longArrayOf(1L), Relation.LE, 2L) { addVar(0L, 2L) }
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
         assertTrue(trail.assertBound(1, true, ExactLpSide(ExactLpNumber.of(1L)), 7))
         assertTrue(trail.push())
@@ -150,16 +146,13 @@ class LpScopedRowsTest {
         val one = ExactLpNumber.of(1L)
         val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
         val zero = ExactLpNumber.of(0L)
-        val source = LpBuilder().apply {
-            val x = addVar(0L, 3L, cost = 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 2L)
-        }.build(Sense.MINIMIZE)
+        val source = singleRowLp(longArrayOf(1L), Relation.LE, 2L) { addVar(0L, 3L, cost = 1L) }
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
         assertTrue(trail.assertBound(1, true, ExactLpSide(one), 7))
         assertTrue(trail.push())
         val column = ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), third, false, 8)
         val metadata = ExactLpRow(false, premises = ExactLpPremises(emptyList(), listOf(3)))
-        val row = LpScopedRow(9, listOf(0 to one, 1 to third), one, ExactLpColumn(ExactLpBounds()), metadata)
+        val row = LpScopedRow(9, listOf(0 to one, 1 to third), one, exactColumn(), metadata)
 
         assertTrue(trail.append(listOf(LpStructuralColumn(column, third)), listOf(row), true))
 
@@ -190,11 +183,11 @@ class LpScopedRowsTest {
         val one = ExactLpNumber.of(1L)
         val source = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE)
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
-        val row = LpScopedRow(2, listOf(1 to one), one, ExactLpColumn(ExactLpBounds()))
+        val row = LpScopedRow(2, listOf(1 to one), one, exactColumn())
         val before = trail.state
 
         assertFalse(trail.append(emptyList(), listOf(row), false))
-        assertFalse(trail.append(listOf(LpStructuralColumn(ExactLpColumn(ExactLpBounds()))), listOf(row, row), false))
+        assertFalse(trail.append(listOf(LpStructuralColumn(exactColumn())), listOf(row, row), false))
         assertFalse(trail.append(emptyList(), emptyList(), false, ExecutionControl { true }))
 
         assertSame(before, trail.state)
@@ -202,14 +195,10 @@ class LpScopedRowsTest {
 
     @Test
     fun `row replacements should restore the enclosing relaxation on nested and sibling pops`() {
-        val source = LpBuilder().apply {
-            val x = addVar(0L, 10L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
-        }.build(Sense.MINIMIZE)
+        val source = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 10L) }
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
-        val zero = ExactLpNumber.of(0L)
         val negativeOne = ExactLpNumber.of(-1L)
-        val logical = ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))
+        val logical = exactColumn(0L)
         assertTrue(trail.push())
         assertTrue(trail.suspend(setOf(0)))
         assertTrue(trail.append(LpScopedRow(1, listOf(0 to negativeOne), ExactLpNumber.of(-3L), logical), true))
@@ -234,17 +223,11 @@ class LpScopedRowsTest {
 
     @Test
     fun `suspension should restore strictness and decline invalid or cancelled edits atomically`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(one),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow(strict = true)),
-            ExactLpObjective(listOf(zero, zero)),
+        val source = exactModel(
+            listOf(exactColumn(0L, 1L, integral = false), exactColumn(0L)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(1L),
+            rows = listOf(ExactLpRow(strict = true)),
         )
         val trail = LpBoundTrail(source)
         assertFalse(trail.suspend(setOf(0)))
@@ -267,19 +250,13 @@ class LpScopedRowsTest {
     fun `deactivation should remove both sides strictness and integer restrictions from every exact reader`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)))),
-            emptyList(),
-            ExactLpObjective(listOf(one)),
-        )
+        val source = exactModel(listOf(exactColumn(0L, 1L)), costs = longArrayOf(1L))
         val trail = LpBoundTrail(source)
         val row = LpScopedRow(
             7,
             listOf(0 to one),
             zero,
-            ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero))),
+            exactColumn(0L, 0L),
             ExactLpRow(strict = true),
         )
         assertTrue(trail.append(row, scoped = false))
@@ -300,15 +277,9 @@ class LpScopedRowsTest {
     fun `logical assertions should remap and keep coordinates when structural columns recenter`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds())),
-            emptyList(),
-            ExactLpObjective(listOf(one)),
-        )
+        val source = exactModel(listOf(exactColumn()), costs = longArrayOf(1L))
         val trail = LpBoundTrail(source)
-        val logical = ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))
+        val logical = exactColumn(0L)
         assertTrue(trail.append(LpScopedRow(3, listOf(0 to one), one, logical), scoped = false))
         assertTrue(trail.append(LpScopedRow(4, listOf(0 to one), one, logical), scoped = false))
         assertTrue(trail.push())

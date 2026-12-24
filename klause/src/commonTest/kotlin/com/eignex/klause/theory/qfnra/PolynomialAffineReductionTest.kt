@@ -155,10 +155,7 @@ class PolynomialAffineReductionTest {
         val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
         var spent = 0L
         val meter = WorkMeter { spent += it }
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= 100_000L
-            override val accounting: WorkMeter get() = meter
-        }
+        val cancellation = ExecutionControl({ spent >= 100_000L }, meter)
 
         val reduction = PolynomialAffineReduction.prepare(
             formula, region, realCount, PolynomialArithmetic(cancellation),

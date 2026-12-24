@@ -1,7 +1,7 @@
 package com.eignex.klause.arithmetic.quadratic
 
 import com.eignex.klause.RuntimeInitializedTest
-import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.QuadraticNativeScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -151,10 +151,7 @@ class QuadraticCandidatesTest : RuntimeInitializedTest() {
             rows = listOf(QuadraticRow(listOf(q(-1)), q(-2), QuadraticRowRelation.LE)),
         )
         var charged = 0L
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val token = ExecutionControl(accounting = WorkMeter { charged += it })
         val candidates = QuadraticCandidates(QuadraticControl(token))
 
         assertNotNull(candidates.proposeActiveRows(model, listOf(0.0), iterations = 1))

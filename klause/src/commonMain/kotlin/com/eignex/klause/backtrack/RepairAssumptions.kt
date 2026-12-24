@@ -1,8 +1,8 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.CpRestrictionDecision
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchSession

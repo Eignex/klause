@@ -27,8 +27,7 @@ class LpDirectionalProbesTest {
                 2L * if (it == row) diagonal else 1L
             }, Relation.GE, rhs)
         }
-        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            .ownerWorkingModel())
+        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
         RevisedSimplex(model).use { parent ->
             val point = assertNotNull(parent.solve())
             val before = parent.lastMetrics
@@ -56,11 +55,7 @@ class LpDirectionalProbesTest {
 
     @Test
     fun `strict private probes decline repair with the failed work retained`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
-        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            .ownerWorkingModel())
+        val model = assertNotNull(pairCovers(3L, 2L, 4L).authorityState().ownerWorkingModel())
         var closed = 0
         RevisedSimplex(model, basisSolverFactory = { matrix ->
             val backend = KotlinBasisSolver(matrix)
@@ -87,11 +82,7 @@ class LpDirectionalProbesTest {
 
     @Test
     fun `cancellation after an imported child withholds the comparison and preserves its charge`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
-        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            .ownerWorkingModel())
+        val model = assertNotNull(pairCovers(3L, 2L, 4L).authorityState().ownerWorkingModel())
         RevisedSimplex(model).use { parent ->
             assertNotNull(parent.solve())
             val metrics = parent.lastMetrics
@@ -123,14 +114,8 @@ class LpDirectionalProbesTest {
     fun `pooled child values match independent queries with less work`() {
         for (rowScale in listOf(1L, 1_000_000L)) {
             for (columns in listOf(intArrayOf(0, 1), intArrayOf(1, 0))) {
-                val builder = LpBuilder()
-                repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-                repeat(3) {
-                    builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(rowScale, rowScale), Relation.GE, rowScale)
-                }
-                val model =
-                    assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-                        .ownerWorkingModel())
+                val cover = pairCovers(3L, 2L, 4L, rowScale = rowScale)
+                val model = assertNotNull(cover.authorityState().ownerWorkingModel())
                 RevisedSimplex(model).use { owner ->
                     val point = assertNotNull(owner.solve())
                     assertEquals(rowScale != 1L, owner.scalingMetrics.applied)
@@ -187,13 +172,7 @@ class LpDirectionalProbesTest {
     @Test
     fun `cancellation after a pooled child retires private factors`() {
         for (rowScale in listOf(1L, 1_000_000L)) {
-            val builder = LpBuilder()
-            repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-            repeat(3) {
-                builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(rowScale, rowScale), Relation.GE, rowScale)
-            }
-            val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-                .ownerWorkingModel())
+            val model = assertNotNull(pairCovers(3L, 2L, 4L, rowScale = rowScale).authorityState().ownerWorkingModel())
             var created = 0
             var closed = 0
             RevisedSimplex(model, basisSolverFactory = { matrix ->
@@ -238,13 +217,7 @@ class LpDirectionalProbesTest {
 
     @Test
     fun `scaled child failures decline without constructing an unscaled retry`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-        repeat(3) {
-            builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1_000_000, 1_000_000), Relation.GE, 1_000_000L)
-        }
-        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            .ownerWorkingModel())
+        val model = assertNotNull(pairCovers(3L, 2L, 4L, rowScale = 1_000_000L).authorityState().ownerWorkingModel())
         var probing = false
         var created = 0
         var closed = 0
@@ -337,11 +310,7 @@ class LpDirectionalProbesTest {
 
     @Test
     fun `cancellation during the parent objective scan retains its work charge`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
-        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            .ownerWorkingModel())
+        val model = assertNotNull(pairCovers(3L, 2L, 4L).authorityState().ownerWorkingModel())
         RevisedSimplex(model).use { solver ->
             assertNotNull(solver.solve())
             var cancelled = false
@@ -371,7 +340,7 @@ class LpDirectionalProbesTest {
         repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
         val auxiliary = builder.addVar(0, 1)
         repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         LpScopedSolver(state).use { owner ->
             assertTrue(assertNotNull(owner.solveFloat()?.second).optimal)
             assertTrue(owner.push())
@@ -439,10 +408,7 @@ class LpDirectionalProbesTest {
     @Test
     fun `cancelled comparisons with a completed child withhold all gains`() {
         for (valueMode in listOf(false, true)) {
-            val builder = LpBuilder()
-            repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-            repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
-            val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            val state = pairCovers(3L, 2L, 4L).authorityState()
             val model = assertNotNull(state.ownerWorkingModel())
             RevisedSimplex(model).use { parent ->
                 val optimum = assertNotNull(parent.solve())
@@ -475,12 +441,8 @@ class LpDirectionalProbesTest {
     fun `child probes leave the parent state optimum basis and metrics unchanged`() {
         for (rowScale in listOf(1L, 1_000_000L)) {
             for (valueMode in listOf(false, true)) {
-                val builder = LpBuilder()
-                repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-                repeat(3) {
-                    builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(rowScale, rowScale), Relation.GE, rowScale)
-                }
-                val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+                val cover = pairCovers(3L, 2L, 4L, rowScale = rowScale)
+                val trail = LpBoundTrail(assertNotNull(cover.authoritativeModel()))
                 val state = trail.state
                 val model = assertNotNull(state.ownerWorkingModel())
                 RevisedSimplex(model).use { solver ->
@@ -512,11 +474,7 @@ class LpDirectionalProbesTest {
 
     @Test
     fun `a malformed child value basis retains its validation work without solving children`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-        repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
-        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            .ownerWorkingModel())
+        val model = assertNotNull(pairCovers(3L, 2L, 4L).authorityState().ownerWorkingModel())
         RevisedSimplex(model).use { owner ->
             val point = assertNotNull(owner.solve())
             val metrics = owner.lastMetrics
@@ -545,11 +503,7 @@ class LpDirectionalProbesTest {
     @Test
     fun `cancelled child queries retire scratch factors and preserve the parent`() {
         for (valueMode in listOf(false, true)) {
-            val builder = LpBuilder()
-            repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-            repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
-            val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-                .ownerWorkingModel())
+            val model = assertNotNull(pairCovers(3L, 2L, 4L).authorityState().ownerWorkingModel())
             var created = 0
             var closed = 0
             var probing = false
@@ -595,11 +549,7 @@ class LpDirectionalProbesTest {
     @Test
     fun `stopped child probes keep spent work and do not publish partial gains`() {
         for (valueMode in listOf(false, true)) {
-            val builder = LpBuilder()
-            repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
-            repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
-            val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-                .ownerWorkingModel())
+            val model = assertNotNull(pairCovers(3L, 2L, 4L).authorityState().ownerWorkingModel())
             RevisedSimplex(model).use { solver ->
                 val point = assertNotNull(solver.solve())
                 var work = 0L

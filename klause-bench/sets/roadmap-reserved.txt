@@ -14,24 +14,3 @@ klause-generated-4657-v1/production-2
 # #4651 owns these generated source families and their related encodings.
 klause-generated-4651-v1/asset-lots
 klause-generated-4651-v1/thermal-duty
-
-# #3843 protocol v3 keeps the OPB twins of the mdmkp lineages as the PB fallback reserve. They run only if the
-# step 11 PB confirmation does not pass, in the same step 12 job as the mdmkp lineages, at the mdmkp rungs chosen
-# there. The MPS encodings of all six klause-generated-3843-v3 lineages moved to roadmap-exposed for step 12.
-# Local custody claim SHA-256: 1f4c13e64be0ada1c4bb9bb1ce686b429f869d0e420aaec367197c63d33ce627
-klause-generated-3843-v3/mdmkp-n16-1.opb
-klause-generated-3843-v3/mdmkp-n20-1.opb
-klause-generated-3843-v3/mdmkp-n24-1.opb
-klause-generated-3843-v3/mdmkp-n28-1.opb
-klause-generated-3843-v3/mdmkp-n32-1.opb
-klause-generated-3843-v3/mdmkp-n40-1.opb
-klause-generated-3843-v3/mdmkp-n48-1.opb
-klause-generated-3843-v3/mdmkp-n60-1.opb
-klause-generated-3843-v3/mdmkp-n16-2.opb
-klause-generated-3843-v3/mdmkp-n20-2.opb
-klause-generated-3843-v3/mdmkp-n24-2.opb
-klause-generated-3843-v3/mdmkp-n28-2.opb
-klause-generated-3843-v3/mdmkp-n32-2.opb
-klause-generated-3843-v3/mdmkp-n40-2.opb
-klause-generated-3843-v3/mdmkp-n48-2.opb
-klause-generated-3843-v3/mdmkp-n60-2.opb

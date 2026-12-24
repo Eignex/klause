@@ -1,42 +1,37 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.compile.CompiledSchema
-import com.eignex.klause.compile.compile
-import com.eignex.klause.ir.Problem
+import com.eignex.klause.engine.Optimizer
+import com.eignex.klause.engine.PullSearchStream
+import com.eignex.klause.engine.RepairSearch
+import com.eignex.klause.engine.RepairSearchStep
+import com.eignex.klause.engine.ResumableOptimizer
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.ResumableSolver
+import com.eignex.klause.engine.SearchStream
+import com.eignex.klause.engine.Solver
+import com.eignex.klause.engine.terminationReason
 import com.eignex.klause.lp.bounding.LpAutoConfig
+import com.eignex.klause.lp.bounding.SharedRootLpPoint
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedPropagationIndexes
-import com.eignex.klause.schema.VariableSchema
-import com.eignex.klause.solver.Optimizer
-import com.eignex.klause.solver.PullSearchStream
-import com.eignex.klause.solver.RepairSearch
-import com.eignex.klause.solver.RepairSearchStep
-import com.eignex.klause.solver.ResumableOptimizer
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.ResumableSolver
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SearchStream
-import com.eignex.klause.solver.SharedRootLpPoint
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.Solver
-import com.eignex.klause.solver.SourceStrategy
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SampleResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.withSourceSemantics
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.pipeline.FiniteEngine
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SampleResult
-import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.solver.result.terminationReason
-import com.eignex.klause.solver.withLifetime
-import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
+import com.eignex.klause.util.withLifetime
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.random.Random
@@ -62,7 +57,6 @@ class BacktrackSolver internal constructor(
     override val problem: BakedProblem,
     internal val lpSolveContext: LpSolveContext,
     private val nativeProjection: PropagationProblem? = null,
-    internal val scopeFirstIntegerRow: Boolean = false,
 ) : Solver<BacktrackParams>,
     Optimizer<BacktrackParams>,
     ResumableOptimizer<BacktrackParams>,
@@ -80,19 +74,6 @@ class BacktrackSolver internal constructor(
 
     internal var sharedPropagationIndexes: SharedPropagationIndexes? = null
     internal var sharedRootLpPoint: SharedRootLpPoint? = null
-
-    /** Source-aware construction retaining the original model. */
-    companion object {
-        /** Select this strategy with shared source preparation and exact witness completion. */
-        fun source(problem: Problem): SourceStrategy = SourceStrategy(problem, FiniteEngine.BACKTRACK)
-
-        /** Select this strategy for the original compiled source, including continuous products. */
-        fun source(compiled: CompiledSchema): SourceStrategy =
-            SourceStrategy(compiled.sourceBinding.originalProblem, FiniteEngine.BACKTRACK, compiled)
-
-        /** Compile once and select this strategy for the resulting original source. */
-        fun source(schema: VariableSchema): SourceStrategy = source(schema.compile())
-    }
 
     /** Open a stateful session retaining root-valid learned clauses, branching activities, and LP basis state. */
     override fun session(): BacktrackSession = BacktrackSession(this)
@@ -225,11 +206,7 @@ class BacktrackSolver internal constructor(
                     return true
                 } catch (failure: Throwable) {
                     closed = true
-                    try {
-                        handle.close()
-                    } catch (closeFailure: Throwable) {
-                        failure.addSuppressed(closeFailure)
-                    }
+                    failure.suppressing { handle.close() }
                     throw failure
                 }
             }
@@ -375,80 +352,45 @@ class BacktrackSolver internal constructor(
     }
 
     override fun openEnumerate(params: BacktrackParams): SearchStream<Sample> {
-        var traversal: CpSatisfactionTraversal? = null
-        val window = ArrayDeque<Sample>()
+        val outcomes = enumerationOutcomes(params)
         return PullSearchStream(
-            pull = {
-                val cursor = traversal ?: CpSatisfactionTraversal(problem, params, null, lpSolveContext)
-                    .also { traversal = it }
-                var accepted: Sample? = null
-                var ended = false
-                while (accepted == null && !ended) {
-                    when (val outcome = cursor.next()) {
-                        is SearchOutcome.Found -> if (farEnough(outcome.sample, window, params.minHammingDistance)) {
-                            accepted = outcome.sample
-                            if (params.recentWindow > 0) {
-                                if (window.size >= params.recentWindow) window.removeFirst()
-                                window.addLast(outcome.sample)
-                            }
-                        }
-                        else -> ended = true
-                    }
-                }
-                accepted?.withSourceSemantics(problem.semantics)
-            },
-            release = {
-                val cursor = traversal
-                traversal = null
-                window.clear()
-                cursor?.close()
-            },
+            pull = { (outcomes.next() as? SearchOutcome.Found)?.sample?.withSourceSemantics(problem.semantics) },
+            release = outcomes::close,
         )
     }
 
     override fun openImprovements(objective: Objective, params: BacktrackParams): SearchStream<MinimizeResult> =
-        if (objective is LinearObjective) openLinearImprovements(objective, params)
-        else openScoredImprovements(objective, params)
+        if (objective is LinearObjective) {
+            openImprovementStream(
+                open = { ResumableMinimize(this, objective, params, pausable = false) },
+                advance = ResumableMinimize::runUntilEvent,
+                onIncumbent = ResumableMinimize::releaseForSequenceYield,
+            )
+        } else {
+            openScoredImprovements(objective, params)
+        }
 
-    private fun openLinearImprovements(
-        objective: LinearObjective,
-        params: BacktrackParams,
-    ): SearchStream<MinimizeResult> {
-        var search: ResumableMinimize? = null
-        var finished = false
-        return PullSearchStream(
-            pull = {
-                val cursor = search ?: ResumableMinimize(this, objective, params, pausable = false).also { search = it }
-                when (val event = cursor.runUntilEvent()) {
-                    is StepEvent.Incumbent -> {
-                        cursor.releaseForSequenceYield()
-                        event.result
-                    }
-                    is StepEvent.Terminal -> {
-                        finished = true
-                        event.result
-                    }
-                    StepEvent.Paused -> null
-                }
-            },
-            release = {
-                val cursor = search
-                search = null
-                cursor?.close()
-            },
-            terminal = { finished },
+    private fun openScoredImprovements(objective: Objective, params: BacktrackParams): SearchStream<MinimizeResult> =
+        openImprovementStream(
+            open = { ResumableScoredMinimize(this, objective, params, pausable = false) },
+            advance = ResumableScoredMinimize::runUntilEvent,
         )
-    }
 
-    private fun openScoredImprovements(objective: Objective, params: BacktrackParams): SearchStream<MinimizeResult> {
-        var search: ResumableScoredMinimize? = null
+    private fun <S : AutoCloseable> openImprovementStream(
+        open: () -> S,
+        advance: (S) -> StepEvent,
+        onIncumbent: (S) -> Unit = {},
+    ): SearchStream<MinimizeResult> {
+        var search: S? = null
         var finished = false
         return PullSearchStream(
             pull = {
-                val cursor = search
-                    ?: ResumableScoredMinimize(this, objective, params, pausable = false).also { search = it }
-                when (val event = cursor.runUntilEvent()) {
-                    is StepEvent.Incumbent -> event.result
+                val cursor = search ?: open().also { search = it }
+                when (val event = advance(cursor)) {
+                    is StepEvent.Incumbent -> {
+                        onIncumbent(cursor)
+                        event.result
+                    }
                     is StepEvent.Terminal -> {
                         finished = true
                         event.result
@@ -548,12 +490,11 @@ class BacktrackSolver internal constructor(
                     }
                 }
             } catch (failure: Throwable) {
-                try {
-                    search.close()
-                } catch (closeFailure: Throwable) {
-                    failure.addSuppressed(closeFailure)
-                }
+                failure.suppressing { search.close() }
                 throw failure
             }
         }
+
+    /** Receiver of the `source` factories, which select this engine for an original model. */
+    companion object
 }

@@ -3,11 +3,14 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.PropagationCapability
+import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
@@ -21,11 +24,14 @@ import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.solver.AssignmentCheckCapability
+import com.eignex.klause.propagation.inertPropagation
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.PropagationCapability
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.ScoringCapability
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider
@@ -57,8 +63,7 @@ class PreparedCustomMechanismsTest(
             val source = Problem(1, 2, Array(2) { IntDomain(0, 1) },
                 arrayOf(Clause(intArrayOf(0)), AllDifferent(intArrayOf(0, 1), 0, 2)))
             val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { null })
-            val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source),
-                ExecutionOperation.SATISFY, FiniteEngine.FIXED, providers = providers))
+            val invocation = prepareSource(SourceAttachment(source), engine = FiniteEngine.FIXED, providers = providers)
             SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))
         }
 
@@ -121,8 +126,7 @@ class PreparedCustomMechanismsTest(
             })
             "inert-propagation", "missing-check" -> FactorProjectionProviders(
                 propagation = PropagationProjectionProvider {
-                    PropagationProjection(PropagationCapability.INERT, AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                        "The original source must certify the candidate.") { NoPropagator }
+                    inertPropagation("The original source must certify the candidate.")
                 })
             "custom-check" -> FactorProjectionProviders(propagation = PropagationProjectionProvider { factor ->
                 if (factor === relation) PropagationProjection(PropagationCapability.SOUND_FILTERING,
@@ -147,8 +151,7 @@ class PreparedCustomMechanismsTest(
             SourceAttachment(TranscendentalProblem(TranscendentalFormula.Constant(true), mapOf("x" to 0, "y" to 1),
                 emptyMap(), mapOf("b" to 0)).withFactors(source), source.settings)
         } else SourceAttachment(source)
-        val invocation = SourceSetup.prepare(SourceSetupRequest(attachment, ExecutionOperation.SATISFY,
-            engine, providers = providers))
+        val invocation = prepareSource(attachment, engine = engine, providers = providers)
         val expected = mechanisms != "missing-check" && !(mechanisms == "no-encoder" && route == "polynomial") &&
             !(mechanisms == "no-scoring" && engine in setOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS))
         assertEquals(expected, invocation.preparedPlan!!.capabilities.admission(engine).runnable,

@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.objective.objectiveBoundOverlay
@@ -11,6 +12,8 @@ import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
@@ -123,12 +126,10 @@ class LocalSearchPreparationTest {
                     return 0
                 }
             }
-            val problem = Problem(
-                1,
-                1,
-                arrayOf(IntDomain(0, 1)),
-                arrayOf<Factor>(factor),
-                numRealVars = 1,
+            val problem = realProblem(
+                factor,
+                numBoolVars = 1,
+                intDomains = arrayOf(IntDomain(0, 1)),
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(1.0),
             )
@@ -144,17 +145,13 @@ class LocalSearchPreparationTest {
     @Test
     fun `completed indexes should preserve factor order and exclude inert invariants`() {
         val clause = Clause(intArrayOf(Lit.make(0, true)))
-        val problem = Problem(
+        val problem = realProblem(
+            clause,
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 2.5),
+            Clause(intArrayOf(Lit.make(0, false))),
+            object : Factor by clause, Propagator {},
             numBoolVars = 1,
-            numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 5)),
-            factors = arrayOf<Factor>(
-                clause,
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 2.5),
-                Clause(intArrayOf(Lit.make(0, false))),
-                object : Factor by clause, Propagator {},
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(10.0),
         )
@@ -170,14 +167,10 @@ class LocalSearchPreparationTest {
 
     @Test
     fun `objective ratchet should append its occurrence without changing the source index`() {
-        val source = Problem(
+        val source = boolProblem(
             3,
-            0,
-            emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
-            ),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
         ).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(0, 1, 0))
         val (overlay) = assertNotNull(objectiveBoundOverlay(source, objective))

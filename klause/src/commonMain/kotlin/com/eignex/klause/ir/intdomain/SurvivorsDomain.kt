@@ -77,17 +77,6 @@ internal class SurvivorsDomain(
         for (i in survivors.indices) action.accept(survivors[i])
     }
 
-    override fun forEachHole(action: IntConsumer) {
-        for (i in 1 until survivors.size) {
-            var v = survivors[i - 1] + 1
-            val stop = survivors[i]
-            while (v < stop) {
-                action.accept(v)
-                v++
-            }
-        }
-    }
-
     override fun forEachHoleInRange(lo: Long, hi: Long, action: IntConsumer) {
         val from = if (lo > min) lo else min
         val to = if (hi < max) hi else max

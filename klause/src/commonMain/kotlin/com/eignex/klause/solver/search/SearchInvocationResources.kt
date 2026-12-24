@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.util.suppressSafely
+
 internal class SearchInvocationResources : AutoCloseable {
     private val resources = ArrayList<AutoCloseable>()
     private var closed = false
@@ -27,12 +29,7 @@ internal class SearchInvocationResources : AutoCloseable {
                 resource.close()
             } catch (cleanup: Throwable) {
                 val previous = failure
-                if (previous == null) failure = cleanup
-                else if (previous !== cleanup) try {
-                    previous.addSuppressed(cleanup)
-                } catch (_: Throwable) {
-                    // Keep the primary failure intact when recording a suppressed error fails under heap exhaustion.
-                }
+                if (previous == null) failure = cleanup else previous.suppressSafely(cleanup)
             }
         }
         if (primary == null) failure?.let { throw it }

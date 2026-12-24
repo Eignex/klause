@@ -712,34 +712,15 @@ internal class PresolveMatrix internal constructor(
             var ri = 0
             while (!infeasible && (bi < boolQueue.size || ii < intQueue.size || ri < realQueue.size)) {
                 if (scan.poll()) return false
-                when {
-                    bi < boolQueue.size -> {
-                        val b = boolQueue[bi++]
-                        val slots = occurrences.liveBoolSlots(b, this, scan)
-                        for (slot in slots) {
-                            if (scan.poll()) return false
-                            if (infeasible) break
-                            if (substituteFixedInSlot(slot, scan)) harvestNewlyFixed()
-                        }
-                    }
-                    ii < intQueue.size -> {
-                        val v = intQueue[ii++]
-                        val slots = occurrences.liveIntSlots(v, this, scan)
-                        for (slot in slots) {
-                            if (scan.poll()) return false
-                            if (infeasible) break
-                            if (substituteFixedInSlot(slot, scan)) harvestNewlyFixed()
-                        }
-                    }
-                    else -> {
-                        val r = realQueue[ri++]
-                        val slots = occurrences.liveRealSlots(r, this, scan)
-                        for (slot in slots) {
-                            if (scan.poll()) return false
-                            if (infeasible) break
-                            if (substituteFixedInSlot(slot, scan)) harvestNewlyFixed()
-                        }
-                    }
+                val slots = when {
+                    bi < boolQueue.size -> occurrences.liveBoolSlots(boolQueue[bi++], this, scan)
+                    ii < intQueue.size -> occurrences.liveIntSlots(intQueue[ii++], this, scan)
+                    else -> occurrences.liveRealSlots(realQueue[ri++], this, scan)
+                }
+                for (slot in slots) {
+                    if (scan.poll()) return false
+                    if (infeasible) break
+                    if (substituteFixedInSlot(slot, scan)) harvestNewlyFixed()
                 }
             }
             return true
@@ -772,40 +753,33 @@ internal class PresolveMatrix internal constructor(
         changeLog.syncToHead(cursor)
     }
 
-    fun drainChangedRows(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray {
-        val result = changeLog.drainSlots(cursor, slotCount) { isRow(it) }
-        control.charge(1L + result.size)
-        return result
+    // Whether a pass has nothing to do: its input is empty, or unchanged since `cursor`. An empty input counts as seen.
+    fun idleSince(cursor: MatrixChangeCursor, empty: Boolean, bools: Boolean = false, ints: Boolean = false): Boolean {
+        if (empty) syncCursor(cursor)
+        return empty || changeLog.unchangedSince(cursor, bools, ints)
     }
 
-    fun drainChangedSlots(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray {
-        val result = changeLog.drainSlots(cursor, slotCount) { isLive(it) }
-        control.charge(1L + result.size)
-        return result
-    }
+    fun drainChangedRows(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =
+        chargeDrained(changeLog.drainSlots(cursor, slotCount) { isRow(it) }, control)
 
-    fun drainChangedSlotIds(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray {
-        val result = changeLog.drainSlotIds(cursor, slotCount) { isLive(it) }
-        control.charge(1L + result.size)
-        return result
-    }
+    fun drainChangedSlots(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =
+        chargeDrained(changeLog.drainSlots(cursor, slotCount) { isLive(it) }, control)
 
-    fun drainChangedBoolCols(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray {
-        val result = changeLog.drainBoolCols(cursor)
-        control.charge(1L + result.size)
-        return result
-    }
+    fun drainChangedSlotIds(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =
+        chargeDrained(changeLog.drainSlotIds(cursor, slotCount) { isLive(it) }, control)
 
-    fun drainChangedIntCols(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray {
-        val result = changeLog.drainIntCols(cursor)
-        control.charge(1L + result.size)
-        return result
-    }
+    fun drainChangedBoolCols(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =
+        chargeDrained(changeLog.drainBoolCols(cursor), control)
 
-    fun drainChangedRealCols(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray {
-        val result = changeLog.drainRealCols(cursor)
-        control.charge(1L + result.size)
-        return result
+    fun drainChangedIntCols(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =
+        chargeDrained(changeLog.drainIntCols(cursor), control)
+
+    fun drainChangedRealCols(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =
+        chargeDrained(changeLog.drainRealCols(cursor), control)
+
+    private fun chargeDrained(drained: IntArray, control: ExecutionControl): IntArray {
+        control.charge(1L + drained.size)
+        return drained
     }
 
     fun liveBoolSlots(v: Int, control: ExecutionControl = ExecutionControl.Never): IntArray =

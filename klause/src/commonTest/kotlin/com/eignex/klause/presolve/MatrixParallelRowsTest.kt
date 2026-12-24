@@ -1,9 +1,11 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.formats.mps.mpsSemantics
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -12,6 +14,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
@@ -33,14 +37,10 @@ class MatrixParallelRowsTest {
         val nb1 = Lit.make(1, false)
         // Row 0: b0 + b1 <= 1
         // Row 1: !b0 + !b1 <= 1  <=>  (1 - b0) + (1 - b1) <= 1  <=>  b0 + b1 >= 1
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Cardinality(intArrayOf(b0, b1), min = 0, max = 1),
-                PseudoBoolean(longArrayOf(2L, 2L), intArrayOf(nb0, nb1), PbOp.LE, 2L),
-            ),
+        val problem = boolProblem(
+            2,
+            Cardinality(intArrayOf(b0, b1), min = 0, max = 1),
+            PseudoBoolean(longArrayOf(2L, 2L), intArrayOf(nb0, nb1), PbOp.LE, 2L),
         )
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val parallel = MatrixParallelRows()
@@ -58,22 +58,10 @@ class MatrixParallelRowsTest {
 
     @Test
     fun `exact mode double rows merge proportional scaled vectors via max-abs normalization`() {
-        val problem = Problem(
-            numBoolVars = 0,
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 4.0), LinearOp.LE, 6.0),
+            realRow(intArrayOf(0, 1), doubleArrayOf(-1.0, -2.0), LinearOp.LE, -3.0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(2.0, 4.0),
-                    op = LinearOp.LE, bound = 6.0,
-                ),
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(-1.0, -2.0),
-                    op = LinearOp.LE, bound = -3.0,
-                ),
-            ),
-            numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(10.0, 10.0),
         )
@@ -93,22 +81,10 @@ class MatrixParallelRowsTest {
 
     @Test
     fun `exact mode crossing proportional double rows refute`() {
-        val problem = Problem(
-            numBoolVars = 0,
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 4.0), LinearOp.LE, 5.0),
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.GE, 3.0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(2.0, 4.0),
-                    op = LinearOp.LE, bound = 5.0,
-                ),
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(1.0, 2.0),
-                    op = LinearOp.GE, bound = 3.0,
-                ),
-            ),
-            numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(10.0, 10.0),
         )
@@ -128,16 +104,8 @@ class MatrixParallelRowsTest {
             numBoolVars = 0,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
             factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(2.0, 4.0),
-                    op = LinearOp.LE, bound = 6.0,
-                ),
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(1.0, 2.0),
-                    op = LinearOp.LE, bound = 3.0,
-                ),
+                realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 4.0), LinearOp.LE, 6.0),
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.LE, 3.0),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
@@ -170,16 +138,8 @@ class MatrixParallelRowsTest {
             numBoolVars = 0,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
             factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(2.0, 4.0),
-                    op = LinearOp.LE, bound = 6.0,
-                ),
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(1.0, 2.0),
-                    op = LinearOp.GE, bound = 3.00000001,
-                ),
+                realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 4.0), LinearOp.LE, 6.0),
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.GE, 3.00000001),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
@@ -196,16 +156,8 @@ class MatrixParallelRowsTest {
             numBoolVars = 0,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
             factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(2.0, 4.0),
-                    op = LinearOp.LE, bound = 6.0,
-                ),
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(-2.0, -4.0),
-                    op = LinearOp.LE, bound = -6.0,
-                ),
+                realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 4.0), LinearOp.LE, 6.0),
+                realRow(intArrayOf(0, 1), doubleArrayOf(-2.0, -4.0), LinearOp.LE, -6.0),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
@@ -226,16 +178,8 @@ class MatrixParallelRowsTest {
             numBoolVars = 0,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
             factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(2.0, 4.0),
-                    op = LinearOp.LE, bound = 6.0,
-                ),
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(1.0, 2.0),
-                    op = LinearOp.GE, bound = 4.0,
-                ),
+                realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 4.0), LinearOp.LE, 6.0),
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.GE, 4.0),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
@@ -252,15 +196,11 @@ class MatrixParallelRowsTest {
         val affineIdx = PresolvePass.entries.indexOf(PresolvePass.ELIMINATE_AFFINE_SINGLETONS)
         assertTrue(subsumeIdx < affineIdx)
 
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 10) },
-            factors = listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
-                Linear(intArrayOf(1, 2), intArrayOf(0, 2), LinearOp.LE, 9),
-            ),
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 10) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
+            Linear(intArrayOf(1, 2), intArrayOf(0, 2), LinearOp.LE, 9),
         )
         val config = PresolveConfig(
             emphasis = PresolveEmphasis.OFF,
@@ -319,22 +259,10 @@ class MatrixParallelRowsTest {
     fun `exact mode non-dyadic double promotion re-indexes surviving wide row for incremental reconcile`() {
         // Row 0: 3*r0 + 6*r1 <= 1 (normalized upper = 1/3; at scale 5 -> 5/3 non-dyadic)
         // Row 1: 5*r0 + 10*r1 >= 1 (normalized lower = 1/5; at scale 3 -> 3/5 non-dyadic)
-        val problem = Problem(
-            numBoolVars = 0,
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(3.0, 6.0), LinearOp.LE, 1.0),
+            realRow(intArrayOf(0, 1), doubleArrayOf(5.0, 10.0), LinearOp.GE, 1.0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(3.0, 6.0),
-                    op = LinearOp.LE, bound = 1.0,
-                ),
-                Linear(
-                    intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0, 1), realCoeffs = doubleArrayOf(5.0, 10.0),
-                    op = LinearOp.GE, bound = 1.0,
-                ),
-            ),
-            numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(10.0, 10.0),
         )

@@ -1,11 +1,13 @@
 package com.eignex.klause.factor.table
 
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,9 +30,7 @@ class RegularInvariantTest {
     fun `reinitialization should forget accepting paths from the previous assignment`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(1, 2) }, arrayOf(endsWith2Factor(2)))
         val state = LocalSearchState(problem.bake(), Random(7))
-        state.assignment.setInt(0, 1)
-        state.assignment.setInt(1, 2)
-        state.recompute()
+        state.assignAndRecompute(1, 2)
 
         state.assignment.setInt(1, 1)
         state.recompute()
@@ -43,12 +43,7 @@ class RegularInvariantTest {
     @Test
     fun `incremental degree and delta should match a full recompute over a stream of moves`() {
         val n = 5
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(1, 2) },
-            factors = arrayOf<Factor>(endsWith2Factor(n)),
-        )
+        val problem = intProblem(endsWith2Factor(n), *Array(n) { IntDomain(1, 2) })
         val state = LocalSearchState(problem.bake(), Random(7))
         for (i in 0 until n) state.assignment.setInt(i, 1)
         state.recompute()

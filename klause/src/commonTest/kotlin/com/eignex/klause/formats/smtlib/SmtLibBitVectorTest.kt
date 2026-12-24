@@ -5,24 +5,23 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.FiniteSolveRequest
 import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.SourceFiniteControls
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.pipelineRequest
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.pipeline.solve
 import com.eignex.klause.solver.pipeline.sourceRoute
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -40,8 +39,7 @@ class SmtLibBitVectorTest {
         val parsed = admitSmt("(declare-const |word| (_ BitVec 129)) " +
             "(assert (= word #b${"1".repeat(129)})) " +
             "(assert (= (bvadd word (_ bv1 129)) (_ bv0 129)))")
-        val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(parsed.source)
 
         val result = FinitePipeline.solve(FiniteSolveRequest(invocation.finiteShape(),
             SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L))), FiniteSolveCallbacks({}, {}))
@@ -58,8 +56,7 @@ class SmtLibBitVectorTest {
     @Test
     fun `source solving should refute impossible unsigned comparisons`() {
         val parsed = admitSmt("(declare-const word (_ BitVec 3)) (assert (bvult word #b000))")
-        val invocation = SourceSetup.prepare(SourceSetupRequest(parsed.source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(parsed.source)
 
         val result = FinitePipeline.solve(FiniteSolveRequest(invocation.finiteShape(),
             SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L))), FiniteSolveCallbacks({}, {}))
@@ -76,8 +73,7 @@ class SmtLibBitVectorTest {
             "(assert (= (bvshl x (bvnot y)) y)) (assert (= (bvlshr x (bvnot y)) y)) " +
             "(assert (= (bvashr x (bvnot y)) #b1111))")
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
 
         assertEquals(listOf(SmtValue.BitVector("1000"), SmtValue.BitVector("0000")),
             parsed.reconstructModel(assignment).values.map { it.second })
@@ -90,8 +86,7 @@ class SmtLibBitVectorTest {
             "(assert (= (sbv_to_int word) (- 1))) (assert (= ((_ int_to_bv 4) 255) word))",
             unboundedIntLo = 0, unboundedIntHi = 2)
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
 
         assertEquals(SmtValue.BitVector("1111"), parsed.reconstructModel(assignment).values.single().second)
         assertTrue(parsed.intVarNames.isEmpty())
@@ -99,8 +94,7 @@ class SmtLibBitVectorTest {
 
     @Test
     fun `integer conversion should retain source coordinates past machine precision`() {
-        val parsed = admitSmt("(declare-const x Int) (assert (= x 36893488147419103233)) " +
-            "(assert (= ((_ int_to_bv 1) x) #b1))")
+        val parsed = admitAssertions("(= x 36893488147419103233)", "(= ((_ int_to_bv 1) x) #b1)", ints = "x")
         var work = 0L
         val meter = WorkMeter { work += it }
         val cancellation = ExecutionControl(Cancellation { work >= 500_000 }, meter)
@@ -128,8 +122,7 @@ class SmtLibBitVectorTest {
         for (source in sources) {
             val parsed = admitSmt("(declare-const b (_ BitVec 1)) $source")
 
-            assertIs<OpenTheoryResult.Unsat>(BacktrackSolver.source(parsed.model)
-                .solve(BacktrackParams(randomSeed = 0L)), source)
+            assertIs<OpenTheoryResult.Unsat>(parsed.solveSource(), source)
         }
     }
 
@@ -139,8 +132,7 @@ class SmtLibBitVectorTest {
             "(assert (= ((as bvadd (_ BitVec 2)) #b01 #b01) b)) " +
             "(assert (= ((as (_ extract 0 0) (_ BitVec 1)) b) #b0))")
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
 
         assertEquals(SmtValue.BitVector("10"), parsed.reconstructModel(assignment).values.single().second)
         assertFailsWith<UnsupportedSmtException> {
@@ -160,8 +152,7 @@ class SmtLibBitVectorTest {
             "(assert (= ((_ |repeat| 2) b) #b0101)) " +
             "(assert (= ((_ |int_to_bv| 2) 1) b))")
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
 
         assertEquals(SmtValue.BitVector("01"), parsed.reconstructModel(assignment).values.single().second)
     }
@@ -215,9 +206,7 @@ class SmtLibBitVectorTest {
         val parsed = admitSmt("(assert (= (ubv_to_int $word) 340282366920938463463374607431768211456)) " +
             "(assert (= (sbv_to_int $word) (- 340282366920938463463374607431768211456)))")
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
     }
 
     @Test
@@ -306,9 +295,8 @@ class SmtLibBitVectorTest {
 
     @Test
     fun `inactive outer ite branch should guard nested bitvector ite logarithmic condition`() {
-        val parsed = admitSmt(
-            "(declare-const x Real) (assert (= x 0.0)) " +
-                "(assert (= (ite (> x 0.0) (ite (> (log x) 0.0) #b1 #b0) #b1) #b1))",
+        val parsed = admitAssertions(
+            "(= x 0.0)", "(= (ite (> x 0.0) (ite (> (log x) 0.0) #b1 #b0) #b1) #b1)", reals = "x",
         )
         val source = assertIs<TranscendentalProblem>(parsed.source.originalSource)
 

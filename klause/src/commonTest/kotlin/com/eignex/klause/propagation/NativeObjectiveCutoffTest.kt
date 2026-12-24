@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -15,6 +16,13 @@ class NativeObjectiveCutoffTest {
         PropagationSession(
             Problem(numBoolVars, 0, emptyArray(), clauses.toList()), nativeSat = true, pbLearning = pbLearning,
         ).also { assertTrue(it.usesNativeSat) }
+
+    private fun PropagationSession.backjumpAndLearn(learned: ConflictAnalyzer.AnalysisResult.LearnedPb) {
+        popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(
+            addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
+        )
+    }
 
     @Test
     fun `a conflict through the cutoff learns the negated decision that caused it`() {
@@ -118,10 +126,7 @@ class NativeObjectiveCutoffTest {
         val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
         assertEquals(1, learned.backjumpLevel)
         assertTrue(learned.asserting)
-        session.popToLevel(learned.backjumpLevel)
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
-        )
+        session.backjumpAndLearn(learned)
         assertEquals(false, session.boolValue(0))
         // Backtracking to root and setting a different objective term (x4=true) still forces d=false via the PB row.
         session.popToLevel(0)
@@ -147,10 +152,7 @@ class NativeObjectiveCutoffTest {
         val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
 
         val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
-        session.popToLevel(learned.backjumpLevel)
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
-        )
+        session.backjumpAndLearn(learned)
         assertEquals(false, session.boolValue(0))
         session.popToLevel(0)
         assertIs<PropagationResult.Implied>(session.pinBool(5, true))
@@ -160,12 +162,10 @@ class NativeObjectiveCutoffTest {
     @Test
     fun `general lane Boolean-only cutoff with PB learning should derive a PB row`() {
         val session = PropagationSession(
-            Problem(
-                6, 0, emptyArray(),
-                listOf(
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
-                ),
+            boolProblem(
+                6,
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
             ),
             nativeSat = false,
             pbLearning = true,
@@ -178,10 +178,7 @@ class NativeObjectiveCutoffTest {
 
         val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
         assertEquals(1, learned.backjumpLevel)
-        session.popToLevel(learned.backjumpLevel)
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
-        )
+        session.backjumpAndLearn(learned)
         assertEquals(false, session.boolValue(0))
     }
 

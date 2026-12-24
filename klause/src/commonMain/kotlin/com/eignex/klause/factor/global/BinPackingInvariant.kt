@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.violationChange
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -114,12 +115,11 @@ internal class BinPackingInvariant(
             val after = s.overage +
                 (excess(oldLoad - size) - excess(oldLoad)) +
                 (excess(newLoad + size) - excess(newLoad))
-            return compressViolation(after, state.violationSoftCap) -
-                compressViolation(s.overage, state.violationSoftCap)
+            return state.violationChange(before = s.overage, after = after)
         }
         val before = state.longPayload[factorId]
         val after = computeWideOverage(state, overrideVar = intVar, overrideValue = newValue, interruptible = true)
-        return compressViolation(after, state.violationSoftCap) - compressViolation(before, state.violationSoftCap)
+        return state.violationChange(before = before, after = after)
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
@@ -139,13 +139,12 @@ internal class BinPackingInvariant(
             s.overage = before +
                 (excess(reduced) - excess(oldLoad)) +
                 (excess(raised) - excess(newLoad))
-            return compressViolation(s.overage, state.violationSoftCap) -
-                compressViolation(before, state.violationSoftCap)
+            return state.violationChange(before = before, after = s.overage)
         }
         val before = state.longPayload[factorId]
         val after = computeWideOverage(state)
         state.longPayload[factorId] = after
-        return compressViolation(after, state.violationSoftCap) - compressViolation(before, state.violationSoftCap)
+        return state.violationChange(before = before, after = after)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

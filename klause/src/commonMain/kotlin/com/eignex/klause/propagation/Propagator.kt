@@ -85,7 +85,6 @@ interface Propagator {
 object NoPropagator : Propagator
 
 // Extra scope and defining rows of a projection that draws on unconditional base factors.
-// Mutable presolve does not consume these premises.
 internal interface CrossFactorPropagator : Propagator {
     val premiseIntVars: IntArray
     val premiseFactors: IntArray

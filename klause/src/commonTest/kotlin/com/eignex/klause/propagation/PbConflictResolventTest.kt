@@ -12,6 +12,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
@@ -35,6 +36,14 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PbConflictResolventTest {
+    // Branches the first five Booleans in index order, the first one true first and the rest false first.
+    private val trueThenFalseBranching = BooleanBranching { context ->
+        (0 until 5).firstOrNull { context.boolValue(it) == null }?.let { variable ->
+            val first = variable == 0
+            listOf(SearchDecision.Bool(Lit.make(variable, first)), SearchDecision.Bool(Lit.make(variable, !first)))
+        }
+    }
+
     @Test
     fun `an exhausted arithmetic allowance should preserve clause analysis`() {
         for (limits in listOf(ArithmeticLearningLimits(work = 0), ArithmeticLearningLimits(allocationBytes = 0))) {
@@ -66,18 +75,11 @@ class PbConflictResolventTest {
                     Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
                     Clause(intArrayOf(Lit.make(1, true), Lit.make(3, false))),
                 )), pbLearning = true)
-                val shared = SearchSession(listOf(CpSearchComponent(native)), atoms = SearchAtomRegistry(6))
-                assertIs<ComponentResult.Consistent>(shared.initialize())
-                assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(5, truth))))
-                val brancher = BooleanBranching { context ->
-                    (0 until 5).firstOrNull { context.boolValue(it) == null }?.let { variable ->
-                        val first = variable == 0
-                        listOf(SearchDecision.Bool(Lit.make(variable, first)),
-                            SearchDecision.Bool(Lit.make(variable, !first)))
-                    }
-                }
+                val shared = startedSession(
+                    6, CpSearchComponent(native), decisions = listOf(SearchDecision.Bool(Lit.make(5, truth))),
+                )
 
-                assertIs<SearchResult.Satisfied>(shared.solve(6, booleanBranching = brancher))
+                assertIs<SearchResult.Satisfied>(shared.solve(6, booleanBranching = trueThenFalseBranching))
 
                 assertTrue(native.learnedLifecycle().getValue("learningPbConsumed") > 0L)
                 shared.popTo(0)
@@ -97,16 +99,9 @@ class PbConflictResolventTest {
             Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
             Clause(intArrayOf(Lit.make(1, true), Lit.make(3, false))),
         )), pbLearning = true)
-        val shared = SearchSession(listOf(CpSearchComponent(native)), atoms = SearchAtomRegistry(5))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
-        val brancher = BooleanBranching { context ->
-            (0 until 5).firstOrNull { context.boolValue(it) == null }?.let { variable ->
-                val first = variable == 0
-                listOf(SearchDecision.Bool(Lit.make(variable, first)), SearchDecision.Bool(Lit.make(variable, !first)))
-            }
-        }
+        val shared = startedSession(5, CpSearchComponent(native))
 
-        assertIs<SearchResult.Satisfied>(shared.solve(5, booleanBranching = brancher))
+        assertIs<SearchResult.Satisfied>(shared.solve(5, booleanBranching = trueThenFalseBranching))
 
         assertTrue(native.learnedLifecycle().getValue("learningPbConsumed") > 0L)
     }
@@ -167,17 +162,8 @@ class PbConflictResolventTest {
             }
 
             assertIs<ComponentResult.Consistent>(shared.initialize())
-            val brancher = BooleanBranching { context ->
-                (0 until 5).firstOrNull { context.boolValue(it) == null }?.let { variable ->
-                    val first = variable == 0
-                    listOf(
-                        SearchDecision.Bool(Lit.make(variable, first)),
-                        SearchDecision.Bool(Lit.make(variable, !first)),
-                    )
-                }
-            }
             assertIs<SearchResult.Satisfied>(shared.solve(booleanCount, SearchSolveParams(restart = restart),
-                booleanBranching = brancher, observer = observer))
+                booleanBranching = trueThenFalseBranching, observer = observer))
 
             assertTrue(native.explanationState.learned.store.any { it is PseudoBooleanPropagator }, "mode=$mode")
             assertTrue(consumed, "mode=$mode")
@@ -221,9 +207,8 @@ class PbConflictResolventTest {
             Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
         )), pbLearning = true)
-        val shared = SearchSession(listOf(CpSearchComponent(native)), atoms = SearchAtomRegistry(2))
+        val shared = startedSession(2, CpSearchComponent(native))
 
-        assertIs<ComponentResult.Consistent>(shared.initialize())
         assertIs<SearchResult.Satisfied>(shared.solve(2))
 
         assertEquals(native.boolValue(0), native.intDomain(0).min <= 5)
@@ -382,8 +367,7 @@ class PbConflictResolventTest {
                 context.publish(SearchDecision.Bool(Lit.make(0, true)))
         }
         val cp = CpSearchComponent(native)
-        val shared = SearchSession(listOf(peer, cp), atoms = SearchAtomRegistry(5))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
+        val shared = startedSession(5, peer, cp)
         assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.Bool(Lit.make(1, false))))
         assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(cp.lastConflict?.learnedClause)
 
@@ -398,9 +382,7 @@ class PbConflictResolventTest {
                 Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false))),
             )), pbLearning = false)
             val cp = CpSearchComponent(native)
-            val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(3))
-            assertIs<ComponentResult.Consistent>(shared.initialize())
-            assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
+            val shared = startedSession(3, cp, decisions = listOf(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.Bool(Lit.make(1, true))))
 
             assertTrue(cp.prefersNativeConflictAnalysis)

@@ -1,18 +1,18 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.propagation.PropagationPreparation
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.RetainedBooleanClause
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.lifetimeCancellation
-import com.eignex.klause.solver.withLifetime
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
+import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.withLifetime
 import com.eignex.klause.util.workScheduled
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource

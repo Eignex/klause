@@ -28,6 +28,7 @@ internal interface LpEngineFactory {
         cancellation: ExecutionControl,
         workLimit: Long,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     ): LpSolver
 
     fun newComponentSolver(
@@ -36,6 +37,7 @@ internal interface LpEngineFactory {
         solvers: List<LpSolver>,
         isolated: IntArray,
         numericalDeductions: Boolean = false,
+        feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     ): ComponentLpSolverCapability
 
     fun newRetainedComponentSolver(
@@ -44,6 +46,7 @@ internal interface LpEngineFactory {
         solvers: List<LpSolver>,
         isolated: IntArray,
         numericalDeductions: Boolean = false,
+        feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     ): RetainedComponentLpSolverCapability
 
     fun newTableauSolver(
@@ -53,6 +56,7 @@ internal interface LpEngineFactory {
         workLimit: Long,
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     ): TableauCutSolver
 
     fun newPersistentSolver(
@@ -63,14 +67,11 @@ internal interface LpEngineFactory {
         workLimit: Long,
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     ): PersistentLpSolver
 }
 
 internal object ProductionLpEngineFactory : LpEngineFactory by ScalingLpEngineFactory(LpScalingOptions()),
-    LpScalarForkFactory, LpScalarAdoptionFactory
-
-// For callers comparing against or recovering with the unscaled float view.
-internal object UnscaledLpEngineFactory : LpEngineFactory by ScalingLpEngineFactory(LpScalingOptions(enabled = false)),
     LpScalarForkFactory, LpScalarAdoptionFactory
 
 private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOptions) : LpEngineFactory {
@@ -79,12 +80,14 @@ private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOption
         cancellation: ExecutionControl,
         workLimit: Long,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
     ): LpSolver = RevisedSimplex(
         model,
         cancellation,
         workLimit = workLimit,
         pricing = pricing,
         scalingOptions = scalingOptions,
+        feasibilityTolerance = feasibilityTolerance,
     )
 
     override fun newComponentSolver(
@@ -93,7 +96,9 @@ private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOption
         solvers: List<LpSolver>,
         isolated: IntArray,
         numericalDeductions: Boolean,
-    ): ComponentLpSolverCapability = ComponentLpSolver(model, parts, solvers, isolated, numericalDeductions)
+        feasibilityTolerance: Double,
+    ): ComponentLpSolverCapability =
+        ComponentLpSolver(model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
 
     override fun newRetainedComponentSolver(
         model: LpModel,
@@ -101,7 +106,9 @@ private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOption
         solvers: List<LpSolver>,
         isolated: IntArray,
         numericalDeductions: Boolean,
-    ): RetainedComponentLpSolverCapability = ComponentLpSolver(model, parts, solvers, isolated, numericalDeductions)
+        feasibilityTolerance: Double,
+    ): RetainedComponentLpSolverCapability =
+        ComponentLpSolver(model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
 
     override fun newTableauSolver(
         model: LpModel,
@@ -110,6 +117,7 @@ private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOption
         workLimit: Long,
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
     ): TableauCutSolver = RevisedSimplex(
         model,
         cancellation,
@@ -118,6 +126,7 @@ private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOption
         trackDegeneracy = trackDegeneracy,
         pricing = pricing,
         scalingOptions = scalingOptions,
+        feasibilityTolerance = feasibilityTolerance,
     )
 
     override fun newPersistentSolver(
@@ -128,6 +137,7 @@ private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOption
         workLimit: Long,
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
     ): PersistentLpSolver = RevisedSimplex(
         model,
         cancellation,
@@ -137,6 +147,7 @@ private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOption
         trackDegeneracy = trackDegeneracy,
         pricing = pricing,
         scalingOptions = scalingOptions,
+        feasibilityTolerance = feasibilityTolerance,
     )
 }
 
@@ -149,6 +160,8 @@ internal data class LpSolveContext(
     val onQuery: ((LpQueryObservation) -> Unit)? = null,
     // Deductions consume float results within tolerances. The finite pipeline selects this mode from source semantics.
     val numericalDeductions: Boolean = false,
+    // Primal feasibility tolerance driving the float simplex and tolerance-coupled LP deductions.
+    val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     val refinementLimits: LpRefinementLimits? = null,
     val exactContinuationLimits: ExactContinuationLimits? = null,
     val reconstructionLimits: ReconstructionLimits? = null,
@@ -170,7 +183,18 @@ internal data class LpSolveContext(
     companion object {
         val Production = LpSolveContext()
 
-        fun finite(numerical: Boolean): LpSolveContext =
-            if (numerical) LpSolveContext(numericalDeductions = true) else Production
+        fun finite(numerical: Boolean): LpSolveContext = finite(numerical, SIMPLEX_FEASIBILITY_TOLERANCE)
+
+        fun finite(
+            numerical: Boolean,
+            feasibilityTolerance: Double,
+        ): LpSolveContext = if (numerical) {
+            LpSolveContext(
+                numericalDeductions = true,
+                feasibilityTolerance = simplexToleranceFor(feasibilityTolerance),
+            )
+        } else {
+            Production
+        }
     }
 }

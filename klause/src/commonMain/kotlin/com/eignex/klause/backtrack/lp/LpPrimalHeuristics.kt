@@ -16,15 +16,13 @@ import com.eignex.klause.lp.bounding.RootRoundingWarmStart
 import com.eignex.klause.lp.bounding.checkOrdinaryRootBound
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.ResumableLpSolver
-import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.TableauCutSolver
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -34,10 +32,11 @@ import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.math.abs
@@ -498,7 +497,7 @@ private fun LpEngine.perturbRounding(
         live.add(col)
         val t = targetOfCol(relaxation, intTarget, boolTarget, col) ?: continue
         val f = abs(primal[col] - t)
-        if (f > LP_INTEGRALITY_TOLERANCE) {
+        if (f > lpIntegralityTolerance()) {
             cols.add(col)
             fracs.add(f)
         }
@@ -794,7 +793,8 @@ private fun LpEngine.solvePrimalRelaxation(
     val workLimit = rootPrimalQueryWorkBudget()?.coerceAtLeast(1L) ?: 0L
     val started = TimeSource.Monotonic.markNow()
     val simplex = newTableauCutSolver(model, cancellation,
-        workLimit = workLimit, factory = solveContext.engineFactory, pricing = pricingOptions)
+        workLimit = workLimit, factory = solveContext.engineFactory, pricing = pricingOptions,
+        feasibilityTolerance = solveContext.feasibilityTolerance)
     return solveAndCloseRoot(relaxation, simplex, started, primal, sameRootScope, cancellation, observeResult) {
         if (primal) simplex.solvePrimal(warm) else simplex.solve(warm)
     }
@@ -861,25 +861,12 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
         val invocation = MutableExecutionControl(cancellation)
         val fallbackLimit = rootPrimalQueryWorkBudget()?.coerceAtLeast(1L) ?: 0L
         val simplex = newTableauCutSolver(model, invocation,
-            workLimit = fallbackLimit, factory = solveContext.engineFactory, pricing = pricingOptions)
+            workLimit = fallbackLimit, factory = solveContext.engineFactory, pricing = pricingOptions,
+            feasibilityTolerance = solveContext.feasibilityTolerance)
         val resumable = simplex as? ResumableLpSolver ?: return solveAndCloseRoot(
             relaxation, simplex, started, primal = false, sameRootScope, cancellation, observeResult,
         ) { simplex.solve(null) }
-        val totalAllowance = rootPrimalWorkBudget()
-        (resumable as? RevisedSimplex)?.enableProgressTrace()
-        val cursor = try {
-            resumable.openSolve(LpFloatAllowance(totalAllowance, 0))
-        } catch (failure: Throwable) {
-            try {
-                resumable.close()
-            } catch (closeFailure: Throwable) {
-                failure.addSuppressed(closeFailure)
-            }
-            throw failure
-        }
-        PendingRootSolve(
-            relaxation, sourceProblem, resumable, cursor, LpSolveMetrics(), invocation, nextPendingRootContinuation(),
-        )
+        openPendingRootSolve(relaxation, sourceProblem, resumable, invocation)
     }
     val solver = pending.solver
     val step = try {
@@ -889,11 +876,7 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
         val delta = solver.lastMetrics - pending.reported
         if (delta.workOps > 0L || delta.pivots > 0) observeRootWork(delta, finished = false)
         if (pendingRootSolve === pending) takePendingRootSolve()
-        try {
-            pending.close()
-        } catch (closeFailure: Throwable) {
-            failure.addSuppressed(closeFailure)
-        }
+        failure.suppressing { pending.close() }
         sink.lp.observePrimalPhase("PRIMAL_LP_DUAL", outcome, started.elapsedNow().inWholeNanoseconds)
         throw failure
     }

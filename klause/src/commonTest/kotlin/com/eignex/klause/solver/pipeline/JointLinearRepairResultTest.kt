@@ -1,22 +1,25 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceEvidenceVerifier
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.SparseSourceLpPolicy
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceDerivation
-import com.eignex.klause.solver.evidence.SourceEvidence
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
+import com.eignex.klause.solver.neighborhood.JointLinearRepair
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -32,8 +35,7 @@ class JointLinearRepairResultTest {
         val model = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
             realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
-        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
+        val source = model.minimizedSource(objective)
         val condition = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap(), BigFraction.MINUS_ONE)
         JointLinearRepair(model, source, objective, TheoryParams(), boundOrdered = true).use { repair ->
             var attempt = repair.attempt(condition, ExecutionControl.Never)
@@ -53,8 +55,7 @@ class JointLinearRepairResultTest {
         val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
             factors = emptyArray())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
+        val source = model.minimizedSource(objective)
         val condition = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
         JointLinearRepair(model, source, objective, TheoryParams(sourceLpWorkLimit = 0)).use { repair ->
             val result = repair.attempt(condition, ExecutionControl.Never)
@@ -76,8 +77,7 @@ class JointLinearRepairResultTest {
         val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
             factors = emptyArray())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
+        val source = model.minimizedSource(objective)
         val center = Sample(BooleanArray(0), longArrayOf(1))
         val condition = ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE),
             mapOf(0 to BigFraction.ONE), BigFraction.ONE)
@@ -99,13 +99,9 @@ class JointLinearRepairResultTest {
 
     @Test
     fun `a publication lifetime should retain a checked point after its query slice expires`() {
-        val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(2), null, null),
-            factors = arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.GE, 0.0),
-            ), numRealVars = 1, realLower = doubleArrayOf(0.75), realUpper = doubleArrayOf(2.0))
+        val model = joinedColumns(LinearOp.GE, integerUpper = 2, realLower = 0.75, realUpper = 2.0)
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
+        val source = model.minimizedSource(objective)
         val condition = ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE),
             mapOf(0 to BigFraction.ONE))
         for (atomic in listOf(false, true)) {
@@ -115,8 +111,7 @@ class JointLinearRepairResultTest {
                     (repair.stats.smt.completeSearchStages?.get("jointRepairClosedLeaves") ?: 0L) > 0
                 }
 
-                var result = repair.check(condition, slice)
-                repeat(64) { if (result == ExactNeighborhoodResult.Paused) result = repair.check(condition, slice) }
+                val result = repair.checkRepeatedly(condition, slice)
 
                 assertTrue(slice())
                 if (atomic) assertEquals(1L, assertIs<ExactNeighborhoodResult.Witness>(result).sample.intValue(0))
@@ -127,13 +122,9 @@ class JointLinearRepairResultTest {
 
     @Test
     fun `a cancelled publication lifetime should withhold the completed point`() {
-        val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(2), null, null),
-            factors = arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.GE, 0.0),
-            ), numRealVars = 1, realLower = doubleArrayOf(0.75), realUpper = doubleArrayOf(2.0))
+        val model = joinedColumns(LinearOp.GE, integerUpper = 2, realLower = 0.75, realUpper = 2.0)
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
+        val source = model.minimizedSource(objective)
         val condition = ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE),
             mapOf(0 to BigFraction.ONE))
         lateinit var repair: JointLinearRepair
@@ -142,13 +133,7 @@ class JointLinearRepairResultTest {
         }
         repair = JointLinearRepair(model, source, objective, TheoryParams(), publicationLifetime = lifetime)
 
-        val result = repair.use { current ->
-            var result = current.check(condition, ExecutionControl.Never)
-            repeat(64) {
-                if (result == ExactNeighborhoodResult.Paused) result = current.check(condition, ExecutionControl.Never)
-            }
-            result
-        }
+        val result = repair.use { it.checkRepeatedly(condition) }
 
         assertTrue(lifetime())
         assertEquals(ExactNeighborhoodResult.Undecided, result)
@@ -156,13 +141,9 @@ class JointLinearRepairResultTest {
 
     @Test
     fun `joint repair should find a checked point within a priced LP node allowance`() {
-        val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(2), null, null),
-            factors = arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.GE, 0.0),
-            ), numRealVars = 1, realLower = doubleArrayOf(0.75), realUpper = doubleArrayOf(2.0))
+        val model = joinedColumns(LinearOp.GE, integerUpper = 2, realLower = 0.75, realUpper = 2.0)
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
+        val source = model.minimizedSource(objective)
         val repair = JointLinearRepair(model, source, objective,
             TheoryParams(maxFlips = 1, nodeBudget = NodeBudget(1000)))
 
@@ -184,25 +165,18 @@ class JointLinearRepairResultTest {
                 Linear(intArrayOf(1), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
             ), numRealVars = 127, realLower = DoubleArray(127) { 0.5 }, realUpper = DoubleArray(127) { 1.0 })
         val objective = LinearObjective(realCoefficients = DoubleArray(127) { if (it == 0) 1.0 else 0.0 })
-        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
+        val source = model.minimizedSource(objective)
         JointLinearRepair(model, source, objective, TheoryParams(), boundOrdered = true).use { repair ->
             val condition = ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ZERO),
                 mapOf(0 to BigFraction.ZERO))
-            var result = repair.check(condition, ExecutionControl.Never)
-            repeat(64) {
-                if (result == ExactNeighborhoodResult.Paused) result = repair.check(condition, ExecutionControl.Never)
-            }
+            var result = repair.checkRepeatedly(condition)
 
             assertEquals(ExactNeighborhoodResult.Refuted, result)
             assertEquals(1L, repair.stats.smt.completeSearchStages?.get("jointRepairLpConflicts"))
             assertTrue(repair.stats.smt.sourceLp.conflictCertificationWork > 0L)
             val feasible = ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE, 1 to BigFraction.ONE),
                 mapOf(0 to BigFraction.ONE, 1 to BigFraction.ONE))
-            result = repair.check(feasible, ExecutionControl.Never)
-            repeat(64) {
-                if (result == ExactNeighborhoodResult.Paused) result = repair.check(feasible, ExecutionControl.Never)
-            }
+            result = repair.checkRepeatedly(feasible)
 
             val witness = assertIs<ExactNeighborhoodResult.Witness>(result).sample
             assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source).verify(
@@ -212,13 +186,9 @@ class JointLinearRepairResultTest {
 
     @Test
     fun `a checked incumbent should close a nonimproving repair without global proof`() {
-        val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(2), null, null),
-            factors = arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.GE, 0.0),
-            ), numRealVars = 1, realLower = doubleArrayOf(0.75), realUpper = doubleArrayOf(2.0))
+        val model = joinedColumns(LinearOp.GE, integerUpper = 2, realLower = 0.75, realUpper = 2.0)
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
+        val source = model.minimizedSource(objective)
         for (inputPass in listOf(false, true)) {
             val repair = JointLinearRepair(model, source, objective, TheoryParams(maxFlips = 2),
                 sourceIntegers = intArrayOf(0))
@@ -239,13 +209,9 @@ class JointLinearRepairResultTest {
 
     @Test
     fun `a paused root should finish within its admitted LP operation`() {
-        val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(2), null, null),
-            factors = arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.GE, 0.0),
-            ), numRealVars = 1, realLower = doubleArrayOf(0.75), realUpper = doubleArrayOf(2.0))
+        val model = joinedColumns(LinearOp.GE, integerUpper = 2, realLower = 0.75, realUpper = 2.0)
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
+        val source = model.minimizedSource(objective)
         val params = TheoryParams(sourceCuts = false, sourceLpOperations = 1, maxFlips = 1)
 
         JointLinearRepair(model, source, objective, params, SparseSourceLpPolicy(quantum = 1L)).use { repair ->
@@ -265,13 +231,9 @@ class JointLinearRepairResultTest {
 
     @Test
     fun `paused guidance should keep its check allowance through incumbent publication`() {
-        val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(2), null, null),
-            factors = arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.GE, 0.0),
-            ), numRealVars = 1, realLower = doubleArrayOf(0.75), realUpper = doubleArrayOf(2.0))
+        val model = joinedColumns(LinearOp.GE, integerUpper = 2, realLower = 0.75, realUpper = 2.0)
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
+        val source = model.minimizedSource(objective)
         for (boundOrdered in listOf(false, true)) {
             val repair = JointLinearRepair(model, source, objective,
                 TheoryParams(maxFlips = 1, maxLeaves = 2, openWorkLimit = 2), SparseSourceLpPolicy(quantum = 1L),
@@ -302,8 +264,7 @@ class JointLinearRepairResultTest {
                 Linear(intArrayOf(1), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
             ), numRealVars = 1, realLower = doubleArrayOf(0.5), realUpper = doubleArrayOf(1.0))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        val source = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
+        val source = model.minimizedSource(objective)
         val repair = JointLinearRepair(model, source, objective, TheoryParams(maxFlips = 2))
 
         val result = repair.use {
@@ -326,8 +287,7 @@ class JointLinearRepairResultTest {
     fun `exhausted joint neighborhoods should keep an unknown source result`() {
         val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, null),
             factors = arrayOf(Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, 1)))
-        val source = assertNotNull(model.linearAuthorityContext(LinearObjective(), ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
+        val source = model.minimizedSource(LinearObjective())
         val repair = JointLinearRepair(model, source, null, TheoryParams(maxFlips = 2))
 
         val result = repair.use {

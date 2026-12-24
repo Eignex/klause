@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch.strategy
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
@@ -8,7 +9,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
+import com.eignex.klause.localsearch.assignAndRecompute
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,8 +23,7 @@ class FeasibilityJumpTest {
     fun `successful perturbations should restart their window and re-anchor after rewind`() {
         val problem = Problem(1, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, false)))))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setBool(0, true)
-        state.recompute()
+        state.assignAndRecompute(bools = booleanArrayOf(true))
         val perturbation: (LocalSearchState) -> Move? = StallPerturbation(2)
         assertNull(perturbation(state))
         state.tabu.step = 2L
@@ -41,19 +42,13 @@ class FeasibilityJumpTest {
     @Test
     fun `stall kicks should preserve maintained Boolean outputs`() {
         for (defined in listOf(false, true)) {
-            val problem = Problem(
-                1,
-                0,
-                emptyArray(),
-                arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, false)))),
-            )
+            val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, false))))
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             if (defined) {
                 val folds = listOf(BoolFoldDefinition(0, intArrayOf(), true))
                 state.invariants = assertNotNull(DefinitionalSweep.infer(problem, boolFolds = folds)).network(0, 1)
             }
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(bools = booleanArrayOf(true))
             val perturbation = StallPerturbation(1)
             assertNull(perturbation(state))
             state.tabu.step++

@@ -3,9 +3,13 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.factor.circuit.internals.cpGateShouldSkip
+import com.eignex.klause.factor.global.internals.ReginReachability
 import com.eignex.klause.factor.global.internals.hallReason
 import com.eignex.klause.factor.global.internals.reginTarjanScc
+import com.eignex.klause.factor.global.internals.reginTryAugment
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
+import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
@@ -18,22 +22,18 @@ import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
 
 internal class NValuePropagator(
-    val boolVars: IntArray,
     val intVars: IntArray,
     private val n: Int,
     private val xs: IntArray,
     private val mode: NValue.Mode,
     private val presents: IntArray,
     private val exceptValues: Set<Long>,
-    private val initialIntEventWatchesVal: IntArray?,
-    private val consumesIntEventDeltaVal: Boolean,
-    private val definitelyAbsentNvFn: (Int, PropagationState) -> Boolean,
-    private val definitelyPresentNvFn: (Int, PropagationState) -> Boolean,
 ) : Propagator {
 
-    override val initialIntEventWatches: IntArray? get() = initialIntEventWatchesVal
+    override val initialIntEventWatches: IntArray? =
+        if (presents.isEmpty()) IntEvent.allEventWatches(intVars) else null
 
-    override val consumesIntEventDelta: Boolean get() = consumesIntEventDeltaVal
+    override val consumesIntEventDelta: Boolean = presents.isEmpty()
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
         state.propagatorFailures[this] ?: OptionalPresence.withPresencePremises(
@@ -44,9 +44,6 @@ internal class NValuePropagator(
 
     private fun bound(state: PropagationState, v: Int, lower: Boolean, need: Long): Int =
         state.boundLiteral(v, lower, need, state.undo.size, state.currentLevel)
-
-    private fun reasonOrNull(state: PropagationState, lits: ReasonLiterals): IntArray? =
-        if (state.currentLevel == 0) null else lits.literals()
 
     // Fail with `ant` plus `v`'s own domain, the bound a tightening of `v` ran into.
     private fun failOn(state: PropagationState, ant: IntArray?, v: Int): Boolean {
@@ -99,40 +96,19 @@ internal class NValuePropagator(
     }
 
     // The variables reachable over alternating paths (unmatched edges var→value, matched value→var) from the
-    // unmatched variables.
+    // unmatched variables. A maximum matching has no augmenting path, so each search only marks what it reaches.
     private fun kingCoverVars(m: Matching): IntArray {
-        val nv = xs.size
-        val seenVar = BooleanArray(nv)
-        val seenVal = BooleanArray(m.valToVar.size)
-        val stack = IntArrayList()
-        for (i in 0 until nv) {
-            if (m.varToVal[i] == -1) {
-                seenVar[i] = true
-                stack.add(i)
-            }
+        val reached = BooleanArray(m.valToVar.size)
+        for (i in xs.indices) {
+            if (m.varToVal[i] == -1) reginTryAugment(i, m.adj, m.varToVal, m.valToVar, reached)
         }
-        while (!stack.isEmpty()) {
-            val i = stack[stack.size - 1]
-            stack.removeAtSwap(stack.size - 1)
-            val row = m.adj[i]
-            for (k in 0 until row.size) {
-                val v = row[k]
-                if (seenVal[v]) continue
-                seenVal[v] = true
-                val j = m.valToVar[v]
-                if (j >= 0 && !seenVar[j]) {
-                    seenVar[j] = true
-                    stack.add(j)
-                }
-            }
-        }
-        return (0 until nv).filter { seenVar[it] }.map { xs[it] }.toIntArray()
+        return xs.indices.filter { m.varToVal[it] == -1 || reached[m.varToVal[it]] }.map { xs[it] }.toIntArray()
     }
 
     private fun propagateGreedy(state: PropagationState): Boolean {
         // The scans below enumerate domains. A domain too large to walk falls back to counting possibly-present
         // variables (upper) and definitely-present fixed non-excepted values (lower).
-        val nonAbsent = xs.indices.filter { !definitelyAbsentNvFn(it, state) }
+        val nonAbsent = xs.indices.filter { !OptionalPresence.isDefinitelyAbsent(presents, it, state) }
         if (nonAbsent.any { state.intDomains[xs[it]].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null }) {
             val boundsAnt = OptionalPresence.withPresencePremises(
                 presents, state, collectHoleAndBoundAntecedents(state, xs),
@@ -140,7 +116,9 @@ internal class NValuePropagator(
             val fixedValues = LongHashSet()
             for (i in xs.indices) {
                 val domain = state.intDomains[xs[i]]
-                if (definitelyPresentNvFn(i, state) && domain.min == domain.max && domain.min !in exceptValues) {
+                if (OptionalPresence.isDefinitelyPresent(presents, i, state) &&
+                    domain.min == domain.max && domain.min !in exceptValues
+                ) {
                     fixedValues.add(domain.min)
                 }
             }
@@ -151,12 +129,12 @@ internal class NValuePropagator(
         }
         val unionValues = LongHashSet()
         for (i in xs.indices) {
-            if (definitelyAbsentNvFn(i, state)) continue
+            if (OptionalPresence.isDefinitelyAbsent(presents, i, state)) continue
             state.intDomains[xs[i]].values.forEach { if (it !in exceptValues) unionValues.add(it) }
         }
         val maxDistinct = minOf(unionValues.size, nonAbsent.size)
         val present = IntArrayList(xs.size)
-        for (i in xs.indices) if (definitelyPresentNvFn(i, state)) present.add(xs[i])
+        for (i in xs.indices) if (OptionalPresence.isDefinitelyPresent(presents, i, state)) present.add(xs[i])
         present.sortByIntKey { state.intDomains[it].values.size }
         val covered = LongHashSet()
         var minDistinct = 0
@@ -191,7 +169,7 @@ internal class NValuePropagator(
         val varToVal: IntArray,
         val valToVar: IntArray,
         val values: LongArray,
-        val adj: Array<IntArrayList>,
+        val adj: Array<IntArray>,
         val size: Int,
     )
 
@@ -199,28 +177,29 @@ internal class NValuePropagator(
         val valueId = MutableLongIntMap()
         val values = LongArrayList()
         val adj = Array(xs.size) { i ->
-            val ids = IntArrayList()
-            state.intDomains[xs[i]].values.forEach { v ->
+            val domain = state.intDomains[xs[i]].values
+            val ids = IntArray(domain.size)
+            var filled = 0
+            domain.forEachValue { v ->
                 var id = valueId.getOrDefault(v, -1)
                 if (id < 0) {
                     id = values.size
                     values.add(v)
                     valueId.put(v, id)
                 }
-                ids.add(id)
+                ids[filled++] = id
             }
             ids
         }
         val nVals = values.size
+        val varToVal = IntArray(xs.size) { -1 }
         val valToVar = IntArray(nVals) { -1 }
         val seen = BooleanArray(nVals)
         var matched = 0
         for (i in xs.indices) {
             seen.fill(false)
-            if (augment(i, adj, valToVar, seen)) matched++
+            if (reginTryAugment(i, adj, varToVal, valToVar, seen)) matched++
         }
-        val varToVal = IntArray(xs.size) { -1 }
-        for (v in 0 until nVals) if (valToVar[v] >= 0) varToVal[valToVar[v]] = v
         return Matching(varToVal, valToVar, values.toLongArray(), adj, matched)
     }
 
@@ -236,9 +215,7 @@ internal class NValuePropagator(
         val sink = nv + nVals + 1
         val adj = Array(total) { IntArrayList() }
         for (i in 0 until nv) {
-            val row = m.adj[i]
-            for (k in 0 until row.size) {
-                val vId = row[k]
+            for (vId in m.adj[i]) {
                 val vNode = nv + vId
                 if (m.varToVal[i] == vId) adj[vNode].add(i) else adj[i].add(vNode)
             }
@@ -258,27 +235,13 @@ internal class NValuePropagator(
             ReasonLiterals().apply {
                 addAll(ant)
                 add(bound(state, n, true, m.size.toLong()))
-                val reached = BooleanArray(total)
-                val stack = IntArrayList()
-                reached[node] = true
-                stack.add(node)
-                while (!stack.isEmpty()) {
-                    val u = stack[stack.size - 1]
-                    stack.removeAtSwap(stack.size - 1)
-                    val a = adj[u]
-                    for (k in 0 until a.size) {
-                        if (!reached[a[k]]) {
-                            reached[a[k]] = true
-                            stack.add(a[k])
-                        }
-                    }
-                }
-                for (j in 0 until nv) if (reached[j]) addAll(collectHoleAndBoundAntecedents(state, intArrayOf(xs[j])))
+                val reached = ReginReachability(nv, total).hall(node, adj)
+                reached.sort()
+                for (j in reached) addAll(collectHoleAndBoundAntecedents(state, intArrayOf(xs[j])))
             }.literals()
         }
         for (i in 0 until nv) {
-            val vIds = m.adj[i].toIntArray()
-            for (vId in vIds) {
+            for (vId in m.adj[i]) {
                 if (scc[i] == scc[nv + vId]) continue
                 val value = m.values[vId]
                 val why = reasonFrom(if (m.varToVal[i] == vId) i else nv + vId)
@@ -290,20 +253,6 @@ internal class NValuePropagator(
             }
         }
         return true
-    }
-
-    private fun augment(i: Int, adj: Array<IntArrayList>, matchValToVar: IntArray, seen: BooleanArray): Boolean {
-        val row = adj[i]
-        for (k in 0 until row.size) {
-            val v = row[k]
-            if (seen[v]) continue
-            seen[v] = true
-            if (matchValToVar[v] == -1 || augment(matchValToVar[v], adj, matchValToVar, seen)) {
-                matchValToVar[v] = i
-                return true
-            }
-        }
-        return false
     }
 
     // N. Beldiceanu, "Pruning for the minimum constraint family and for the number of distinct values
@@ -379,15 +328,11 @@ internal class NValuePropagator(
         }
         // The kernel: each group's closing member stays on its side of the edge between it and the next.
         val kernel = ReasonLiterals()
+        val step = if (lowerPass) 1 else -1
         for (g in 0 until closer.size) {
             val x = xs[closer[g]]
-            if (lowerPass) {
-                if (g < edge.size) kernel.add(bound(state, x, false, edge[g]))
-                if (g > 0) kernel.add(bound(state, x, true, edge[g - 1] + 1))
-            } else {
-                if (g < edge.size) kernel.add(bound(state, x, true, edge[g]))
-                if (g > 0) kernel.add(bound(state, x, false, edge[g - 1] - 1))
-            }
+            if (g < edge.size) kernel.add(bound(state, x, !lowerPass, edge[g]))
+            if (g > 0) kernel.add(bound(state, x, lowerPass, edge[g - 1] + step))
         }
         val kernelLits = kernel.literals()
         var status = 0
@@ -439,74 +384,47 @@ internal class NValuePropagator(
         previousEdge: Long?,
     ): Int {
         var status = 0
+        val step = if (lowerPass) 1 else -1
+
+        fun precedes(a: Long, b: Long): Boolean = if (lowerPass) a < b else a > b
+
+        // The bound the pass raises in the lower pass and lowers in the upper one, and the opposite bound.
+        fun near(vid: Int): Long = if (lowerPass) state.intDomains[vid].min else state.intDomains[vid].max
+        fun far(vid: Int): Long = if (lowerPass) state.intDomains[vid].max else state.intDomains[vid].min
 
         // A member that cannot reach the next window, nor the previous one, shares its group's value: with the
         // member that set the squeeze, both confined to the group the same way.
         fun confined(vid: Int, lits: ReasonLiterals) {
-            if (lowerPass) {
-                lits.add(bound(state, vid, false, frontier - 1))
-                if (previousEdge != null) lits.add(bound(state, vid, true, previousEdge + 1))
-            } else {
-                lits.add(bound(state, vid, true, frontier + 1))
-                if (previousEdge != null) lits.add(bound(state, vid, false, previousEdge - 1))
+            lits.add(bound(state, vid, !lowerPass, frontier - step))
+            if (previousEdge != null) lits.add(bound(state, vid, lowerPass, previousEdge + step))
+        }
+        var limit = if (lowerPass) Long.MIN_VALUE else Long.MAX_VALUE
+        var setter = -1
+        for (i in 0 until stamp.size) {
+            val vid = xs[stamp[i]]
+            if (precedes(far(vid), frontier) && precedes(limit, near(vid))) {
+                limit = near(vid)
+                setter = vid
             }
         }
-        if (lowerPass) {
-            var newMin = Long.MIN_VALUE
-            var setter = -1
-            for (i in 0 until stamp.size) {
-                val vid = xs[stamp[i]]
-                if (state.intDomains[vid].max < frontier && state.intDomains[vid].min > newMin) {
-                    newMin = state.intDomains[vid].min
-                    setter = vid
-                }
+        if (setter < 0) return 0
+        for (i in 0 until stamp.size) {
+            val vid = xs[stamp[i]]
+            if (!precedes(far(vid), frontier) || !precedes(near(vid), limit)) continue
+            val ant = if (state.currentLevel == 0) {
+                null
+            } else {
+                ReasonLiterals().apply {
+                    addAll(base)
+                    confined(vid, this)
+                    confined(setter, this)
+                    add(bound(state, setter, lowerPass, limit))
+                }.literals()
             }
-            if (setter < 0) return 0
-            for (i in 0 until stamp.size) {
-                val vid = xs[stamp[i]]
-                if (state.intDomains[vid].max < frontier && state.intDomains[vid].min < newMin) {
-                    val ant = if (state.currentLevel == 0) {
-                        null
-                    } else {
-                        ReasonLiterals().apply {
-                            addAll(base)
-                            confined(vid, this)
-                            confined(setter, this)
-                            add(bound(state, setter, true, newMin))
-                        }.literals()
-                    }
-                    if (!state.tightenIntMin(vid, newMin, ant)) return if (failOn(state, ant, vid)) 0 else -1
-                    status = 1
-                }
-            }
-        } else {
-            var newMax = Long.MAX_VALUE
-            var setter = -1
-            for (i in 0 until stamp.size) {
-                val vid = xs[stamp[i]]
-                if (state.intDomains[vid].min > frontier && state.intDomains[vid].max < newMax) {
-                    newMax = state.intDomains[vid].max
-                    setter = vid
-                }
-            }
-            if (setter < 0) return 0
-            for (i in 0 until stamp.size) {
-                val vid = xs[stamp[i]]
-                if (state.intDomains[vid].min > frontier && state.intDomains[vid].max > newMax) {
-                    val ant = if (state.currentLevel == 0) {
-                        null
-                    } else {
-                        ReasonLiterals().apply {
-                            addAll(base)
-                            confined(vid, this)
-                            confined(setter, this)
-                            add(bound(state, setter, false, newMax))
-                        }.literals()
-                    }
-                    if (!state.tightenIntMax(vid, newMax, ant)) return if (failOn(state, ant, vid)) 0 else -1
-                    status = 1
-                }
-            }
+            val held =
+                if (lowerPass) state.tightenIntMin(vid, limit, ant) else state.tightenIntMax(vid, limit, ant)
+            if (!held) return if (failOn(state, ant, vid)) 0 else -1
+            status = 1
         }
         return status
     }

@@ -12,23 +12,23 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
-import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionOptions
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.PreparedLinearSource
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.check
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.pipeline.prepareSource
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -52,43 +52,28 @@ class AmplNlTest {
     @Test
     fun `a numerical count should use exact truth at the comparison boundary`() {
         val source = prepareExpression("o59\n1\no29\nv0\nn1", "4 0", "0 0 2")
-        val atBoundary = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
-        val aboveBoundary = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.00000001))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(atBoundary, ExecutionControl.Never))
-        assertEquals(LinearSourceCheck.Rejected, source.check(aboveBoundary, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(1.0))
+        assertEquals(LinearSourceCheck.Rejected, source.checkAt(1.00000001))
     }
 
     @Test
     fun `a numerical numberof should preserve repeated operands`() {
         val source = prepareExpression("o60\n3\nn1\nv0\nv0", "4 2", "0 0 2")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(1.0))
     }
 
     @Test
     fun `a numerical numberof objective should retain its source optimum`() {
-        val header = """
-            g3 1 1 0
-             1 0 1 0 0
-             0 1
-             0 0
-             0 1 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-        """.trimIndent()
+        val header = nlHeaderRows("1 0 1 0 0", nonlinear = "0 1", nonlinearVariables = "0 1 0")
         val body = "o60\n2\nn1\nv0\nb\n0 0 2"
 
         for ((sense, value) in listOf(0 to 0L, 1 to 1L)) {
-            val model = AmplNl.parse("$header\nO0 $sense\n$body")
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-                maximize = sense == 1,
-            ))
+            val model = AmplNl.parse("${header}O0 $sense\n$body")
+            val invocation = prepareSource(
+                SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, maximize = sense == 1,
+            )
 
             val result = assertNotNull(SourceSetup.execute(SourceExecutionRequest(invocation)).linearSource)
 
@@ -100,27 +85,23 @@ class AmplNlTest {
     @Test
     fun `a numerical conditional should use only the selected branch value`() {
         val source = prepareExpression("o35\no29\nv0\nn0\nn7\nn11", "4 11", "0 -2 2")
-        val negative = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-1.0))
-        val positive = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(negative, ExecutionControl.Never))
-        assertEquals(LinearSourceCheck.Rejected, source.check(positive, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(-1.0))
+        assertEquals(LinearSourceCheck.Rejected, source.checkAt(1.0))
     }
 
     @Test
     fun `a numerical conditional should permit a zero divisor in an inactive nested branch`() {
         val source = prepareExpression("o35\no29\nv0\nn0\no35\no28\nv0\nn0\no3\nn6\nv0\nn5\nn7", "4 7", "0 -2 2")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(0.0))
     }
 
     @Test
     fun `a numerical conditional should reject a zero divisor in the selected branch`() {
         val source = prepareExpression("o35\no28\nv0\nn0\no3\nn0\nv0\nn0", "4 0", "0 -2 2")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
 
-        assertEquals(LinearSourceCheck.Rejected, source.check(point, ExecutionControl.Never))
+        assertEquals(LinearSourceCheck.Rejected, source.checkAt(0.0))
     }
 
     @Test
@@ -129,18 +110,16 @@ class AmplNlTest {
         val second = "o24\no3\nn6\nv0\nn3"
         val last = "o29\no3\nn1\no1\nv0\nn2\nn0"
         val source = prepareNumericalSource(AmplNl.parse(logicalModel("o71\n3\n$first\n$second\n$last")))
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(2.0))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(2.0))
     }
 
     @Test
     fun `a numerical conditional should stop when condition checking is cancelled`() {
         val source = prepareExpression("o35\no29\nv0\nn0\nn7\nn11", "4 11", "0 -2 2")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
         var polls = 0
 
-        val result = source.check(point, ExecutionControl { ++polls >= 3 })
+        val result = source.checkAt(1.0, stop = ExecutionControl { ++polls >= 3 })
 
         assertEquals(LinearSourceCheck.Declined, result)
     }
@@ -151,11 +130,9 @@ class AmplNlTest {
             logicalModel("o20\no29\nv0\nn0\no24\nv0\nn-1"),
             SemanticOverrides(feasibilityTolerance = SourceTolerance(absolute = ofLong(1))),
         ))
-        val negative = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-0.03125))
-        val positive = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.03125))
 
-        assertEquals(LinearSourceCheck.Rejected, source.check(negative, ExecutionControl.Never))
-        assertIs<LinearSourceCheck.Accepted>(source.check(positive, ExecutionControl.Never))
+        assertEquals(LinearSourceCheck.Rejected, source.checkAt(-0.03125))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(0.03125))
     }
 
     @Test
@@ -167,17 +144,7 @@ class AmplNlTest {
 
     @Test
     fun `a numerical real comparison should compose with discrete distinctness`() {
-        val text = """
-            g3 1 1 0
-             3 0 0 0 0 2
-             0 0
-             0 0
-             3 0 0
-             0 0 0 1
-             0 0 0 2 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val text = nlHeaderRows("3 0 0 0 0 2", nonlinearVariables = "3 0 0", discrete = "0 0 0 2 0") + """
             L0
             o29
             v0
@@ -200,17 +167,7 @@ class AmplNlTest {
 
     @Test
     fun `a numerical real comparison should compose with bounded complementarity`() {
-        val text = """
-            g3 1 1 0
-             1 1 0 0 0 1
-             0 0 1 0 0 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val text = nlHeaderRows("1 1 0 0 0 1", nonlinear = "0 0 1 0 0 0", nonlinearVariables = "1 0 0") + """
             C0
             n0
             L0
@@ -233,9 +190,7 @@ class AmplNlTest {
         operation: ExecutionOperation = ExecutionOperation.SATISFY,
     ): LinearSourceConclusion? {
         val model = AmplNl.parse(text)
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(model, ProblemSettings()), operation, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(model, ProblemSettings()), operation)
         return SourceSetup.execute(
             SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(100)),
         ).linearSource?.conclusion
@@ -249,33 +204,13 @@ class AmplNlTest {
         }
     }
 
-    private fun logicalModel(body: String, bound: String = "0 -2 2"): String = """
-        g3 1 1 0
-         1 0 0 0 0 1
-         0 0
-         0 0
-         1 0 0
-         0 0 0 1
-         0 0 0 0 0
-         0 0
-         0 0
-         0 0 0 0 0
-        L0
-    """.trimIndent() + "\n$body\nb\n$bound\n"
+    private fun logicalModel(body: String, bound: String = "0 -2 2"): String =
+        nlHeaderRows("1 0 0 0 0 1", nonlinearVariables = "1 0 0") +
+            listOf("L0", body, "b", bound, "").joinToString("\n")
 
     @Test
     fun `an exact complementarity row should accept coincident variable bounds`() {
-        val text = """
-            g3 1 1 0
-             1 1 0 0 0
-             0 0 1 0 0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+        val text = nlHeaderRows("1 1 0 0 0", nonlinear = "0 0 1 0 0 0") + """
             C0
             n1
             r
@@ -292,17 +227,7 @@ class AmplNlTest {
     @Test
     fun `a numerical complementarity row should qualify the body against its active bound`() {
         val source = prepareNumericalSource(AmplNl.parse(
-            """
-            g3 1 1 0
-             2 1 0 0 0
-             0 0 1 0 0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             0 0 0 0 0
-             1 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("2 1 0 0 0", nonlinear = "0 0 1 0 0 0", nonzeros = "1 0") + """
             C0
             n1
             r
@@ -323,8 +248,7 @@ class AmplNlTest {
         )
 
         for ((variable, argument, feasible) in points) {
-            val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(variable, argument))
-            val witness = source.check(point, ExecutionControl.Never)
+            val witness = source.checkAt(variable, argument)
 
             if (feasible) assertIs<LinearSourceCheck.Accepted>(witness)
             else assertEquals(LinearSourceCheck.Rejected, witness)
@@ -334,26 +258,23 @@ class AmplNlTest {
     @Test
     fun `a numerical quotient should accept a negative divisor`() {
         val source = prepareExpression("o3\nn6\nv0", row = "4 -3", bound = "4 -2")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-2.0))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(-2.0))
     }
 
     @Test
     fun `a numerical quotient should resolve its nested divisor`() {
         val source = prepareExpression("o3\nn6\no3\nn2\nv0", row = "4 -9", bound = "4 -3")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-3.0))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(-3.0))
     }
 
     @Test
     fun `an evaluated zero product should require its quotient to be defined`() {
         for (divisor in listOf("v0", "n0")) {
             val source = prepareExpression("o2\nn0\no3\nn6\n$divisor", row = "4 0", bound = "4 0")
-            val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
 
-            assertEquals(LinearSourceCheck.Rejected, source.check(point, ExecutionControl.Never))
+            assertEquals(LinearSourceCheck.Rejected, source.checkAt(0.0))
         }
     }
 
@@ -367,27 +288,24 @@ class AmplNlTest {
     @Test
     fun `a numerical inverse hyperbolic cosine should evaluate a variable`() {
         val source = prepareExpression("o52\nv0", row = "4 0.6931471805599453", bound = "4 1.25")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.25))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(1.25))
     }
 
     @Test
     fun `an inactive inverse hyperbolic operation should allow an invalid argument`() {
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
         for (undefined in listOf("o47\nn1", "o52\nn0.99999999")) {
             val source = prepareExpression("o35\no29\nv0\nn1\n$undefined\nn7", row = "4 7", bound = "4 0")
 
-            assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+            assertIs<LinearSourceCheck.Accepted>(source.checkAt(0.0))
         }
     }
 
     @Test
     fun `a numerical root row should validate nested irrational values`() {
         val source = prepareExpression("o39\no39\nv0", row = "4 1.189207115002721", bound = "4 2")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(2.0))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(2.0))
     }
 
     @Test
@@ -400,9 +318,8 @@ class AmplNlTest {
             n0.1
         """.trimIndent()
         val source = prepareNumericalSource(AmplNl.parse(logicalModel(comparison)))
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(1.0))
     }
 
     @Test
@@ -416,22 +333,19 @@ class AmplNlTest {
             n0.1
         """.trimIndent()
         val source = prepareExpression(root, "4 0", "0 1 2")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(1.0))
     }
 
     @Test
     fun `a numerical exponential row should accept its nearest binary64 value`() {
         val source = prepareExpression("o44\nv0", "4 ${exp(16.0)}", "4 16")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(16.0))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(16.0))
     }
 
     @Test
     fun `a numerical root row should read a radicand lost to cancellation as zero`() {
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
         for (subtrahend in listOf("1.4456468917292499e-16", "1.4456468917292502e-16")) {
             val root = """
                 o39
@@ -444,7 +358,7 @@ class AmplNlTest {
             """.trimIndent()
             val source = prepareExpression(root, "4 0", "4 1")
 
-            assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never), subtrahend)
+            assertIs<LinearSourceCheck.Accepted>(source.checkAt(1.0), subtrahend)
         }
     }
 
@@ -452,44 +366,31 @@ class AmplNlTest {
     fun `a strict numerical comparison should read a difference lost to cancellation as zero`() {
         val difference = "o1\no1\no1\no44\nv0\nn2.718281828459045\nn1.4456468917292499e-16\nn2.2524186180118440e-32"
         val source = prepareNumericalSource(AmplNl.parse(logicalModel("o29\n$difference\nn0", bound = "4 1")))
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
 
-        assertEquals(LinearSourceCheck.Rejected, source.check(point, ExecutionControl.Never))
+        assertEquals(LinearSourceCheck.Rejected, source.checkAt(1.0))
     }
 
     @Test
     fun `a numerical root row should accept a radicand whose exponentials cancel`() {
         val source = prepareExpression("o39\no1\no44\nn1\no2\no44\nv0\no44\nv0", "4 0", "4 0.5")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.5))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(0.5))
     }
 
     @Test
     fun `a numerical root row should decline when its check exhausts the work allowance`() {
         val radicand = "o1\no1\no44\nv0\nn2.718281828459045\nn1.4456468917292499e-16"
         val source = prepareExpression("o39\n$radicand", "4 0", "4 1")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
         var work = 0L
         val stop = ExecutionControl(Cancellation { work >= 10 }, WorkMeter { work += it })
 
-        assertEquals(LinearSourceCheck.Declined, source.check(point, stop))
+        assertEquals(LinearSourceCheck.Declined, source.checkAt(1.0, stop = stop))
     }
 
     @Test
     fun `a numerical square root objective should be reported as its binary64 value`() {
         val model = AmplNl.parse(
-            """
-            g3 1 1 0
-             0 0 1 0 0
-             0 1
-             0 0
-             0 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("0 0 1 0 0", nonlinear = "0 1") + """
             O0 1
             o39
             n2
@@ -498,10 +399,9 @@ class AmplNlTest {
                 absolute = SemanticRational.of(bigIntOf(1), bigIntOf(8)),
             ), optimalityTolerance = OptimalityTolerance(absolute = ofLong(1))),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-            maximize = true,
-        ))
+        val invocation = prepareSource(
+            SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, maximize = true,
+        )
 
         val result = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(SourceExecutionRequest(invocation)))
 
@@ -513,64 +413,44 @@ class AmplNlTest {
     @Test
     fun `a numerical expression should use the values of its nested extrema`() {
         val source = prepareExpression("o6\no12\n2\nn-5\no15\nv0\no11\n2\nv0\nn3", row = "4 4", bound = "4 -2")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-2.0))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(-2.0))
     }
 
     @Test
     fun `a numerical extremum should require an operand quotient to be defined`() {
         val source = prepareExpression("o11\n2\nn0\no3\nn6\nv0", row = "4 0", bound = "4 0")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
 
-        assertEquals(LinearSourceCheck.Rejected, source.check(point, ExecutionControl.Never))
+        assertEquals(LinearSourceCheck.Rejected, source.checkAt(0.0))
     }
 
     @Test
     fun `a numerical piecewise term should preserve the zero anchor across a negative breakpoint`() {
         val source = prepareExpression("o64\n2\ns1\nn-1\ns3\nv0", row = "4 -4", bound = "4 -2")
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-2.0))
 
-        assertIs<LinearSourceCheck.Accepted>(source.check(point, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(source.checkAt(-2.0))
     }
 
-    private fun prepareExpression(body: String, row: String, bound: String): PreparedLinearSource {
-        val header = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-        """.trimIndent()
-        return prepareNumericalSource(AmplNl.parse(listOf(header, "C0", body, "r", row, "b", bound).joinToString("\n")))
-    }
+    private fun prepareExpression(body: String, row: String, bound: String): PreparedLinearSource =
+        prepareNumericalSource(AmplNl.parse(singleRowModel(body, row, bound)))
+
+    private fun PreparedLinearSource.checkAt(
+        vararg reals: Double,
+        stop: ExecutionControl = ExecutionControl.Never,
+    ): LinearSourceCheck = check(Sample(booleanArrayOf(), longArrayOf(), reals), stop)
 
     private fun prepareNumericalSource(model: AmplNlModel): PreparedLinearSource {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(model, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(model, ProblemSettings()))
         return assertNotNull(invocation.linearSource)
     }
 
     @Test
     fun `a numerical polynomial witness should retain common definitions and both sparse lists`() {
         val model = AmplNl.parse(
-            """
-            g3 1 1 0
-             2 1 1 0 0
-             1 1
-             0 0
-             2 2 2
-             0 0 0 1
-             0 0 2 0 0
-             1 1
-             0 0
-             0 0 1 0 0
+            nlHeaderRows(
+                "2 1 1 0 0", nonlinear = "1 1", nonlinearVariables = "2 2 2", discrete = "0 0 2 0 0",
+                nonzeros = "1 1", commonExpressions = "0 0 1 0 0",
+            ) + """
             V2 1 0
             1 1
             o5
@@ -593,10 +473,9 @@ class AmplNlTest {
             0 2
             """.trimIndent(),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-            maximize = true,
-        ))
+        val invocation = prepareSource(
+            SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, maximize = true,
+        )
         val point = Sample(booleanArrayOf(), longArrayOf(2L, 1L))
 
         val accepted = assertIs<LinearSourceCheck.Accepted>(
@@ -609,17 +488,9 @@ class AmplNlTest {
     @Test
     fun `a constant offset should not widen the relative tolerance of a numerical NL row`() {
         val model = AmplNl.parse(
-            """
-            g3 1 1 0
-             1 2 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 1 0
-             1 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows(
+                "1 2 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", discrete = "0 0 0 1 0", nonzeros = "1 0",
+            ) + """
             C0
             n1000000
             C1
@@ -639,9 +510,7 @@ class AmplNlTest {
                 absolute = SemanticRational.ZERO, relative = SemanticRational.of(bigIntOf(1), bigIntOf(1000)),
             )),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(model, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(SourceAttachment(model, ProblemSettings()))
         val point = Sample(booleanArrayOf(), longArrayOf(1L))
 
         val result = assertNotNull(invocation.linearSource).check(point, ExecutionControl.Never)
@@ -651,28 +520,7 @@ class AmplNlTest {
 
     @Test
     fun `numerical polynomial lifting should observe cancellation`() {
-        val model = AmplNl.parse(
-            """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-            C0
-            o5
-            v0
-            n2
-            r
-            1 4
-            b
-            0 0 3
-            """.trimIndent(),
-        )
+        val model = AmplNl.parse(singleRowModel("o5 v0 n2", "1 4", "0 0 3"))
         var polls = 0
         val stop = ExecutionControl(Cancellation { ++polls >= 3 })
 
@@ -683,51 +531,19 @@ class AmplNlTest {
 
     @Test
     fun `parsing a large constant power should defer evaluation until controlled preparation`() {
-        val text = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-            C0
-            o0
-            v0
-            o5
-            n2
-            n1000000000
-            r
-            1 0
-            b
-            0 0 1
-        """.trimIndent()
+        val text = singleRowModel("o0 v0 o5 n2 n1000000000", "1 0", "0 0 1")
 
         val numerical = AmplNl.parse(text)
         var work = 0L
         val metered = ExecutionControl(Cancellation { work >= 1000L }, WorkMeter { work += it })
-        val cancelled = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(numerical, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.FIXED,
-                cancellation = metered,
-            ),
+        val cancelled = prepareSource(
+            SourceAttachment(numerical, ProblemSettings()), engine = FiniteEngine.FIXED, cancellation = metered,
         )
         val declined = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(cancelled)))
         assertEquals(TerminationReason.Cancelled, declined.reason)
 
         val exact = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
-        val exactInvocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(exact, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.FIXED,
-            ),
-        )
+        val exactInvocation = prepareSource(SourceAttachment(exact, ProblemSettings()), engine = FiniteEngine.FIXED)
         val exactResult = assertIs<SourceExecutionResult.Polynomial>(
             SourceSetup.execute(
                 SourceExecutionRequest(exactInvocation, polynomial = PolynomialTheoryParams(maximumWork = 100L)),
@@ -738,41 +554,9 @@ class AmplNlTest {
 
     @Test
     fun `an affine NL model with constant power divisors should remain affine`() {
-        val expressions = listOf(
-            """
-            o3
-            n1
-            o5
-            n2
-            n2
-            """.trimIndent(),
-            """
-            o5
-            n2
-            n-2
-            """.trimIndent(),
-        )
-        for (body in expressions) {
-            val text = """
-                g3 1 1 0
-                 1 1 0 0 0
-                 0 0
-                 0 0
-                 0 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 1 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                $body
-                r
-                4 1
-                b
-                0 0 2
-                J0 1
-                0 1
-            """.trimIndent()
+        for (body in listOf("o3 n1 o5 n2 n2", "o5 n2 n-2")) {
+            val text = singleRowHeader('g', 0) +
+                listOf("C0", body.replace(' ', '\n'), "r", "4 1", "b", "0 0 2", "J0 1", "0 1").joinToString("\n")
             for (overrides in listOf(
                 SemanticOverrides(),
                 SemanticOverrides(feasibilityTolerance = SourceTolerance()),
@@ -787,28 +571,7 @@ class AmplNlTest {
 
     @Test
     fun `a deferred constant power should fold into row offset without inflating relative tolerance`() {
-        val text = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-            C0
-            o0
-            v0
-            o5
-            n1000
-            n2
-            r
-            1 1000000
-            b
-            0 0 2
-        """.trimIndent()
+        val text = singleRowModel("o0 v0 o5 n1000 n2", "1 1000000", "0 0 2")
         val overrides = SemanticOverrides(
             feasibilityTolerance = SourceTolerance(
                 absolute = SemanticRational.ZERO,
@@ -823,40 +586,13 @@ class AmplNlTest {
         assertEquals(TerminationReason.Cancelled, cancelled.reason)
 
         val prepared = prepareNumericalSource(model)
-        val accepted = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0))
-        val rejected = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
-        assertIs<LinearSourceCheck.Accepted>(prepared.check(accepted, ExecutionControl.Never))
-        assertEquals(LinearSourceCheck.Rejected, prepared.check(rejected, ExecutionControl.Never))
+        assertIs<LinearSourceCheck.Accepted>(prepared.checkAt(0.0))
+        assertEquals(LinearSourceCheck.Rejected, prepared.checkAt(1.0))
     }
 
     @Test
     fun `atan2 with piecewise ordinate and deferred positive constant abscissa should prepare cleanly`() {
-        val text = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-            C0
-            o48
-            o64
-            2
-            n1
-            n0
-            n2
-            v0
-            o82
-            n2
-            r
-            4 0
-            b
-            0 -1 1
-        """.trimIndent()
+        val text = singleRowModel("o48 o64 2 n1 n0 n2 v0 o82 n2", "4 0", "0 -1 1")
         val exact = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
         val numerical = AmplNl.parse(text)
 
@@ -866,28 +602,7 @@ class AmplNlTest {
 
     @Test
     fun `exact transcendental NL lowering should observe preparation cancellation`() {
-        val text = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-            C0
-            o41
-            o0
-            v0
-            o46
-            v0
-            r
-            4 0
-            b
-            0 -1 1
-        """.trimIndent()
+        val text = singleRowModel("o41 o0 v0 o46 v0", "4 0", "0 -1 1")
         val model = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
         var fullWork = 0L
         assertIs<DeferredSourceOutcome.Ready>(
@@ -903,36 +618,11 @@ class AmplNlTest {
 
     @Test
     fun `parsing deeply nested constant squares should preserve power nodes without blowing up`() {
-        val squares = "o82\n".repeat(40)
-        val text = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-            C0
-            o0
-            v0
-            ${squares}n2
-            r
-            1 0
-            b
-            0 0 1
-        """.trimIndent()
+        val squares = "o82 ".repeat(40)
+        val text = singleRowModel("o0 v0 ${squares}n2", "1 0", "0 0 1")
 
         val exact = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(exact, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.FIXED,
-            ),
-        )
+        val invocation = prepareSource(SourceAttachment(exact, ProblemSettings()), engine = FiniteEngine.FIXED)
         val result = assertIs<SourceExecutionResult.Polynomial>(
             SourceSetup.execute(
                 SourceExecutionRequest(invocation, polynomial = PolynomialTheoryParams(maximumWork = 100L)),
@@ -943,60 +633,13 @@ class AmplNlTest {
 
     @Test
     fun `a power whose fixed integer exponent is itself a power should allow negative bases`() {
-        val literalBase = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-            C0
-            o0
-            v0
-            o5
-            n-2
-            o5
-            n2
-            n2
-            r
-            4 16
-            b
-            0 -1 1
-        """.trimIndent()
-        val variableBase = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-            C0
-            o5
-            v0
-            o82
-            n2
-            r
-            4 16
-            b
-            0 -3 -1
-        """.trimIndent()
+        val literalBase = singleRowModel("o0 v0 o5 n-2 o5 n2 n2", "4 16", "0 -1 1")
+        val variableBase = singleRowModel("o5 v0 o82 n2", "4 16", "0 -3 -1")
         for (text in listOf(literalBase, variableBase)) {
             val numerical = AmplNl.parse(text)
             assertIs<DeferredSourceOutcome.Ready>(numerical.prepare(ProblemSettings()))
             val exact = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
-            val exactInv = SourceSetup.prepare(
-                SourceSetupRequest(
-                    SourceAttachment(exact, ProblemSettings()), ExecutionOperation.SATISFY, FiniteEngine.FIXED,
-                ),
-            )
+            val exactInv = prepareSource(SourceAttachment(exact, ProblemSettings()), engine = FiniteEngine.FIXED)
             val exactRes = assertIs<SourceExecutionResult.Polynomial>(
                 SourceSetup.execute(SourceExecutionRequest(exactInv)),
             )
@@ -1006,30 +649,8 @@ class AmplNlTest {
 
     @Test
     fun `an oversized power inside an exponent should parse and decline during preparation`() {
-        fun nlWithExponent(base: Int, exponent: Int): String = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-            C0
-            o0
-            v0
-            o5
-            n-2
-            o5
-            n$base
-            n$exponent
-            r
-            1 0
-            b
-            0 0 1
-        """.trimIndent()
+        fun nlWithExponent(base: Int, exponent: Int): String =
+            singleRowModel("o0 v0 o5 n-2 o5 n$base n$exponent", "1 0", "0 0 1")
         val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
 
         val overflowModel = AmplNl.parse(nlWithExponent(8, 1_000_000_000), exact)
@@ -1046,17 +667,7 @@ class AmplNlTest {
     @Test
     fun `the discrete header should preserve linear variable order`() {
         val model = AmplNl.parse(
-            """
-            g3 1 1 0
-             3 0 0 0 0
-             0 0
-             0 0
-             0 0 0
-             0 0 0 1
-             1 1 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
+            nlHeaderRows("3 0 0 0 0", discrete = "1 1 0 0 0") + """
             b
             3
             0 0 1
@@ -1081,18 +692,9 @@ class AmplNlTest {
             "62343fb999999999999a",
         )
         for ((index, body) in bodies.withIndex()) {
-            val header = """
-                ${if (index == 0) 'b' else 'B'}3 1 1 0
-                 1 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0
-                 0 0 ${index + 1} 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-            """.trimIndent().encodeToByteArray() + 10.toByte()
+            val header = nlHeaderRows(
+                "1 0 0 0 0", encoding = if (index == 0) 'b' else 'B', arithmetic = index + 1,
+            ).encodeToByteArray()
             val overrides = SemanticOverrides(feasibilityTolerance = SourceTolerance())
             val bytes = (header + body.hexToByteArray()).iterator()
             val chunks = object : ByteSource {
@@ -1119,18 +721,9 @@ class AmplNlTest {
                 "4a0000000000000001000000004000000000000000470000000000000001000000013ff8000000000000",
         )
         for ((index, body) in bodies.withIndex()) {
-            val header = """
-                ${if (index == 0) 'z' else 'Z'}3 1 1 0
-                 2 1 1 0 1
-                 0 0
-                 0 0
-                 0 0 0
-                 0 0 ${index + 1} 1
-                 0 0 0 0 0
-                 1 1
-                 0 0
-                 0 0 0 0 0
-            """.trimIndent().encodeToByteArray() + 10.toByte()
+            val header = nlHeaderRows(
+                "2 1 1 0 1", nonzeros = "1 1", encoding = if (index == 0) 'z' else 'Z', arithmetic = index + 1,
+            ).encodeToByteArray()
 
             val source = AmplNl.parse(header + body.hexToByteArray()).preparedSource() as LinearSourceProblem
 
@@ -1207,18 +800,8 @@ class AmplNlTest {
         assertTrue("invalid binary NL suffix name length" in error.message.orEmpty())
     }
 
-    private fun singleRowHeader(encoding: Char, arithmetic: Int): String = """
-        ${encoding}3 1 1 0
-         1 1 0 0 0
-         0 0
-         0 0
-         0 0 0
-         0 0 $arithmetic 1
-         0 0 0 0 0
-         1 0
-         0 0
-         0 0 0 0 0
-    """.trimIndent() + "\n"
+    private fun singleRowHeader(encoding: Char, arithmetic: Int): String =
+        nlHeaderRows("1 1 0 0 0", nonzeros = "1 0", encoding = encoding, arithmetic = arithmetic)
 
     @Test
     fun `character sources should reject binary input explicitly`() {
@@ -1229,17 +812,9 @@ class AmplNlTest {
 
     @Test
     fun `numerical solving should ignore common expressions referenced only by free rows`() {
-        val source = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 1 0
+        val source = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 1 0",
+        ) + """
             V1 0 1
             o43
             v0
@@ -1257,17 +832,9 @@ class AmplNlTest {
 
     @Test
     fun `numerical solving should retain common expressions required by the objective`() {
-        val source = """
-            g3 1 1 0
-             1 1 1 0 0
-             1 1
-             0 0
-             1 1 1
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             1 0 0 0 0
+        val source = nlHeaderRows(
+            "1 1 1 0 0", nonlinear = "1 1", nonlinearVariables = "1 1 1", commonExpressions = "1 0 0 0 0",
+        ) + """
             V1 0 0
             o43
             v0
@@ -1290,17 +857,9 @@ class AmplNlTest {
 
     @Test
     fun `numerical solving should retain common expressions referenced inside folded active powers`() {
-        val source = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 1 0
+        val source = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 1 0",
+        ) + """
             V1 0 1
             o43
             v0
@@ -1320,17 +879,9 @@ class AmplNlTest {
 
     @Test
     fun `numerical solving should preserve common dependencies referenced by atan2 signed zero`() {
-        val source = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 3 0
+        val source = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 3 0",
+        ) + """
             V1 0 1
             n-1
             V2 0 1
@@ -1353,78 +904,21 @@ class AmplNlTest {
 
     @Test
     fun `numerical solving should evaluate zero raised to a positive variable exponent`() {
-        val source = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-            C0
-            o5
-            n0
-            v0
-            r
-            4 0
-            b
-            4 2
-        """.trimIndent()
+        val source = singleRowModel("o5 n0 v0", "4 0", "4 2")
 
         assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
     }
 
     @Test
     fun `numerical solving should evaluate zero raised to a zero variable exponent`() {
-        val source = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-            C0
-            o5
-            n0
-            v0
-            r
-            4 1
-            b
-            4 0
-        """.trimIndent()
+        val source = singleRowModel("o5 n0 v0", "4 1", "4 0")
 
         assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
     }
 
     @Test
     fun `numerical solving should reject zero raised to a negative variable exponent`() {
-        val source = """
-            g3 1 1 0
-             1 1 0 0 0
-             1 0
-             0 0
-             1 0 0
-             0 0 0 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-            C0
-            o5
-            n0
-            v0
-            r
-            4 0
-            b
-            4 -1
-        """.trimIndent()
+        val source = singleRowModel("o5 n0 v0", "4 0", "4 -1")
 
         assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(source))
     }

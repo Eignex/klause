@@ -1,7 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
@@ -10,11 +8,11 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.UndeclaredIntegerBounds
-import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.pipelineRequest
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -60,9 +58,7 @@ class SmtLibSemanticsTest {
     fun `legacy integer ranges should constrain source declarations after bound inference`() {
         val source = admitSmt("(declare-const x Int) (assert (= x 3))", unboundedIntLo = 0, unboundedIntHi = 2)
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(source.solveSource())
         assertEquals(UndeclaredIntegerBounds(0, 2), source.semantics.effective.undeclaredIntegers)
     }
 
@@ -85,9 +81,7 @@ class SmtLibSemanticsTest {
         ))
         val source = admitSmt("(declare-const x Real) (assert (< x (/ 1 3)))", semanticOverrides = overrides)
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(source.solveSource())
         assertEquals(third, source.semantics.effective.undeclaredReals?.lower)
     }
 
@@ -100,9 +94,7 @@ class SmtLibSemanticsTest {
             "(declare-const x Real) (assert (= (* x x) 1)) (assert (> x 0))",
             semanticOverrides = overrides,
         )
-        val result = BacktrackSolver.source(input.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(input.solveSource())
         assertEquals(SemanticRational.ZERO, input.semantics.effective.undeclaredReals?.upper)
     }
 
@@ -114,9 +106,7 @@ class SmtLibSemanticsTest {
                 "(assert (= (square x) 1)) (assert (> x 0))",
             semanticOverrides = overrides,
         )
-        val result = BacktrackSolver.source(input.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(input.solveSource())
         assertEquals(0L, input.semantics.effective.undeclaredIntegers?.upper)
     }
 

@@ -10,9 +10,9 @@ import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
@@ -138,83 +138,70 @@ class Xcsp3Test {
         }
     }
 
+    private fun witnessWithin100Decisions(xml: String) = assertIs<SolveResult.Sat>(
+        BacktrackSolver(Xcsp3.parse(xml).problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100)),
+    ).assignment
+
+    private fun Xcsp3Problem.minimizeObjective(): MinimizeResult = BacktrackSolver(problem.bake())
+        .minimize(requireNotNull(objective).toLinearObjective(), BacktrackParams(randomSeed = 0L))
+
     private fun sat(xml: String): IntArray {
-        val r = BacktrackSolver(Xcsp3.parse(xml).problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val r = Xcsp3.parse(xml).problem.bake().solve()
         assertTrue(r is SolveResult.Sat, "expected SAT, got $r")
         return IntArray(r.assignment.ints.size) { r.assignment.ints[it].toInt() }
     }
 
     @Test
     fun `a product bound beyond Long should preserve a small witness`() {
-        val parsed = Xcsp3.parse(
+        val witness = witnessWithin100Decisions(
             """<instance><variables><var id="x">0..4294967296</var><var id="y">0..4294967296</var>
                 </variables><constraints><intension>eq(add(mul(x,y),1),2)</intension></constraints></instance>""",
         )
-
-        val witness = assertIs<SolveResult.Sat>(
-            BacktrackSolver(parsed.problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100)),
-        ).assignment
 
         assertEquals(listOf(1L, 1L), witness.ints.take(2))
     }
 
     @Test
     fun `a wide signed product should remain exact inside another product`() {
-        val parsed = Xcsp3.parse(
+        val witness = witnessWithin100Decisions(
             """<instance><variables><var id="x">-4294967296</var><var id="y">4294967296</var>
                 <var id="z">0..1</var></variables><constraints>
                 <intension>eq(mul(x,y,z),mul(-65536,65536,65536,65536))</intension>
                 </constraints></instance>""",
         )
 
-        val witness = assertIs<SolveResult.Sat>(
-            BacktrackSolver(parsed.problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100)),
-        ).assignment
-
         assertEquals(listOf(-4294967296L, 4294967296L, 1L), witness.ints.take(3))
     }
 
     @Test
     fun `a weighted sum should preserve cancellation between wide products`() {
-        val parsed = Xcsp3.parse(
+        val witness = witnessWithin100Decisions(
             """<instance><variables><var id="x">4294967296</var><var id="y">-4294967296</var>
                 <var id="w">1..4294967296</var></variables><constraints>
                 <sum><list>x y</list><coeffs>w x</coeffs><condition>(eq,0)</condition></sum>
                 </constraints></instance>""",
         )
 
-        val witness = assertIs<SolveResult.Sat>(
-            BacktrackSolver(parsed.problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100)),
-        ).assignment
-
         assertEquals(4294967296L, witness.ints[2])
     }
 
     @Test
     fun `absolute value should preserve witnesses with wide affine operand bounds`() {
-        val parsed = Xcsp3.parse(
+        val witness = witnessWithin100Decisions(
             """<instance><variables><var id="x">0..9223372036854775806</var>
                 </variables><constraints><intension>eq(abs(mul(2,x)),2)</intension></constraints></instance>""",
         )
-
-        val witness = assertIs<SolveResult.Sat>(
-            BacktrackSolver(parsed.problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100)),
-        ).assignment
 
         assertEquals(1L, witness.ints[0])
     }
 
     @Test
     fun `absolute value should retain the magnitude of the minimum signed word`() {
-        val parsed = Xcsp3.parse(
+        val witness = witnessWithin100Decisions(
             """<instance><variables><var id="x">-9223372036854775808..1</var>
                 </variables><constraints><intension>eq(abs(x),mul(-2147483648,-2147483648,2))</intension>
                 </constraints></instance>""",
         )
-
-        val witness = assertIs<SolveResult.Sat>(
-            BacktrackSolver(parsed.problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100)),
-        ).assignment
 
         assertEquals(Long.MIN_VALUE, witness.ints[0])
     }
@@ -222,15 +209,11 @@ class Xcsp3Test {
     @Test
     fun `materializing a signed word image should preserve a minimum word coefficient`() {
         val minimum = "mul(-2147483648,-2147483648,-2)"
-        val parsed = Xcsp3.parse(
+        val witness = witnessWithin100Decisions(
             """<instance><variables><var id="x">0..1</var>
                 </variables><constraints><intension>eq(max(mul($minimum,x),$minimum),$minimum)</intension>
                 </constraints></instance>""",
         )
-
-        val witness = assertIs<SolveResult.Sat>(
-            BacktrackSolver(parsed.problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100)),
-        ).assignment
 
         assertEquals(1L, witness.ints[0])
     }
@@ -285,9 +268,7 @@ class Xcsp3Test {
             </instance>
         """.trimIndent()
         val parsed = Xcsp3.parse(xml)
-        val obj = requireNotNull(parsed.objective)
-        val r = BacktrackSolver(parsed.problem.bake()).minimize(obj.toLinearObjective(),
-            BacktrackParams(randomSeed = 0L))
+        val r = parsed.minimizeObjective()
         assertTrue(r is MinimizeResult.Optimal, "expected Optimal, got $r")
         assertEquals(-10.0, r.objective)
     }
@@ -321,8 +302,7 @@ class Xcsp3Test {
                 """.trimIndent(),
             )
 
-            val result = BacktrackSolver(parsed.problem.bake())
-                .minimize(requireNotNull(parsed.objective).toLinearObjective(), BacktrackParams(randomSeed = 0L))
+            val result = parsed.minimizeObjective()
 
             assertEquals(optimum, assertIs<MinimizeResult.Optimal>(result).objective, type)
         }
@@ -364,8 +344,7 @@ class Xcsp3Test {
                     """.trimIndent(),
                 )
 
-                val result = BacktrackSolver(parsed.problem.bake())
-                    .minimize(requireNotNull(parsed.objective).toLinearObjective(), BacktrackParams(randomSeed = 0L))
+                val result = parsed.minimizeObjective()
 
                 assertTrue(result is MinimizeResult.Optimal, "expected Optimal, got $result")
                 val expected = if (sense == "maximize") -maximizing else minimizing
@@ -384,8 +363,7 @@ class Xcsp3Test {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver(parsed.problem.bake())
-            .minimize(requireNotNull(parsed.objective).toLinearObjective(), BacktrackParams(randomSeed = 0L))
+        val result = parsed.minimizeObjective()
 
         assertTrue(result is MinimizeResult.Optimal, "expected Optimal, got $result")
         assertEquals(0.0, result.objective)
@@ -447,9 +425,8 @@ class Xcsp3Test {
     @Test
     fun `a domain with an interior hole should exclude the gap value`() {
         val decl = """<instance type="CSP"><variables><var id="x"> 1..3 5 </var></variables>"""
-        fun solve(c: String): SolveResult = BacktrackSolver(
-            Xcsp3.parse("$decl<constraints>$c</constraints></instance>").problem.bake(),
-        ).solve(BacktrackParams(randomSeed = 0L))
+        fun solve(c: String): SolveResult =
+            Xcsp3.parse("$decl<constraints>$c</constraints></instance>").problem.bake().solve()
         assertTrue(solve("<intension> eq(x,4) </intension>") is SolveResult.Unsat)
         assertTrue(solve("<intension> eq(x,5) </intension>") is SolveResult.Sat)
     }

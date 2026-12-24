@@ -1,14 +1,15 @@
 package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.factor.assertClears
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Move.IntSet
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,11 +25,9 @@ class LinearInvariantTest {
                 val decreasing = (op == LinearOp.LE) == (coefficient > 0)
                 val target = if (decreasing) 0L else 3L
                 val bound = coefficient * if (decreasing) 2 else 1
-                val problem = Problem(
-                    0,
-                    1,
-                    arrayOf(IntDomain(0, 3).excludeValue(1).excludeValue(2)),
-                    arrayOf<Factor>(Linear(intArrayOf(coefficient), intArrayOf(0), op, bound)),
+                val problem = intProblem(
+                    Linear(intArrayOf(coefficient), intArrayOf(0), op, bound),
+                    IntDomain(0, 3).excludeValue(1).excludeValue(2),
                 )
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
                 state.assignment.setInt(0, 3L - target)
@@ -37,12 +36,9 @@ class LinearInvariantTest {
 
                 state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
                 val move = state.moveSink.list.filterIsInstance<IntSet>().single()
-                val predicted = state.netDelta(move)
-                state.apply(move)
+                state.assertClears(move, before)
 
                 assertEquals(target, move.newValue, "$op $coefficient")
-                assertEquals(-before, predicted)
-                assertEquals(0L, state.cost)
             }
         }
     }
@@ -59,16 +55,12 @@ class LinearInvariantTest {
                 val domain = assertNotNull(
                     IntDomain(0, 12).excludeValues(longArrayOf(1, 2, 4, 5, 6, 7, 8, 10, 11)),
                 )
-                val problem = Problem(
-                    0,
-                    2,
-                    arrayOf(domain, domain),
-                    arrayOf<Factor>(Linear(intArrayOf(coefficient, coefficient), intArrayOf(0, 1), op, bound)),
+                val problem = intProblem(
+                    Linear(intArrayOf(coefficient, coefficient), intArrayOf(0, 1), op, bound),
+                    domain, domain,
                 )
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-                state.assignment.setInt(0, initial)
-                state.assignment.setInt(1, initial)
-                state.recompute()
+                state.assignAndRecompute(initial, initial)
 
                 state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
                 val moves = state.moveSink.list.toList()
@@ -79,9 +71,7 @@ class LinearInvariantTest {
                     "$op $coefficient",
                 )
                 for (move in moves) {
-                    state.assignment.setInt(0, initial)
-                    state.assignment.setInt(1, initial)
-                    state.recompute()
+                    state.assignAndRecompute(initial, initial)
                     val before = state.cost
                     val predicted = state.netDelta(move)
 
@@ -102,16 +92,12 @@ class LinearInvariantTest {
                 val decreasing = (op == LinearOp.LE) == (coefficient > 0)
                 val target = if (decreasing) 0L else 3L
                 val bound = coefficient * if (decreasing) 5 else 15
-                val problem = Problem(
-                    0,
-                    2,
-                    arrayOf(IntDomain(0, 3), IntDomain(0, 10)),
-                    arrayOf<Factor>(Linear(intArrayOf(coefficient, coefficient), intArrayOf(0, 1), op, bound)),
+                val problem = intProblem(
+                    Linear(intArrayOf(coefficient, coefficient), intArrayOf(0, 1), op, bound),
+                    IntDomain(0, 3), IntDomain(0, 10),
                 )
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-                state.assignment.setInt(0, 3L - target)
-                state.assignment.setInt(1, if (decreasing) 10L else 0L)
-                state.recompute()
+                state.assignAndRecompute(3L - target, if (decreasing) 10L else 0L)
                 val before = state.cost
 
                 state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
@@ -132,16 +118,12 @@ class LinearInvariantTest {
 
     @Test
     fun `not-equal repair should step across a hole`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 5).excludeValue(3), IntDomain(0, 5)),
-            factors = arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 6)),
+        val problem = intProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 6),
+            IntDomain(0, 5).excludeValue(3), IntDomain(0, 5),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignment.setInt(0, 4)
-        state.assignment.setInt(1, 2)
-        state.recompute()
+        state.assignAndRecompute(4, 2)
         assertTrue(state.factors[0].isViolated(state, 0))
         val sink = MoveSink()
 

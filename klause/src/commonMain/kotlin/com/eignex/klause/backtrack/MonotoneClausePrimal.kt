@@ -1,15 +1,15 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.IndomainMin
+import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SearchInitializationCancelled
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.arrays.emptyIntArray
@@ -304,6 +304,23 @@ internal class MonotoneClausePrimal private constructor(
         return polarity
     }
 
+    // Visits each clause once per slot it mentions, false once the lifetime ends.
+    private inline fun forEachOccurrence(slots: MutableIntIntMap, count: Int, visit: (Int, Int) -> Unit): Boolean {
+        val seenClause = IntArray(count) { -1 }
+        for (clauseIndex in factors.indices) {
+            if (lifetime()) return false
+            val clause = factors[clauseIndex] as Clause
+            for (literal in clause.literals) {
+                val slot = slots.getOrDefault(Lit.variable(literal), -1)
+                if (slot >= 0 && seenClause[slot] != clauseIndex) {
+                    seenClause[slot] = clauseIndex
+                    visit(slot, clauseIndex)
+                }
+            }
+        }
+        return true
+    }
+
     private fun ensureOccurrences(): Boolean {
         if (occurrenceStarts != null) return true
         val slots = MutableIntIntMap(polishingVariables.size)
@@ -312,20 +329,12 @@ internal class MonotoneClausePrimal private constructor(
             if (slots.getOrDefault(variable, -1) < 0) slots.put(variable, uniqueCount++)
         }
         val counts = IntArray(uniqueCount)
-        val seenClause = IntArray(uniqueCount) { -1 }
         var totalEntries = 0
-        for (clauseIndex in factors.indices) {
-            if (lifetime()) return false
-            val clause = factors[clauseIndex] as Clause
-            for (literal in clause.literals) {
-                val slot = slots.getOrDefault(Lit.variable(literal), -1)
-                if (slot >= 0 && seenClause[slot] != clauseIndex) {
-                    seenClause[slot] = clauseIndex
-                    counts[slot]++
-                    totalEntries++
-                }
-            }
+        val counted = forEachOccurrence(slots, uniqueCount) { slot, _ ->
+            counts[slot]++
+            totalEntries++
         }
+        if (!counted) return false
         val starts = IntArray(uniqueCount + 1)
         var offset = 0
         for (slot in 0 until uniqueCount) {
@@ -335,18 +344,10 @@ internal class MonotoneClausePrimal private constructor(
         }
         starts[uniqueCount] = offset
         val clauseIndices = IntArray(totalEntries)
-        seenClause.fill(-1)
-        for (clauseIndex in factors.indices) {
-            if (lifetime()) return false
-            val clause = factors[clauseIndex] as Clause
-            for (literal in clause.literals) {
-                val slot = slots.getOrDefault(Lit.variable(literal), -1)
-                if (slot >= 0 && seenClause[slot] != clauseIndex) {
-                    seenClause[slot] = clauseIndex
-                    clauseIndices[counts[slot]++] = clauseIndex
-                }
-            }
+        val filled = forEachOccurrence(slots, uniqueCount) { slot, clauseIndex ->
+            clauseIndices[counts[slot]++] = clauseIndex
         }
+        if (!filled) return false
         occurrenceSlots = slots
         occurrenceStarts = starts
         occurrenceClauses = clauseIndices

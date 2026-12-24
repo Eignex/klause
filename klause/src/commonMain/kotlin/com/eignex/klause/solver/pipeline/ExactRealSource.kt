@@ -5,7 +5,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.real.RealDomainInvalid
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
@@ -13,20 +12,13 @@ import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.ir.*
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.theory.*
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
-
-internal object ExactRealSource
-
-internal sealed interface ExactRealCertificationOutcome {
-    class Certified(val problem: Problem) : ExactRealCertificationOutcome
-    data object InvalidDomain : ExactRealCertificationOutcome
-    class Declined(val reason: TerminationReason, val detail: String? = null) : ExactRealCertificationOutcome
-}
 
 internal fun certifyExactRealEqualities(
     problem: Problem,
@@ -77,14 +69,6 @@ internal fun certifyExactRealEqualities(
     }
 }
 
-internal fun certifyExactRealValue(
-    value: ExactRealValue,
-    stop: ExecutionControl,
-): ExactRealValue = if (value.certified) value else ExactRealArithmetic(
-    TranscendentalArithmetic(stop),
-    AlgebraicArithmetic(PolynomialArithmetic(stop)),
-).certify(value)
-
 private fun exactRealStopReason(stop: ExecutionControl): TerminationReason {
     val deadline = stop.deadline()
     return if (deadline != null && deadline.hasPassedNow()) TerminationReason.Timeout else TerminationReason.Cancelled
@@ -99,7 +83,7 @@ internal fun prepareExactRealSource(request: SourceSetupRequest,
     if (request.operation != ExecutionOperation.SATISFY && request.operation != ExecutionOperation.OPTIMIZE) {
         return SourceProblemRoute.NativeFormula(
             null,
-            com.eignex.klause.solver.result.TerminationReason.Unsupported,
+            com.eignex.klause.result.TerminationReason.Unsupported,
         )
     }
     val source = request.source.problem

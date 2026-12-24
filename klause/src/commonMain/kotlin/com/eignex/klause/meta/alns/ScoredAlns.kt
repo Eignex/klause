@@ -1,17 +1,13 @@
 package com.eignex.klause.meta.alns
 
 import com.eignex.klause.localsearch.DefinitionalSweep
-import com.eignex.klause.localsearch.LocalSearchProblem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.ObjectiveSupport
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntHashSet
-import kotlin.random.Random
 
 // What an Alns needs to minimize an objective known only by its score: the scorer, the values of the points the run
 // holds and neighbourhoods drawn from the variables the score reads. The engines are handed the same scorer, so a
@@ -33,7 +29,10 @@ internal class ScoredAlns(
     val destroyOperators: List<DestroyOperator> = run {
         val cone = scorer.support?.let { readVariables(problem, it, sweep) }
         if (cone == null || cone.isEmpty()) listOf(DestroyOperator.Random, DestroyOperator.AdjacencyRelated)
-        else listOf(DestroyOperator.Random, SupportDraw(cone), DestroyOperator.AdjacencyRelated, SupportCluster(cone))
+        else listOf(
+            DestroyOperator.Random, DestroyOperator { it.drawFrom(cone) },
+            DestroyOperator.AdjacencyRelated, DestroyOperator { it.clusterFrom(cone) },
+        )
     }
 
     // Called as a search starts; the slices of one search share what it holds.
@@ -74,52 +73,25 @@ private fun readVariables(problem: BakedProblem, support: ObjectiveSupport, swee
 }
 
 // Frees a uniform draw of the variables the score reads; a score does not say which of them would improve it.
-private class SupportDraw(private val cone: IntArray) : DestroyOperator {
-    override fun destroy(
-        rng: Random,
-        problem: BakedProblem,
-        incumbent: Sample,
-        objective: Objective,
-        fraction: Double,
-        assumptions: Assumptions,
-        cancellation: ExecutionControl,
-    ): FreedVars {
-        val boolCount = problem.numBoolVars
-        val ids = IntArray(cone.size)
-        var open = 0
-        for (id in cone) {
-            if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
-            val pinned = if (id < boolCount) assumptions.isFrozenBool(id) else assumptions.isFrozenInt(id - boolCount)
-            if (!pinned) ids[open++] = id
-        }
-        val total = boolCount + problem.numIntVars
-        val count = minOf((fraction * total).toInt().coerceAtLeast(1), open)
-        for (i in 0 until count) {
-            if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
-            val pick = i + rng.nextInt(open - i)
-            val id = ids[pick]
-            ids[pick] = ids[i]
-            ids[i] = id
-        }
-        return FreedVars.split(ids.copyOf(count), boolCount)
+private fun DestroyRequest.drawFrom(cone: IntArray): FreedVars {
+    val ids = IntArray(cone.size)
+    var open = 0
+    for (id in cone) {
+        if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
+        val pinned = if (id < boolCount) assumptions.isFrozenBool(id) else assumptions.isFrozenInt(id - boolCount)
+        if (!pinned) ids[open++] = id
     }
+    val count = minOf((fraction * total).toInt().coerceAtLeast(1), open)
+    for (i in 0 until count) {
+        if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
+        val pick = i + rng.nextInt(open - i)
+        val id = ids[pick]
+        ids[pick] = ids[i]
+        ids[i] = id
+    }
+    return FreedVars.split(ids.copyOf(count), boolCount)
 }
 
 // Frees a connected co-occurrence cluster grown from one variable the score reads.
-private class SupportCluster(private val cone: IntArray) : DestroyOperator {
-    override fun destroy(
-        rng: Random,
-        problem: BakedProblem,
-        incumbent: Sample,
-        objective: Objective,
-        fraction: Double,
-        assumptions: Assumptions,
-        cancellation: ExecutionControl,
-    ): FreedVars {
-        if (cancellation()) return FreedVars.NONE
-        val projection = if (problem.numFactors == 0) null else {
-            LocalSearchProblem.adjacencyOccurrences(problem, cancellation) ?: return FreedVars.NONE
-        }
-        return expandCluster(rng, problem, projection, cone[rng.nextInt(cone.size)], fraction, cancellation)
-    }
-}
+private fun DestroyRequest.clusterFrom(cone: IntArray): FreedVars =
+    if (cancellation()) FreedVars.NONE else expandCluster { cone[rng.nextInt(cone.size)] }

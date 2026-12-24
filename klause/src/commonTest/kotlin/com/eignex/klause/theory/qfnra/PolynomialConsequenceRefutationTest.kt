@@ -3,6 +3,7 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -30,8 +31,7 @@ class PolynomialConsequenceRefutationTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 100_000))
+        val result = source.solve(QfNraParams(maximumWork = 100_000))
 
         val refuted = assertIs<QfNraResult.Unsatisfiable>(result)
         assertEquals(0L, refuted.stats.dyadicAttempts)
@@ -72,10 +72,8 @@ class PolynomialConsequenceRefutationTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 100_000))
+        val witness = source.satisfyingAssignment(QfNraParams(maximumWork = 100_000))
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ONE, witness.realValue(1).rational)
         assertEquals(source.realCount, witness.realCount)
     }
@@ -134,8 +132,7 @@ class PolynomialConsequenceRefutationTest {
             """.trimIndent(),
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 1_000_000))
+        val result = source.solve(QfNraParams(maximumWork = 1_000_000))
 
         val refuted = assertIs<QfNraResult.Unsatisfiable>(result)
         assertEquals(0L, refuted.stats.dyadicAttempts)
@@ -151,10 +148,8 @@ class PolynomialConsequenceRefutationTest {
                 (assert (and $premise (= (* a (- y x)) 0) (> (- y x) 0)))
                 """.trimIndent(),
             )
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-            val refuted = refutePolynomialConsequences(formula, arithmetic, 128, 2048, 4096)
+            val refuted = source.refutesConsequences()
 
             assertTrue(refuted, premise)
         }
@@ -165,10 +160,8 @@ class PolynomialConsequenceRefutationTest {
         val source = SmtLibPolynomial.parse(
             "(declare-const a Real) (declare-const x Real) (assert (and (= (* a x) 0) (> x 1) (>= a 0)))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val refuted = refutePolynomialConsequences(formula, arithmetic, 128, 2048, 4096)
+        val refuted = source.refutesConsequences()
 
         assertFalse(refuted)
     }
@@ -179,10 +172,8 @@ class PolynomialConsequenceRefutationTest {
             val source = SmtLibPolynomial.parse(
                 "(declare-const a Real) (declare-const x Real) (assert (and (= (* a x) 1) $bounds))",
             )
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-            val refuted = refutePolynomialConsequences(formula, arithmetic, 128, 2048, 4096)
+            val refuted = source.refutesConsequences()
 
             assertFalse(refuted, bounds)
         }
@@ -197,10 +188,8 @@ class PolynomialConsequenceRefutationTest {
                 (assert ($relation (+ (* x x) (* y y) (* (- 2) x y)) 0))
                 """.trimIndent(),
             )
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-            val refuted = refutePolynomialConsequences(formula, arithmetic, 128, 2048, 4096)
+            val refuted = source.refutesConsequences()
 
             assertFalse(refuted, relation)
         }
@@ -215,10 +204,8 @@ class PolynomialConsequenceRefutationTest {
             val source = SmtLibPolynomial.parse(
                 "(declare-const x Real) (declare-const y Real) (assert $comparison)",
             )
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-            val refuted = refutePolynomialConsequences(formula, arithmetic, 128, 2048, 4096)
+            val refuted = source.refutesConsequences()
 
             assertTrue(refuted, comparison)
         }
@@ -234,10 +221,8 @@ class PolynomialConsequenceRefutationTest {
                 (* (- 6) d t y) c) 0)))
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val refuted = refutePolynomialConsequences(formula, arithmetic, 128, 2048, 4096)
+        val refuted = source.refutesConsequences()
 
         assertTrue(refuted)
     }
@@ -250,10 +235,8 @@ class PolynomialConsequenceRefutationTest {
             (assert (and (< a 0) (< (+ (* a x x) (* a y y) (* (- 2) a x y)) 0)))
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val refuted = refutePolynomialConsequences(formula, arithmetic, 128, 2048, 4096)
+        val refuted = source.refutesConsequences()
 
         assertFalse(refuted)
     }
@@ -267,10 +250,8 @@ class PolynomialConsequenceRefutationTest {
                 (assert (and (> x 0) (> y 0) ($relation (+ (* 2 x x) (* 2 y y) (* (- 5) x y)) 0)))
                 """.trimIndent(),
             )
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-            val refuted = refutePolynomialConsequences(formula, arithmetic, 128, 2048, 4096)
+            val refuted = source.refutesConsequences()
 
             assertFalse(refuted, relation)
         }
@@ -284,10 +265,8 @@ class PolynomialConsequenceRefutationTest {
             (assert (and (> a 0) (or (= (* a x) 0) (= x 1)) (> x 0)))
             """.trimIndent(),
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val refuted = refutePolynomialConsequences(formula, arithmetic, 128, 2048, 4096)
+        val refuted = source.refutesConsequences()
 
         assertFalse(refuted)
         val point = assertIs<QfNraResult.Satisfiable>(solveQfNra(source.formula, 0, 2)).assignment
@@ -313,10 +292,8 @@ class PolynomialConsequenceRefutationTest {
         val source = SmtLibPolynomial.parse(
             "(declare-const x Real) (declare-const y Real) (assert (and (= x (* y y)) (= y (* x x)) (> x 2)))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val refuted = refutePolynomialConsequences(formula, arithmetic, 128, 2048, 4096)
+        val refuted = source.refutesConsequences()
 
         assertFalse(refuted)
     }
@@ -331,21 +308,21 @@ class PolynomialConsequenceRefutationTest {
         )
         val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
         var completedWork = 0L
-        val counter = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { completedWork += it }
-        }
+        val counter = ExecutionControl(accounting = WorkMeter { completedWork += it })
         assertTrue(refutePolynomialConsequences(formula, PolynomialArithmetic(counter), 128, 2048, 4096))
 
         for (limit in listOf(1L, completedWork / 2, completedWork - 1)) {
             var spent = 0L
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = spent >= limit
-                override val accounting: WorkMeter get() = WorkMeter { spent += it }
-            }
+            val stop = ExecutionControl({ spent >= limit }, WorkMeter { spent += it })
             assertFailsWith<PolynomialInterrupted> {
                 refutePolynomialConsequences(formula, PolynomialArithmetic(stop), 128, 2048, 4096)
             }
         }
+    }
+
+    private fun SmtLibPolynomialProblem.refutesConsequences(): Boolean {
+        val arithmetic = PolynomialArithmetic()
+        val normalized = PolynomialFormula.normalize(formula, arithmetic)
+        return refutePolynomialConsequences(normalized, arithmetic, 128, 2048, 4096)
     }
 }

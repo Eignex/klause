@@ -21,8 +21,7 @@ import com.eignex.util.collections.LongHashSet
 
 internal fun Factor.propagatorProjection(
     preparation: FactorProjectionPreparation? = null,
-    provider: PropagationProjectionProvider = BuiltInPropagationProjectionProvider,
-): Propagator = checkNotNull(provider.select(this)) {
+): Propagator = checkNotNull(BuiltInPropagationProjectionProvider.select(this)) {
     "unsupported propagation route for ${this::class.simpleName}; select a propagation provider"
 }.create(this, preparation)
 
@@ -32,19 +31,16 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
     is AllDifferent -> if (isAffine) {
         propagationView()
     } else AllDifferentPropagator(
-        boolVars,
-        intVars,
         vars,
         presents,
         exceptSet,
         boundsConsistent,
         LongHashSet(exceptSet.size).also { set -> for (value in exceptSet) set.add(value) },
-        { idx, state -> OptionalPresence.isDefinitelyPresent(presents, idx, state) },
     )
 
     is Abs -> if (isAffine) AffineAbsPropagator(this) else AbsPropagator(operand, result)
 
-    is ArrayMinMax -> ArrayMinMaxPropagator(result, xs, max, boolVars, intVars)
+    is ArrayMinMax -> ArrayMinMaxPropagator(result, xs, max, intVars)
 
     is Cardinality -> CardinalityPropagator(boolVars, intVars, literals, min, max)
 
@@ -60,36 +56,25 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         intVars, xs, ys, widths, heights, widthVars, heightVars, nonStrict, n, varSize, preparation?.diffnEnds(this),
     )
 
-    is Element -> ElementPropagator(boolVars, intVars, idx, result, arr, arrIsVars, indexOffset)
+    is Element -> ElementPropagator(intVars, idx, result, arr, arrIsVars, indexOffset)
 
     is GaussianXor -> affineSeed?.let { AffineXorPropagator(it) } ?: GaussianXorPropagator(constraints, boolVars)
 
     is GlobalCardinality -> if (!closed && presents.isEmpty() && cover.size == 1 && xs.isNotEmpty()) {
         SingleValueCountPropagator(this)
     } else {
-        GlobalCardinalityPropagator(
-            boolVars,
-            intVars,
-            xs,
-            coverGroups,
-            countVars,
-            closed,
-            presents,
-            { idx, state -> OptionalPresence.isDefinitelyPresent(presents, idx, state) },
-            { idx, state -> OptionalPresence.isDefinitelyAbsent(presents, idx, state) },
-        )
+        GlobalCardinalityPropagator(intVars, xs, coverGroups, countVars, closed, presents)
     }
 
     is Increasing -> IncreasingPropagator(xs, gap)
 
-    is Inverse -> InversePropagator(boolVars, intVars, f, g, fOffset, gOffset, fIndexOf, gIndexOf)
+    is Inverse -> InversePropagator(intVars, f, g, fOffset, gOffset, fIndexOf, gIndexOf)
 
-    is LexLess -> LexLessPropagator(boolVars, intVars, xs, ys, strict)
+    is LexLess -> LexLessPropagator(intVars, xs, ys, strict)
 
     is Linear -> propagationView()
 
     is Mdd -> MddPropagator(
-        boolVars,
         intVars,
         seq,
         numStatesPerLayer,
@@ -103,21 +88,19 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         symbolHi,
     )
 
-    is NValue -> nValuePropagator()
+    is NValue -> NValuePropagator(intVars, n, xs, mode, presents, exceptSet.toSet())
 
-    is Reified -> ReifiedPropagator(auxBoolVar, body, boolVars, intVars)
+    is Reified -> ReifiedPropagator(auxBoolVar, body, boolVars)
 
-    is BinPacking -> BinPackingPropagator(boolVars, intVars, bins, sizes, capacity)
+    is BinPacking -> BinPackingPropagator(bins, sizes, capacity)
 
-    is ConflictTable -> ConflictTablePropagator(boolVars, intVars, xs, tuples, arity, numTuples, hi)
+    is ConflictTable -> ConflictTablePropagator(xs, tuples, arity, numTuples, hi)
 
-    is SparseRegular -> SparseRegularPropagator(
-        boolVars, intVars, seq, numStates, srcStates, symbols, dstStates, q0, accepting,
-    )
+    is SparseRegular -> SparseRegularPropagator(seq, numStates, srcStates, symbols, dstStates, q0, accepting)
 
     is DivMod -> if (isWide) WideDivModPropagator(this) else DivModPropagator(this)
 
-    is Product -> ProductPropagator(a, b, result, boolVars, intVars)
+    is Product -> ProductPropagator(a, b, result, intVars)
 
     is Power -> PowerPropagator((base as Power.Coordinate.Integer).id.index, exponent,
         (result as Power.Coordinate.Integer).id.index)
@@ -148,19 +131,19 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         }
     }
 
-    is Regular -> RegularPropagator(boolVars, intVars, seq, numStates, alphabetSize, transitions, q0, accepting)
+    is Regular -> RegularPropagator(seq, numStates, alphabetSize, transitions, q0, accepting)
 
-    is Sort -> SortPropagator(boolVars, intVars, xs, ys)
+    is Sort -> SortPropagator(intVars, xs, ys)
 
-    is SymmetricAllDifferent -> SymmetricAllDifferentPropagator(boolVars, intVars, xs, indexOffset)
+    is SymmetricAllDifferent -> SymmetricAllDifferentPropagator(intVars, xs, indexOffset)
 
     is SymmetryHandling -> symmetryPropagator()
 
-    is Table -> TablePropagator(boolVars, intVars, xs, tuples, arity, numTuples, hi, preparation?.tableCache(this))
+    is Table -> TablePropagator(xs, tuples, arity, numTuples, hi, preparation?.tableCache(this))
 
-    is ValuePrecede -> ValuePrecedePropagator(boolVars, intVars, s, t, xs)
+    is ValuePrecede -> ValuePrecedePropagator(s, t, xs)
 
-    is Xor -> XorPropagator(boolVars, intVars, literals, targetParity)
+    is Xor -> XorPropagator(boolVars, literals, targetParity)
 
     else -> error("no propagation projection for ${this::class.simpleName}")
 }
@@ -180,36 +163,6 @@ private fun Cumulative.cumulativePropagator(): Propagator = if (unary) {
         capacityVar,
         n,
         highDemandUnarySubset(),
-    )
-}
-
-private fun NValue.nValuePropagator(): Propagator {
-    val watches = if (presents.isNotEmpty()) {
-        null
-    } else {
-        val distinct = intVars.toHashSet()
-        IntArray(distinct.size * IntEvent.COUNT).also { out ->
-            var i = 0
-            for (v in distinct) {
-                out[i++] = IntEvent.pack(v, IntEvent.LB_RAISED)
-                out[i++] = IntEvent.pack(v, IntEvent.UB_LOWERED)
-                out[i++] = IntEvent.pack(v, IntEvent.VALUE_REMOVED)
-                out[i++] = IntEvent.pack(v, IntEvent.FIXED)
-            }
-        }
-    }
-    return NValuePropagator(
-        boolVars,
-        intVars,
-        n,
-        xs,
-        mode,
-        presents,
-        exceptSet.toSet(),
-        watches,
-        presents.isEmpty(),
-        { idx, state -> OptionalPresence.isDefinitelyAbsent(presents, idx, state) },
-        { idx, state -> OptionalPresence.isDefinitelyPresent(presents, idx, state) },
     )
 }
 

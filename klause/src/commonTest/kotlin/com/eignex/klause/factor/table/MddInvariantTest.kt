@@ -1,12 +1,14 @@
 package com.eignex.klause.factor.table
 
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -137,16 +139,9 @@ class MddInvariantTest {
 
     @Test
     fun `incremental degree and delta should match a full recompute over a stream of moves`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(1, 2), IntDomain(1, 2)),
-            factors = arrayOf(mddFactor()),
-        )
+        val problem = intProblem(mddFactor(), IntDomain(1, 2), IntDomain(1, 2))
         val state = LocalSearchState(problem.bake(), Random(7))
-        state.assignment.setInt(0, 1)
-        state.assignment.setInt(1, 1)
-        state.recompute()
+        state.assignAndRecompute(1, 1)
         val rng = Random(99)
         repeat(4) { step ->
             val v = rng.nextInt(2)
@@ -181,9 +176,7 @@ class MddInvariantTest {
         )
         val problem = Problem(0, 2, arrayOf(IntDomain(1, 2), IntDomain(0, 5)), arrayOf(factor))
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignment.setInt(0, 1)
-        state.assignment.setInt(1, 4)
-        state.recompute()
+        state.assignAndRecompute(1, 4)
         val invariant = state.factors[0]
 
         val offBefore = invariant.isViolated(state, 0)

@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
@@ -8,6 +9,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -46,10 +49,7 @@ class PresolvePassTest {
 
     @Test
     fun `SAT passes should retain typed reconstruction under the same source and finite currency`() {
-        val source = Problem(
-            2, 0, emptyArray(),
-            listOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 3))),
-        )
+        val source = boolProblem(2, Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 3)))
         val finite = source.bake()
         for (pass in listOf(PresolvePass.ELIMINATE_BOOL_VARS, PresolvePass.ELIMINATE_BLOCKED_CLAUSES)) {
             val sourceBudget = PresolveBudget(10_000L)
@@ -92,8 +92,7 @@ class PresolvePassTest {
         )
         val budget = PresolveBudget(Long.MAX_VALUE)
 
-        val prepared = Presolver.runSource(problem, PresolveConfig.parse("off,+probe-open"),
-            PresolveContext(presolveBudget = budget), budget.orSpent(ExecutionControl.Never))
+        val prepared = budget.presolveSource(problem, "off,+probe-open")
 
         assertEquals(listOf(PresolvePass.PROBE_OPEN_RANGES), prepared.passesFired)
         assertEquals(7L, prepared.problem.intBounds.upper(0))
@@ -103,20 +102,12 @@ class PresolvePassTest {
     @Test
     fun `source probing should derive Boolean units beside real rows with no open integer`() {
         for (integers in 0..1) {
-            val problem = Problem(
-                2, integers, Array(integers) { IntDomain(0, 2) },
-                listOf(
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-                    Linear(
-                        intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                        realVars = intArrayOf(0), realCoeffs = doubleArrayOf(1.0),
-                        op = LinearOp.GE, bound = 0.0,
-                    ),
-                ),
-                numRealVars = 1,
-                realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+            val problem = realProblem(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
+                realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
+                numBoolVars = 2,
+                intDomains = Array(integers) { IntDomain(0, 2) },
             )
 
             val prepared = Presolver.runSource(problem, PresolveConfig.parse("off,+probe-open"))
@@ -131,19 +122,11 @@ class PresolvePassTest {
     @Test
     fun `source symmetry should order Booleans beside real rows with no open integer`() {
         for (integers in 0..1) {
-            val problem = Problem(
-                2, integers, Array(integers) { IntDomain(0, 2) },
-                listOf(
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                    Linear(
-                        intVars = intArrayOf(), intCoeffs = doubleArrayOf(),
-                        realVars = intArrayOf(0), realCoeffs = doubleArrayOf(1.0),
-                        op = LinearOp.GE, bound = 0.0,
-                    ),
-                ),
-                numRealVars = 1,
-                realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+            val problem = realProblem(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
+                numBoolVars = 2,
+                intDomains = Array(integers) { IntDomain(0, 2) },
             )
 
             val prepared = Presolver.runSource(problem, PresolveConfig.parse("off,+symmetry"))

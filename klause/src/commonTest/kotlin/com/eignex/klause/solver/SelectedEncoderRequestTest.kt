@@ -17,6 +17,7 @@ import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.linearTheoryModel
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigInt
@@ -304,10 +305,7 @@ class SelectedEncoderRequestTest {
         var installed = 0
         var charged = 0L
         var decline: EncoderDecline? = null
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 2
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 2 }, WorkMeter { charged += it })
         val selected = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
             val builtin = BuiltInEncoderProvider.select(factor, target)
             Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->

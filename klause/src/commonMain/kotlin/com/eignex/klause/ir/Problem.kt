@@ -6,13 +6,13 @@ import com.eignex.util.collections.Bits
 
 /**
  * Read-only logical model and the canonical source of solver projections. Variables come in three id spaces:
- *  - Boolean vars: ids `[0, numBoolVars)`, packed bits in [com.eignex.klause.solver.Assignment].
- *  - Integer vars: ids `[0, numIntVars)`, raw [Long] values in [com.eignex.klause.solver.Assignment].
+ *  - Boolean vars: ids `[0, numBoolVars)`, packed bits in [com.eignex.klause.solution.Assignment].
+ *  - Integer vars: ids `[0, numIntVars)`, raw [Long] values in [com.eignex.klause.solution.Assignment].
  *  - Real vars: ids `[0, numRealVars)`, a separate namespace with no finite domain.
  *
  * An integer variable declares the values it may take — a range, possibly with an explicit value set
  * inside it ([declaredIntDomains]). Which engine owns the column is not part of the model:
- * [com.eignex.klause.solver.pipeline.ComponentPlan] selects that once per solve, and the finite,
+ * [com.eignex.klause.solver.plan.ComponentPlan] selects that once per solve, and the finite,
  * root-propagated domains a finite engine branches on live on [com.eignex.klause.propagation.BakedProblem].
  * Factors mention Boolean, integer, and real variables in any mix.
  *
@@ -231,8 +231,18 @@ open class Problem internal constructor(
         modelBounds = modelBounds,
     )
 
-    /** Copy the logical model with explicit resource [settings], leaving preparation deferred. */
-    fun withSettings(settings: ProblemSettings): Problem = Problem(
+    // Shares every array not passed; a passed one is adopted.
+    @Suppress("LongParameterList")
+    private fun copy(
+        declaredIntDomains: SourceIntDomains = this.declaredIntDomains,
+        factors: Array<Factor> = this.factors,
+        impliedFactorMask: BooleanArray? = this.impliedFactorMask,
+        numRealVars: Int = this.numRealVars,
+        realLower: DoubleArray = this.realLower,
+        realUpper: DoubleArray = this.realUpper,
+        settings: ProblemSettings = this.settings,
+        semantics: EffectiveSourceSemantics = this.semantics,
+    ): Problem = Problem(
         numBoolVars = numBoolVars,
         numIntVars = numIntVars,
         declaredIntDomains = declaredIntDomains,
@@ -246,39 +256,21 @@ open class Problem internal constructor(
         semantics = semantics,
     )
 
-    internal fun withSourceSemantics(semantics: EffectiveSourceSemantics): Problem = Problem(
-        numBoolVars = numBoolVars,
-        numIntVars = numIntVars,
-        declaredIntDomains = declaredIntDomains,
-        factors = factors,
-        impliedFactorMask = impliedFactorMask,
-        hasSymmetryBreaking = hasSymmetryBreaking,
-        numRealVars = numRealVars,
-        realLower = realLower,
-        realUpper = realUpper,
-        settings = settings,
-        semantics = semantics,
-    )
+    /** Copy the logical model with explicit resource [settings], leaving preparation deferred. */
+    fun withSettings(settings: ProblemSettings): Problem = copy(settings = settings)
+
+    internal fun withSourceSemantics(semantics: EffectiveSourceSemantics): Problem = copy(semantics = semantics)
 
     /**
-     * A copy declaring [newDomains], sharing every other structure.
+     * A copy declaring [newDomains], keeping every other structure.
      *
      * [intBounds] is carried through rather than re-read off [newDomains]: an endpoint invented to narrow
      * a column is an artefact of the finite lane, so the model-level range stays what the source declared.
      */
-    fun withIntDomains(newDomains: Array<IntDomain>): Problem = Problem(
-        numBoolVars = numBoolVars,
-        numIntVars = numIntVars,
-        intDomains = newDomains,
-        factors = factors.asList(),
-        impliedFactorMask = impliedFactorMask,
-        hasSymmetryBreaking = hasSymmetryBreaking,
-        numRealVars = numRealVars,
-        realLower = realLower,
-        realUpper = realUpper,
-        settings = settings,
-        semantics = semantics,
-        modelBounds = intBounds,
+    fun withIntDomains(newDomains: Array<IntDomain>): Problem = copy(
+        declaredIntDomains = SourceIntDomains.ofDomains(newDomains, modelBounds = intBounds),
+        // Presolve budgets recognize a measured model by its factor array, so sharing it could change their charges.
+        factors = factors.copyOf(),
     )
 
     /**
@@ -291,49 +283,15 @@ open class Problem internal constructor(
         withFactors(newFactors.toTypedArray(), newImpliedFactorMask?.copyOf())
 
     // Adopts newFactors and its mask: the caller transfers ownership.
-    internal fun withFactors(newFactors: Array<Factor>, newImpliedFactorMask: BooleanArray? = null): Problem = Problem(
-        numBoolVars = numBoolVars,
-        numIntVars = numIntVars,
-        declaredIntDomains = declaredIntDomains,
-        factors = newFactors,
-        impliedFactorMask = newImpliedFactorMask,
-        hasSymmetryBreaking = hasSymmetryBreaking,
-        numRealVars = numRealVars,
-        realLower = realLower,
-        realUpper = realUpper,
-        settings = settings,
-        semantics = semantics,
-    )
+    internal fun withFactors(newFactors: Array<Factor>, newImpliedFactorMask: BooleanArray? = null): Problem =
+        copy(factors = newFactors, impliedFactorMask = newImpliedFactorMask)
 
     // Takes rebounded declarations rather than a range, so a range cannot quietly replace a declared value
     // set with its hull.
-    internal fun withDeclaredIntDomains(newDomains: SourceIntDomains): Problem = Problem(
-        numBoolVars = numBoolVars,
-        numIntVars = numIntVars,
-        declaredIntDomains = newDomains,
-        factors = factors,
-        impliedFactorMask = impliedFactorMask,
-        hasSymmetryBreaking = hasSymmetryBreaking,
-        numRealVars = numRealVars,
-        realLower = realLower,
-        realUpper = realUpper,
-        settings = settings,
-        semantics = semantics,
-    )
+    internal fun withDeclaredIntDomains(newDomains: SourceIntDomains): Problem = copy(declaredIntDomains = newDomains)
 
-    internal fun withRealBounds(newRealLower: DoubleArray, newRealUpper: DoubleArray): Problem = Problem(
-        numBoolVars = numBoolVars,
-        numIntVars = numIntVars,
-        declaredIntDomains = declaredIntDomains,
-        factors = factors,
-        impliedFactorMask = impliedFactorMask,
-        hasSymmetryBreaking = hasSymmetryBreaking,
-        numRealVars = numRealVars,
-        realLower = newRealLower,
-        realUpper = newRealUpper,
-        settings = settings,
-        semantics = semantics,
-    )
+    internal fun withRealBounds(newRealLower: DoubleArray, newRealUpper: DoubleArray): Problem =
+        copy(realLower = newRealLower, realUpper = newRealUpper)
 
     internal fun withAdditionalOpenReals(count: Int): Problem {
         if (count == 0) return this
@@ -342,8 +300,7 @@ open class Problem internal constructor(
         val upper = realUpper.copyOf(total)
         lower.fill(Double.NEGATIVE_INFINITY, numRealVars)
         upper.fill(Double.POSITIVE_INFINITY, numRealVars)
-        return Problem(numBoolVars, numIntVars, declaredIntDomains, factors, impliedFactorMask, hasSymmetryBreaking,
-            total, lower, upper, settings, semantics)
+        return copy(numRealVars = total, realLower = lower, realUpper = upper)
     }
 
     /** Total number of factors. */

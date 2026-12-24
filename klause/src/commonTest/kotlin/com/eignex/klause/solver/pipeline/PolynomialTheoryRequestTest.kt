@@ -7,7 +7,15 @@ import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryResource
+import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -19,15 +27,7 @@ import kotlin.test.assertTrue
 class PolynomialTheoryRequestTest {
     @Test
     fun `constant polynomial truth should have a runnable empty ALNS projection`() {
-        val source = PolynomialRealProblem(
-            PolynomialRealFormula.Constant(true),
-            1,
-            0,
-            1,
-            0,
-            mapOf("x" to 0),
-            emptyMap(),
-        )
+        val source = constant(true)
         val params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(alnsIterations = 2))
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, FiniteEngine.ALNS)
@@ -38,15 +38,7 @@ class PolynomialTheoryRequestTest {
 
     @Test
     fun `constant polynomial refutation should stay unknown in a heuristic strategy`() {
-        val source = PolynomialRealProblem(
-            PolynomialRealFormula.Constant(false),
-            1,
-            0,
-            1,
-            0,
-            mapOf("x" to 0),
-            emptyMap(),
-        )
+        val source = constant(false)
 
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
@@ -61,9 +53,7 @@ class PolynomialTheoryRequestTest {
 
     @Test
     fun `adaptive satisfaction should end at its first witness without an iteration cap`() {
-        val input = SmtLibPolynomial.parse(
-            "(declare-const b Bool) (declare-const x Real) (assert b) (assert (= (* x x) 2))",
-        ).realSource()
+        val input = rootOfTwoBesideBoolean()
         var polls = 0
         val params = PolynomialTheoryParams(
             cancellation = ExecutionControl { ++polls > 100_000 },
@@ -78,9 +68,7 @@ class PolynomialTheoryRequestTest {
 
     @Test
     fun `mixed polynomial portfolio should find a witness after complete search is capped`() {
-        val input = SmtLibPolynomial.parse(
-            "(declare-const b Bool) (declare-const x Real) (assert b) (assert (= (* x x) 2))",
-        ).realSource()
+        val input = rootOfTwoBesideBoolean()
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
                 backtrack = BacktrackParams(randomSeed = 0L, maxInstructions = 0),
@@ -97,7 +85,7 @@ class PolynomialTheoryRequestTest {
 
     @Test
     fun `native exhaustion should stop every polynomial strategy before entry`() {
-        val input = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))").realSource()
+        val input = rootOfTwo()
 
         for (engine in FiniteEngine.entries) {
             val execution = OpenTheoryPipeline.execute(
@@ -131,9 +119,7 @@ class PolynomialTheoryRequestTest {
         assertEquals(1, witness.assignment.boolCount)
         assertEquals(2, witness.assignment.realCount)
         assertEquals(true, witness.boolValue(0))
-        val arithmetic = AlgebraicArithmetic()
-        val actual = assertNotNull(witness.algebraicRealValue(0))
-        assertEquals(0, arithmetic.compare(actual, arithmetic.rational(BigFraction.ONE)))
+        assertFirstRealIsOne(witness)
         assertNotNull(witness.algebraicRealValue(1))
     }
 
@@ -164,9 +150,7 @@ class PolynomialTheoryRequestTest {
         val execution = OpenTheoryPipeline.execute(input.pipelineRequest())
 
         val witness = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
-        val arithmetic = AlgebraicArithmetic()
-        val actual = assertNotNull(witness.algebraicRealValue(0))
-        assertEquals(0, arithmetic.compare(actual, arithmetic.rational(BigFraction.ONE)))
+        assertFirstRealIsOne(witness)
     }
 
     @Test
@@ -182,7 +166,7 @@ class PolynomialTheoryRequestTest {
 
     @Test
     fun `expired wall token should stay distinct from external cancellation`() {
-        val input = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))").realSource()
+        val input = rootOfTwo()
 
         val execution = OpenTheoryPipeline.execute(
             input.pipelineRequest(),
@@ -195,7 +179,7 @@ class PolynomialTheoryRequestTest {
 
     @Test
     fun `external cancellation should preserve the cancelled reason`() {
-        val input = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))").realSource()
+        val input = rootOfTwo()
 
         val execution = OpenTheoryPipeline.execute(
             input.pipelineRequest(),
@@ -207,7 +191,7 @@ class PolynomialTheoryRequestTest {
 
     @Test
     fun `representation resource decline should keep its native cause`() {
-        val input = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))").realSource()
+        val input = rootOfTwo()
 
         val execution = OpenTheoryPipeline.execute(
             input.pipelineRequest(),
@@ -217,5 +201,20 @@ class PolynomialTheoryRequestTest {
         val result = assertIs<OpenTheoryResult.Unknown>(execution.result)
         assertEquals(TerminationReason.RepresentationDeclined, result.reason)
         assertEquals(PolynomialTheoryResource.DenseCoefficients, execution.resource)
+    }
+
+    private fun rootOfTwo() = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))").realSource()
+
+    private fun rootOfTwoBesideBoolean() = SmtLibPolynomial.parse(
+        "(declare-const b Bool) (declare-const x Real) (assert b) (assert (= (* x x) 2))",
+    ).realSource()
+
+    private fun constant(truth: Boolean) =
+        PolynomialRealProblem(PolynomialRealFormula.Constant(truth), 1, 0, 1, 0, mapOf("x" to 0), emptyMap())
+
+    private fun assertFirstRealIsOne(witness: OpenTheoryAssignment) {
+        val arithmetic = AlgebraicArithmetic()
+        val actual = assertNotNull(witness.algebraicRealValue(0))
+        assertEquals(0, arithmetic.compare(actual, arithmetic.rational(BigFraction.ONE)))
     }
 }

@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.solution.Move
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

@@ -2,17 +2,20 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.assertClears
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.localsearch.assignAndRecompute
+import com.eignex.klause.localsearch.indicatorChannelProblem
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,21 +47,12 @@ class ComparisonClauseTest {
     fun `comparison repair should zero conditional products through admissible source choices`() {
         for ((op, constant) in listOf(LinearOp.LE to 0L, LinearOp.EQ to 0L, LinearOp.NE to 3L)) {
             for ((bound, retained) in listOf(0 to false, 1 to false, 0 to true, 1 to true)) {
-                val problem = Problem(
-                    1,
-                    4,
-                    arrayOf(
-                        IntDomain(0, 3).excludeValue(1),
-                        IntDomain(0, 1),
-                        IntDomain(3, 3),
-                        IntDomain(0, 3),
-                    ),
-                    arrayOf<Factor>(
-                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
-                        Product(1, 2, 3),
-                        ComparisonClause(intArrayOf(3), arrayOf(op), longArrayOf(constant)),
-                    ),
+                val problem = indicatorChannelProblem(
+                    arrayOf(IntDomain(0, 3).excludeValue(1), IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3)),
+                    source = 0,
+                    channel = bound,
+                    Product(1, 2, 3),
+                    ComparisonClause(intArrayOf(3), arrayOf(op), longArrayOf(constant)),
                 )
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
                 val sweep = if (retained) {
@@ -67,20 +61,15 @@ class ComparisonClauseTest {
                     DefinitionalSweep.infer(problem.factors, 4)
                 }
                 state.invariants = assertNotNull(sweep).network(4, 1)
-                longArrayOf(if (bound == 1) 0L else 2L, 1, 3, 3).forEachIndexed(state.assignment::setInt)
-                state.assignment.setBool(0, bound == 1)
-                state.recompute()
+                state.assignAndRecompute(if (bound == 1) 0L else 2L, 1, 3, 3, bools = booleanArrayOf(bound == 1))
                 val cost = state.cost
 
                 state.factors[3].proposeRepairMoves(state, 3, state.moveSink)
                 val move = state.moveSink.list.first()
-                val predicted = state.netDelta(move)
-                state.apply(move)
+                state.assertClears(move, cost)
 
                 assertTrue(state.assignment.intValue(0) in state.rootDomains[0])
                 assertEquals(0L, state.assignment.intValue(3))
-                assertEquals(-cost, predicted)
-                assertEquals(0L, state.cost)
             }
         }
     }
@@ -97,23 +86,15 @@ class ComparisonClauseTest {
             "output pin",
             "output owner",
         )) {
-            val factors = arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+            val definitions =
+                if (protection == "choice definition") arrayOf<Factor>(Product(4, 4, 0)) else emptyArray<Factor>()
+            val problem = indicatorChannelProblem(
+                arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3), IntDomain(0, 0)),
+                source = 0,
+                channel = 1,
                 Product(1, 2, 3),
                 ComparisonClause(intArrayOf(3), arrayOf(LinearOp.EQ), longArrayOf(0)),
-            ) + if (protection == "choice definition") arrayOf<Factor>(Product(4, 4, 0)) else emptyArray()
-            val problem = Problem(
-                1,
-                5,
-                arrayOf(
-                    IntDomain(0, 2),
-                    IntDomain(0, 1),
-                    IntDomain(3, 3),
-                    IntDomain(0, 3),
-                    IntDomain(0, 0),
-                ),
-                factors,
+                *definitions,
             )
             val assumptions = when (protection) {
                 "choice pin" -> Assumptions.None.withInt(0, 0L)
@@ -123,7 +104,7 @@ class ComparisonClauseTest {
                 else -> Assumptions.None
             }
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
-            state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 5)).network(5, 1)
+            state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 5)).network(5, 1)
             val owned = when (protection) {
                 "choice owner" -> 0
                 "channel owner" -> 1
@@ -131,9 +112,7 @@ class ComparisonClauseTest {
                 else -> -1
             }
             if (owned >= 0) state.moveSink.setOwners(IntArray(5) { if (it == owned) 7 else -1 })
-            longArrayOf(0, 1, 3, 3, 0).forEachIndexed(state.assignment::setInt)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(0, 1, 3, 3, 0, bools = booleanArrayOf(true))
 
             state.factors[3].proposeRepairMoves(state, 3, state.moveSink)
 
@@ -143,32 +122,27 @@ class ComparisonClauseTest {
 
     @Test
     fun `conditional comparison alternatives should retain ordinary repairs within a two offer allowance`() {
-        val problem = Problem(
-            3,
-            11,
+        val problem = intProblem(
             arrayOf(
                 IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
                 IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(3, 3),
                 IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 1),
             ),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(5), LinearOp.EQ, 1),
-                Product(3, 6, 7), Product(4, 6, 8), Product(5, 6, 9),
-                ComparisonClause(intArrayOf(7, 8, 9, 10), Array(4) { LinearOp.EQ }, LongArray(4)),
-            ),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(5), LinearOp.EQ, 1),
+            Product(3, 6, 7),
+            Product(4, 6, 8),
+            Product(5, 6, 9),
+            ComparisonClause(intArrayOf(7, 8, 9, 10), Array(4) { LinearOp.EQ }, LongArray(4)),
+            numBoolVars = 3,
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 11)).network(11, 3)
-        for ((variable, value) in longArrayOf(0, 0, 0, 1, 1, 1, 3, 3, 3, 3, 1).withIndex()) {
-            state.assignment.setInt(variable, value)
-        }
-        for (variable in 0..2) state.assignment.setBool(variable, true)
-        state.recompute()
+        state.assignAndRecompute(0, 0, 0, 1, 1, 1, 3, 3, 3, 3, 1, bools = booleanArrayOf(true, true, true))
 
         state.factors[9].proposeRepairMoves(state, 9, state.moveSink)
         val alternatives = state.moveSink.list.filterIsInstance<Move.Compound>()
@@ -186,31 +160,25 @@ class ComparisonClauseTest {
     @Test
     fun `conditional comparison repairs should decline unavailable or nonsatisfying zero targets`() {
         for (restriction in listOf("channel domain", "output domain", "literal")) {
-            val problem = Problem(
-                1,
-                4,
+            val problem = indicatorChannelProblem(
                 arrayOf(
                     IntDomain(0, 2),
                     IntDomain(if (restriction == "channel domain") 1 else 0, 1),
                     IntDomain(3, 3),
                     IntDomain(if (restriction == "output domain") 1 else 0, 3),
                 ),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                    Product(1, 2, 3),
-                    ComparisonClause(
-                        intArrayOf(3),
-                        arrayOf(LinearOp.EQ),
-                        longArrayOf(if (restriction == "literal") 2 else 0),
-                    ),
+                source = 0,
+                channel = 1,
+                Product(1, 2, 3),
+                ComparisonClause(
+                    intArrayOf(3),
+                    arrayOf(LinearOp.EQ),
+                    longArrayOf(if (restriction == "literal") 2 else 0),
                 ),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 4)).network(4, 1)
-            for ((variable, value) in longArrayOf(0, 1, 3, 3).withIndex()) state.assignment.setInt(variable, value)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(0, 1, 3, 3, bools = booleanArrayOf(true))
 
             state.factors[3].proposeRepairMoves(state, 3, state.moveSink)
 
@@ -220,23 +188,17 @@ class ComparisonClauseTest {
 
     @Test
     fun `conditional comparison repairs should grade conflicting Boolean constraints`() {
-        val problem = Problem(
-            1,
-            4,
+        val problem = indicatorChannelProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                Product(1, 2, 3),
-                ComparisonClause(intArrayOf(3), arrayOf(LinearOp.EQ), longArrayOf(0)),
-                Clause(intArrayOf(Lit.make(0, true))),
-            ),
+            source = 0,
+            channel = 1,
+            Product(1, 2, 3),
+            ComparisonClause(intArrayOf(3), arrayOf(LinearOp.EQ), longArrayOf(0)),
+            Clause(intArrayOf(Lit.make(0, true))),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 4)).network(4, 1)
-        for ((variable, value) in longArrayOf(0, 1, 3, 3).withIndex()) state.assignment.setInt(variable, value)
-        state.assignment.setBool(0, true)
-        state.recompute()
+        state.assignAndRecompute(0, 1, 3, 3, bools = booleanArrayOf(true))
         state.weights.factorWeights[4] = 5.0
         val cost = state.cost
 
@@ -259,12 +221,7 @@ class ComparisonClauseTest {
         for (op in listOf(LinearOp.LE, LinearOp.GE, LinearOp.EQ)) {
             for (hole in listOf(false, true)) {
                 val domain = if (hole) IntDomain(-50, 50).excludeValue(4) else IntDomain(-50, 50)
-                val problem = Problem(
-                    0,
-                    1,
-                    arrayOf(domain),
-                    arrayOf<Factor>(ComparisonClause(intArrayOf(0, 0), arrayOf(op, op), longArrayOf(4, 4))),
-                )
+                val problem = intProblem(ComparisonClause(intArrayOf(0, 0), arrayOf(op, op), longArrayOf(4, 4)), domain)
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
                 state.assignment.setInt(0, if (op == LinearOp.LE) 50L else -50L)
                 state.recompute()
@@ -307,12 +264,7 @@ class ComparisonClauseTest {
             } else {
                 IntDomain(bound - 3, bound).excludeValue(bound - 1)
             }
-            val problem = Problem(
-                0,
-                1,
-                arrayOf(domain),
-                arrayOf<Factor>(ComparisonClause(intArrayOf(0), arrayOf(LinearOp.NE), longArrayOf(bound))),
-            )
+            val problem = intProblem(ComparisonClause(intArrayOf(0), arrayOf(LinearOp.NE), longArrayOf(bound)), domain)
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
             state.assignment.setInt(0, bound)
             state.recompute()
@@ -328,25 +280,17 @@ class ComparisonClauseTest {
     @Test
     fun `literal bound repairs should coordinate indicators and maintained products`() {
         for (bound in listOf(0, 1)) {
-            val problem = Problem(
-                1,
-                4,
+            val problem = intProblem(
                 arrayOf(IntDomain(0, 10), IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3)),
-                arrayOf<Factor>(
-                    ComparisonClause(intArrayOf(0), arrayOf(LinearOp.EQ), longArrayOf(8)),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 8),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
-                    Product(1, 2, 3),
-                ),
+                ComparisonClause(intArrayOf(0), arrayOf(LinearOp.EQ), longArrayOf(8)),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 8),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
+                Product(1, 2, 3),
+                numBoolVars = 1,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 4)).network(4, 1)
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 1L - bound)
-            state.assignment.setInt(2, 3)
-            state.assignment.setInt(3, 3L * (1L - bound))
-            state.assignment.setBool(0, false)
-            state.recompute()
+            state.assignAndRecompute(0, 1L - bound, 3, 3L * (1L - bound), bools = booleanArrayOf(false))
             val cost = state.cost
 
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
@@ -370,22 +314,17 @@ class ComparisonClauseTest {
     @Test
     fun `protected clause sources should not produce indicator only repairs`() {
         for (protection in listOf("pin", "owner")) {
-            val problem = Problem(
-                1,
-                1,
+            val problem = intProblem(
                 arrayOf(IntDomain(0, 10)),
-                arrayOf<Factor>(
-                    ComparisonClause(intArrayOf(0), arrayOf(LinearOp.EQ), longArrayOf(8)),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 8),
-                ),
+                ComparisonClause(intArrayOf(0), arrayOf(LinearOp.EQ), longArrayOf(8)),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 8),
+                numBoolVars = 1,
             )
             val assumptions = if (protection == "pin") Assumptions.None.withInt(0, 0) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0), assumptions)
             if (protection == "owner") state.moveSink.setOwners(intArrayOf(7))
             state.moveSink.proposer = 0
-            state.assignment.setInt(0, 0)
-            state.assignment.setBool(0, false)
-            state.recompute()
+            state.assignAndRecompute(0, bools = booleanArrayOf(false))
 
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
 
@@ -397,22 +336,16 @@ class ComparisonClauseTest {
     fun `integer move scores should match committed comparison clause cost`() {
         for (op in LinearOp.entries) {
             for ((initial, target) in listOf(-5L to 4L, 4L to 10L, 10L to -10L, -10L to 0L)) {
-                val problem = Problem(
-                    0,
-                    2,
-                    Array(2) { IntDomain(-20, 20) },
-                    arrayOf<Factor>(
-                        ComparisonClause(
-                            intArrayOf(0, 0, 1),
-                            arrayOf(op, LinearOp.LE, LinearOp.EQ),
-                            longArrayOf(4, -8, 0),
-                        ),
+                val problem = intProblem(
+                    ComparisonClause(
+                        intArrayOf(0, 0, 1),
+                        arrayOf(op, LinearOp.LE, LinearOp.EQ),
+                        longArrayOf(4, -8, 0),
                     ),
+                    *Array(2) { IntDomain(-20, 20) },
                 )
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-                state.assignment.setInt(0, initial)
-                state.assignment.setInt(1, 20)
-                state.recompute()
+                state.assignAndRecompute(initial, 20)
                 state.weights.factorWeights[0] = 3.0
                 val before = state.cost
                 val move = Move.IntSet(0, target)
@@ -440,17 +373,13 @@ class ComparisonClauseTest {
             val vars = (0 until n).shuffled(rng)
             val ops = Array(n) { LinearOp.entries[rng.nextInt(LinearOp.entries.size)] }
             val consts = LongArray(n) { 1L + rng.nextInt(2) }
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = n,
-                intDomains = Array(n) { IntDomain(0, 3) },
-                factors = arrayOf<Factor>(
-                    ComparisonClause(
-                        vars = vars.toIntArray(),
-                        ops = ops,
-                        consts = consts,
-                    ),
+            val problem = intProblem(
+                ComparisonClause(
+                    vars = vars.toIntArray(),
+                    ops = ops,
+                    consts = consts,
                 ),
+                *Array(n) { IntDomain(0, 3) },
             )
             val outcome = PropagationReasonOracle.assertReasonsImply(problem, "comparison-clause#$iter") { state ->
                 (0 until if (iter % 2 == 0) 2 else 3).all { term ->

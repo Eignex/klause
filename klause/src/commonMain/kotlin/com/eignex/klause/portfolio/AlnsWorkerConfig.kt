@@ -3,6 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LeafRealCompletion
@@ -13,21 +14,21 @@ import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.meta.alns.DestroyOperator
 import com.eignex.klause.meta.alns.DiffnOrderScope
 import com.eignex.klause.meta.alns.ScoredAlns
 import com.eignex.klause.meta.alns.WeightedAlns
+import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 
@@ -137,7 +138,9 @@ internal class AlnsWorkerConfig private constructor(
             },
             destroyOperators = destroyOperators,
             repairOperators = BacktrackRepair.Defaults,
-            backtrack = BacktrackSolver(problem, LpSolveContext.finite(floatLp), matchedPools?.nativeProjection).apply {
+            backtrack = BacktrackSolver(
+                problem, LpSolveContext.forProblem(problem, floatLp), matchedPools?.nativeProjection,
+            ).apply {
                 sharedPropagationIndexes = matchedPools?.propagationIndexes
             },
             backtrackParams = repairParams(seed + index, meter, toleranceCheck),
@@ -188,6 +191,7 @@ internal class AlnsWorkerConfig private constructor(
             }),
             minDestroyFraction = profile.minDestroyFraction,
             maxDestroyFraction = profile.maxDestroyFraction,
+            pooledIncumbents = pools?.solutions,
             rng = Random(seed),
             weighted = context,
         ).also { it.incumbentToleranceCheck = toleranceCheck }
@@ -221,7 +225,9 @@ internal class AlnsWorkerConfig private constructor(
             pools?.localSearchInvariants?.let { engine.invariantNetwork = it }
         }
         val floatLp = numericalLp || problem.semantics.relaxesFeasibility
-        val repair = BacktrackSolver(problem, LpSolveContext.finite(floatLp), pools?.nativeProjection).apply {
+        val repair = BacktrackSolver(
+            problem, LpSolveContext.forProblem(problem, floatLp), pools?.nativeProjection,
+        ).apply {
             sharedPropagationIndexes = pools?.propagationIndexes
         }
         val scored = ScoredAlns(scorer, problem, definitionalSweep)
@@ -240,16 +246,12 @@ internal class AlnsWorkerConfig private constructor(
             rng = Random(seed + index),
             scored = scored,
         )
-        return PortfolioWorker.of(
+        return localSearchWorker(
             workerLabel,
             armId,
             alns.session(),
             searchParams(workerLabel, seed + index, lsLambda, null, onEvent),
             scorer,
-            withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
-            withInstructionBudget = { p, limit ->
-                p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
-            },
         ).bindEvidence(ModelIdentity.of(problem, scorer.objective)).also {
             it.family = ArmFamily.Lns
             it.nativeProjection = pools?.nativeProjection
@@ -293,16 +295,12 @@ internal class AlnsWorkerConfig private constructor(
         objective: LinearObjective?,
         lsObjective: IncrementalObjective?,
         onEvent: ((String, SearchEvent) -> Unit)?,
-    ): PortfolioWorker = PortfolioWorker.of(
+    ): PortfolioWorker = localSearchWorker(
         workerLabel,
         armId,
         alns.session(),
         searchParams(workerLabel, seed, lsLambda, lsObjective, onEvent),
-        objective = objective,
-        withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
-        withInstructionBudget = { p, limit ->
-            p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
-        },
+        objective,
     ).also {
         it.family = ArmFamily.Lns
     }

@@ -49,10 +49,9 @@ internal object Probing {
         control: ExecutionControl,
     ): ProbeResult? {
         if (matrix.infeasible) return ProbeResult(changed = false, infeasible = true, interrupted = false)
-        val log = matrix.changeLog
-        val unchanged = cursor.hasVisitedSlots && !log.hasPendingSlots(cursor) && !log.hasPendingBoolCols(cursor) &&
-            !log.hasPendingIntCols(cursor) && !log.hasPendingRealCols(cursor)
-        if (unchanged) return ProbeResult(changed = false, infeasible = false, interrupted = false)
+        if (matrix.changeLog.unchangedSince(cursor, bools = true, ints = true, reals = true)) {
+            return ProbeResult(changed = false, infeasible = false, interrupted = false)
+        }
         return if (control()) ProbeResult(changed = false, infeasible = false, interrupted = true) else null
     }
 
@@ -204,10 +203,10 @@ internal object Probing {
     }
 
     private fun impliedMin(implied: PropagationResult.Implied, i: Int): Long? =
-        implied.intValueOrNull(i) ?: implied.intMinOrNullCompat(i)
+        implied.intValueOrNull(i) ?: implied.deductions.intMinOrNull(i)
 
     private fun impliedMax(implied: PropagationResult.Implied, i: Int): Long? =
-        implied.intValueOrNull(i) ?: implied.intMaxOrNullCompat(i)
+        implied.intValueOrNull(i) ?: implied.deductions.intMaxOrNull(i)
 }
 
 internal sealed interface LocalProbeView {
@@ -511,48 +510,13 @@ private class MatrixIntervalProbe(
         }
         if (row.excluded) return
         if (!row.hasReals && !relaxed) return
-        val fCols = IntArray(row.size)
-        val fCoeffs = DoubleArray(row.size)
-        val loBound: Double
-        val hiBound: Double
-        val lowerDivScale: Double
-        val upperDivScale: Double
-        when (row) {
-            is MatrixRow.DoubleRow -> {
-                for (k in 0 until row.size) {
-                    fCols[k] = taggedToAllCol(row.refs[k])
-                    fCoeffs[k] = row.coeffs[k]
-                }
-                loBound = row.lower
-                hiBound = row.upper
-                lowerDivScale = 1.0
-                upperDivScale = 1.0
-            }
-            is MatrixRow.LongRow -> {
-                for (k in 0 until row.size) {
-                    fCols[k] = taggedToAllCol(row.refs[k])
-                    val d = row.coeffs[k].toDouble()
-                    if (!d.isFinite()) return
-                    fCoeffs[k] = d
-                }
-                loBound = if (row.hasLower) row.lower.toDouble() else Double.NEGATIVE_INFINITY
-                hiBound = if (row.hasUpper) row.upper.toDouble() else Double.POSITIVE_INFINITY
-                lowerDivScale = row.lowerDivisor.toDouble()
-                upperDivScale = row.upperDivisor.toDouble()
-            }
-            is MatrixRow.WideRow -> {
-                for (k in 0 until row.size) {
-                    fCols[k] = taggedToAllCol(row.refs[k])
-                    val d = row.coeffs[k].toDouble()
-                    if (!d.isFinite()) return
-                    fCoeffs[k] = d
-                }
-                loBound = row.lower?.toDouble() ?: Double.NEGATIVE_INFINITY
-                hiBound = row.upper?.toDouble() ?: Double.POSITIVE_INFINITY
-                lowerDivScale = row.lowerDivisor.toDouble()
-                upperDivScale = row.upperDivisor.toDouble()
-            }
-        }
+        val source = row.inDoubles()
+        val fCols = IntArray(row.size) { taggedToAllCol(row.refs[it]) }
+        val fCoeffs = source.coeffs
+        val loBound = source.lower
+        val hiBound = source.upper
+        val lowerDivScale = source.lowerDivisor
+        val upperDivScale = source.upperDivisor
         if (!lowerDivScale.isFinite() || lowerDivScale <= 0.0 || !upperDivScale.isFinite() || upperDivScale <= 0.0) {
             return
         }

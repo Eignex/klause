@@ -3,6 +3,8 @@ package com.eignex.klause.factor.table
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.assertClears
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -11,9 +13,10 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,10 +29,7 @@ class ElementInvariantTest {
         val element = Element(0, 1, longArrayOf(2, 0), true, 0)
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) }, arrayOf<Factor>(element))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 1)
-        state.assignment.setInt(2, 0)
-        state.recompute()
+        state.assignAndRecompute(0, 1, 0)
 
         val delta = state.factors[0].deltaIfIntSet(state, 0, 0, 1L)
 
@@ -40,21 +40,14 @@ class ElementInvariantTest {
     @Test
     fun `grading probes should retain the next matching index scan window`() {
         val cells = LongArray(65) { if (it == 1 || it == 40 || it == 64) 1L else 0L }
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 64), IntDomain(0, 64), IntDomain(1, 1)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                Element(1, 2, cells, false, 0),
-            ),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Element(1, 2, cells, false, 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 3, intArrayOf(1))).network(3, 0)
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setInt(2, 1)
-        state.recompute()
+        state.assignAndRecompute(0, 0, 1)
         val cost = state.cost
 
         state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
@@ -75,50 +68,34 @@ class ElementInvariantTest {
     fun `alternative matching indexes should retain the first repair and grade every constraint`() {
         for (offset in listOf(Int.MAX_VALUE, Int.MIN_VALUE, -2)) {
             val start = offset.toLong()
-            val problem = Problem(
-                0,
-                2,
+            val problem = intProblem(
                 arrayOf(IntDomain(start, start + 3).excludeValue(start + 2), IntDomain(1, 1)),
-                arrayOf<Factor>(
-                    Element(0, 1, longArrayOf(0, 1, 1, 1), false, offset),
-                    Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, start + 3),
-                ),
+                Element(0, 1, longArrayOf(0, 1, 1, 1), false, offset),
+                Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, start + 3),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.assignment.setInt(0, start)
-            state.assignment.setInt(1, 1)
-            state.recompute()
+            state.assignAndRecompute(start, 1)
             val before = state.cost
 
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
             val moves = state.moveSink.list.filterIsInstance<Move.IntSet>()
             val move = moves.single { it.newValue == start + 3 }
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            state.assertClears(move, before)
 
             assertEquals(start + 1, moves.first().newValue)
             assertTrue(moves.none { it.newValue == start + 2 })
             assertEquals(start + 3, state.assignment.intValue(0))
-            assertEquals(-before, predicted)
-            assertEquals(0L, state.cost)
         }
     }
 
     @Test
     fun `matching index scan windows should advance independently in shared projections`() {
         val cells = LongArray(65) { if (it == 1 || it == 40 || it == 64) 1L else 0L }
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 64), IntDomain(1, 1)),
-            arrayOf<Factor>(Element(0, 1, cells, false, 0)),
-        )
+        val problem = intProblem(Element(0, 1, cells, false, 0), IntDomain(0, 64), IntDomain(1, 1))
         val first = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         val second = LocalSearchState(first.model, Random(3), projection = first.projection)
         for (state in listOf(first, second)) {
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 1)
-            state.recompute()
+            state.assignAndRecompute(0, 1)
         }
 
         first.factors[0].proposeRepairMoves(first, 0, first.moveSink)
@@ -140,43 +117,27 @@ class ElementInvariantTest {
     @Test
     fun `alternative affine index repairs should retain protected root coordinates`() {
         for (protection in listOf("pin", "owner", "definition")) {
-            val problem = Problem(
-                0,
-                5,
-                arrayOf(
-                    IntDomain(0, 1),
-                    IntDomain(0, 2),
-                    IntDomain(0, 5),
-                    IntDomain(9, 9),
-                    IntDomain(0, 0),
-                ),
-                arrayOf<Factor>(
-                    Linear(intArrayOf(3, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-                    Element(2, 3, longArrayOf(1, 9, 9, 1, 9, 9), false, 0),
-                    Product(4, 4, 0),
-                ),
+            val problem = intProblem(
+                arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 5), IntDomain(9, 9), IntDomain(0, 0)),
+                Linear(intArrayOf(3, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
+                Element(2, 3, longArrayOf(1, 9, 9, 1, 9, 9), false, 0),
+                Product(4, 4, 0),
             )
             val assumptions = if (protection == "pin") Assumptions.None.withInt(0, 0) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
             val factors = if (protection == "definition") problem.factors else problem.factors.copyOfRange(0, 2)
             state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 5, intArrayOf(2))).network(5, 0)
             if (protection == "owner") state.moveSink.setOwners(intArrayOf(7, -1, -1, -1, -1))
-            for ((variable, value) in longArrayOf(0, 0, 0, 9, 0).withIndex()) {
-                state.assignment.setInt(variable, value)
-            }
-            state.recompute()
+            state.assignAndRecompute(0, 0, 0, 9, 0)
             val before = state.cost
 
             state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
             val move = state.moveSink.list.filterIsInstance<Move.IntSet>().single { it.varId == 1 && it.newValue == 2L }
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            state.assertClears(move, before)
 
             assertEquals(0L, state.assignment.intValue(0))
             assertEquals(2L, state.assignment.intValue(1))
             assertEquals(2L, state.assignment.intValue(2))
-            assertEquals(-before, predicted)
-            assertEquals(0L, state.cost)
         }
     }
 
@@ -219,14 +180,11 @@ class ElementInvariantTest {
 
             state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
             val move = state.moveSink.list.single()
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            state.assertClears(move, before)
 
             assertEquals(3L, state.assignment.intValue(2))
             assertEquals(bound.toLong(), state.assignment.intValue(4))
             assertEquals(3L * bound, state.assignment.intValue(5))
-            assertEquals(-before, predicted)
-            assertEquals(0L, state.cost)
         }
     }
 
@@ -356,57 +314,39 @@ class ElementInvariantTest {
     }
 
     @Test
-    fun `an affine index repair should not select a fractional input value`() {
-        val factors = arrayOf<Factor>(
-            Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-            Element(1, 2, longArrayOf(1, 1, 1, 9), arrIsVars = false, indexOffset = 0),
-        )
-        val problem = Problem(0, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 3), IntDomain(9, 9)), factors)
-        val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setInt(2, 9)
-        state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 3, intArrayOf(1))).network(3, 0)
-        state.recompute()
+    fun `an affine index repair without an exact input value should not produce a move`() {
+        val fractional = Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.EQ, 0)
+        val overflowing = Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, Long.MAX_VALUE)
+        for ((definition, cells) in listOf(
+            fractional to longArrayOf(1, 1, 1, 9),
+            overflowing to longArrayOf(1, 9),
+        )) {
+            val factors = arrayOf<Factor>(definition, Element(1, 2, cells, arrIsVars = false, indexOffset = 0))
+            val domains = arrayOf(IntDomain(0, 1), IntDomain(0, cells.lastIndex.toLong()), IntDomain(9, 9))
+            val problem = Problem(0, 3, domains, factors)
+            val state = LocalSearchState(problem.bake(), Random(0))
+            state.assignment.setInt(0, 0)
+            state.assignment.setInt(1, 0)
+            state.assignment.setInt(2, 9)
+            state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 3, intArrayOf(1))).network(3, 0)
+            state.recompute()
 
-        state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
+            state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
 
-        assertTrue(state.moveSink.list.isEmpty())
-    }
-
-    @Test
-    fun `an overflowing affine inverse should not produce an input move`() {
-        val factors = arrayOf<Factor>(
-            Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, Long.MAX_VALUE),
-            Element(1, 2, longArrayOf(1, 9), arrIsVars = false, indexOffset = 0),
-        )
-        val problem = Problem(0, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(9, 9)), factors)
-        val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setInt(2, 9)
-        state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 3, intArrayOf(1))).network(3, 0)
-        state.recompute()
-
-        state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
-
-        assertTrue(state.moveSink.list.isEmpty())
+            assertTrue(state.moveSink.list.isEmpty(), "${cells.size} cells")
+        }
     }
 
     @Test
     fun `matching cell repair should preserve large and negative offsets`() {
         for (offset in listOf(Int.MAX_VALUE, Int.MIN_VALUE, -2)) {
             val start = offset.toLong()
-            val problem = Problem(
-                0,
-                2,
-                arrayOf(IntDomain(start, start + 1), IntDomain(10, 20)),
-                arrayOf<Factor>(Element(0, 1, longArrayOf(10, 20), false, offset)),
+            val problem = intProblem(
+                Element(0, 1, longArrayOf(10, 20), false, offset),
+                IntDomain(start, start + 1), IntDomain(10, 20),
             )
             val state = LocalSearchState(problem.bake(), Random(0))
-            state.assignment.setInt(0, start)
-            state.assignment.setInt(1, 20)
-            state.recompute()
+            state.assignAndRecompute(start, 20)
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
             assertTrue(state.moveSink.list.any { it is Move.IntSet && it.varId == 0 && it.newValue == start + 1 })
         }
@@ -417,16 +357,12 @@ class ElementInvariantTest {
         for (offset in listOf(Int.MAX_VALUE, Int.MIN_VALUE, -2)) {
             val start = offset.toLong()
             for (index in listOf(start - 1, start + 2)) {
-                val problem = Problem(
-                    0,
-                    2,
-                    arrayOf(IntDomain(start - 1, start + 2), IntDomain(0, 30)),
-                    arrayOf<Factor>(Element(0, 1, longArrayOf(10, 20), false, offset)),
+                val problem = intProblem(
+                    Element(0, 1, longArrayOf(10, 20), false, offset),
+                    IntDomain(start - 1, start + 2), IntDomain(0, 30),
                 )
                 val state = LocalSearchState(problem.bake(), Random(0))
-                state.assignment.setInt(0, index)
-                state.assignment.setInt(1, 30)
-                state.recompute()
+                state.assignAndRecompute(index, 30)
                 state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
                 val repair = state.moveSink.list.single() as Move.IntSet
                 assertEquals(if (index < start) start else start + 1, repair.newValue)
@@ -443,16 +379,12 @@ class ElementInvariantTest {
             } else {
                 IntDomain(start, start + 2)
             }
-            val problem = Problem(
-                0,
-                2,
-                arrayOf(domain, IntDomain(10, 20)),
-                arrayOf<Factor>(Element(0, 1, longArrayOf(10, 20, 10), false, Int.MAX_VALUE)),
+            val problem = intProblem(
+                Element(0, 1, longArrayOf(10, 20, 10), false, Int.MAX_VALUE),
+                domain, IntDomain(10, 20),
             )
             val state = LocalSearchState(problem.bake(), Random(0), pins)
-            state.assignment.setInt(0, start)
-            state.assignment.setInt(1, 20)
-            state.recompute()
+            state.assignAndRecompute(start, 20)
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
             assertTrue(state.moveSink.list.none { it is Move.IntSet && it.varId == 0 })
         }
@@ -460,15 +392,11 @@ class ElementInvariantTest {
 
     @Test
     fun `index repairs should backsolve affine aliases over retained extrema`() {
-        val problem = Problem(
-            0,
-            5,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(2, 2), IntDomain(0, 2), IntDomain(0, 4), IntDomain(9, 9)),
-            arrayOf<Factor>(
-                ArrayMinMax(2, intArrayOf(0, 1), false),
-                Linear(intArrayOf(2, -1), intArrayOf(2, 3), LinearOp.EQ, 0),
-                Element(3, 4, longArrayOf(1, 1, 9, 1, 1), false, 0),
-            ),
+            ArrayMinMax(2, intArrayOf(0, 1), false),
+            Linear(intArrayOf(2, -1), intArrayOf(2, 3), LinearOp.EQ, 0),
+            Element(3, 4, longArrayOf(1, 1, 9, 1, 1), false, 0),
         )
         val sweep = assertNotNull(DefinitionalSweep.infer(problem.factors, 5, intArrayOf(2, 3)))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
@@ -482,27 +410,20 @@ class ElementInvariantTest {
 
         state.factors[2].proposeRepairMoves(state, 2, state.moveSink)
         val move = state.moveSink.list.single()
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        state.assertClears(move, before)
 
         assertEquals(1L, state.assignment.intValue(0))
         assertEquals(1L, state.assignment.intValue(2))
         assertEquals(2L, state.assignment.intValue(3))
-        assertEquals(-before, predicted)
-        assertEquals(0L, state.cost)
     }
 
     @Test
     fun `index repairs should skip unreachable matching cells in a retained extremum cone`() {
-        val problem = Problem(
-            0,
-            5,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 4), IntDomain(0, 4), IntDomain(4, 4), IntDomain(10, 20)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                ArrayMinMax(2, intArrayOf(1, 3), false),
-                Element(2, 4, longArrayOf(10, 20, 20, 10, 10), false, 0),
-            ),
+            Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            ArrayMinMax(2, intArrayOf(1, 3), false),
+            Element(2, 4, longArrayOf(10, 20, 20, 10, 10), false, 0),
         )
         val sweep = assertNotNull(DefinitionalSweep.infer(problem.factors, 5, intArrayOf(1, 2)))
         val state = LocalSearchState(problem.bake(), Random(0), Assumptions(ints = mapOf(4 to 20L)))

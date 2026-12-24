@@ -4,18 +4,17 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealValue
-import com.eignex.klause.solver.search.SearchIntValue
-import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
-import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
+import com.eignex.klause.theory.qflra.realTerm
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -67,8 +66,7 @@ class EqualitySharingComponentTest {
             sharer.shareIntTerm(yTerm, yVar)
             assertTrue(cc.addUnconditionalDisequality(fx, fy))
 
-            val session = SearchSession(listOf(cc, lira, sharer), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, cc, lira, sharer)
             assertIs<SearchResult.Exhausted>(session.solve(0))
         }
     }
@@ -92,8 +90,7 @@ class EqualitySharingComponentTest {
             sharer.shareIntTerm(yTerm, yVar)
             assertTrue(cc.addUnconditionalDisequality(fx, fy))
 
-            val session = SearchSession(listOf(cc, lira, sharer), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, cc, lira, sharer)
             val sat = assertIs<SearchResult.Satisfied>(session.solve(0))
             val xv = assertNotNull(sat.model.valueOf(SearchExactIntValue(SourceIntId(xVar))))
             val yv = assertNotNull(sat.model.valueOf(SearchExactIntValue(SourceIntId(yVar))))
@@ -141,8 +138,7 @@ class EqualitySharingComponentTest {
             assertTrue(cc.addUnconditionalEquality(fx2, y2))
             assertTrue(cc.addUnconditionalDisequality(gy1, gy2))
 
-            val session = SearchSession(listOf(cc, lira, sharer), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, cc, lira, sharer)
             assertIs<SearchResult.Exhausted>(session.solve(0))
         }
     }
@@ -211,8 +207,7 @@ class EqualitySharingComponentTest {
             // Non-reified watch b0 -> (a = b) so CC does not conflict directly when shared eqLit is false.
             assertTrue(cc.addEqualityLiteral(Lit.make(0, true), a, b, reified = false))
 
-            val session = SearchSession(listOf(cc, lira, sharer), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(1, cc, lira, sharer)
             val sharedLit = assertNotNull(sharer.equalityLiteral(session, a, b))
 
             // Assert sharedLit = false at level 1, then push b0 = true at level 2.
@@ -225,10 +220,4 @@ class EqualitySharingComponentTest {
             }
         }
     }
-
-    private fun realTerm(variable: Int, coeff: Long): SourceBoundTerm =
-        SourceBoundTerm(SearchRealValue(variable), BigFraction.of(coeff, 1L))
-
-    private fun intTerm(variable: Int, coeff: Long): SourceBoundTerm =
-        SourceBoundTerm(SearchIntValue(variable), BigFraction.of(coeff, 1L))
 }

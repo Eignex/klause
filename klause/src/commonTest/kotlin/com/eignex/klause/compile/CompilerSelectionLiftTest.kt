@@ -4,8 +4,8 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.element
 import com.eignex.klause.schema.eq
@@ -16,7 +16,7 @@ import com.eignex.klause.schema.maxOf
 import com.eignex.klause.schema.min
 import com.eignex.klause.schema.not
 import com.eignex.klause.schema.plus
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

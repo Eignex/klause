@@ -18,11 +18,10 @@ import kotlin.test.assertTrue
 class LpSolveSessionTest {
     @Test
     fun `retained solves should continue exact pivots under an extended caller allowance`() {
-        val source = LpBuilder().apply {
+        val model = LpBuilder().apply {
             addRealVar(0.0, 2.0)
             addRealRow(intArrayOf(0), doubleArrayOf(1.0), Relation.EQ, 1.0)
-        }.build(Sense.MINIMIZE)
-        val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
         val factory = persistentEngineFactory { request ->
             val delegate = request.production()
             object : PersistentLpSolver by delegate {
@@ -52,8 +51,7 @@ class LpSolveSessionTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 5.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-        val model = assertNotNull(LpExactState(assertNotNull(
-            builder.build(Sense.MINIMIZE).authoritativeModel())).ownerWorkingModel())
+        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
         val factory = persistentEngineFactory { request ->
             val delegate = request.production()
             object : PersistentLpSolver by delegate {
@@ -81,8 +79,7 @@ class LpSolveSessionTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 5.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-        val model = assertNotNull(LpExactState(assertNotNull(
-            builder.build(Sense.MINIMIZE).authoritativeModel())).ownerWorkingModel())
+        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
         var proposals = 0
         val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ ->
             error("float-only completion must not certify")
@@ -146,8 +143,7 @@ class LpSolveSessionTest {
             val x = builder.addRealVar(0.0, 5.0, cost = 1.0)
             builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
         }
-        val model = assertNotNull(LpExactState(assertNotNull(
-            builder.build(Sense.MINIMIZE).authoritativeModel())).ownerWorkingModel())
+        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
         var observations = 0
         val context = LpSolveContext(onQuery = { observations++ })
 
@@ -171,8 +167,7 @@ class LpSolveSessionTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 5.0, cost = 1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-        val model = assertNotNull(LpExactState(assertNotNull(
-            builder.build(Sense.MINIMIZE).authoritativeModel())).ownerWorkingModel())
+        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
         val primary = IllegalArgumentException("capture stopped")
         val factory = RecordingLpEngineFactory()
         val queries = ArrayList<LpQueryObservation>()
@@ -200,9 +195,7 @@ class LpSolveSessionTest {
         val y = builder.addRealVar(0.0, 5.0, cost = 1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
         builder.addRealRow(intArrayOf(y), doubleArrayOf(1.0), Relation.GE, 2.0)
-        val model = assertNotNull(
-            LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())).ownerWorkingModel(),
-        )
+        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
         var cold = 0
         var retained = 0
         val factory = persistentEngineFactory { request ->
@@ -241,9 +234,7 @@ class LpSolveSessionTest {
             val y = builder.addRealVar(0.0, 5.0, cost = 1.0)
             builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
             builder.addRealRow(intArrayOf(y), doubleArrayOf(1.0), Relation.GE, 2.0)
-            val model = assertNotNull(
-                LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())).ownerWorkingModel(),
-            )
+            val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
             val baseline = LpStatsSink(LpRoute.STANDALONE)
             val expected = LpSolveSession(componentSplit = split).use { owner ->
                 owner.solve(model, observer = baseline.certificationObserver())
@@ -275,10 +266,7 @@ class LpSolveSessionTest {
         val x = builder.addRealVar(0.0, 1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.EQ, 0.1)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(0.1), Relation.EQ, 0.010000000000000002)
-        val model = assertNotNull(
-            LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-                .ownerWorkingModel(),
-        )
+        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
         val fresh = solveAndCertify(model)
 
         LpSolveSession().use { owner ->
@@ -438,24 +426,16 @@ class LpSolveSessionTest {
 
     @Test
     fun `session bound certification should follow the solve work limit`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val three = ExactLpNumber.of(3L)
-        val minusOne = ExactLpNumber.of(-1L)
-        val source = ExactLpModel(
+        val source = exactModel(
             listOf(
-                listOf(ExactLpEntry(0, three), ExactLpEntry(1, minusOne)),
-                listOf(ExactLpEntry(0, three), ExactLpEntry(1, three)),
+                exactColumn(integral = false),
+                exactColumn(0L, 1L, integral = false),
+                exactColumn(0L, integral = false),
+                exactColumn(0L, integral = false),
             ),
-            listOf(three, minusOne),
-            listOf(
-                ExactLpColumn(ExactLpBounds(), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-            ),
-            listOf(ExactLpRow(), ExactLpRow()),
-            ExactLpObjective(listOf(zero, minusOne, zero, zero)),
+            matrix = listOf(exactEntries(3L, -1L), exactEntries(3L, 3L)),
+            rhs = longArrayOf(3L, -1L),
+            costs = longArrayOf(0L, -1L, 0L, 0L),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val optimal = LpSolveSession().use { session ->
@@ -463,20 +443,13 @@ class LpSolveSessionTest {
             assertEquals(BigFraction.ZERO, assertNotNull(result.bound).value)
             assertNotNull(result.float)
         }
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newPersistentSolver(
-                model: LpModel, cancellation: ExecutionControl, refactorUpdateLimit: Int,
-                iterationLimit: Int, workLimit: Long, trackDegeneracy: Boolean, pricing: LpPricingOptions,
-            ): PersistentLpSolver {
-                val delegate = ProductionLpEngineFactory.newPersistentSolver(
-                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-                )
-                return object : PersistentLpSolver by delegate {
-                    override val solvedExactState: LpExactState? get() = model.exactState
-                    override fun solve(warm: Basis?): FloatLpResult = optimal
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult = optimal
-                    override val lastMetrics: LpSolveMetrics get() = LpSolveMetrics(workOps = 50L)
-                }
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override val solvedExactState: LpExactState? get() = request.model.exactState
+                override fun solve(warm: Basis?): FloatLpResult = optimal
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult = optimal
+                override val lastMetrics: LpSolveMetrics get() = LpSolveMetrics(workOps = 50L)
             }
         }
 

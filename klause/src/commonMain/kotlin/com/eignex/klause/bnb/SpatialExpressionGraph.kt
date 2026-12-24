@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpEntry
@@ -19,6 +20,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
@@ -73,228 +75,30 @@ internal class SpatialLinearRow(
         return RealBox(exact.toOutwardLowerDouble(), exact.toOutwardUpperDouble())
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-    fun relaxedForLp(
-        boxLower: (Int) -> BigFraction?,
-        boxUpper: (Int) -> BigFraction?,
-    ): List<SpatialLinearRow> {
-        if (!readsSlack || (exactRowAbsTol.isZero && exactRowRelTol.isZero)) return listOf(this)
-        val coeffs = List(columns.size) { exactCoeff(it) }
-        val absS = exactRowAbsTol
-        val relS = exactRowRelTol
-        if (relS.isZero) {
-            val effLo = exactLower?.let { if (strictLower) it else it - absS }
-            val effHi = exactUpper?.let { if (strictUpper) it else it + absS }
-            return listOf(copyWithExactBounds(coeffs, effLo, effHi, strictLower, strictUpper))
-        }
-        if (relS >= BigFraction.ONE) {
-            val effLo = if (strictLower) exactLower else null
-            val effHi = if (strictUpper) exactUpper else null
-            return if (effLo == null && effHi == null) {
-                emptyList()
-            } else {
-                listOf(copyWithExactBounds(coeffs, effLo, effHi, strictLower, strictUpper))
-            }
-        }
-        var allBounded = true
-        var allUnboundedSignDefinite = true
-        var maxMag = BigFraction.ZERO
-        var negExcess = BigFraction.ZERO
-        var posExcess = BigFraction.ZERO
-        val two = BigFraction.ofLong(2L)
+    fun rowSlackInBox(boxes: Array<RealBox>): Double {
+        if (!readsSlack || (rowAbsTol <= 0.0 && rowRelTol <= 0.0)) return 0.0
+        if (rowRelTol >= 1.0) return Double.POSITIVE_INFINITY
+        if (rowRelTol <= 0.0) return rowAbsTol
+        var maxMag = 0.0
         for (k in columns.indices) {
-            val col = columns[k]
-            val lo = boxLower(col)
-            val hi = boxUpper(col)
-            val a = coeffs[k]
-            if (lo != null && hi != null) {
-                if (allBounded) {
-                    val t1 = a * lo
-                    val t2 = a * hi
-                    val tLo = minFraction(t1, t2)
-                    val tHi = maxFraction(t1, t2)
-                    maxMag += maxFraction(tLo.absFraction(), tHi.absFraction())
-                    if (tLo.signum() < 0) negExcess += two * tLo.negated()
-                    if (tHi.signum() > 0) posExcess += two * tHi
-                }
-            } else {
-                allBounded = false
-                val signDefinite = (lo != null && lo.signum() >= 0) || (hi != null && hi.signum() <= 0)
-                if (!signDefinite) allUnboundedSignDefinite = false
-            }
+            val coeff = coeffBox(k)
+            if (coeff.isPoint && coeff.lower == 0.0) continue
+            val term = coeff.timesOutward(boxes[columns[k]])
+            if (!term.lower.isFinite() || !term.upper.isFinite()) return Double.POSITIVE_INFINITY
+            maxMag = outwardAddUpper(maxMag, maxOf(abs(term.lower), abs(term.upper)))
         }
-        if (allBounded) {
-            val onePlusRel = BigFraction.ONE + relS
-            val oneMinusRel = BigFraction.ONE - relS
-            val effLo = exactLower?.let { lo ->
-                if (strictLower) {
-                    lo
-                } else {
-                    val byMaxMag = lo - maxFraction(absS, relS * maxFraction(lo.absFraction(), maxMag))
-                    val baseLo = minFraction(lo - absS, lo - relS * lo.absFraction())
-                    val byNegExcess = minFraction(baseLo, (lo - relS * negExcess) * onePlusRel.reciprocal())
-                    val byPosExcess = minFraction(baseLo, (lo - relS * posExcess) * oneMinusRel.reciprocal())
-                    maxFraction(maxFraction(byMaxMag, byNegExcess), byPosExcess)
-                }
-            }
-            val effHi = exactUpper?.let { hi ->
-                if (strictUpper) {
-                    hi
-                } else {
-                    val byMaxMag = hi + maxFraction(absS, relS * maxFraction(hi.absFraction(), maxMag))
-                    val baseHi = maxFraction(hi + absS, hi + relS * hi.absFraction())
-                    val byNegExcess = maxFraction(baseHi, (hi + relS * negExcess) * oneMinusRel.reciprocal())
-                    val byPosExcess = maxFraction(baseHi, (hi + relS * posExcess) * onePlusRel.reciprocal())
-                    minFraction(minFraction(byMaxMag, byNegExcess), byPosExcess)
-                }
-            }
-            return listOf(copyWithExactBounds(coeffs, effLo, effHi, strictLower, strictUpper))
-        }
-        if (columns.size == 1) {
-            val effLo = exactLower?.let { lo ->
-                if (strictLower) lo else singleTermRelaxedLower(lo, absS, relS)
-            }
-            val effHi = exactUpper?.let { hi ->
-                if (strictUpper) hi else singleTermRelaxedUpper(hi, absS, relS)
-            }
-            return listOf(copyWithExactBounds(coeffs, effLo, effHi, strictLower, strictUpper))
-        }
-        val rows = ArrayList<SpatialLinearRow>(2)
-        if (exactUpper != null) {
-            if (strictUpper) {
-                rows.add(copyWithExactBounds(coeffs, null, exactUpper, lStrict = false, uStrict = true))
-            } else if (allUnboundedSignDefinite) {
-                val adjCoeffs = ArrayList<BigFraction>(columns.size)
-                val adjDoubles = DoubleArray(columns.size)
-                var boundedContrib = BigFraction.ZERO
-                for (k in columns.indices) {
-                    val col = columns[k]
-                    val lo = boxLower(col)
-                    val hi = boxUpper(col)
-                    val a = coeffs[k]
-                    val aMag = a.absFraction()
-                    val c = when {
-                        lo != null && lo.signum() >= 0 -> a - relS * aMag
-                        hi != null && hi.signum() <= 0 -> a + relS * aMag
-                        else -> {
-                            boundedContrib += relS * aMag * maxFraction(
-                                requireNotNull(lo).absFraction(),
-                                requireNotNull(hi).absFraction(),
-                            )
-                            a
-                        }
-                    }
-                    adjCoeffs.add(c)
-                    adjDoubles[k] = c.toDouble()
-                }
-                val rhs = exactUpper + absS + relS * exactUpper.absFraction() + boundedContrib
-                rows.add(
-                    SpatialLinearRow(
-                        columns = columns,
-                        coefficients = adjDoubles,
-                        exactCoefficients = adjCoeffs,
-                        lower = Double.NEGATIVE_INFINITY,
-                        upper = rhs.toOutwardUpperDouble(),
-                        exactLower = null,
-                        exactUpper = rhs,
-                        strictLower = false,
-                        strictUpper = false,
-                    ),
-                )
-            }
-        }
-        if (exactLower != null) {
-            if (strictLower) {
-                rows.add(copyWithExactBounds(coeffs, exactLower, null, lStrict = true, uStrict = false))
-            } else if (allUnboundedSignDefinite) {
-                val adjCoeffs = ArrayList<BigFraction>(columns.size)
-                val adjDoubles = DoubleArray(columns.size)
-                var boundedContrib = BigFraction.ZERO
-                for (k in columns.indices) {
-                    val col = columns[k]
-                    val lo = boxLower(col)
-                    val hi = boxUpper(col)
-                    val a = coeffs[k]
-                    val aMag = a.absFraction()
-                    val c = when {
-                        lo != null && lo.signum() >= 0 -> a + relS * aMag
-                        hi != null && hi.signum() <= 0 -> a - relS * aMag
-                        else -> {
-                            boundedContrib += relS * aMag * maxFraction(
-                                requireNotNull(lo).absFraction(),
-                                requireNotNull(hi).absFraction(),
-                            )
-                            a
-                        }
-                    }
-                    adjCoeffs.add(c)
-                    adjDoubles[k] = c.toDouble()
-                }
-                val rhs = exactLower - absS - relS * exactLower.absFraction() - boundedContrib
-                rows.add(
-                    SpatialLinearRow(
-                        columns = columns,
-                        coefficients = adjDoubles,
-                        exactCoefficients = adjCoeffs,
-                        lower = rhs.toOutwardLowerDouble(),
-                        upper = Double.POSITIVE_INFINITY,
-                        exactLower = rhs,
-                        exactUpper = null,
-                        strictLower = false,
-                        strictUpper = false,
-                    ),
-                )
-            }
-        }
-        return rows
+        val rhsMag = maxOf(
+            if (lower.isFinite()) abs(lower) else 0.0,
+            if (upper.isFinite()) abs(upper) else 0.0,
+        )
+        return maxOf(rowAbsTol, (rowRelTol * maxOf(rhsMag, maxMag)).nextUp())
     }
-
-    private fun copyWithExactBounds(
-        coeffs: List<BigFraction>,
-        lo: BigFraction?,
-        hi: BigFraction?,
-        lStrict: Boolean,
-        uStrict: Boolean,
-    ): SpatialLinearRow = SpatialLinearRow(
-        columns = columns,
-        coefficients = coefficients,
-        exactCoefficients = coeffs,
-        lower = lo?.toOutwardLowerDouble() ?: Double.NEGATIVE_INFINITY,
-        upper = hi?.toOutwardUpperDouble() ?: Double.POSITIVE_INFINITY,
-        exactLower = lo,
-        exactUpper = hi,
-        strictLower = lStrict,
-        strictUpper = uStrict,
-    )
 }
 
-private fun BigFraction.absFraction(): BigFraction = if (signum() < 0) negated() else this
-
-private fun maxFraction(a: BigFraction, b: BigFraction): BigFraction = if (a >= b) a else b
-
-private fun minFraction(a: BigFraction, b: BigFraction): BigFraction = if (a <= b) a else b
-
-private fun singleTermRelaxedLower(lo: BigFraction, absS: BigFraction, relS: BigFraction): BigFraction {
-    val byAbs = lo - absS
-    val byRelBound = lo - relS * lo.absFraction()
-    val byRelVal = if (lo.signum() >= 0) {
-        lo * (BigFraction.ONE + relS).reciprocal()
-    } else {
-        lo * (BigFraction.ONE - relS).reciprocal()
-    }
-    return minFraction(minFraction(byAbs, byRelBound), byRelVal)
-}
-
-private fun singleTermRelaxedUpper(hi: BigFraction, absS: BigFraction, relS: BigFraction): BigFraction {
-    val byAbs = hi + absS
-    val byRelBound = hi + relS * hi.absFraction()
-    val byRelVal = if (hi.signum() >= 0) {
-        hi * (BigFraction.ONE - relS).reciprocal()
-    } else {
-        hi * (BigFraction.ONE + relS).reciprocal()
-    }
-    return maxFraction(maxFraction(byAbs, byRelBound), byRelVal)
-}
+internal class SpatialBaseLpModel(
+    val model: ExactLpModel,
+    val rowSources: List<SpatialLinearRow?>,
+)
 
 internal fun BigFraction.toOutwardLowerDouble(): Double {
     val d = toDouble()
@@ -501,17 +305,20 @@ internal class SpatialExpressionGraph(
     }
 
     /**
-     * Build the base [ExactLpModel] containing all structural columns and linear rows (with no
+     * Build the base [ExactLpModel] containing all structural columns and linear rows as written (with no
      * nonlinear estimators yet — those are added per node as scoped local rows).
      */
+    fun buildBaseLpModel(): ExactLpModel? = buildBaseLpModelWithRows()?.model
+
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
-    fun buildBaseLpModel(numericalMode: Boolean = true): ExactLpModel? {
+    fun buildBaseLpModelWithRows(): SpatialBaseLpModel? {
         val n = columns.size
         if (n == 0) return null
         val colBuilders = Array(n) { ArrayList<ExactLpEntry>() }
         val rhsList = ArrayList<ExactLpNumber>()
         val rowMeta = ArrayList<ExactLpRow>()
         val slackCols = ArrayList<ExactLpColumn>()
+        val rowSources = ArrayList<SpatialLinearRow?>()
         val zero = ExactLpNumber.of(0L)
         val zeroSide = ExactLpSide(zero)
 
@@ -521,6 +328,7 @@ internal class SpatialExpressionGraph(
             rhs: BigFraction,
             slackBounds: ExactLpBounds,
             strict: Boolean,
+            sourceRow: SpatialLinearRow?,
         ): Boolean {
             val merged = MutableIntObjectMap<BigFraction>(cols.size)
             for (k in cols.indices) {
@@ -543,62 +351,31 @@ internal class SpatialExpressionGraph(
             rhsList.add(ExactLpNumber.of(rhs))
             rowMeta.add(ExactLpRow(global = true, strict = strict))
             slackCols.add(ExactLpColumn(slackBounds, integral = false))
+            rowSources.add(sourceRow)
             return true
         }
 
-        for (rawRow in linearRows) {
-            val lpRows = if (numericalMode) {
-                rawRow.relaxedForLp({ columns[it].exactLower }, { columns[it].exactUpper })
-            } else {
-                listOf(rawRow)
-            }
-            for (row in lpRows) {
-                val coeffs = List(row.columns.size) { row.exactCoeff(it) }
-                val lo = row.exactLower
-                val hi = row.exactUpper
-                when {
-                    lo != null && hi != null && lo == hi -> {
-                        appendRow(row.columns, coeffs, hi, ExactLpBounds(zeroSide, zeroSide), strict = false)
-                    }
-                    lo != null && hi != null -> {
-                        val span = hi - lo
-                        if (span.signum() < 0) return null
-                        if (row.strictLower || row.strictUpper) {
-                            appendRow(
-                                row.columns,
-                                coeffs,
-                                hi,
-                                ExactLpBounds(lower = ExactLpSide(zero, row.strictUpper), upper = null),
-                                strict = row.strictUpper,
-                            )
-                            val negCoeffs = coeffs.map { it.negated() }
-                            appendRow(
-                                row.columns,
-                                negCoeffs,
-                                lo.negated(),
-                                ExactLpBounds(lower = ExactLpSide(zero, row.strictLower), upper = null),
-                                strict = row.strictLower,
-                            )
-                        } else {
-                            appendRow(
-                                row.columns,
-                                coeffs,
-                                hi,
-                                ExactLpBounds(lower = zeroSide, upper = ExactLpSide(ExactLpNumber.of(span))),
-                                strict = false,
-                            )
-                        }
-                    }
-                    hi != null -> {
+        for (row in linearRows) {
+            val sourceRow = row.takeIf { it.readsSlack }
+            val coeffs = List(row.columns.size) { row.exactCoeff(it) }
+            val lo = row.exactLower
+            val hi = row.exactUpper
+            when {
+                lo != null && hi != null && lo == hi -> {
+                    appendRow(row.columns, coeffs, hi, ExactLpBounds(zeroSide, zeroSide), strict = false, sourceRow)
+                }
+                lo != null && hi != null -> {
+                    val span = hi - lo
+                    if (span.signum() < 0) return null
+                    if (row.strictLower || row.strictUpper) {
                         appendRow(
                             row.columns,
                             coeffs,
                             hi,
                             ExactLpBounds(lower = ExactLpSide(zero, row.strictUpper), upper = null),
                             strict = row.strictUpper,
+                            sourceRow = sourceRow?.takeUnless { row.strictUpper },
                         )
-                    }
-                    lo != null -> {
                         val negCoeffs = coeffs.map { it.negated() }
                         appendRow(
                             row.columns,
@@ -606,8 +383,39 @@ internal class SpatialExpressionGraph(
                             lo.negated(),
                             ExactLpBounds(lower = ExactLpSide(zero, row.strictLower), upper = null),
                             strict = row.strictLower,
+                            sourceRow = sourceRow?.takeUnless { row.strictLower },
+                        )
+                    } else {
+                        appendRow(
+                            row.columns,
+                            coeffs,
+                            hi,
+                            ExactLpBounds(lower = zeroSide, upper = ExactLpSide(ExactLpNumber.of(span))),
+                            strict = false,
+                            sourceRow,
                         )
                     }
+                }
+                hi != null -> {
+                    appendRow(
+                        row.columns,
+                        coeffs,
+                        hi,
+                        ExactLpBounds(lower = ExactLpSide(zero, row.strictUpper), upper = null),
+                        strict = row.strictUpper,
+                        sourceRow = sourceRow?.takeUnless { row.strictUpper },
+                    )
+                }
+                lo != null -> {
+                    val negCoeffs = coeffs.map { it.negated() }
+                    appendRow(
+                        row.columns,
+                        negCoeffs,
+                        lo.negated(),
+                        ExactLpBounds(lower = ExactLpSide(zero, row.strictLower), upper = null),
+                        strict = row.strictLower,
+                        sourceRow = sourceRow?.takeUnless { row.strictLower },
+                    )
                 }
             }
         }
@@ -618,6 +426,7 @@ internal class SpatialExpressionGraph(
             rhsList.add(zero)
             rowMeta.add(ExactLpRow(global = true, strict = false))
             slackCols.add(ExactLpColumn(ExactLpBounds(lower = null, upper = null), integral = false))
+            rowSources.add(null)
         }
 
         val allColumns = ArrayList<ExactLpColumn>(n + slackCols.size)
@@ -646,12 +455,13 @@ internal class SpatialExpressionGraph(
             constant = ExactLpNumber.of(objective?.exactConstant ?: BigFraction.ZERO),
             sense = Sense.MINIMIZE,
         )
-        return ExactLpModel(
+        val model = ExactLpModel(
             matrix = colBuilders.toList(),
             rhs = rhsList,
             columns = allColumns,
             rows = rowMeta,
             objective = exactObj,
         )
+        return SpatialBaseLpModel(model, rowSources)
     }
 }

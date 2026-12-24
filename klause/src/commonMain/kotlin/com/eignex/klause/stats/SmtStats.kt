@@ -145,7 +145,7 @@ private fun mergeCompleteSearchCounts(
 ): Map<String, Long>? = when {
     first == null -> second
     second == null -> first
-    else -> (first.keys + second.keys).associateWith { (first[it] ?: 0L) + (second[it] ?: 0L) }
+    else -> mergeCounts(first, second)
 }
 
 // Scoped to one top-level open-theory request.

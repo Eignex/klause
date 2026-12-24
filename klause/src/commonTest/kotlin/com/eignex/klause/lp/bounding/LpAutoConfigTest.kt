@@ -7,6 +7,7 @@ import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -14,6 +15,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -57,12 +59,10 @@ class LpAutoConfigTest {
 
     @Test
     fun `element admission declines a group when one property cannot be built`() {
-        val problem = Problem(
-            0, 3, Array(3) { IntDomain(0, 2) },
-            arrayOf(
-                Element(0, 1, longArrayOf(0, 1, 2), false, 0),
-                Element(0, 2, longArrayOf(0, 1, 2), false, 10),
-            ),
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 2) },
+            Element(0, 1, longArrayOf(0, 1, 2), false, 0),
+            Element(0, 2, longArrayOf(0, 1, 2), false, 10),
         )
 
         val admission = LpAutoConfig.admission(problem, LpConfig.AGGRESSIVE, LpPlan())
@@ -116,8 +116,7 @@ class LpAutoConfigTest {
             "off" to false,
             "default" to true,
         )) {
-            val p = Problem(0, 2, Array(2) { IntDomain(0, 5) },
-                listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2)))
+            val p = intProblem(Array(2) { IntDomain(0, 5) }, Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2))
             val config = LpConfig.parse(spec)
 
             val admission = LpAutoConfig.admission(p, config, LpPlan())
@@ -131,8 +130,7 @@ class LpAutoConfigTest {
 
     @Test
     fun `admission should retain explicit bounding when config disables it`() {
-        val p = Problem(0, 2, Array(2) { IntDomain(0, 5) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2)))
+        val p = intProblem(Array(2) { IntDomain(0, 5) }, Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2))
 
         val admission = LpAutoConfig.admission(p, LpConfig.parse("off"), LpPlan(bounding = true))
 
@@ -312,12 +310,10 @@ class LpAutoConfigTest {
         val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2)
         val tbl = Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1))
         val discrete = problem(row, tbl)
-        val mixed = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(0, 5) },
-            arrayOf<Factor>(row, tbl),
-            numRealVars = 100,
+        val mixed = realProblem(
+            row,
+            tbl,
+            intDomains = Array(3) { IntDomain(0, 5) },
             realLower = DoubleArray(100),
             realUpper = DoubleArray(100) { 1.0 },
         )
@@ -354,11 +350,9 @@ class LpAutoConfigTest {
         assertFalse(rBig.nValue)
         assertTrue(rBig.bounding)
 
-        val small = Problem(
-            0,
-            4,
+        val small = intProblem(
             Array(4) { if (it < 3) IntDomain(0, 2) else IntDomain(0, 3) },
-            arrayOf<Factor>(NValue(3, intArrayOf(0, 1, 2))),
+            NValue(3, intArrayOf(0, 1, 2)),
         )
         assertTrue(LpAutoConfig.recommend(small.withSettings(config.problemSettings())).nValue)
     }
@@ -399,12 +393,7 @@ class LpAutoConfigTest {
     fun `a hull the build declines over an open side should not be enabled`() {
         // The estimate must decline exactly where the build declines, or the size budget is spent on nothing.
         val tuples = longArrayOf(0, 0, 1, 1)
-        val closed = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 5) },
-            arrayOf<Factor>(Table(xs = intArrayOf(0, 1), tuples = tuples)),
-        )
+        val closed = intProblem(Array(2) { IntDomain(0, 5) }, Table(xs = intArrayOf(0, 1), tuples = tuples))
         val open = Problem(
             0,
             2,

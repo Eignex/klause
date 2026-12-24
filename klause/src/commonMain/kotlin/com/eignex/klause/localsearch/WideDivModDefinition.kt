@@ -6,7 +6,7 @@ import com.eignex.klause.factor.arithmetic.integerDivMod
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep.SweepNode
-import com.eignex.klause.solver.Assignment
+import com.eignex.klause.solution.Assignment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BIG_ONE

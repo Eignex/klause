@@ -2,12 +2,12 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.Xor
+import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.isClausal
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
@@ -290,115 +290,75 @@ private class MatrixRoundHost(
         return f !is Clause && f.linearForm != null
     }
 
+    private inline fun anyTouchedSlot(
+        m: PresolveMatrix,
+        cursor: MatrixChangeCursor,
+        matches: (Int) -> Boolean,
+    ): Boolean {
+        if (!m.changeLog.hasPendingSlots(cursor)) return false
+        for (slot in m.changeLog.drainSlotIds(cursor, m.slotCount) { m.isLive(it) }) if (matches(slot)) return true
+        return false
+    }
+
+    // Whether a slot that mentions a touched Boolean column matches.
+    private inline fun anySlotOfTouchedBools(
+        m: PresolveMatrix,
+        cursor: MatrixChangeCursor,
+        matches: (Int) -> Boolean,
+    ): Boolean {
+        if (!m.changeLog.hasPendingBoolCols(cursor)) return false
+        for (b in m.changeLog.drainBoolCols(cursor)) {
+            val exhausted = m.occurrences.forEachBoolSlot(b, m, ExecutionControl.Never) { slot -> !matches(slot) }
+            if (!exhausted) return true
+        }
+        return false
+    }
+
+    private inline fun anySlotOfTouchedInts(
+        m: PresolveMatrix,
+        cursor: MatrixChangeCursor,
+        matches: (Int) -> Boolean,
+    ): Boolean {
+        if (!m.changeLog.hasPendingIntCols(cursor)) return false
+        for (v in m.changeLog.drainIntCols(cursor)) {
+            val exhausted = m.occurrences.forEachIntSlot(v, m, ExecutionControl.Never) { slot -> !matches(slot) }
+            if (!exhausted) return true
+        }
+        return false
+    }
+
     private fun updateStrengthenRevision(m: PresolveMatrix): Long {
         val log = m.changeLog
-        if (!log.hasPendingSlots(strengthenWatchCursor) &&
-            !log.hasPendingBoolCols(strengthenWatchCursor) &&
-            !log.hasPendingIntCols(strengthenWatchCursor) &&
-            !log.hasPendingRealCols(strengthenWatchCursor)
-        ) {
-            return strengthenRevision
-        }
-        var relevant = log.hasPendingIntCols(strengthenWatchCursor) ||
-            log.hasPendingRealCols(strengthenWatchCursor)
-        if (!relevant && log.hasPendingSlots(strengthenWatchCursor)) {
-            val touched = log.drainSlotIds(strengthenWatchCursor, m.slotCount) { m.isLive(it) }
-            for (slot in touched) {
-                if (isLinearSweepSlot(m, slot)) {
-                    relevant = true
-                    break
-                }
-            }
-        }
-        if (!relevant && log.hasPendingBoolCols(strengthenWatchCursor)) {
-            val bools = log.drainBoolCols(strengthenWatchCursor)
-            for (b in bools) {
-                m.occurrences.forEachBoolSlot(b, m, ExecutionControl.Never) { slot ->
-                    if (isLinearSweepSlot(m, slot)) {
-                        relevant = true
-                        false
-                    } else {
-                        true
-                    }
-                }
-                if (relevant) break
-            }
-        }
-        m.syncCursor(strengthenWatchCursor)
+        val cursor = strengthenWatchCursor
+        if (log.unchangedSince(cursor, bools = true, ints = true, reals = true)) return strengthenRevision
+        val relevant = log.hasPendingIntCols(cursor) || log.hasPendingRealCols(cursor) ||
+            anyTouchedSlot(m, cursor) { isLinearSweepSlot(m, it) } ||
+            anySlotOfTouchedBools(m, cursor) { isLinearSweepSlot(m, it) }
+        m.syncCursor(cursor)
         if (relevant) strengthenRevision++
         return strengthenRevision
     }
 
     private fun updateSparsifyRevision(m: PresolveMatrix): Long {
-        if (!m.changeLog.hasPendingSlots(sparsifyWatchCursor)) return sparsifyRevision
-        val touched = m.changeLog.drainSlotIds(sparsifyWatchCursor, m.slotCount) { m.isLive(it) }
-        var relevant = false
-        for (slot in touched) {
-            val row = m.rowOrNull(slot) ?: continue
-            if (isUnconditionalIntegralRow(row)) {
-                relevant = true
-                break
-            }
+        val cursor = sparsifyWatchCursor
+        if (!m.changeLog.hasPendingSlots(cursor)) return sparsifyRevision
+        val relevant = anyTouchedSlot(m, cursor) { slot ->
+            m.rowOrNull(slot)?.let { isUnconditionalIntegralRow(it) } == true
         }
-        m.syncCursor(sparsifyWatchCursor)
+        m.syncCursor(cursor)
         if (relevant) sparsifyRevision++
         return sparsifyRevision
     }
 
     private fun updateParityRevision(m: PresolveMatrix): Long {
-        val log = m.changeLog
-        if (!log.hasPendingSlots(parityWatchCursor) &&
-            !log.hasPendingBoolCols(parityWatchCursor) &&
-            !log.hasPendingIntCols(parityWatchCursor)
-        ) {
-            return parityRevision
-        }
-        var relevant = false
-        if (log.hasPendingSlots(parityWatchCursor)) {
-            val touched = log.drainSlotIds(parityWatchCursor, m.slotCount) { m.isLive(it) }
-            for (slot in touched) {
-                val f = m.factorOrNull(slot)
-                if (f is Xor) {
-                    relevant = true
-                    break
-                }
-                val row = m.rowOrNull(slot)
-                if (row != null && isUnconditionalExactIntegralEquality(row)) {
-                    relevant = true
-                    break
-                }
-            }
-        }
-        if (!relevant && log.hasPendingBoolCols(parityWatchCursor)) {
-            val bools = log.drainBoolCols(parityWatchCursor)
-            for (b in bools) {
-                m.occurrences.forEachBoolSlot(b, m, ExecutionControl.Never) { slot ->
-                    if (m.factorOrNull(slot) is Xor) {
-                        relevant = true
-                        false
-                    } else {
-                        true
-                    }
-                }
-                if (relevant) break
-            }
-        }
-        if (!relevant && log.hasPendingIntCols(parityWatchCursor)) {
-            val ints = log.drainIntCols(parityWatchCursor)
-            for (v in ints) {
-                m.occurrences.forEachIntSlot(v, m, ExecutionControl.Never) { slot ->
-                    val row = m.rowOrNull(slot)
-                    if (row != null && isUnconditionalExactIntegralEquality(row)) {
-                        relevant = true
-                        false
-                    } else {
-                        true
-                    }
-                }
-                if (relevant) break
-            }
-        }
-        m.syncCursor(parityWatchCursor)
+        val cursor = parityWatchCursor
+        if (m.changeLog.unchangedSince(cursor, bools = true, ints = true)) return parityRevision
+        fun isParityRow(slot: Int): Boolean =
+            m.rowOrNull(slot)?.let { isUnconditionalExactIntegralEquality(it) } == true
+        val relevant = anyTouchedSlot(m, cursor) { m.factorOrNull(it) is Xor || isParityRow(it) } ||
+            anySlotOfTouchedBools(m, cursor) { m.factorOrNull(it) is Xor } ||
+            anySlotOfTouchedInts(m, cursor) { isParityRow(it) }
+        m.syncCursor(cursor)
         if (relevant) parityRevision++
         return parityRevision
     }

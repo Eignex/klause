@@ -3,6 +3,8 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.solver.plan.SourceDefinitionReferences
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
@@ -32,10 +34,7 @@ class SourceDefinitionReferencesTest {
             BoolFoldDefinition(2, intArrayOf(Lit.make(0, true), Lit.make(1, false)), true),
         ))
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 2
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 2 }, WorkMeter { charged += it })
 
         val projected = references.remapped(VarRemap(intArrayOf(0, 1, 2), intArrayOf()), stop)
 

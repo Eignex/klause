@@ -101,19 +101,13 @@ class PolynomialEquationalProjectionTest {
         val family = listOf(first, second, boundary)
         val equations = listOf(first, second)
         var completedWork = 0L
-        val counter = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { completedWork += it }
-        }
+        val counter = ExecutionControl(accounting = WorkMeter { completedWork += it })
         val completed = PolynomialProjection.compute(family, 3, PolynomialArithmetic(counter), equations)
         assertFalse(completed.inconsistentEquations)
 
         for (limit in listOf(1L, completedWork / 2, completedWork - 1)) {
             var spent = 0L
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = spent >= limit
-                override val accounting: WorkMeter get() = WorkMeter { spent += it }
-            }
+            val stop = ExecutionControl({ spent >= limit }, WorkMeter { spent += it })
             assertFailsWith<PolynomialInterrupted> {
                 PolynomialProjection.compute(family, 3, PolynomialArithmetic(stop), equations)
             }

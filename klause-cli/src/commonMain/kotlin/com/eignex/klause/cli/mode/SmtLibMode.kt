@@ -13,6 +13,7 @@ import com.eignex.klause.cli.output.BufferedArithmeticOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.sourceQualified
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.smtlib.SExprReader
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.SmtLibProblem
@@ -22,16 +23,14 @@ import com.eignex.klause.formats.smtlib.SmtSessionResult
 import com.eignex.klause.formats.smtlib.SmtSessionSnapshot
 import com.eignex.klause.formats.smtlib.reconstructSessionModel
 import com.eignex.klause.formats.smtlib.smtLibSemantics
-import com.eignex.klause.formats.smtlib.smtRealTerm
 import com.eignex.klause.formats.smtlib.smtRealValue
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
-import com.eignex.klause.solver.pipeline.SmtIncrementalQueryControls
+import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.SourceAttachment
-import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.numbers.BigFraction
@@ -274,8 +273,6 @@ internal fun renderOpenTheoryModel(
 
 internal fun smtInteger(value: String): String = if (value.startsWith('-')) "(- ${value.drop(1)})" else value
 
-internal fun smtReal(value: String): String = smtRealTerm(value)
-
 internal class SmtLibOutput(private val sourceObjective: () -> BigFraction? = { null }) : BufferedArithmeticOutput() {
     override fun formatObjective(objective: Long): String =
         sourceObjective()?.toString() ?: super.formatObjective(objective)
@@ -316,49 +313,14 @@ internal class SmtLibOutput(private val sourceObjective: () -> BigFraction? = { 
     override fun statusLine(verdict: Verdict): String = smtStatus(verdict)
 
     // SMT-LIB comments carry only headline search and exact-theory counters.
-    override fun keepStat(key: String): Boolean = key in SMT_SEARCH_KEYS || key.startsWith("smt")
+    override fun keepStat(key: String): Boolean =
+        key in SMT_SEARCH_KEYS || key.startsWith("open") || key.startsWith("smt")
 
     private companion object {
         private val SMT_SEARCH_KEYS = setOf(
             "lsMoves", "lsCompletions", "lsCompletionsRefuted", "lsCompletionsUndecided",
             "lsCompletionsPrecheckRefuted", "lsCompletionsProviderRefuted", "lsCompletionsPostcheckRefuted",
             "nodes", "failures", "propagations", "learned", "learnedMeanSize", "learnedMeanLbd", "relearned",
-            "openBoolDecisions", "openIntDecisions", "openTheoryDecisions", "openTheoryChecks",
-            "openWork", "openLearned", "openRelearned",
-            "openRestarts", "openReductions", "openDropped", "openRetained", "openPeakRetained",
-            "openLearnedWatchVisits",
-            "openAssertingConflicts", "openNonAssertingConflicts", "openReductionNs",
-            "openHintDraws", "openHintProduced", "openHintVars", "openHintSteered", "openHintMoves",
-            "openHintNoProvider",
-            "openHintIndexAdmitted",
-            "openHintIndexSourceLimit",
-            "openHintIndexStorageLimit",
-            "openHintIndexVisitLimit",
-            "openHintIndexInvalidPrimitive",
-            "openHintIndexStopped",
-            "openHintIndexAborted",
-            "openHintCallerConsulted",
-            "openHintCallerSelected",
-            "openHintComponentConsulted",
-            "openHintComponentSelected",
-            "openHintPrimitiveSelected",
-            "openHintGateSelected",
-            "openHintClauseIndexAdmitted",
-            "openHintClauseIndexDeclined",
-            "openHintClauseConsulted",
-            "openHintClauseSelected",
-            "openHintClauseDeclined",
-            "openHintEarlyPointUnavailable",
-            "openHintForwardUncovered",
-            "openHintPrimitiveProviderNone",
-            "openHintSourceBooleansMax",
-            "openHintSourceClausesMax",
-            "openHintSourcePrimitiveEntriesMax",
-            "openHintRawClausesMax",
-            "openHintRawLiteralsMax",
-            "openHintRawIncidencesMax",
-            "openHintRawVariablesMax",
-            "openHintRawLedgerDebits",
             "nraDyadicAttempts", "nraDyadicBases", "nraCoupledWorkDeclines", "nraDyadicPreExtractionDeclines",
         )
     }

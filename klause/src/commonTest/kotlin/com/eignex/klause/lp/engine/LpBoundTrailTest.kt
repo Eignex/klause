@@ -24,13 +24,7 @@ class LpBoundTrailTest {
     @Test
     fun `bounded cancellation should not delay an exhausted edit allowance`() {
         val zero = ExactLpNumber.of(0L)
-        val model = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds())),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val model = exactModel(listOf(exactColumn()))
         val trail = LpBoundTrail(model)
         val before = trail.state
         val budget = PresolveBudget(1)
@@ -47,13 +41,7 @@ class LpBoundTrailTest {
     @Test
     fun `weaker active witnesses should survive arbitrary backjumps`() {
         val zero = ExactLpNumber.of(0L)
-        val model = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds())),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val model = exactModel(listOf(exactColumn()))
         val trail = LpBoundTrail(model)
         assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L)), 1L))
         assertTrue(trail.push())
@@ -81,13 +69,7 @@ class LpBoundTrailTest {
     fun `strict equal endpoint conflicts should retain both exact witnesses`() {
         val zero = ExactLpNumber.of(0L)
         val premise = ExactLpPremises(listOf(ExactLpPremise(7, false, zero)), listOf(5))
-        val model = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(upper = ExactLpSide(zero)))),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val model = exactModel(listOf(exactColumn(upper = 0L)))
         val trail = LpBoundTrail(model)
         assertTrue(trail.push())
 
@@ -107,13 +89,7 @@ class LpBoundTrailTest {
     fun `bounds sharing a double should select by exact value and never manufacture fixedness`() {
         val low = ExactLpNumber.of(9007199254740992L)
         val high = ExactLpNumber.of(9007199254740993L)
-        val model = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(low), ExactLpSide(high)))),
-            emptyList(),
-            ExactLpObjective(listOf(ExactLpNumber.of(0L))),
-        )
+        val model = exactModel(listOf(exactColumn(9007199254740992L, 9007199254740993L)))
         val trail = LpBoundTrail(model)
         assertEquals(low.value.toDouble(), high.value.toDouble())
         assertFalse(trail.state.model.column(0).bounds.fixed)
@@ -131,13 +107,7 @@ class LpBoundTrailTest {
     @Test
     fun `invalid and cancelled operations should leave the complete state unchanged`() {
         val zero = ExactLpNumber.of(0L)
-        val model = ExactLpModel(
-            listOf(emptyList()),
-            listOf(zero),
-            listOf(ExactLpColumn(ExactLpBounds()), ExactLpColumn(ExactLpBounds())),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero)),
-        )
+        val model = exactModel(listOf(exactColumn(), exactColumn()), rhs = longArrayOf(0L))
         val trail = LpBoundTrail(model)
         val before = trail.state
         var polls = 0
@@ -160,15 +130,11 @@ class LpBoundTrailTest {
     fun `objective replacement and recenter should persist through pop with source witnesses`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val model = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(ExactLpNumber.of(8L)),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(one, zero)),
+        val model = exactModel(
+            listOf(exactColumn(0L), exactColumn(0L)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(8L),
+            costs = longArrayOf(1L, 0L),
         )
         val trail = LpBoundTrail(model)
         val premise = ExactLpPremises(listOf(ExactLpPremise(42, false, ExactLpNumber.of(2L))))
@@ -192,13 +158,7 @@ class LpBoundTrailTest {
     @Test
     fun `IEEE assertions and premises should reject changed origins without erasing authority`() {
         val zero = ExactLpNumber.of(0L)
-        val model = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds())),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val model = exactModel(listOf(exactColumn()))
         val sides = listOf(
             ExactLpSide(ExactLpNumber.ofIeee(0.5)),
             ExactLpSide(zero, premises = ExactLpPremises(listOf(ExactLpPremise(3, true, ExactLpNumber.ofIeee(0.5))))),
@@ -251,13 +211,7 @@ class LpBoundTrailTest {
     fun `unprojectable donors should retain exact assertions in either order`() {
         val zero = ExactLpNumber.of(0L)
         val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 2048, BIG_ONE))
-        val source = ExactLpModel(
-            List(2) { emptyList() },
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds()), ExactLpColumn(ExactLpBounds(upper = ExactLpSide(huge)))),
-            emptyList(),
-            ExactLpObjective(listOf(zero, zero)),
-        )
+        val source = exactModel(listOf(exactColumn(), ExactLpColumn(ExactLpBounds(upper = ExactLpSide(huge)))))
         for (repairFirst in listOf(false, true)) {
             val trail = LpBoundTrail(source)
             val updates = listOf(
@@ -399,10 +353,7 @@ class LpBoundTrailTest {
     @Test
     fun `cancelled adoption should preserve the continuation target and successful adoption retire it`() {
         val source = assertNotNull(
-            LpBuilder().apply {
-                addVar(0, 10, cost = 1)
-                addRow(intArrayOf(0), longArrayOf(1), Relation.EQ, 1)
-            }.build(Sense.MINIMIZE).authoritativeModel(),
+            singleRowLp(longArrayOf(1), Relation.EQ, 1) { addVar(0, 10, cost = 1) }.authoritativeModel(),
         )
         for (stop in listOf(1, 2)) {
             val initial = LpExactState(source)

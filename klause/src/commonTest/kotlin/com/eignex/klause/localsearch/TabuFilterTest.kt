@@ -5,6 +5,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random
 import kotlin.test.Test
@@ -107,8 +108,7 @@ class TabuFilterTest {
         )) {
             val problem = Problem(1, 1, arrayOf(IntDomain(before, after)), emptyArray())
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-            state.assignment.setInt(0, before)
-            state.recompute()
+            state.assignAndRecompute(before)
             state.apply(Move.IntSet(0, after))
             state.apply(Move.IntSet(0, before))
             state.shaping.objective = LinearObjective(intCoefficients = longArrayOf(coefficient))
@@ -155,12 +155,5 @@ class TabuFilterTest {
         val out = filter.filter(state, listOf(unchanged, alternative))
 
         assertEquals(listOf<Move>(alternative), out)
-    }
-
-    @Test
-    fun `random tenure band should include the maximum integer tenure`() {
-        val tenure = TabuFilter.randomBand(Int.MAX_VALUE, Int.MAX_VALUE, seed = 0)
-
-        assertEquals(Int.MAX_VALUE, tenure(0L))
     }
 }

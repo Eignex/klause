@@ -34,29 +34,9 @@ internal fun Linear.propagationView(): Propagator {
     if (boolLits.isNotEmpty()) return ExactDiscreteLinearPropagator(this)
     if (isImplied) {
         if (isRange) return ExactDiscreteLinearPropagator(this)
-        val integral = constants as IntegralConstants
-        val integer = integral as? IntegerConstants
-        return if (integer != null && integer.permitsCompactPropagation(reified = true)) {
-            ImpliedLinearPropagator(activatorLit, boolVars, intVars, integer.coeffs, vars, op, integer.bound)
-        } else {
-            val coefficients = Array(vars.size) { integral.exactCoeff(it) }
-            ImpliedLinearPropagator(
-                activatorLit, boolVars, intVars, coefficients, vars, op, integral.exactBound,
-            )
-        }
+        return ImpliedLinearPropagator(activatorLit, boolVars, intVars, indicatedBody())
     }
-    if (isEquivalent) {
-        val integral = constants as IntegralConstants
-        val integer = integral as? IntegerConstants
-        return if (integer != null && integer.permitsCompactPropagation(reified = true)) {
-            ReifiedLinearPropagator(activatorBoolVar, boolVars, intVars, integer.coeffs, vars, op, integer.bound)
-        } else {
-            val coefficients = Array(vars.size) { integral.exactCoeff(it) }
-            ReifiedLinearPropagator(
-                activatorBoolVar, boolVars, intVars, coefficients, vars, op, integral.exactBound,
-            )
-        }
-    }
+    if (isEquivalent) return ReifiedLinearPropagator(activatorBoolVar, boolVars, intVars, indicatedBody())
     if (isRange) return LinearIntervalPropagator(this)
     return when (val s = storage) {
         is LinearStorage.Int64 -> if (s.primaryConstants.permitsCompactPropagation(reified = false)) {
@@ -70,6 +50,16 @@ internal fun Linear.propagationView(): Propagator {
             intVars, vars, s.primaryConstants.coefficients.toTypedArray(), op, s.primaryConstants.bound,
         )
         is LinearStorage.Float64 -> NoPropagator
+    }
+}
+
+private fun Linear.indicatedBody(): LinearRowBody {
+    val integral = constants as IntegralConstants
+    val integer = integral as? IntegerConstants
+    return if (integer != null && integer.permitsCompactPropagation(reified = true)) {
+        LinearRowBody(integer.coeffs, vars, op, integer.bound)
+    } else {
+        LinearRowBody(Array(vars.size) { integral.exactCoeff(it) }, vars, op, integral.exactBound)
     }
 }
 

@@ -1,6 +1,6 @@
 package com.eignex.klause.arithmetic.json
 
-import com.eignex.klause.arithmetic.real.ExactRealValue
+import com.eignex.klause.util.ExactRealValue
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder

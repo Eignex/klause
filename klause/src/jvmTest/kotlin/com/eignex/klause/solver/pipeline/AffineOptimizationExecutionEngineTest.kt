@@ -3,14 +3,20 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.QuadraticIncumbentPublication
+import com.eignex.klause.solver.open.QuadraticOptimizationExecution
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
@@ -44,12 +50,8 @@ class AffineOptimizationExecutionEngineTest(
         }
     }
 
-    private val source = Problem(
-        0,
-        0,
-        emptyArray(),
-        arrayOf(Product.real(0, 0, 1)),
-        numRealVars = 2,
+    private val source = realProblem(
+        Product.real(0, 0, 1),
         realLower = doubleArrayOf(-1.0, Double.NEGATIVE_INFINITY),
         realUpper = doubleArrayOf(1.0, Double.POSITIVE_INFINITY),
     )
@@ -81,11 +83,11 @@ class AffineOptimizationExecutionEngineTest(
                 QuadraticObjectiveSpec(
                     listOf(
                         QuadraticObjectiveTerm(
-                            QuadraticCoefficient.ONE,
+                            SemanticRational.ONE,
                             QuadraticVariable.Real(SourceRealId(1)),
                         ),
                     ),
-                    QuadraticCoefficient.ofLong(constant),
+                    SemanticRational.ofLong(constant),
                 ),
                 params,
                 engine,

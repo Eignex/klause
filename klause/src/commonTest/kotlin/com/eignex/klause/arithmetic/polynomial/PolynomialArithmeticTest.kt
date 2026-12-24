@@ -1,6 +1,7 @@
 package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.ArithmeticBudget
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -212,17 +213,9 @@ class PolynomialArithmeticTest {
         val left = arithmetic.add(arithmetic.power(x, 2), y)
         val right = arithmetic.add(x, y)
         var plainCharges = 0L
-        val plainMeter = WorkMeter { plainCharges += it }
-        val plain = PolynomialArithmetic(object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = plainMeter
-        })
+        val plain = PolynomialArithmetic(ExecutionControl(accounting = WorkMeter { plainCharges += it }))
         var observedCharges = 0L
-        val observedMeter = WorkMeter { observedCharges += it }
-        val observed = PolynomialArithmetic(object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = observedMeter
-        })
+        val observed = PolynomialArithmetic(ExecutionControl(accounting = WorkMeter { observedCharges += it }))
         var lastLeft: Polynomial? = null
         var lastRight: Polynomial? = null
         var coordinate: Int? = null
@@ -330,11 +323,7 @@ class PolynomialArithmeticTest {
             PolynomialTerm(Monomial.of(mapOf(0 to exponent, 1 to 1)), fraction(exponent.toLong() + 1))
         })
         var spent = 0L
-        val meter = WorkMeter { spent += it }
-        val counted = PolynomialArithmetic(object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= 8
-            override val accounting: WorkMeter get() = meter
-        })
+        val counted = PolynomialArithmetic(ExecutionControl(Cancellation { spent >= 8 }, WorkMeter { spent += it }))
 
         val quotient = counted.divideExact(dividend, Polynomial.ONE)
 
@@ -379,17 +368,9 @@ class PolynomialArithmeticTest {
             Triple(quadratic, linear, resultant),
         )) {
             var eagerCharges = 0L
-            val eagerMeter = WorkMeter { eagerCharges += it }
-            val eager = PolynomialArithmetic(object : ExecutionControl() {
-                override fun isCancelled(): Boolean = false
-                override val accounting: WorkMeter get() = eagerMeter
-            })
+            val eager = PolynomialArithmetic(ExecutionControl(accounting = WorkMeter { eagerCharges += it }))
             var preparedCharges = 0L
-            val preparedMeter = WorkMeter { preparedCharges += it }
-            val prepared = PolynomialArithmetic(object : ExecutionControl() {
-                override fun isCancelled(): Boolean = false
-                override val accounting: WorkMeter get() = preparedMeter
-            })
+            val prepared = PolynomialArithmetic(ExecutionControl(accounting = WorkMeter { preparedCharges += it }))
 
             val immediate = eager.principalSubresultants(left, right, 1)
             val pending = prepared.preparePrincipalSubresultants(left, right, 1)
@@ -454,10 +435,7 @@ class PolynomialArithmeticTest {
     fun `cancelled projection should publish no partial determinant`() {
         var work = 0
         val cancelled =
-            PolynomialArithmetic(object : ExecutionControl() {
-                override fun isCancelled(): Boolean = work > 5
-                override val accounting = WorkMeter { work += it.toInt() }
-            })
+            PolynomialArithmetic(ExecutionControl(Cancellation { work > 5 }, WorkMeter { work += it.toInt() }))
 
         assertFailsWith<PolynomialInterrupted> { cancelled.resultant(arithmetic.power(x, 3), arithmetic.add(x, y), 0) }
         assertTrue(work > 5)

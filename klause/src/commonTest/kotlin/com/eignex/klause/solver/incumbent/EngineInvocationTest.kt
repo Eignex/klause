@@ -1,17 +1,19 @@
 package com.eignex.klause.solver.incumbent
 
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
@@ -31,15 +33,7 @@ class EngineInvocationTest {
 
     @Test
     fun `checkWitness should accept a point inside exact real windows`() {
-        val original = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(3.0),
-        )
+        val original = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(3.0))
         val coordinate = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
         val condition = SourceCondition(
             lower = mapOf(coordinate to BigFraction.ONE),
@@ -61,15 +55,7 @@ class EngineInvocationTest {
 
     @Test
     fun `checkWitness should reject points outside exact real windows`() {
-        val original = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(3.0),
-        )
+        val original = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(3.0))
         val coordinate = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
         val condition = SourceCondition(
             lower = mapOf(coordinate to BigFraction.ONE),
@@ -95,16 +81,7 @@ class EngineInvocationTest {
 
     @Test
     fun `checkWitness should check wide integer source restrictions`() {
-        val original = Problem(
-            0,
-            IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(0),
-                Bits(1),
-                Bits(1),
-            ),
-            emptyArray(),
-        )
+        val original = intProblem(IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), Bits(1), Bits(1)))
         val wide = parseBigInt("9223372036854775808")
         val coordinate = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val exact = BigFraction.of(wide, BIG_ONE)
@@ -162,15 +139,7 @@ class EngineInvocationTest {
 
     @Test
     fun `checkWitness should be unavailable for approximate reals under an exact condition`() {
-        val original = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(3.0),
-        )
+        val original = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(3.0))
         val coordinate = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
         val binding = EngineInvocation(
             original.prepareExecutionPlan(),

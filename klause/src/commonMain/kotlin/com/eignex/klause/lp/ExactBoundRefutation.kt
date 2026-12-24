@@ -52,11 +52,18 @@ internal fun exactBoundsInfeasible(
         if (cancellation()) return false
         cancellation.charge(EXACT_REFUTATION_WORK_WEIGHT * row.coeffs.size)
         val canonical = sparseIntRow(row.coeffs, lower = row.bound.takeIf { row.equality }, upper = row.bound)
-        if (divisibilityFails(canonical)) return true
-        rows.add(canonical)
+        if (zeroRowFails(canonical) || divisibilityFails(canonical)) return true
+        if (canonical.index.isNotEmpty()) rows.add(canonical)
     }
     mutableRows.clear()
     return propagateToEmpty(rows, lo, hi, cancellation)
+}
+
+private fun zeroRowFails(row: SparseIntRow): Boolean {
+    if (row.index.isNotEmpty()) return false
+    val lower = row.lower
+    val upper = row.upper
+    return (lower != null && lower > BIG_ZERO) || (upper != null && upper < BIG_ZERO)
 }
 
 // `Σ c(i)·x(i)` is a multiple of `gcd(c)` however large the variables grow, so this survives unbounded

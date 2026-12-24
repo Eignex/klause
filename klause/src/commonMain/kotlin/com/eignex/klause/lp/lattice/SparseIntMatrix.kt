@@ -123,10 +123,14 @@ internal class UnimodularTransform(val size: Int) {
         }
     }
 
+    fun recover(y: Array<BigInt>): Array<BigInt> {
+        val x = Array(size) { BIG_ZERO }
+        forEachEntry { row, col, value -> x[row] += value * y[col] }
+        return x
+    }
+
     @PublishedApi
     internal fun columnOrNull(j: Int): Map<Int, BigInt>? = columns[j]
-
-    val nonZeroCount: Int get() = (0 until size).sumOf { columns[it]?.size ?: 1 }
 }
 
 private sealed interface UnimodularColumnOperation {
@@ -208,6 +212,4 @@ internal class SparseIntColumns(val rows: Int, val cols: Int, source: List<Spars
         cs.sort()
         SparseIntRow(cs, Array(cs.size) { this[i, cs[it]] })
     }
-
-    val nonZeroCount: Int get() = (0 until cols).sumOf { columns[it]?.size ?: 0 }
 }

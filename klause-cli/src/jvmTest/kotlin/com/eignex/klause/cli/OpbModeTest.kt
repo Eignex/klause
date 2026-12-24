@@ -1,16 +1,12 @@
 package com.eignex.klause.cli
 
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class OpbModeTest {
 
-    private fun opb(text: String): String = File.createTempFile("opb", ".opb").apply {
-        writeText(text)
-        deleteOnExit()
-    }.absolutePath
+    private fun opb(text: String): String = sourceFile(".opb", text).absolutePath
 
     @Test
     fun `a satisfiable pseudo-boolean instance should print s SATISFIABLE with a full literal model line`() {

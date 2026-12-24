@@ -11,6 +11,7 @@ import com.eignex.klause.lp.bounding.LpRounding
 import com.eignex.klause.lp.bounding.RootRoundingWarmStart
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
@@ -20,6 +21,7 @@ import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
@@ -36,29 +38,17 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpComponentRoundingTest {
+    private val componentRounding = LpPlan(bounding = true, probe = true, componentOwnership = true)
+    private val uncutRoot = componentRounding.copy(rootCutHarvest = false)
+
     @Test
     fun `masked component admission uses only known fractional targets`() {
-        val problem = Problem(0, 8, Array(8) { IntDomain(0, if (it == 4) 2 else 1) },
-            (0 until 2).flatMap { group ->
-                (0 until 8).map { mask ->
-                    val coefficients = IntArray(4) { v ->
-                        if (v == 0) {
-                            if (group == 0) 2 else -2
-                        } else if (mask and (1 shl (v - 1)) == 0) 1 else -1
-                    }
-                    Linear(coefficients, IntArray(4) { 4 * group + it }, LinearOp.GE,
-                        (if (group == 0) 2 else -2) - coefficients.drop(1).count { it < 0 })
-                }
-            }).bake()
+        val problem = oppositeCubes(weight = 2).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 0, 0, 0, -1, 0, 0, 0))
         for (kind in listOf("unknown", "integral", "fractional")) {
             val factory = RecordingLpEngineFactory()
-            LpEngine(problem, objective,
-                LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                    rootCutHarvest = false)), SolveStatsSink("masked-component-admission"),
-                LpSolveContext(factory)).use { engine ->
-                assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-                engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
+            roundingEngine(problem, objective, factory, uncutRoot).use { engine ->
+                engine.boundRoot()
                 val relaxation = assertNotNull(engine.rootRoundingWarmStart).relaxation
                 val known = BooleanArray(relaxation.model.n)
                 val point = DoubleArray(relaxation.model.n) { 1.75 }
@@ -94,10 +84,7 @@ class LpComponentRoundingTest {
     @Test
     fun `component trial admission separates paid numerical work from its preparation limit`() {
         for (rootLimit in listOf(8_000_000L, 150_000_000L)) {
-            val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
-            )).bake()
+            val problem = crossedPairs().bake()
             val objective = LinearObjective(intCoefficients = LongArray(4) { 1L })
             var queries = 0
             val factory = persistentEngineFactory { request ->
@@ -114,13 +101,8 @@ class LpComponentRoundingTest {
                         }
                 }
             }
-            LpEngine(problem, objective,
-                LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                    rootCutHarvest = false, rootMaxWork = rootLimit)),
-                SolveStatsSink("separate-preparation-limit"),
-                LpSolveContext(factory)).use { engine ->
-                assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-                engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
+            roundingEngine(problem, objective, factory, uncutRoot.copy(rootMaxWork = rootLimit)).use { engine ->
+                engine.boundRoot()
                 assertTrue(engine.totalSolveWork() >= 8_000_000L)
                 val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
                 val guide = RootRoundingWarmStart(objective, relaxation,
@@ -138,8 +120,7 @@ class LpComponentRoundingTest {
                 assertEquals(funded, prepared)
                 if (funded) {
                     val sample = assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
-                    assertTrue(sample.ints.all { it in 0L..1L })
-                    assertTrue(sample.ints[0] + sample.ints[2] >= 1L && sample.ints[1] + sample.ints[3] >= 1L)
+                    assertCrossedPairs(sample)
                     assertTrue(engine.totalSolveWork() > before)
                 } else {
                     assertNull(guide.pinning)
@@ -152,20 +133,14 @@ class LpComponentRoundingTest {
 
     @Test
     fun `handoff component trials wait for funding without constructing private pinning state`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
-        ))
+        val problem = crossedPairs()
         val objective = LinearObjective(intCoefficients = LongArray(4))
         val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
         val guide = RootRoundingWarmStart(objective, relaxation,
             primal = DoubleArray(relaxation.model.n) { 0.5 }, sourceProblem = problem, auxiliaryPoint = true)
         val factory = RecordingLpEngineFactory()
         var offered = 1_000_000L
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true)),
-            SolveStatsSink("funded-handoff-trial"), LpSolveContext(factory),
-            nodeWorkAllowance = { offered }).use { engine ->
+        roundingEngine(problem, objective, factory, allowance = { offered }).use { engine ->
             engine.rootRoundingWarmStart = guide
             assertTrue(engine.retainRootPrimalTargets(ExecutionControl.Never))
             offered = 0L
@@ -178,8 +153,7 @@ class LpComponentRoundingTest {
 
             val sample = assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
 
-            assertTrue(sample.ints.all { it in 0L..1L })
-            assertTrue(sample.ints[0] + sample.ints[2] >= 1L && sample.ints[1] + sample.ints[3] >= 1L)
+            assertCrossedPairs(sample)
             assertEquals(prefix.work, engine.primalPropagationWork)
             assertTrue(factory.calls.isEmpty())
         }
@@ -187,10 +161,7 @@ class LpComponentRoundingTest {
 
     @Test
     fun `component rounding waits for funded progress without another numerical owner`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
-        ))
+        val problem = crossedPairs()
         val objective = LinearObjective(intCoefficients = LongArray(4))
         val session = PropagationSession(problem)
         val relaxation = CpToLpRelaxation(problem, objective).build(session)
@@ -198,10 +169,7 @@ class LpComponentRoundingTest {
             primal = DoubleArray(relaxation.model.n) { 1.0 }, sourceProblem = problem, auxiliaryPoint = true)
         val factory = RecordingLpEngineFactory()
         var offered = 1_000_000L
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true)),
-            SolveStatsSink("funded-component-rounding"), LpSolveContext(factory),
-            nodeWorkAllowance = { offered }).use { engine ->
+        roundingEngine(problem, objective, factory, allowance = { offered }).use { engine ->
             engine.rootRoundingWarmStart = guide
             assertTrue(engine.retainRootPrimalTargets(ExecutionControl.Never))
             val order = assertNotNull(engine.prepareRootComponentOrder(session, ExecutionControl.Never))
@@ -220,36 +188,11 @@ class LpComponentRoundingTest {
 
     @Test
     fun `independent components combine different rounding directions without another lp query`() {
-        val problem = Problem(0, 8, Array(8) { IntDomain(0, if (it == 4) 2 else 1) },
-            (0 until 2).flatMap { group ->
-                (0 until 8).map { mask ->
-                    val coefficients = IntArray(4) { v ->
-                        if (v == 0) {
-                            if (group == 0) 1 else -1
-                        } else if (mask and (1 shl (v - 1)) == 0) 1 else -1
-                    }
-                    Linear(coefficients, IntArray(4) { 4 * group + it }, LinearOp.GE,
-                        (if (group == 0) 1 else -1) - coefficients.drop(1).count { it < 0 })
-                }
-            })
+        val problem = oppositeCubes(weight = 1)
         val objective = LinearObjective(intCoefficients = LongArray(8))
-        val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
-        val primal = DoubleArray(relaxation.model.n)
-        for (v in 0 until 8) {
-            primal[relaxation.intColOf[v]] =
-                when (v) {
-                    0 -> 0.25
-                    4 -> 1.75
-                    in 1..3 -> 0.4
-                    else -> 0.6
-                }
-        }
         val factory = RecordingLpEngineFactory()
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true)),
-            SolveStatsSink("independent-rounding"), LpSolveContext(factory)).use { engine ->
-            engine.rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, primal = primal,
-                sourceProblem = problem, auxiliaryPoint = true)
+        roundingEngine(problem, objective, factory).use { engine ->
+            engine.rootRoundingWarmStart = oppositeCubesGuide(problem, objective)
 
             val sample = assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
 
@@ -263,73 +206,8 @@ class LpComponentRoundingTest {
     }
 
     @Test
-    fun `interrupted component repair retains earlier component pins under a fresh token`() {
-        val problem = Problem(0, 8, Array(8) { IntDomain(0, if (it % 4 == 0) 2 else 1) },
-            (0 until 2).flatMap { group ->
-                listOf(1 to 2, 2 to 3, 3 to 1).flatMap { (a, b) ->
-                    val variables = intArrayOf(4 * group, 4 * group + a, 4 * group + b)
-                    listOf(Linear(intArrayOf(1, 1, 1), variables, LinearOp.GE, 2),
-                        Linear(intArrayOf(1, -1, -1), variables, LinearOp.GE, 0))
-                }
-            })
-        val objective = LinearObjective(intCoefficients = LongArray(8))
-        val factory = RecordingLpEngineFactory()
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)),
-            SolveStatsSink("resumed-component-repair"), LpSolveContext(factory)).use { engine ->
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-            val relaxation = assertNotNull(engine.rootRoundingWarmStart).relaxation
-            val primal = DoubleArray(relaxation.model.n)
-            val known = BooleanArray(primal.size)
-            for (v in 0 until 8) {
-                val column = relaxation.intColOf[v]
-                known[column] = v % 4 < 2
-                primal[column] = when (v % 4) {
-                    0 -> 1.0
-                    1 -> 0.5
-                    else -> 123.75
-                }
-            }
-            val guidance = RootRoundingWarmStart(objective, relaxation, primal = primal, knownColumns = known,
-                sourceProblem = problem)
-            var expired = false
-            val slice = ExecutionControl {
-                val pending = guidance.componentRounding
-                val pinning = guidance.pinning
-                if (pending?.group == 1 && pending.repair?.active == true &&
-                    pinning?.intDomain(4)?.isFixed == true
-                ) expired = true
-                expired
-            }
-            val constructed = factory.calls.size
-            val queries = factory.floatAllowances.size
-            engine.rootRoundingWarmStart = guidance
-            assertNull(engine.lpRoundingProbe(objective, slice))
-            val prefix = assertNotNull(guidance.pinning)
-            assertTrue(expired)
-            assertEquals(IntDomain(2, 2), prefix.intDomain(0))
-            val paid = engine.primalPropagationWork
-
-            val sample = assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
-
-            assertEquals(2L, sample.ints[0])
-            assertEquals(2L, sample.ints[4])
-            assertIs<Verification.Accepted<*, *>>(
-                finiteWitnessVerifier(problem.bake(), objective)
-                    .verify(Candidate(sample, objective.evaluate(sample))),
-            )
-            assertEquals(prefix.work, engine.primalPropagationWork)
-            assertTrue(engine.primalPropagationWork > paid)
-            assertEquals(constructed, factory.calls.size)
-            assertEquals(queries, factory.floatAllowances.size)
-        }
-    }
-
-    @Test
-    fun `partial owner refresh preserves paused component pins before and during repair`() {
-        for (repairing in listOf(false, true)) {
+    fun `paused component pins survive a fresh token and a partial owner refresh`() {
+        for ((repairing, refreshed) in listOf(true to false, false to true, true to true)) {
             val problem = Problem(0, 8, Array(8) { IntDomain(0, if (it % 4 == 0) 2 else 1) },
                 (0 until 2).flatMap { group ->
                     listOf(1 to 2, 2 to 3, 3 to 1).flatMap { (a, b) ->
@@ -340,12 +218,8 @@ class LpComponentRoundingTest {
                 })
             val objective = LinearObjective(intCoefficients = LongArray(8))
             val factory = RecordingLpEngineFactory()
-            LpEngine(problem, objective,
-                LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                    rootCutHarvest = false)),
-                SolveStatsSink("refreshed-component-repair"), LpSolveContext(factory)).use { engine ->
-                assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-                engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
+            roundingEngine(problem, objective, factory, uncutRoot).use { engine ->
+                engine.boundRoot()
                 val relaxation = assertNotNull(engine.rootRoundingWarmStart).relaxation
                 val primal = DoubleArray(relaxation.model.n)
                 val known = BooleanArray(primal.size)
@@ -378,8 +252,10 @@ class LpComponentRoundingTest {
                 assertEquals(IntDomain(2, 2), prefix.intDomain(0))
                 val paid = engine.primalPropagationWork
 
-                engine.retainRootPartialPrimalGuidance(relaxation, ExecutionControl.Never)
-                assertEquals(IntDomain(2, 2), assertNotNull(engine.rootRoundingWarmStart?.pinning).intDomain(0))
+                if (refreshed) {
+                    engine.retainRootPartialPrimalGuidance(relaxation, ExecutionControl.Never)
+                    assertEquals(IntDomain(2, 2), assertNotNull(engine.rootRoundingWarmStart?.pinning).intDomain(0))
+                }
                 val sample = assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
 
                 assertEquals(2L, sample.ints[0])
@@ -399,32 +275,9 @@ class LpComponentRoundingTest {
     @Test
     fun `interrupted component rounding retains completed earlier pins under a fresh token`() {
         for (withinDirection in listOf(false, true)) {
-            val problem = Problem(0, 8, Array(8) { IntDomain(0, if (it == 4) 2 else 1) },
-                (0 until 2).flatMap { group ->
-                    (0 until 8).map { mask ->
-                        val coefficients = IntArray(4) { v ->
-                            if (v == 0) {
-                                if (group == 0) 1 else -1
-                            } else if (mask and (1 shl (v - 1)) == 0) 1 else -1
-                        }
-                        Linear(coefficients, IntArray(4) { 4 * group + it }, LinearOp.GE,
-                            (if (group == 0) 1 else -1) - coefficients.drop(1).count { it < 0 })
-                    }
-                })
+            val problem = oppositeCubes(weight = 1)
             val objective = LinearObjective(intCoefficients = LongArray(8))
-            val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
-            val primal = DoubleArray(relaxation.model.n)
-            for (v in 0 until 8) {
-                primal[relaxation.intColOf[v]] =
-                    when (v) {
-                        0 -> 0.25
-                        4 -> 1.75
-                        in 1..3 -> 0.4
-                        else -> 0.6
-                    }
-            }
-            val guidance = RootRoundingWarmStart(objective, relaxation, primal = primal,
-                sourceProblem = problem, auxiliaryPoint = true)
+            val guidance = oppositeCubesGuide(problem, objective)
             val factory = RecordingLpEngineFactory()
             var expired = false
             val slice = ExecutionControl {
@@ -435,9 +288,7 @@ class LpComponentRoundingTest {
                 ) expired = true
                 expired
             }
-            LpEngine(problem, objective,
-                LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true)),
-                SolveStatsSink("resumed-component-rounding"), LpSolveContext(factory)).use { engine ->
+            roundingEngine(problem, objective, factory).use { engine ->
                 engine.rootRoundingWarmStart = guidance
                 assertNull(engine.lpRoundingProbe(objective, slice))
                 val prefix = assertNotNull(guidance.pinning)
@@ -478,9 +329,7 @@ class LpComponentRoundingTest {
             }
         }
         val factory = RecordingLpEngineFactory()
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true)),
-            SolveStatsSink("declined-component-rounding"), LpSolveContext(factory)).use { engine ->
+        roundingEngine(problem, objective, factory).use { engine ->
             engine.rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, primal = primal,
                 sourceProblem = problem, auxiliaryPoint = true)
 
@@ -493,5 +342,56 @@ class LpComponentRoundingTest {
             engine.clearRootPrimalTargets()
             assertEquals(listOf(0L, 1L), engine.orderRootValues(VarRef.IntVar(0), sequenceOf(0L, 1L)).toList())
         }
+    }
+
+    private fun roundingEngine(
+        problem: Problem,
+        objective: LinearObjective,
+        factory: LpEngineFactory,
+        plan: LpPlan = componentRounding,
+        allowance: () -> Long? = { null },
+    ) = LpEngine(problem, objective, LpParams(lpPlan = plan), SolveStatsSink("component-rounding"),
+        LpSolveContext(factory), nodeWorkAllowance = allowance)
+
+    private fun LpEngine.boundRoot() {
+        assertTrue(prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
+        rootLpRelaxationBound(assertNotNull(lpRelaxer), emptyList())
+    }
+
+    private fun oppositeCubes(weight: Int) = Problem(0, 8, Array(8) { IntDomain(0, if (it == 4) 2 else 1) },
+        (0 until 2).flatMap { group ->
+            val lead = if (group == 0) weight else -weight
+            (0 until 8).map { mask ->
+                val coefficients = IntArray(4) { v ->
+                    if (v == 0) lead else if (mask and (1 shl (v - 1)) == 0) 1 else -1
+                }
+                Linear(coefficients, IntArray(4) { 4 * group + it }, LinearOp.GE,
+                    lead - coefficients.drop(1).count { it < 0 })
+            }
+        })
+
+    private fun oppositeCubesGuide(problem: Problem, objective: LinearObjective): RootRoundingWarmStart {
+        val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
+        val primal = DoubleArray(relaxation.model.n)
+        for (v in 0 until 8) {
+            primal[relaxation.intColOf[v]] = when (v) {
+                0 -> 0.25
+                4 -> 1.75
+                in 1..3 -> 0.4
+                else -> 0.6
+            }
+        }
+        return RootRoundingWarmStart(objective, relaxation, primal = primal, sourceProblem = problem,
+            auxiliaryPoint = true)
+    }
+
+    private fun crossedPairs() = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
+        Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+        Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
+    ))
+
+    private fun assertCrossedPairs(sample: Sample) {
+        assertTrue(sample.ints.all { it in 0L..1L })
+        assertTrue(sample.ints[0] + sample.ints[2] >= 1L && sample.ints[1] + sample.ints[3] >= 1L)
     }
 }

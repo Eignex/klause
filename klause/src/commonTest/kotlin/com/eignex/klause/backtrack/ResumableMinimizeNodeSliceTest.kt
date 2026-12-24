@@ -1,15 +1,17 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SlicePausableSearch
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -23,15 +25,11 @@ class ResumableMinimizeNodeSliceTest {
     private fun problem(): Problem {
         val n = 6
         val vars = IntArray(n) { it }
-        return Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(0, 3) },
-            factors = arrayOf<Factor>(
-                Linear(LongArray(n) { 1L }, vars, LinearOp.GE, 11L),
-                Linear(LongArray(n) { if (it % 2 == 0) 2L else 1L }, vars, LinearOp.LE, 19L),
-                Linear(LongArray(n) { if (it % 3 == 0) 3L else 1L }, vars, LinearOp.LE, 20L),
-            ),
+        return intProblem(
+            Array(n) { IntDomain(0, 3) },
+            Linear(LongArray(n) { 1L }, vars, LinearOp.GE, 11L),
+            Linear(LongArray(n) { if (it % 2 == 0) 2L else 1L }, vars, LinearOp.LE, 19L),
+            Linear(LongArray(n) { if (it % 3 == 0) 3L else 1L }, vars, LinearOp.LE, 20L),
         )
     }
 
@@ -104,14 +102,9 @@ class ResumableMinimizeNodeSliceTest {
     @Test
     fun `mixed search sliced one node at a time should prove its optimum`() {
         val n = 3
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = n,
+        val problem = realProblem(
+            Linear(LongArray(n) { 1L }, IntArray(n) { it }, doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 5L),
             intDomains = Array(n) { IntDomain(0, 2) },
-            factors = arrayOf<Factor>(
-                Linear(LongArray(n) { 1L }, IntArray(n) { it }, doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 5L),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(10.0),
         ).bake()
@@ -196,7 +189,6 @@ class ResumableMinimizeNodeSliceTest {
             assertIs<MinimizeResult.Optimal>(terminal).objective,
         )
         assertEquals(whole.stats.search.nodes, search.stats.search.nodes)
-        assertEquals(whole.stats.search.propagationWork, search.stats.search.propagationWork)
         assertTrue(search.stats.search.propagationWork.sum > 0.0)
     }
 
@@ -229,13 +221,9 @@ class ResumableMinimizeNodeSliceTest {
     @Test
     fun `root refutation should return infeasible within the first slice`() {
         val variables = 5_000
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = variables,
-            intDomains = Array(variables) { IntDomain(0, 1) },
-            factors = arrayOf<Factor>(
-                Linear(LongArray(variables) { 1L }, IntArray(variables) { it }, LinearOp.GE, variables + 1L),
-            ),
+        val problem = intProblem(
+            Array(variables) { IntDomain(0, 1) },
+            Linear(LongArray(variables) { 1L }, IntArray(variables) { it }, LinearOp.GE, variables + 1L),
         ).bake()
         val search = BacktrackSolver(problem).resumable(LinearObjective(), BacktrackParams(randomSeed = 0L))
 

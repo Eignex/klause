@@ -1,12 +1,12 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Publication
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt

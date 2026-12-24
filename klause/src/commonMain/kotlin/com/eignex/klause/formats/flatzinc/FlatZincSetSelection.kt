@@ -33,14 +33,9 @@ internal fun FlatZincCompiler.emitSetSelection(constraint: FznConstraint, variab
     }
     val absent = Lit.negate(trueLit())
     for (value in universe) {
-        val resultPosition = result.layout.indexOf(value)
-        val resultLiteral = if (resultPosition < 0) absent else Lit.make(result.indicatorBoolIds[resultPosition], true)
-        val resultColumn = channelBoolsToInts(intArrayOf(resultLiteral))[0]
+        val resultColumn = channelBoolsToInts(intArrayOf(result.literal(value) ?: absent))[0]
         val entries = if (variableRows != null) {
-            val literals = IntArray(count) { row ->
-                val position = variableRows[row].layout.indexOf(value)
-                if (position < 0) absent else Lit.make(variableRows[row].indicatorBoolIds[position], true)
-            }
+            val literals = IntArray(count) { row -> variableRows[row].literal(value) ?: absent }
             channelBoolsToInts(literals).map(Int::toLong).toLongArray()
         } else {
             LongArray(count) { row -> if (checkNotNull(constantRows)[row].binarySearchInt(value) >= 0) 1 else 0 }

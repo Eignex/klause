@@ -1,10 +1,8 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.SparseSlices
+import com.eignex.klause.util.euclideanNorm
 import com.eignex.util.linalg.SparseMatrix
-import kotlin.math.abs
-import kotlin.math.sqrt
 
 // From this share of stored positions, one contiguous pass over the whole array costs less than the indexed
 // loads, and reaches the vectorised kernel. Positions outside the support hold zero, so the norm is the same.
@@ -29,44 +27,7 @@ internal class IndexedVector(val size: Int) {
 
     fun nrm2(): Double {
         if (count >= DENSE_NORM_DENSITY * size) return SparseSlices.nrm2(values)
-        var squares = 0.0
-        var k = 0
-        if (count >= 64) {
-            // Independent sums avoid serialising every indexed load behind one addition chain.
-            var squares1 = 0.0
-            var squares2 = 0.0
-            var squares3 = 0.0
-            while (k < count - 3) {
-                val value = values[indices[k]]
-                val value1 = values[indices[k + 1]]
-                val value2 = values[indices[k + 2]]
-                val value3 = values[indices[k + 3]]
-                squares += value * value
-                squares1 += value1 * value1
-                squares2 += value2 * value2
-                squares3 += value3 * value3
-                k += 4
-            }
-            squares += squares1 + squares2 + squares3
-        }
-        while (k < count) {
-            val value = values[indices[k]]
-            squares += value * value
-            k++
-        }
-        if (squares.isFinite() && squares >= MIN_NORMAL) return sqrt(squares)
-        var maximum = 0.0
-        for (i in 0 until count) {
-            val magnitude = abs(values[indices[i]])
-            if (magnitude > maximum) maximum = magnitude
-        }
-        if (maximum == 0.0 || maximum.isInfinite()) return sqrt(squares)
-        var scaledSquares = 0.0
-        for (i in 0 until count) {
-            val scaled = values[indices[i]] / maximum
-            scaledSquares += scaled * scaled
-        }
-        return maximum * sqrt(scaledSquares)
+        return euclideanNorm(count) { values[indices[it]] }
     }
 
     inline fun forEachStored(block: (Int, Double) -> Unit) {

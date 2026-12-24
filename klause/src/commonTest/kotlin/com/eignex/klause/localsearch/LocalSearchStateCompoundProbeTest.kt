@@ -1,17 +1,18 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.*
-import com.eignex.klause.solver.objective.FunctionalObjective
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
@@ -30,12 +31,7 @@ class LocalSearchStateCompoundProbeTest {
 
     @Test
     fun `probe inspections should be counted without a stop predicate`() {
-        val problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))),
-        )
+        val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(7))
         val move = Move.Compound(listOf(Move.BoolFlip(0), Move.BoolFlip(0)))
         var visits = 0L
@@ -51,12 +47,7 @@ class LocalSearchStateCompoundProbeTest {
 
     @Test
     fun `worker cancellation within a compound probe should restore the committed state`() {
-        val problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))),
-        )
+        val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(7))
         state.assignment.setBool(0, false)
         state.recompute()
@@ -82,15 +73,12 @@ class LocalSearchStateCompoundProbeTest {
 
     @Test
     fun `cancelled probes should preserve committed observations at every rollback boundary`() {
-        val problem = Problem(
-            1,
-            3,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(2, 2), IntDomain(0, 4)),
-            arrayOf<Factor>(
-                Product(0, 1, 2),
-                Linear(intArrayOf(1), intArrayOf(2), LinearOp.EQ, 4),
-                Clause(intArrayOf(Lit.make(0, false))),
-            ),
+            Product(0, 1, 2),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.EQ, 4),
+            Clause(intArrayOf(Lit.make(0, false))),
+            numBoolVars = 1,
         )
         val move = Move.Compound(listOf(Move.BoolFlip(0), Move.IntSet(0, 1), Move.IntSet(0, 2)))
         for (boundary in 1..4) {
@@ -103,7 +91,6 @@ class LocalSearchStateCompoundProbeTest {
             val before = state.assignment.snapshot()
             val degrees = state.factorDegree.copyOf()
             val cost = state.cost
-            val best = state.bestCostSeen
             val step = state.step
             val touched = state.tabu.lastTouched.copyOf()
             val counts = state.tabu.touchCount.copyOf()
@@ -116,7 +103,6 @@ class LocalSearchStateCompoundProbeTest {
 
             val interrupted = state.scoringPick(ExecutionControl {
                 if (!probing) return@ExecutionControl false
-                assertEquals(best, state.bestCostSeen)
                 assertEquals(step, state.step)
                 assertContentEquals(touched, state.tabu.lastTouched)
                 assertContentEquals(counts, state.tabu.touchCount)
@@ -141,17 +127,15 @@ class LocalSearchStateCompoundProbeTest {
             state.apply(move)
             assertEquals((state.cost - cost) * 2.5, predicted)
             assertEquals(step + 1, state.step)
-            assertEquals(state.cost, state.bestCostSeen)
         }
     }
 
     @Test
     fun `failed grading should restore state before the next probe`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3)),
-            arrayOf<Factor>(Product(0, 1, 2), Linear(intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0)),
+            Product(0, 1, 2),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
         )
         val failures = listOf(IllegalArgumentException("grading failed"), CancellationException("grading cancelled"))
         for (failure in failures) {
@@ -187,7 +171,7 @@ class LocalSearchStateCompoundProbeTest {
         for (applied in listOf(false, true)) {
             for (operation in 0..3) {
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(7))
-                val network = InvariantNetwork(listOf(DefinitionalSweep.SweepNode.Bool2Int(0, 0)), 2, 1)
+                val network = InvariantNetwork(listOf(LiteralIntDefinition(0, Lit.make(0, true))), 2, 1)
                 state.invariants = network
                 state.recompute()
                 val move = Move.BoolFlip(0)
@@ -225,9 +209,7 @@ class LocalSearchStateCompoundProbeTest {
 
     @Test
     fun `native Element probes should retain destination changes through a derived index`() {
-        val problem = Problem(
-            0,
-            8,
+        val problem = intProblem(
             arrayOf(
                 IntDomain(0, 3),
                 IntDomain(2, 5),
@@ -238,12 +220,10 @@ class LocalSearchStateCompoundProbeTest {
                 IntDomain(2, 2),
                 IntDomain(0, 8),
             ),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, -2),
-                Element(1, 5, longArrayOf(2, 3, 4), true, 2),
-                Product(5, 6, 7),
-                Linear(intArrayOf(1), intArrayOf(7), LinearOp.EQ, 2),
-            ),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, -2),
+            Element(1, 5, longArrayOf(2, 3, 4), true, 2),
+            Product(5, 6, 7),
+            Linear(intArrayOf(1), intArrayOf(7), LinearOp.EQ, 2),
         )
         val network = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1, 5))).network(8, 0)
         val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 0, 0, 0, 0, 1))
@@ -277,16 +257,11 @@ class LocalSearchStateCompoundProbeTest {
 
     @Test
     fun `definition input scores should include the propagated assignment`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 2,
-            intDomains = Array(2) { IntDomain(0, 1) },
-            factors = arrayOf(Clause(intArrayOf(Lit.make(1, false)))),
-        )
+        val problem = intProblem(Array(2) { IntDomain(0, 1) }, Clause(intArrayOf(Lit.make(1, false))), numBoolVars = 2)
         val network = InvariantNetwork(
             listOf(
-                DefinitionalSweep.SweepNode.Bool2Int(0, 0),
-                DefinitionalSweep.SweepNode.CmpReif(1, longArrayOf(1, 1), intArrayOf(0, 1), 1L, LinearOp.EQ),
+                LiteralIntDefinition(0, Lit.make(0, true)),
+                equalityDefinition(1, intArrayOf(0, 1), 1),
             ),
             2,
             2,
@@ -320,12 +295,7 @@ class LocalSearchStateCompoundProbeTest {
 
     @Test
     fun `compound objective deltas should reflect final coordinate values`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 2)),
-            factors = emptyArray(),
-        )
+        val problem = intProblem(arrayOf(IntDomain(0, 2)), numBoolVars = 2)
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(7))
         val objective = LinearObjective(boolWeights = longArrayOf(2, 3), intCoefficients = longArrayOf(5))
         val cases = listOf(
@@ -348,11 +318,9 @@ class LocalSearchStateCompoundProbeTest {
     @Test
     fun `defined wide objective deltas should reflect final coordinate values and restore state`() {
         val half = 1L shl 62
-        val problem = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(-half, half) },
-            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0)),
+        val problem = intProblem(
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            *Array(2) { IntDomain(-half, half) },
         )
         val definition = FunctionalObjective.Lin(
             1,
@@ -388,12 +356,7 @@ class LocalSearchStateCompoundProbeTest {
 
     @Test
     fun `maintained functional objective deltas should follow the propagated term values`() {
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(0, 2), IntDomain(3, 3), IntDomain(0, 5)),
-            arrayOf<Factor>(Product(0, 1, 2)),
-        )
+        val problem = intProblem(Product(0, 1, 2), IntDomain(0, 2), IntDomain(3, 3), IntDomain(0, 5))
         val sweep = assertNotNull(DefinitionalSweep.infer(problem))
         val objective = assertNotNull(sweep.functionalObjective(intArrayOf(2), longArrayOf(1), 0, true))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
@@ -412,12 +375,7 @@ class LocalSearchStateCompoundProbeTest {
 
     @Test
     fun `unmaintained functional objective probes should value moves from the committed assignment`() {
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(0, 2), IntDomain(3, 3), IntDomain(0, 6)),
-            arrayOf<Factor>(Product(0, 1, 2)),
-        )
+        val problem = intProblem(Product(0, 1, 2), IntDomain(0, 2), IntDomain(3, 3), IntDomain(0, 6))
         val objective = assertNotNull(
             assertNotNull(DefinitionalSweep.infer(problem)).functionalObjective(intArrayOf(2), longArrayOf(1), 0, true),
         )
@@ -439,11 +397,9 @@ class LocalSearchStateCompoundProbeTest {
     @Test
     fun `defined functional objective probes should retain unit improvements beyond double precision`() {
         val half = 1L shl 62
-        val problem = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(-half, half) },
-            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0)),
+        val problem = intProblem(
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            *Array(2) { IntDomain(-half, half) },
         )
         val state = LocalSearchState(problem.bake(), Random(0))
         val definition = FunctionalObjective.Lin(
@@ -473,12 +429,7 @@ class LocalSearchStateCompoundProbeTest {
 
     @Test
     fun `compound probes should restore derived values when the inverse cannot write`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 2) },
-            factors = arrayOf(Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0), *Array(3) { IntDomain(0, 2) })
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(7))
         state.invariants = InvariantNetwork(
             listOf(DefinitionalSweep.SweepNode.ElementDef(1, 0, null, longArrayOf(2), 0)),
@@ -509,12 +460,7 @@ class LocalSearchStateCompoundProbeTest {
 
     @Test
     fun `compound scoring should propagate definitions after all inputs change`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 2) },
-            factors = arrayOf(Linear(intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0), *Array(3) { IntDomain(0, 2) })
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(7))
         state.invariants = InvariantNetwork(
             listOf(DefinitionalSweep.SweepNode.ElementDef(2, 0, intArrayOf(1), null, 0)),

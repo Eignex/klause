@@ -66,19 +66,9 @@ internal class CorpusStore(private val root: File, private val workspace: File =
         if (!Files.isRegularFile(copy, NOFOLLOW_LINKS)) {
             Files.createDirectories(copy.parent)
             require(copy.parent.toRealPath().startsWith(view.toPath().toRealPath()))
-            val staging = Files.createTempFile(copy.parent, ".member-", ".partial")
-            try {
+            CorpusFiles.replace(copy.toFile(), ".member-", ".partial") { staging ->
                 Files.delete(staging)
-                try {
-                    Files.createLink(staging, target)
-                } catch (_: IOException) {
-                    Files.copy(target, staging, COPY_ATTRIBUTES)
-                } catch (_: UnsupportedOperationException) {
-                    Files.copy(target, staging, COPY_ATTRIBUTES)
-                }
-                Files.move(staging, copy, ATOMIC_MOVE)
-            } finally {
-                Files.deleteIfExists(staging)
+                linkOrCopy(target, staging)
             }
         }
         copy.toFile()
@@ -127,13 +117,7 @@ internal class CorpusStore(private val root: File, private val workspace: File =
                     when {
                         Files.isDirectory(file, NOFOLLOW_LINKS) -> Files.createDirectories(destination)
                         Files.isSymbolicLink(file) -> Files.copy(file, destination, NOFOLLOW_LINKS)
-                        else -> try {
-                            Files.createLink(destination, file)
-                        } catch (_: IOException) {
-                            Files.copy(file, destination, COPY_ATTRIBUTES)
-                        } catch (_: UnsupportedOperationException) {
-                            Files.copy(file, destination, COPY_ATTRIBUTES)
-                        }
+                        else -> linkOrCopy(file, destination)
                     }
                 }
             }
@@ -142,6 +126,16 @@ internal class CorpusStore(private val root: File, private val workspace: File =
             remove(staging)
         }
         return target
+    }
+
+    private fun linkOrCopy(source: Path, destination: Path) {
+        try {
+            Files.createLink(destination, source)
+        } catch (_: IOException) {
+            Files.copy(source, destination, COPY_ATTRIBUTES)
+        } catch (_: UnsupportedOperationException) {
+            Files.copy(source, destination, COPY_ATTRIBUTES)
+        }
     }
 
     private fun present(directory: File): Boolean = directory.isDirectory && directory.list()?.isNotEmpty() == true

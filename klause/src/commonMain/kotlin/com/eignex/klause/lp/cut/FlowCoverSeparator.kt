@@ -129,7 +129,7 @@ internal class FlowCoverSeparator : CutSeparator {
         for (index in 0 until terms.size) {
             activity += terms.coefficientAt(index) * ctx.primalOf(terms.columnAt(index))
         }
-        if (activity <= rhs + CUT_VIOLATION_TOLERANCE) return null
+        if (activity <= rhs + cutViolationTolerance(ctx.feasibilityTolerance)) return null
 
         return Cut(terms, Relation.LE, rhs, global = true)
     }

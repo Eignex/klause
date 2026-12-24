@@ -11,6 +11,7 @@ import com.eignex.klause.formats.xcsp3.Compiler.Builder.Companion.REL
 import com.eignex.klause.formats.xcsp3.Compiler.Builder.RelParts
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.mirrored
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.LinRelation
@@ -18,6 +19,7 @@ import com.eignex.klause.lowering.constRelationHolds
 import com.eignex.klause.lowering.intCombDiff
 import com.eignex.klause.lowering.intVariableTerm
 import com.eignex.klause.lowering.linearDomain
+import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.scaleIntComb
 import com.eignex.klause.lowering.sumIntCombs
@@ -78,17 +80,9 @@ internal fun Compiler.Builder.termVar(tok: String, shareIndicators: Boolean = fa
 
         node is FExpr.Call && node.fn in REL -> {
             val r = relationParts(node)
-            val rel = r.rel
-            val noVars = when (rel) {
-                is LinRelation.LongRel -> rel.vars.isEmpty()
-                is LinRelation.WideRel -> rel.vars.isEmpty()
-            }
-            if (noVars) {
-                val holds = when (rel) {
-                    is LinRelation.LongRel -> constRelationHolds(r.op, rel.bound)
-                    is LinRelation.WideRel -> constRelationHolds(r.op, rel.bound)
-                }
-                val v = if (holds) 1L else 0L
+            val constant = r.constantOutcome()
+            if (constant != null) {
+                val v = if (constant) 1L else 0L
                 newAuxVar(v, v)
             } else {
                 val shared = if (shareIndicators) unitEquality(r) else null
@@ -110,7 +104,7 @@ internal fun Compiler.Builder.termVar(tok: String, shareIndicators: Boolean = fa
 
 internal fun Compiler.Builder.sumCondition(text: String): Triple<LinearOp, Long, Int?> {
     val (opTok, rhs) = splitCondition(text)
-    val (op, delta) = relOp(opTok) ?: throw UnsupportedXcsp3Exception("condition op '$opTok'")
+    val (op, delta) = namedComparison(opTok) ?: throw UnsupportedXcsp3Exception("condition op '$opTok'")
     val k = rhs.toIntOrNull()
     return if (k != null) Triple(op, k.toLong() + delta, null) else Triple(op, delta.toLong(), ref(rhs))
 }
@@ -280,6 +274,12 @@ private fun Compiler.Builder.unitEquality(r: RelParts): Pair<Int, Long>? {
     }
 }
 
+// Whether a relation without variables holds, or null when it has some.
+internal fun RelParts.constantOutcome(): Boolean? = when (rel) {
+    is LinRelation.LongRel -> if (rel.vars.isEmpty()) constRelationHolds(op, rel.bound) else null
+    is LinRelation.WideRel -> if (rel.vars.isEmpty()) constRelationHolds(op, rel.bound) else null
+}
+
 private fun Compiler.Builder.reifyRelationFactor(r: RelParts): Int = when (val rel = r.rel) {
     is LinRelation.LongRel -> reifyLinear(rel.coeffs, rel.vars, r.op, rel.bound)
     is LinRelation.WideRel -> reifyLinear(rel.coeffs, rel.vars, r.op, rel.bound)
@@ -348,9 +348,9 @@ private class ClauseComparisons {
                 when (relation.coeffs[0]) {
                     1L -> add(variable, op, bound, negated)
                     -1L -> if (bound == Long.MIN_VALUE) {
-                        addOutsideRange(op.flipSign(), above = true, negated = negated)
+                        addOutsideRange(op.mirrored(), above = true, negated = negated)
                     } else {
-                        add(variable, op.flipSign(), -bound, negated)
+                        add(variable, op.mirrored(), -bound, negated)
                     }
                     else -> return false
                 }
@@ -363,7 +363,7 @@ private class ClauseComparisons {
                     else -> return false
                 }
                 val bound = if (reverse) -relation.bound else relation.bound
-                val direction = if (reverse) op.flipSign() else op
+                val direction = if (reverse) op.mirrored() else op
                 if (bound.fitsLong()) add(relation.vars[0], direction, bound.toLongExact(), negated)
                 else addOutsideRange(direction, above = bound.signum() > 0, negated = negated)
             }
@@ -416,13 +416,6 @@ private class ClauseComparisons {
         hasConstant = true
         satisfied = satisfied || holds
     }
-}
-
-private fun LinearOp.flipSign(): LinearOp = when (this) {
-    LinearOp.LE -> LinearOp.GE
-    LinearOp.GE -> LinearOp.LE
-    LinearOp.EQ -> LinearOp.EQ
-    LinearOp.NE -> LinearOp.NE
 }
 
 private fun Compiler.Builder.plainVar(e: FExpr): Int? = if (e is FExpr.Ref) ref(e.name) else null
@@ -532,18 +525,8 @@ internal fun Compiler.Builder.reifyRel(node: FExpr.Call): Int {
     return reifyRelationFactor(relationParts(node))
 }
 
-internal fun Compiler.Builder.relOp(fn: String): Pair<LinearOp, Int>? = when (fn) {
-    "le" -> LinearOp.LE to 0
-    "lt" -> LinearOp.LE to -1
-    "ge" -> LinearOp.GE to 0
-    "gt" -> LinearOp.GE to 1
-    "eq" -> LinearOp.EQ to 0
-    "ne" -> LinearOp.NE to 0
-    else -> null
-}
-
 internal fun Compiler.Builder.relationParts(node: FExpr.Call): RelParts {
-    val (op, delta) = relOp(node.fn) ?: throw UnsupportedXcsp3Exception("relation '${node.fn}'")
+    val (op, delta) = namedComparison(node.fn) ?: throw UnsupportedXcsp3Exception("relation '${node.fn}'")
     // Only eq is n-ary in XCSP3, and its callers fold it pairwise before reaching here.
     require(node.args.size == 2) { "relation '${node.fn}' expects 2 operands, got ${node.args.size}" }
     return relationParts(node.args[0], node.args[1], op, delta)

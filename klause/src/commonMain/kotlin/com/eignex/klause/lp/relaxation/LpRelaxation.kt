@@ -10,7 +10,6 @@ import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.CutAuxiliaryDefinition
 import com.eignex.klause.lp.engine.FloatLpRecession
 import com.eignex.klause.lp.engine.LpClaim
-import com.eignex.klause.lp.engine.LpColumnId
 import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
@@ -20,10 +19,9 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.rootDomainOf
-import com.eignex.klause.propagation.CpIntId
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.selectedFactorProjections
@@ -85,16 +83,7 @@ internal class LpRelaxation(
     val rowFactorIds: IntArray = emptyIntArray(),
     val realUpperRows: Map<Int, Int> = emptyMap(),
     val preparationTemplates: LpPreparationTemplates? = null,
-) {
-    fun column(variable: CpIntId): LpColumnId? =
-        intColOf[variable.index].takeIf { it >= 0 }?.let(::LpColumnId)
-
-    fun cpInteger(column: LpColumnId): CpIntId? {
-        val index = column.index
-        if (colIsBool[index] || colRealId[index] >= 0) return null
-        return colVarId[index].takeIf { it >= 0 }?.let(::CpIntId)
-    }
-}
+)
 
 // Walks whichever of the node range and the domain is smaller: over the node range a sparse routing graph
 // costs O(n²), and a successor declared far wider than the graph cannot be enumerated past 2³¹ values.

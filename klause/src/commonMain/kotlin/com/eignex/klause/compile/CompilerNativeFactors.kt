@@ -17,7 +17,6 @@ import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.LexExpr
 import com.eignex.klause.model.NValueExpr
-import com.eignex.klause.model.NValueMode
 import com.eignex.klause.model.Or
 import com.eignex.klause.model.VariableCumulativeExpr
 import com.eignex.util.collections.LongArrayList
@@ -46,12 +45,7 @@ internal fun Lowering.declareIntDomain(spec: IntDomainSpec): Int {
 internal fun Lowering.assertNValue(expr: NValueExpr) {
     val target = varIdOfLifted(expr.n)
     val xs = IntArray(expr.xs.size) { varIdOfLifted(expr.xs[it]) }
-    val mode = when (expr.mode) {
-        NValueMode.EQ -> NValue.Mode.Eq
-        NValueMode.AT_LEAST -> NValue.Mode.AtLeast
-        NValueMode.AT_MOST -> NValue.Mode.AtMost
-    }
-    factors += NValue(target, xs, mode, exceptSet = expr.except.toLongArray())
+    factors += NValue(target, xs, expr.mode.toFactorMode(), exceptSet = expr.except.toLongArray())
 }
 
 internal fun Lowering.assertLex(expr: LexExpr) {

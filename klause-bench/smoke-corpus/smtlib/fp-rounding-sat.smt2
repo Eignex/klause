@@ -1,8 +1,0 @@
-(set-logic QF_FP)
-(declare-const rm RoundingMode)
-(declare-const a Float16)
-(declare-const b Float16)
-(assert (= a ((_ to_fp 5 11) RNE 1.0)))
-(assert (= b ((_ to_fp 5 11) RNE 0.0001)))
-(assert (fp.gt (fp.add rm a b) a))
-(check-sat)

@@ -64,13 +64,10 @@ sealed interface Expected {
 
     /** Status not recorded. */
     data object Unknown : Expected
-
-    /** Whether a feasible assignment is expected to exist (true for [Sat] and [Opt]). */
-    val expectsSat: Boolean get() = this is Sat || this is Opt
 }
 
 internal sealed interface FetchMethod {
-    data class GitClone(val depth: Int = 1, val sparsePath: String? = null) : FetchMethod
+    data class GitClone(val depth: Int = 1) : FetchMethod
 
     data object Tarball : FetchMethod
 
@@ -153,10 +150,6 @@ internal sealed interface ProblemSource {
 
     // `relPath` is relative to the collection root; the collection is fetched into a cache on first use.
     data class External(val collection: ExternalCollection, val relPath: String) : ProblemSource
-
-    // The index-th file with extension `ext`, sorted by name, for collections whose member names are not
-    // predictable (SATLIB random-3SAT pads inconsistently: `uf50-031.cnf`, `uf50-0433.cnf`).
-    data class ExternalIndexed(val collection: ExternalCollection, val index: Int, val ext: String) : ProblemSource
 }
 
 internal fun corpus(relPath: String): ProblemSource.Vendored = ProblemSource.Vendored(
@@ -242,14 +235,6 @@ internal object Catalog {
     }
 
     fun defaultPerFamily(id: String): Int? = dynamicSuites.firstOrNull { it.id == id }?.defaultPerFamily
-
-    fun problems(vararg suiteIds: String): List<ProblemRef> =
-        (if (suiteIds.isEmpty()) suites.map { it.id } else suiteIds.toList()).flatMap { suite(it).problems }
-
-    fun byCategory(category: Category): List<ProblemRef> =
-        suites.flatMap { it.problems }.filter { it.category == category }
-
-    fun byTag(tag: String): List<ProblemRef> = suites.flatMap { it.problems }.filter { tag in it.tags }
 }
 
 internal data class ArchiveSourceLayout(val collection: ExternalCollection, val layout: CorpusSelection.Layout.Flat) {

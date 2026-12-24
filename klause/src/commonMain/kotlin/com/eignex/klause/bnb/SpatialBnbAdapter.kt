@@ -9,6 +9,7 @@ import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.isTranscendental
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -27,19 +28,21 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.lowerBoundDouble
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
+import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.lp.engine.solveCertificationWork
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
-import com.eignex.util.collections.IntArrayList
+import com.eignex.klause.util.includingStop
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -88,7 +91,9 @@ internal data class SpatialBnbConfig(
     val operatorResidualRelTol: Double = 0.0,
     val absoluteGap: Double = 0.0,
     val relativeGap: Double = 0.0,
-    val integralityTolerance: Double = 1e-6,
+    val integralityTolerance: Double = lpIntegralityTolerance(
+        if (numericalMode) simplexToleranceFor(feasibilityTolerance) else SIMPLEX_FEASIBILITY_TOLERANCE,
+    ),
     val satisfactionOnly: Boolean = false,
     // The source has no real variables, so fixing every discrete column leaves one point to check.
     val discreteSource: Boolean = false,
@@ -128,8 +133,9 @@ internal class SpatialBnbAdapter(
     private val witnessChecker: SpatialWitnessChecker,
     private val solveContext: LpSolveContext,
     private val sink: SolveStatsSink,
+    private val baseRowSources: List<SpatialLinearRow?> = emptyList(),
     private val session: PropagationSession? = null,
-    private val rootCpLevel: Int = 0,
+    rootCpLevel: Int = 0,
     private val exactArithmetic: TranscendentalArithmetic? = null,
     private val checkUnboundedRay: ((DoubleArray, DoubleArray, ExecutionControl) -> Any?)? = null,
     private val extraPrimalProposals: ((DoubleArray, ExecutionControl) -> List<DoubleArray>)? = null,
@@ -139,13 +145,19 @@ internal class SpatialBnbAdapter(
     private val onDualBound: ((Double, BigFraction?) -> Unit)? = null,
 ) : BnbNodeAdapter, AutoCloseable {
 
-    private val cpSyncedPath = ArrayList<BnbNode>()
-    private val cpNodeLevels = IntArrayList()
+    private val cpTrail = session?.let { cp ->
+        BnbCpTrail(cp, rootCpLevel) { step -> applyBoundsToCp(cp, step.boundChanges) }
+    }
     private val nodeBoxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
     private val pointPolish by lazy(LazyThreadSafetyMode.NONE) {
         SpatialPointPolish(graph, maxOf(config.feasibilityTolerance, 1e-9))
     }
     private val nodeExactBoxes = Array(graph.numColumns) { graph.columns[it].exactBox() }
+    private val hasAnyToleranceSlack: Boolean =
+        baseRowSources.any { it != null } ||
+            graph.guardedRows.any { it.row.readsSlack } ||
+            config.operatorResidualAbsTol > 0.0 ||
+            config.operatorResidualRelTol > 0.0
     private val maxFbbtLpBound: Double = run {
         var maxOrig = 1e10
         for (col in graph.columns) {
@@ -221,11 +233,16 @@ internal class SpatialBnbAdapter(
     @Suppress("ReturnCount")
     override fun syncToNode(node: BnbNode, stop: ExecutionControl): BnbPropagationOutcome {
         if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
+        if (numericalMode && driver.hasPendingFloat(node) &&
+            (cpTrail == null || cpTrail.path.lastOrNull() === node)
+        ) {
+            return BnbPropagationOutcome.Consistent()
+        }
 
         // 1. Sync optional CP PropagationSession via LCA.
         val cp = session
-        if (cp != null) {
-            when (syncCpSession(cp, node, stop)) {
+        if (cpTrail != null) {
+            when (cpTrail.syncTo(node, stop)) {
                 true -> Unit
                 false -> return BnbPropagationOutcome.Infeasible()
                 null -> return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
@@ -324,31 +341,29 @@ internal class SpatialBnbAdapter(
         return BnbPropagationOutcome.Consistent(extraBounds, estimatorRows)
     }
 
-    override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult {
-        sink.lp.observeNodePass()
-        sink.lp.observeSolve()
+    override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult =
+        solveNodeLp(node, warm, stop) { false }
+
+    override fun solveNodeLp(
+        node: BnbNode,
+        warm: Basis?,
+        stop: ExecutionControl,
+        shouldPause: () -> Boolean,
+    ): BnbNodeLpResult {
+        if (!numericalMode || !driver.hasPendingFloat(node)) sink.lp.observeNodePass()
         if (!numericalMode) {
-            return solveExactNodeLp(node, warm, stop)
-        }
-        var (term, floatRes) = driver.solveCurrentFloat(node, warm, stop)
-        var metrics = driver.solver.lastMetrics
-        sink.lp.observeEngineCost(LpRoute.NODE, metrics)
-        var totalIters = metrics.pivots
-        if (!stop() && warm != null &&
-            term != LpFloatTermination.OPTIMAL_CANDIDATE &&
-            term != LpFloatTermination.INFEASIBLE_CANDIDATE &&
-            term != LpFloatTermination.UNBOUNDED_CANDIDATE &&
-            term != LpFloatTermination.CANCELLED
-        ) {
             sink.lp.observeSolve()
-            val retry = driver.solveCurrentFloat(node, null, stop)
-            term = retry.first
-            floatRes = retry.second
-            metrics = driver.solver.lastMetrics
-            sink.lp.observeEngineCost(LpRoute.NODE, metrics)
-            totalIters += metrics.pivots
+            return solveExactNodeLp(node, warm, stop.includingStop(ExecutionControl { shouldPause() }))
         }
-        return interpretNumericalLpResult(node, term, floatRes, totalIters, stop)
+        val outcome = driver.solveNodeFloat(node, warm, stop, sink.lp, shouldPause)
+        if (outcome.paused) {
+            return BnbNodeLpResult.Indeterminate(
+                reason = TerminationReason.Cancelled,
+                iterations = outcome.pivots,
+                paused = true,
+            )
+        }
+        return interpretNumericalLpResult(node, outcome.termination, outcome.result, outcome.pivots, stop)
     }
 
     private fun interpretNumericalLpResult(
@@ -361,14 +376,15 @@ internal class SpatialBnbAdapter(
         val workingModel = driver.solver.state.ownerWorkingModel()
         return when (term) {
             // Nonlinear envelopes over wide boxes mix magnitudes the simplex tolerances cannot resolve, so only a
-            // checked ray closes the node; otherwise it keeps its inherited bound and splits.
+            // checked ray that still contradicts the tolerance-relaxed rows closes the node; otherwise it keeps its
+            // inherited bound, tests the node box midpoint, and splits.
             LpFloatTermination.INFEASIBLE_CANDIDATE -> when {
-                driver.solver.floatRayRefutes(stop) -> {
+                floatRayRefutesWithinTolerance(stop) -> {
                     sink.lp.observeInfeasiblePrune()
                     BnbNodeLpResult.Infeasible(exactCertified = false, iterations = iters)
                 }
                 stop() -> BnbNodeLpResult.Indeterminate(reason = TerminationReason.Cancelled, iterations = iters)
-                else -> fallbackNodeResult(node, null, iters)
+                else -> fallbackNodeResult(node, null, iters, boxMidpointPrimal())
             }
             LpFloatTermination.OPTIMAL_CANDIDATE -> {
                 val res = floatRes ?: return fallbackNodeResult(node, null, iters)
@@ -404,7 +420,9 @@ internal class SpatialBnbAdapter(
     private fun computeNumericalDualBound(workingModel: LpModel?, res: FloatLpResult): Double {
         if (workingModel == null) return Double.NEGATIVE_INFINITY
         val observer = sink.lp.certificationObserver(LpRoute.NODE)
-        val cert = FloatDeductionCertificate.of(workingModel, res.duals, observer)
+        val cert = FloatDeductionCertificate.of(
+            workingModel, res.duals, observer, feasibilityTolerance = solveContext.feasibilityTolerance,
+        )
         if (cert != null) {
             val full = if (cert.isIntegralObjective()) cert.roundedLowerBound else cert.continuousLowerBound
             if (full.isFinite()) return full
@@ -579,7 +597,7 @@ internal class SpatialBnbAdapter(
             result.basis,
             iterationLimit,
             stop,
-            checkRefutation = true,
+            refutes = ::floatRayRefutesWithinTolerance,
         )
     }
 
@@ -594,7 +612,8 @@ internal class SpatialBnbAdapter(
         var currentRes = result
         var currentPrimal = currentRes.primal
         var currentExactPrimal =
-            (currentRes.exactEvidence as? com.eignex.klause.lp.engine.CertifiedLpResult)?.witness?.primal
+            (currentRes.exactEvidence as? com.eignex.klause.lp.engine.CertifiedLpResult)
+                ?.witness?.primal?.takeIf { it.size >= graph.numColumns }
 
         // 0. In exact satisfaction mode, test the initial LP primal point before spending tangent work.
         if (!numericalMode && config.satisfactionOnly &&
@@ -608,10 +627,10 @@ internal class SpatialBnbAdapter(
 
         // 1. Try tangent separation rounds at the current LP point when nonlinear ops are violated.
         if (!currentRes.isFallback && currentPrimal.size >= graph.numColumns) {
-            repeat(config.maxTangentRoundsPerNode) {
+            for (round in 0 until config.maxTangentRoundsPerNode) {
                 if (stop()) return BnbIncumbentCheck.Indeterminate(TerminationReason.Cancelled)
                 val cuts = separateViolatedTangents(currentPrimal, currentExactPrimal, stop)
-                if (cuts.isEmpty()) return@repeat
+                if (cuts.isEmpty()) break
                 tangentCutsAdded += cuts.size
                 when (driver.applyNodeEdits(emptyList(), cuts, stop)) {
                     false -> return BnbIncumbentCheck.Infeasible
@@ -623,20 +642,21 @@ internal class SpatialBnbAdapter(
                 when (val refined = solveNodeLp(node, currentRes.basis, stop)) {
                     is BnbNodeLpResult.Infeasible -> return BnbIncumbentCheck.Infeasible
                     is BnbNodeLpResult.Optimal -> {
-                        if (refined.isFallback) return@repeat
+                        if (refined.isFallback || refined.primal.size < graph.numColumns) break
                         currentRes = refined
                         currentPrimal = refined.primal
                         currentExactPrimal =
-                            (refined.exactEvidence as? com.eignex.klause.lp.engine.CertifiedLpResult)?.witness?.primal
+                            (refined.exactEvidence as? com.eignex.klause.lp.engine.CertifiedLpResult)
+                                ?.witness?.primal?.takeIf { it.size >= graph.numColumns }
                     }
-                    else -> return@repeat
+                    else -> break
                 }
             }
         }
 
         // 2. Inspect discrete integrality and check original-source witnesses (primal + repaired).
         val discreteInfo = inspectDiscreteFractionality(currentPrimal)
-        if (!currentRes.isFallback && currentPrimal.size >= graph.numColumns) {
+        if (currentPrimal.size >= graph.numColumns) {
             if (discreteInfo.allIntegral) {
                 tryIntegralPrimalCandidates(currentPrimal, currentExactPrimal, currentRes, stop)?.let { return it }
             } else {
@@ -808,34 +828,20 @@ internal class SpatialBnbAdapter(
         downEstimate: Double,
         upEstimate: Double,
         preferUpper: Boolean,
-    ): List<BnbBranchChild> {
-        val frac = (value - floorValue.toDouble()).coerceIn(0.0, 1.0)
-        val down = BnbBranchChild(
-            boundChanges = listOf(BnbBoundChange(column, upper = true, ExactLpNumber.of(floorValue))),
-            adapterState = node.adapterState,
-            preferred = !preferUpper,
-            branchColumn = column,
-            branchUpper = true,
-            branchFraction = frac,
-            estimatedBound = downEstimate,
-            dualBoundCap = node.dualBoundCap,
-        )
-        val up = BnbBranchChild(
-            boundChanges = listOf(BnbBoundChange(column, upper = false, ExactLpNumber.of(floorValue + 1L))),
-            adapterState = node.adapterState,
-            preferred = preferUpper,
-            branchColumn = column,
-            branchUpper = false,
-            branchFraction = frac,
-            estimatedBound = upEstimate,
-            dualBoundCap = node.dualBoundCap,
-        )
-        return listOf(down, up)
-    }
+    ): List<BnbBranchChild> = integerBranchChildren(
+        column = column,
+        floorValue = floorValue,
+        fraction = (value - floorValue.toDouble()).coerceIn(0.0, 1.0),
+        preferUpper = preferUpper,
+        downState = node.adapterState,
+        upState = node.adapterState,
+        downEstimate = downEstimate,
+        upEstimate = upEstimate,
+        dualBoundCap = node.dualBoundCap,
+    )
 
     override fun close() {
-        cpSyncedPath.clear()
-        cpNodeLevels.clear()
+        cpTrail?.clear()
         session?.releaseRetainedState()
         driver.close()
     }
@@ -1446,8 +1452,7 @@ internal class SpatialBnbAdapter(
                     anchor = anchor,
                 ) { stop.charge(1L) }
                 for (cut in cuts) {
-                    val slack = cutRelaxationDelta(op, cut) ?: continue
-                    val viol = cut.violation(anchor, yVal) - slack
+                    val viol = cut.violation(anchor, yVal)
                     if (viol.isFinite() && viol > tol * maxOf(1.0, abs(cut.rhs))) {
                         numericalCutToLocalRow(op, cut)?.let(rows::add)
                     }
@@ -1506,9 +1511,7 @@ internal class SpatialBnbAdapter(
             val bf = BigFraction.ofDouble(cut.resultCoeff) ?: return null
             accumulateCoeff(merged, op.result, bf)
         }
-        val delta = cutRelaxationDelta(op, cut) ?: return null
-        val relaxedRhs = if (delta > 0.0) (cut.rhs + delta).nextUp() else cut.rhs
-        val rhsBf = BigFraction.ofDouble(relaxedRhs) ?: return null
+        val rhsBf = BigFraction.ofDouble(cut.rhs) ?: return null
         if (!rhsBf.fitsSpatialLp()) return null
         val terms = sortedLpTerms(merged) ?: return null
         val slack = ExactLpColumn(
@@ -1518,7 +1521,15 @@ internal class SpatialBnbAdapter(
         val row = LpScopedRow(
             nextLocalRowId++, terms, ExactLpNumber.of(rhsBf), slack, ExactLpRow(global = false, strict = cut.strict),
         )
-        return BnbLocalRow(row)
+        val delta = cutRelaxationDelta(op, cut)
+        val origin: Any? = if (delta == null) {
+            Double.POSITIVE_INFINITY
+        } else if (delta > 0.0) {
+            delta
+        } else {
+            null
+        }
+        return BnbLocalRow(row, origin)
     }
 
     private fun exactCutToLocalRow(op: SpatialOpNode, cut: ExactLinearCut): BnbLocalRow? {
@@ -1691,12 +1702,14 @@ internal class SpatialBnbAdapter(
             if (!solver.replaceObjective(probeObj, stop)) return false to null
             val attempt = solver.solveFloat(warm = null, token = stop, allowance = allowance)
             val term = solver.lastFloatTermination
-            if (term == LpFloatTermination.INFEASIBLE_CANDIDATE) return solver.floatRayRefutes(stop) to null
+            if (term == LpFloatTermination.INFEASIBLE_CANDIDATE) return floatRayRefutesWithinTolerance(stop) to null
             if (term == LpFloatTermination.OPTIMAL_CANDIDATE) {
                 val res = attempt?.second
                 val wm = solver.state.ownerWorkingModel()
                 if (res != null && wm != null) {
-                    val cert = FloatDeductionCertificate.of(wm, res.duals, null)
+                    val cert = FloatDeductionCertificate.of(
+                        wm, res.duals, null, feasibilityTolerance = solveContext.feasibilityTolerance,
+                    )
                     val bound = cert?.roundedLowerBound
                     if (bound != null && bound.isFinite()) {
                         val widened = if (maximize) {
@@ -1778,66 +1791,56 @@ internal class SpatialBnbAdapter(
         val result = ArrayList<BnbLocalRow>(rows.size)
         val zero = ExactLpNumber.of(0L)
         val zeroSide = ExactLpSide(zero)
-        for (rawRow in rows) {
-            val lpRows = if (numericalMode) {
-                rawRow.relaxedForLp(
-                    { nodeBoxes[it].lower.takeIf { d -> d.isFinite() }?.let { d -> BigFraction.ofDouble(d) } },
-                    { nodeBoxes[it].upper.takeIf { d -> d.isFinite() }?.let { d -> BigFraction.ofDouble(d) } },
-                )
-            } else {
-                listOf(rawRow)
+        for (row in rows) {
+            val merged = MutableIntObjectMap<BigFraction>(row.columns.size)
+            for (k in row.columns.indices) {
+                val v = row.exactCoeff(k)
+                if (v.isZero) continue
+                accumulateCoeff(merged, row.columns[k], v)
             }
-            for (row in lpRows) {
-                val merged = MutableIntObjectMap<BigFraction>(row.columns.size)
-                for (k in row.columns.indices) {
-                    val v = row.exactCoeff(k)
-                    if (v.isZero) continue
-                    accumulateCoeff(merged, row.columns[k], v)
-                }
-                if (merged.isEmpty()) continue
-                val lo = row.exactLower
-                val hi = row.exactUpper
-                if (hi != null && hi.fitsSpatialLp()) {
-                    val terms = sortedLpTerms(merged) ?: continue
-                    val slack = if (lo != null && lo == hi) {
-                        ExactLpColumn(ExactLpBounds(zeroSide, zeroSide), integral = false)
-                    } else if (lo != null && !row.strictLower && !row.strictUpper && (hi - lo).fitsSpatialLp()) {
-                        ExactLpColumn(
-                            ExactLpBounds(zeroSide, ExactLpSide(ExactLpNumber.of(hi - lo))),
-                            integral = false,
-                        )
-                    } else {
-                        ExactLpColumn(ExactLpBounds(lower = ExactLpSide(zero, row.strictUpper)), integral = false)
-                    }
-                    val lpRow = LpScopedRow(
-                        nextLocalRowId++,
-                        terms,
-                        ExactLpNumber.of(hi),
-                        slack,
-                        ExactLpRow(global = false, strict = row.strictUpper),
-                    )
-                    result.add(BnbLocalRow(lpRow))
-                    if (lo != null &&
-                        (lo == hi || (!row.strictLower && !row.strictUpper && (hi - lo).fitsSpatialLp()))
-                    ) {
-                        continue
-                    }
-                }
-                if (lo != null && lo.fitsSpatialLp()) {
-                    val negTerms = sortedLpTerms(merged, negate = true) ?: continue
-                    val slack = ExactLpColumn(
-                        ExactLpBounds(lower = ExactLpSide(zero, row.strictLower)),
+            if (merged.isEmpty()) continue
+            val lo = row.exactLower
+            val hi = row.exactUpper
+            if (hi != null && hi.fitsSpatialLp()) {
+                val terms = sortedLpTerms(merged) ?: continue
+                val slack = if (lo != null && lo == hi) {
+                    ExactLpColumn(ExactLpBounds(zeroSide, zeroSide), integral = false)
+                } else if (lo != null && !row.strictLower && !row.strictUpper && (hi - lo).fitsSpatialLp()) {
+                    ExactLpColumn(
+                        ExactLpBounds(zeroSide, ExactLpSide(ExactLpNumber.of(hi - lo))),
                         integral = false,
                     )
-                    val lpRow = LpScopedRow(
-                        nextLocalRowId++,
-                        negTerms,
-                        ExactLpNumber.of(lo.negated()),
-                        slack,
-                        ExactLpRow(global = false, strict = row.strictLower),
-                    )
-                    result.add(BnbLocalRow(lpRow))
+                } else {
+                    ExactLpColumn(ExactLpBounds(lower = ExactLpSide(zero, row.strictUpper)), integral = false)
                 }
+                val lpRow = LpScopedRow(
+                    nextLocalRowId++,
+                    terms,
+                    ExactLpNumber.of(hi),
+                    slack,
+                    ExactLpRow(global = false, strict = row.strictUpper),
+                )
+                result.add(BnbLocalRow(lpRow, if (row.readsSlack && !row.strictUpper) row else null))
+                if (lo != null &&
+                    (lo == hi || (!row.strictLower && !row.strictUpper && (hi - lo).fitsSpatialLp()))
+                ) {
+                    continue
+                }
+            }
+            if (lo != null && lo.fitsSpatialLp()) {
+                val negTerms = sortedLpTerms(merged, negate = true) ?: continue
+                val slack = ExactLpColumn(
+                    ExactLpBounds(lower = ExactLpSide(zero, row.strictLower)),
+                    integral = false,
+                )
+                val lpRow = LpScopedRow(
+                    nextLocalRowId++,
+                    negTerms,
+                    ExactLpNumber.of(lo.negated()),
+                    slack,
+                    ExactLpRow(global = false, strict = row.strictLower),
+                )
+                result.add(BnbLocalRow(lpRow, if (row.readsSlack && !row.strictLower) row else null))
             }
         }
         return result
@@ -1959,117 +1962,70 @@ internal class SpatialBnbAdapter(
         return changes
     }
 
-    // Whether the session holds [node]'s path without a conflict, or null when propagation was interrupted.
-    private fun syncCpSession(cp: PropagationSession, node: BnbNode, stop: ExecutionControl): Boolean? {
-        val targetPath = node.pathFromRoot()
-        var lcaIdx = 0
-        val maxCommon = minOf(cpSyncedPath.size, targetPath.size)
-        while (lcaIdx < maxCommon && cpSyncedPath[lcaIdx] === targetPath[lcaIdx]) {
-            lcaIdx++
-        }
-        val targetLevel = if (lcaIdx == 0) rootCpLevel else cpNodeLevels[lcaIdx - 1]
-        cp.popToLevel(targetLevel)
-        while (cpSyncedPath.size > lcaIdx) {
-            cpSyncedPath.removeAt(cpSyncedPath.lastIndex)
-            cpNodeLevels.removeAtSwap(cpNodeLevels.size - 1)
-        }
-        for (i in lcaIdx until targetPath.size) {
-            if (stop()) return null
-            val step = targetPath[i]
-            val applied = applyBoundsToCp(cp, step.boundChanges)
-            if (applied != true) {
-                val revertLevel = if (cpNodeLevels.isEmpty()) rootCpLevel else cpNodeLevels[cpNodeLevels.size - 1]
-                cp.popToLevel(revertLevel)
-                return applied
-            }
-            cpSyncedPath.add(step)
-            cpNodeLevels.add(cp.decisionLevel)
-        }
-        return true
-    }
-
     // Whether every change stands without a conflict, or null once an interrupted pin leaves the session partial: its
     // unfinished domain mutation admits no further pin.
     private fun applyBoundsToCp(cp: PropagationSession, changes: List<BnbBoundChange>): Boolean? {
         for (change in changes) {
             val spec = graph.columns[change.column]
-            val boundVal = change.bound.value
-            val res = when (spec.kind) {
+            val stands = when (spec.kind) {
                 BnbColumnKind.REAL -> continue
                 BnbColumnKind.BOOLEAN -> {
                     if (spec.boolVarId < 0) continue
-                    val desired = if (change.upper) {
-                        when {
-                            boundVal < BigFraction.ZERO || (change.strict && boundVal == BigFraction.ZERO) ->
-                                return false
-                            boundVal < BigFraction.ONE || (change.strict && boundVal == BigFraction.ONE) -> false
-                            else -> continue
-                        }
-                    } else {
-                        when {
-                            boundVal > BigFraction.ONE || (change.strict && boundVal == BigFraction.ONE) -> return false
-                            boundVal > BigFraction.ZERO || (change.strict && boundVal == BigFraction.ZERO) -> true
-                            else -> continue
-                        }
-                    }
-                    val cur = cp.boolValue(spec.boolVarId)
-                    if (cur != null) {
-                        if (cur == desired) PropagationResult.Implied.EMPTY else PropagationResult.Unsat()
-                    } else {
-                        cp.pinBool(spec.boolVarId, desired)
-                    }
+                    cp.pinBoolBound(spec.boolVarId, change) ?: continue
                 }
                 BnbColumnKind.INTEGER -> {
                     if (spec.intVarId < 0) continue
-                    val dom = cp.intDomain(spec.intVarId)
-                    if (change.upper) {
-                        val fl = boundVal.floorLongOrNull()
-                        val isExactInt = boundVal.isInteger
-                        val hi = when {
-                            fl != null -> if (change.strict && isExactInt) {
-                                if (fl == Long.MIN_VALUE) return false else fl - 1L
-                            } else fl
-                            boundVal.signum() < 0 -> return false
-                            else -> dom.max
-                        }
-                        when {
-                            hi < dom.min -> PropagationResult.Unsat()
-                            hi >= dom.max -> PropagationResult.Implied.EMPTY
-                            else -> cp.pinIntAtMost(spec.intVarId, hi)
-                        }
-                    } else {
-                        val ce = boundVal.ceilLongOrNull()
-                        val isExactInt = boundVal.isInteger
-                        val lo = when {
-                            ce != null -> if (change.strict && isExactInt) {
-                                if (ce == Long.MAX_VALUE) return false else ce + 1L
-                            } else ce
-                            boundVal.signum() > 0 -> return false
-                            else -> dom.min
-                        }
-                        when {
-                            lo > dom.max -> PropagationResult.Unsat()
-                            lo <= dom.min -> PropagationResult.Implied.EMPTY
-                            else -> cp.pinIntAtLeast(spec.intVarId, lo)
-                        }
-                    }
+                    cp.pinIntBound(spec.intVarId, change)
                 }
             }
-            if (res is PropagationResult.Unsat) return false
+            if (!stands) return false
             if (cp.fixpointCancelled) return null
         }
         return true
     }
 
+    private fun floatRayRefutesWithinTolerance(stop: ExecutionControl): Boolean {
+        if (!hasAnyToleranceSlack) return driver.solver.floatRayRefutes(stop)
+        val rows = driver.solver.state.rows
+        val rowSlack = DoubleArray(rows.size) { i ->
+            val id = rows.row(i).id
+            if (id in 0L until baseRowSources.size.toLong()) {
+                baseRowSources[id.toInt()]?.rowSlackInBox(nodeBoxes) ?: 0.0
+            } else {
+                when (val origin = driver.localRowOrigin(id)) {
+                    is SpatialLinearRow -> origin.rowSlackInBox(nodeBoxes)
+                    is Double -> origin
+                    else -> 0.0
+                }
+            }
+        }
+        return driver.solver.floatRayRefutes(stop, rowSlack)
+    }
+
+    private fun boxMidpointPrimal(): DoubleArray = DoubleArray(graph.numColumns) { col ->
+        val box = nodeBoxes[col]
+        when {
+            box.isBounded -> box.midpoint()
+            box.lower.isFinite() -> box.lower
+            box.upper.isFinite() -> box.upper
+            else -> 0.0
+        }
+    }
+
     // Without an LP bound the propagated ranges still bound the objective. A box far beyond the incumbent would
     // otherwise keep its parent's bound and be split ahead of the boxes that can improve on it.
-    private fun fallbackNodeResult(node: BnbNode, floatRes: FloatLpResult?, iters: Int): BnbNodeLpResult.Optimal {
+    private fun fallbackNodeResult(
+        node: BnbNode,
+        floatRes: FloatLpResult?,
+        iters: Int,
+        fallbackPrimal: DoubleArray? = null,
+    ): BnbNodeLpResult.Optimal {
         val bound = if (numericalMode) maxOf(node.dualBound, graph.objectiveLowerBound(nodeBoxes)) else node.dualBound
         return BnbNodeLpResult.Optimal(
             objective = bound,
             certifiedBound = bound,
             exactBound = node.exactDualBound,
-            primal = floatRes?.primal ?: DoubleArray(0),
+            primal = floatRes?.primal ?: fallbackPrimal ?: DoubleArray(0),
             duals = DoubleArray(0),
             basis = null,
             iterations = iters,
@@ -2231,7 +2187,7 @@ internal class SpatialBnbAdapter(
             config: SpatialBnbConfig,
             witnessChecker: SpatialWitnessChecker,
             solveContext: LpSolveContext = if (config.numericalMode) {
-                LpSolveContext(numericalDeductions = true)
+                LpSolveContext.finite(true, simplexToleranceFor(config.feasibilityTolerance))
             } else {
                 LpSolveContext.Production
             },
@@ -2247,9 +2203,9 @@ internal class SpatialBnbAdapter(
             onDualBound: ((Double, BigFraction?) -> Unit)? = null,
             stop: ExecutionControl = ExecutionControl.Never,
         ): SpatialBnbAdapter? {
-            val baseModel = graph.buildBaseLpModel(numericalMode = config.numericalMode) ?: return null
+            val base = graph.buildBaseLpModelWithRows() ?: return null
             val solver = LpScopedSolver(
-                initial = LpExactState(baseModel),
+                initial = LpExactState(base.model),
                 cancellation = stop,
                 context = solveContext,
                 pricing = LpPricingOptions(),
@@ -2262,6 +2218,7 @@ internal class SpatialBnbAdapter(
                 witnessChecker = witnessChecker,
                 solveContext = solveContext,
                 sink = sink,
+                baseRowSources = base.rowSources,
                 session = session,
                 rootCpLevel = rootCpLevel,
                 exactArithmetic = exactArithmetic,

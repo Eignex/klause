@@ -13,14 +13,8 @@ import kotlin.test.assertTrue
 class ComponentLpDeductionsTest {
     @Test
     fun `component checking honors the remaining shared work allowance`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        val owner = assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel())))
-        owner.use {
+        val state = separateCovers(2).authorityState()
+        state.componentOwner().use {
             val result = assertNotNull(it.solve())
             assertNotNull(it.nodeDeductions(result.duals))
             val meter = MixedCertificateMeter(ExecutionControl.Never)
@@ -39,7 +33,7 @@ class ComponentLpDeductionsTest {
             builder.addRow(intArrayOf(x, y), longArrayOf(2L, 1L), Relation.GE, 3L)
         }
         builder.addVar(1L, 5L, cost = 2L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         val owner = assertIs<ComponentLpSolver>(newRetainedLpSolver(model))
         owner.use {
@@ -78,18 +72,10 @@ class ComponentLpDeductionsTest {
 
     @Test
     fun `a bound edit rechecks only its owning deduction and binds the current parent`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-        }
-        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val trail = LpBoundTrail(assertNotNull(separateCovers(2).authoritativeModel()))
         val previous = assertNotNull(trail.state.ownerWorkingModel())
         var checks = 0
-        val observer = object : LpCertificationObserver {
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+        val observer = object : SilentCertificationObserver() {
             override fun observePhase(metrics: LpPhaseMetrics) {
                 if (metrics.phase == LpSolvePhase.NODE_DEDUCTION && metrics.outcome == "INTEGER_COMPLETE") checks++
             }
@@ -115,14 +101,8 @@ class ComponentLpDeductionsTest {
 
     @Test
     fun `cancelled deduction reuse withholds authority without discarding compatible checks`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        val owner = assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel())))
-        owner.use {
+        val state = separateCovers(2).authorityState()
+        state.componentOwner().use {
             val result = assertNotNull(it.solve())
             val expected = assertNotNull(it.nodeDeductions(result.duals)).primary.exactObjectiveBound()
 
@@ -139,7 +119,7 @@ class ComponentLpDeductionsTest {
             val column = builder.addRealVar(0.0, 5.0, cost = 1.0)
             builder.addRealRow(intArrayOf(column), doubleArrayOf(1.0), Relation.GE, 1.0)
         }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         val owner = assertIs<ComponentLpSolver>(newRetainedLpSolver(model))
         owner.use {

@@ -2,10 +2,12 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,20 +17,14 @@ import kotlin.test.assertTrue
 class AbsResultRepairTest {
     @Test
     fun `independent inequalities should repair a maintained absolute value through either input sign`() {
-        val source = Problem(
-            0,
-            2,
+        val source = intProblem(
             arrayOf(IntDomain(-3, 3), IntDomain(0, 3)),
-            arrayOf(
-                Abs(0, 1),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 1),
-            ),
+            Abs(0, 1),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
         state.invariants = assertNotNull(DefinitionalSweep.infer(source)).network(2, 0)
-        state.assignment.setInt(0, 3)
-        state.assignment.setInt(1, 3)
-        state.recompute()
+        state.assignAndRecompute(3, 3)
         val sink = MoveSink().also { it.setInvariants(state.invariants) }
 
         source.factors[1].invariantProjection().proposeRepairMoves(state, 1, sink)
@@ -44,12 +40,7 @@ class AbsResultRepairTest {
 
     @Test
     fun `nested absolute value repair should reach searched inputs without negative intermediate magnitudes`() {
-        val source = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(-3, 3), IntDomain(0, 3), IntDomain(0, 3)),
-            arrayOf(Abs(0, 1), Abs(1, 2)),
-        )
+        val source = intProblem(arrayOf(IntDomain(-3, 3), IntDomain(0, 3), IntDomain(0, 3)), Abs(0, 1), Abs(1, 2))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
         state.invariants = assertNotNull(DefinitionalSweep.infer(source)).network(3, 0)
         for (id in 0..2) state.assignment.setInt(id, 3)
@@ -63,17 +54,10 @@ class AbsResultRepairTest {
 
     @Test
     fun `absolute value repairs should preserve holes frozen inputs and implicit owners`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(-3, 3).excludeValue(2), IntDomain(0, 3)),
-            arrayOf(Abs(0, 1)),
-        )
+        val source = intProblem(Abs(0, 1), IntDomain(-3, 3).excludeValue(2), IntDomain(0, 3))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
         state.invariants = assertNotNull(DefinitionalSweep.infer(source)).network(2, 0)
-        state.assignment.setInt(0, 3)
-        state.assignment.setInt(1, 3)
-        state.recompute()
+        state.assignAndRecompute(3, 3)
         val sink = MoveSink().also { it.setInvariants(state.invariants) }
         sink.addChannelingIntSet(state, 1, 2)
         assertEquals(listOf(Move.IntSet(0, -2)), sink.list)

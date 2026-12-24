@@ -1,7 +1,7 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.softVerdictCause
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.TerminationReason
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test

@@ -1,21 +1,16 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.arithmetic.real.approximate
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.selector.SolutionGuided
+import com.eignex.klause.engine.SearchEvent
+import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
-import com.eignex.klause.ir.TranscendentalExpression
-import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
@@ -26,16 +21,16 @@ import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioWorker
+import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.ReseedGuard
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
-import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
@@ -44,32 +39,29 @@ import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.QuadraticWitnessPublication
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.witnessCertificate
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.closesDeclaredGap
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.objective.quadraticBoxBound
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryRequest
+import com.eignex.klause.solver.open.publishedDouble
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.result.QuadraticCertificate
 import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.FiniteFactorEnforcement
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
-import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchCandidateHints
-import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchDecisionBudget
-import com.eignex.klause.solver.search.SearchNodeDisposition
-import com.eignex.klause.solver.search.SearchNodePolicy
-import com.eignex.klause.solver.search.SearchRun
-import com.eignex.klause.solver.search.SearchRunEvent
-import com.eignex.klause.solver.search.SearchSession
-import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.validation.FinitePointCheck
-import com.eignex.klause.stats.RunStats
-import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.qfnra.PolynomialCondition
@@ -78,25 +70,15 @@ import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation
 import com.eignex.klause.theory.qfnra.QfNraReason
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.QfNraStats
-import com.eignex.klause.theory.transcendental.TranscendentalCheckResult
-import com.eignex.klause.theory.transcendental.TranscendentalCondition
-import com.eignex.klause.theory.transcendental.TranscendentalSearchComponent
-import com.eignex.klause.theory.transcendental.TranscendentalSplitDepth
-import com.eignex.klause.theory.transcendental.TranscendentalTheoryService
-import com.eignex.klause.theory.transcendental.TranscendentalWitness
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.kumulant.stat.summary.SumResult
-import com.eignex.util.numbers.BIG_ONE
+import com.eignex.klause.util.runAll
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.toLongExact
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
 
 /**
- * Unified worker adapter for nonlinear real theories (quadratic objectives, exact polynomials, and
- * exact transcendentals), sharing portfolio arm mapping, finite baking, heuristic downgrading, and
- * resource lifecycle across all nonlinear real worker lanes.
+ * Unified worker adapter for nonlinear real theories (quadratic objectives and exact polynomials),
+ * sharing portfolio arm mapping, finite baking, heuristic downgrading, and resource lifecycle across
+ * both worker lanes.
  */
 internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
 
@@ -169,21 +151,9 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         private var neighborhood: QuadraticNeighborhoodCursor? = null
         private var preparationWork = 0L
         private val runtime = QuadraticWorkerRuntime(native, sense, { stats }, ::partial) {
-            try {
-                traversal?.close()
-            } finally {
-                try {
-                    neighborhood?.close()
-                } finally {
-                    sink.stop()
-                }
-            }
+            runAll({ traversal?.close() }, { neighborhood?.close() }, sink::stop)
         }
-        private var terminal: QuadraticOptimizationResult?
-            get() = runtime.terminal
-            set(value) {
-                runtime.terminal = value
-            }
+        private var terminal: QuadraticOptimizationResult? by runtime::terminal
         var readIncumbent: () -> QuadraticIncumbent? = { null }
         var onAccepted: ((QuadraticIncumbent) -> Unit)? = null
         private val stats: SolveStats get() = neighborhood?.let { sink.snapshot().mergedWith(it.stats) }
@@ -728,381 +698,6 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         }
 
         override fun close() = Unit
-    }
-
-    /** Exact transcendental nonlinear real worker lane. */
-    @Suppress("TooManyFunctions")
-    class Transcendental(
-        private val source: TranscendentalProblem,
-        private val params: TranscendentalTheoryParams,
-        private val engine: FiniteEngine,
-        private val binding: EngineInvocation? = null,
-        private val composition: SharedTranscendentalModel? = null,
-    ) : NonlinearRealWorkerAdapter(), ExactNeighborhoodCompletion {
-        private val started = TimeSource.Monotonic.markNow()
-        private val external = params.timeout.withAccounting(params.cancellation) or params.cancellation
-        private val nodeBudget = params.nodeBudget ?: params.strategy.backtrack.nodeBudget
-            ?: params.strategy.localSearch.nodeBudget
-        private var nativeService: TranscendentalTheoryService? = null
-        private var closed = false
-        private val service: TranscendentalTheoryService get() {
-            check(!closed) { "transcendental worker is closed" }
-            return nativeService ?: TranscendentalTheoryService(
-                source, external, params.maximumWork, params.maximumBits,
-                PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)).also {
-                nativeService = it
-            }
-        }
-        private var closedWork = 0L
-        private var closedDecline = false
-        internal val stop = external or ExecutionControl { service.exhausted || nodeBudget?.exhausted() == true }
-        internal val root = assumptions()
-        private var strategyStats = SolveStats.EMPTY
-        private var decisions = 0L
-        private val finiteCompletion: FiniteTranscendentalWorker? by lazy {
-            composition?.let { FiniteTranscendentalWorker(it, service, params, root, stop, ::capture) }
-        }
-
-        private fun assumptions(): TranscendentalCondition {
-            val backend = when (engine) {
-                FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> params.strategy.backtrack.assumptions
-                FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> params.strategy.localSearch.assumptions
-                FiniteEngine.MIXED -> Assumptions.None
-            }
-            val pins = backend.mergedWith(params.strategy.assumptions)
-            val integers = pins.ints.map { (id, value) ->
-                require(id in source.integerCoordinates.indices) { "integer assumption id out of range" }
-                source.integerCoordinates[id] to BigFraction.ofLong(value)
-            }.toMap()
-            fun realBounds(values: Map<Int, BigFraction>) = values.mapKeys { (id, _) ->
-                require(id in source.realCoordinates.indices) { "real assumption id out of range" }
-                source.realCoordinates[id]
-            }
-            return TranscendentalCondition(
-                PolynomialCondition(
-                    pins.bools, integers + realBounds(params.realLower), integers + realBounds(params.realUpper),
-                ),
-                params.strictRealLower.map { source.realCoordinates[it] }.toSet(),
-                params.strictRealUpper.map { source.realCoordinates[it] }.toSet(),
-            )
-        }
-
-        fun execute(): TranscendentalTheoryExecution {
-            check(!closed) { "transcendental worker is closed" }
-            val result = finiteCompletion?.solve(engine)?.let {
-                strategyStats = it.stats
-                when (it) {
-                    is SolveResult.Sat -> OpenTheoryResult.Sat(TranscendentalAssignment(it.assignment), it.stats)
-                    is SolveResult.Unsat -> OpenTheoryResult.Unsat(it.stats)
-                    is SolveResult.Unknown -> OpenTheoryResult.Unknown(it.reason, it.stats)
-                }
-            } ?: when (engine) {
-                FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> search()
-                FiniteEngine.LOCAL_SEARCH -> walk(false)
-                FiniteEngine.ALNS -> walk(true)
-                FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
-            }
-            val elapsed = started.elapsedNow().inWholeMilliseconds
-            val stats = strategyStats.copy(
-                run = RunStats("transcendental-${engine.id}", elapsed, params.timeout()),
-                search = strategyStats.search.copy(nodes = SumResult(strategyStats.search.nodes.sum + decisions)),
-            )
-            val published = when (val finished = result) {
-                is OpenTheoryResult.Sat -> finished.copy(stats = stats)
-                is OpenTheoryResult.Unsat -> finished.copy(stats = stats)
-                else -> OpenTheoryResult.Unknown(reason(), stats)
-            }
-            return TranscendentalTheoryExecution(published, service.work, service.representationDeclined)
-        }
-
-        val nativeWork: Long get() = nativeService?.work ?: closedWork
-        val representationDeclined: Boolean get() = nativeService?.representationDeclined ?: closedDecline
-
-        override fun close() {
-            if (closed) return
-            closed = true
-            closedWork = nativeWork
-            closedDecline = representationDeclined
-            nativeService = null
-        }
-
-        fun worker(arm: Int, slot: PortfolioWorkerSlot): PortfolioWorker {
-            finiteCompletion?.let { return it.worker(arm, slot, requireNotNull(binding).model) }
-            val worker = if (arm == 0) {
-                PortfolioWorker.ofSolve("${armPrefix(arm)}+exact-transcendental", arm, resumable = {
-                    completeHandle()
-                }) { global, _ ->
-                    completeHandle().use { requireNotNull(it.runSlice(global, Long.MAX_VALUE, -1)) }
-                }
-            } else exactNeighborhoodWorker(
-                "${armPrefix(arm)}+exact-transcendental", arm, armFamily(arm),
-                objective = null, lifetime = external or params.strategy.localSearch.cancellation,
-                timeout = params.timeout, exhausted = {
-                    service.exhausted || nodeBudget?.allowance?.exhausted() == true
-                },
-                open = { neighborhood(arm == 2) },
-            )
-            return worker.bindEvidence(requireNotNull(binding).model, provesResults = arm == 0)
-        }
-
-        internal fun completeHandle(
-            condition: TranscendentalCondition = root,
-            controls: BacktrackParams = params.strategy.backtrack,
-            capture: (TranscendentalWitness) -> Sample = ::capture,
-        ): ResumableSolve {
-            check(!closed) { "transcendental worker is closed" }
-            finiteCompletion?.let { return it.completeHandle(condition, controls, capture) }
-            val depth = TranscendentalSplitDepth(params.maximumDepth)
-            return DeepeningSolve(minOf(controls.maxDecisions, controls.maxInstructions ?: Long.MAX_VALUE),
-                stopped = { stop() || controls.cancellation() }, deepen = depth::deepen) { decisions ->
-                traversal(condition, controls.copy(maxDecisions = decisions), capture, depth)
-            }
-        }
-
-        private fun traversal(
-            condition: TranscendentalCondition,
-            controls: BacktrackParams,
-            capture: (TranscendentalWitness) -> Sample,
-            depth: TranscendentalSplitDepth,
-        ): ResumableSolve {
-            val startingDecisions = decisions
-            val startingWork = nativeWork
-            val branchObserver = controls.branchObserver.takeIf { condition.objective != null }
-            return object : ResumableSolve, ReseedGuard {
-                override val canReseed: Boolean get() = false
-                private var closed = false
-                private var result: SolveResult? = null
-                private var global = ExecutionControl.Never
-                private var deadline = ExecutionControl.Never
-                private var end = Long.MAX_VALUE
-                private val lifetime = stop or controls.cancellation or ExecutionControl { global() }
-                private var component: TranscendentalSearchComponent? = null
-                private var session: SearchSession? = null
-                private var run: SearchRun? = null
-
-                private fun openTraversal(rootUnknown: Boolean = false) {
-                    component =
-                        TranscendentalSearchComponent(source, service, condition, depth, rootUnknown)
-                    session = SearchSession(listOf(requireNotNull(component)),
-                        cancellation = lifetime, branchers = listOf(requireNotNull(component)))
-                    run = requireNotNull(session).openRun(
-                        source.boolCount,
-                        SearchSolveParams(minOf(controls.maxDecisions, controls.maxInstructions ?: Long.MAX_VALUE)),
-                        decisionBudget = SearchDecisionBudget {
-                            if (nodeBudget?.allowance?.exhausted() == true) false else {
-                                nodeBudget?.allowance?.spend()
-                                true
-                            }
-                        },
-                        observer = object : SearchBranchAttemptObserver {
-                            override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-                                branchObserver?.onAttempt(decision, context)
-                            }
-
-                            override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
-                                decisions++
-                                branchObserver?.onCommit(decision, decisionLevel)
-                            }
-                        },
-                        nodePolicy = object : SearchNodePolicy {
-                            override fun beforeBranch(context: SearchContext): SearchNodeDisposition =
-                                if (deadline() ||
-                                    work >= end) SearchNodeDisposition.Pause else SearchNodeDisposition.Expand
-                        },
-                    ).also { it.pauseBeforeDecision = { deadline() || work >= end } }
-                }
-                override val isDone: Boolean get() = result != null
-                override val stats: SolveStats get() = SolveStats.EMPTY.copy(
-                    search = SearchStats(nodes = SumResult((decisions - startingDecisions).toDouble())))
-                override val work: Long get() {
-                    val spent = nativeWork - startingWork
-                    return spent + minOf(decisions - startingDecisions, Long.MAX_VALUE - spent)
-                }
-
-                override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
-                    result?.let { return it }
-                    check(!closed) { "transcendental traversal is closed" }
-                    this.global = global
-                    if (lifetime()) return finish(SolveResult.Unknown(terminationReason(), stats))
-                    if (sliceNodes == 0L || sliceMillis == 0L) return null
-                    deadline = if (sliceMillis == Long.MAX_VALUE) ExecutionControl.Never
-                    else ExecutionControl.after(sliceMillis.milliseconds)
-                    end = if (sliceNodes < 0) Long.MAX_VALUE else work + minOf(sliceNodes, Long.MAX_VALUE - work)
-                    return try {
-                        if (run == null) {
-                            if (depth.deepened) openTraversal(rootUnknown = source.boolCount == 0)
-                            else if (source.boolCount == 0) {
-                                val checked = service.check(condition, lifetime)
-                                when (checked) {
-                                    is TranscendentalCheckResult.Witness -> return finish(SolveResult.Sat(
-                                        capture(checked.value), stats))
-                                    TranscendentalCheckResult.Refuted -> return finish(SolveResult.Unsat(stats = stats))
-                                    TranscendentalCheckResult.Unknown -> {
-                                        if (lifetime()) return finish(SolveResult.Unknown(terminationReason(), stats))
-                                        openTraversal(rootUnknown = true)
-                                    }
-                                }
-                            } else openTraversal()
-                        }
-                        when (val event = requireNotNull(run).next()) {
-                            is SearchRunEvent.Satisfied -> {
-                                val key = requireNotNull(component).witnessKey
-                                val witnessVal = requireNotNull(event.model.valueOf(key))
-                                finish(SolveResult.Sat(capture(witnessVal), stats))
-                            }
-                            SearchRunEvent.Exhausted -> finish(SolveResult.Unsat(stats = stats))
-                            SearchRunEvent.Paused -> null
-                            else -> finish(SolveResult.Unknown(terminationReason(), stats))
-                        }
-                    } finally {
-                        this.global = ExecutionControl.Never
-                        deadline = ExecutionControl.Never
-                    }
-                }
-                private fun terminationReason(): TerminationReason =
-                    if (global() && !stop() && !controls.cancellation()) {
-                        TerminationReason.Cancelled
-                    } else reason()
-
-                private fun finish(value: SolveResult): SolveResult = value.also { result = it }
-                override fun close() {
-                    if (closed) return
-                    closed = true
-                    run = null
-                    session = null
-                    component = null
-                    global = ExecutionControl.Never
-                    deadline = ExecutionControl.Never
-                }
-            }
-        }
-
-        private fun search(): OpenTheoryResult = completeHandle().use { handle ->
-            when (val result = requireNotNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1))) {
-                is SolveResult.Sat -> OpenTheoryResult.Sat(TranscendentalAssignment(result.assignment), result.stats)
-                is SolveResult.Unsat -> OpenTheoryResult.Unsat(result.stats)
-                is SolveResult.Unknown -> OpenTheoryResult.Unknown(result.reason, result.stats)
-            }
-        }
-
-        private fun neighborhood(adaptive: Boolean): ExactNeighborhood {
-            val local = params.strategy.localSearch
-            val moves = if (adaptive) minOf(local.maxFlips, params.strategy.alnsIterations.toLong()) else local.maxFlips
-            return ExactNeighborhood(source.boolCount, initialCenters(), this,
-                coordinateValues = { sample -> centers(sample) }, adaptive = adaptive, seed = local.randomSeed ?: 0,
-                nodeBudget = nodeBudget?.allowance, maximumMoves = moves,
-                maximumInstructions = local.maxInstructions ?: Long.MAX_VALUE, nativeWork = { service.work })
-        }
-
-        private fun walk(adaptive: Boolean): OpenTheoryResult = neighborhood(adaptive).use { neighborhood ->
-            neighborhood.advance(stop or params.strategy.localSearch.cancellation, Long.MAX_VALUE)
-            val result = neighborhood.solveResult(reason())
-            strategyStats = strategyStats.mergedWith(result.stats)
-            if (result is SolveResult.Sat) {
-                OpenTheoryResult.Sat(TranscendentalAssignment(result.assignment), result.stats)
-            } else OpenTheoryResult.Unknown(reason(), SolveStats.EMPTY)
-        }
-
-        override fun check(
-            condition: ExactNeighborhoodCondition,
-            cancellation: ExecutionControl,
-        ): ExactNeighborhoodResult {
-            require(condition.cutoff == null) { "transcendental satisfaction has no objective cutoff" }
-            val pins = root.rational
-            if (condition.bools.any { (id, value) -> pins.bools[id]?.let { it != value } == true }) {
-                return ExactNeighborhoodResult.Refuted
-            }
-            fun intersection(
-                current: Map<Int, BigFraction>, fixed: Map<Int, BigFraction>, lower: Boolean,
-            ): Map<Int, BigFraction> {
-                val result = current.toMutableMap()
-                for ((id, value) in fixed) {
-                    val previous = result[id]
-                    if (previous == null || if (lower) value > previous else value < previous) result[id] = value
-                }
-                return result
-            }
-            val lower = intersection(condition.lower, pins.lower, true)
-            val upper = intersection(condition.upper, pins.upper, false)
-            val scoped = TranscendentalCondition(PolynomialCondition(condition.bools + pins.bools, lower, upper),
-                root.lowerStrict.filter { lower[it] == pins.lower[it] }.toSet(),
-                root.upperStrict.filter { upper[it] == pins.upper[it] }.toSet())
-            return when (val result = service.check(scoped, cancellation)) {
-                is TranscendentalCheckResult.Witness -> ExactNeighborhoodResult.Witness(capture(result.value))
-                TranscendentalCheckResult.Refuted -> ExactNeighborhoodResult.Refuted
-                TranscendentalCheckResult.Unknown -> ExactNeighborhoodResult.Undecided
-            }
-        }
-
-        internal fun capture(witness: TranscendentalWitness): Sample {
-            val integers = witness.integers
-            val reals = witness.reals
-            val approximate = DoubleArray(reals.size) { id ->
-                reals[id].approximate()
-            }
-            val finite = if (integers.all { it.fitsLong() }) {
-                LongArray(integers.size) { integers[it].toLongExact() }
-            } else longArrayOf()
-            return Sample(witness.bools, finite,
-                approximate, exactInts = integers, symbolicReals = reals,
-                exactReals = reals.mapNotNull { it.rational }.takeIf { it.size == reals.size },
-                algebraicReals = reals.mapNotNull { it.algebraic }.takeIf { it.size == reals.size }).also { sample ->
-                binding?.let {
-                    sample.witnessCertificate = EvidenceCertificate.published(
-                        CompletedEnginePublication.Witness(it, sample, null))
-                }
-            }
-        }
-
-        private fun centers(sample: Sample): List<BigFraction> {
-            val values = MutableList(source.numericCount) { BigFraction.ZERO }
-            source.integerCoordinates.forEachIndexed { id, coordinate ->
-                values[coordinate] = BigFraction.of(sample.exactIntValue(id), BIG_ONE)
-            }
-            source.realCoordinates.forEachIndexed { id, coordinate ->
-                values[coordinate] = sample.symbolicReals?.get(id)?.rational
-                    ?: BigFraction.ofDouble(sample.approximateRealValue(id)) ?: BigFraction.ZERO
-            }
-            return values
-        }
-
-        private fun initialCenters(): List<BigFraction> {
-            val values = MutableList(source.numericCount) { BigFraction.ZERO }
-            val pending = ArrayDeque<TranscendentalFormula>()
-            pending.addLast(source.formula)
-            while (pending.isNotEmpty() && !stop()) {
-                when (val node = pending.removeLast()) {
-                    is TranscendentalFormula.And -> pending.addAll(node.operands)
-                    is TranscendentalFormula.Atom -> if (node.relation == PolynomialRelation.EQ) {
-                        for ((target, value) in listOf(node.left to node.right, node.right to node.left)) {
-                            if (target is TranscendentalExpression.Variable &&
-                                value is TranscendentalExpression.Constant) {
-                                values[target.id.index] = BigFraction.of(value.value.numerator, value.value.denominator)
-                            }
-                        }
-                    }
-                    else -> Unit
-                }
-            }
-            for (id in values.indices) {
-                val lower = root.rational.lower[id]
-                val upper = root.rational.upper[id]
-                if (lower != null && lower == upper) values[id] = lower
-                else if (lower != null && values[id] <= lower) values[id] = lower + BigFraction.ONE
-                else if (upper != null && values[id] >= upper) values[id] = upper - BigFraction.ONE
-            }
-            return values
-        }
-
-        internal fun reason(): TerminationReason = when {
-            params.timeout() -> TerminationReason.Timeout
-            params.cancellation() -> TerminationReason.Cancelled
-            (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) &&
-                params.strategy.localSearch.cancellation() -> TerminationReason.Cancelled
-            (engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.FIXED || engine == FiniteEngine.MIXED) &&
-                params.strategy.backtrack.cancellation() -> TerminationReason.Cancelled
-            else -> TerminationReason.BudgetExhausted
-        }
     }
 }
 

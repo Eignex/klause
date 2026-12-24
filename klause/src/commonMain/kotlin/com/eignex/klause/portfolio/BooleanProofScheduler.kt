@@ -3,23 +3,25 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BooleanSatisfactionRepair
+import com.eignex.klause.engine.RepairSearch
+import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConditionedClauseExchange
-import com.eignex.klause.solver.RepairSearch
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SearchInitializationCancelled
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.BooleanProofContext
 import com.eignex.klause.solver.search.BooleanProofTasks
 import com.eignex.klause.solver.search.BooleanTaskCheck
 import com.eignex.klause.solver.search.BooleanTaskLease
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.runAll
+import com.eignex.klause.util.suppressing
 
 internal data class BooleanProofStep(
     val task: Int?,
@@ -263,10 +265,7 @@ internal class BooleanProofScheduler(
         slot.search = null
         started[worker] = null
         try {
-            search.close()
-        } catch (failure: Throwable) {
-            if (primary == null) throw failure
-            primary.addSuppressed(failure)
+            primary.suppressing { search.close() }
         } finally {
             slot.retiredWork += search.work
             slot.retiredStats = slot.retiredStats.mergedWith(search.stats)
@@ -277,15 +276,12 @@ internal class BooleanProofScheduler(
         if (closed) return
         closed = true
         tasks.cancel()
-        var failure: Throwable? = null
-        for (worker in workers.indices) {
+        workers.indices.runAll { worker ->
             try {
                 retire(worker)
-            } catch (caught: Throwable) {
-                if (failure == null) failure = caught else failure.addSuppressed(caught)
+            } finally {
+                workers[worker].lease = null
             }
-            workers[worker].lease = null
         }
-        failure?.let { throw it }
     }
 }

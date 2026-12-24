@@ -2,14 +2,14 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
-import com.eignex.klause.arithmetic.real.ExactRealFunction
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.real.RealDomainInvalid
 import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.util.ExactRealFunction
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -118,7 +118,8 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
                 val lower = floor(enclosure.lower)
                 val upper = floor(enclosure.upper)
                 if (lower == upper) return if (operator == "to_int") literal(BigFraction.of(lower, BIG_ONE))
-                else if (arithmetic.compare(exact, arithmetic.rational(BigFraction.of(lower, BIG_ONE))) == 0)
+                else if (arithmetic.compare(exact, arithmetic.rational(BigFraction.of(lower, BIG_ONE)),
+                        maximumTerms = terms) == 0)
                     SExpr.Atom("true") else if (enclosure.lower > BigFraction.of(lower, BIG_ONE))
                     SExpr.Atom("false")
                 else null

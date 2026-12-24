@@ -1,7 +1,7 @@
 package com.eignex.klause.cli.output
 
-import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.pipeline.toExactString
+import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.solver.open.toExactString
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import kotlin.coroutines.cancellation.CancellationException

@@ -1,6 +1,12 @@
 package com.eignex.klause.arithmetic.polynomial
 
-import com.eignex.klause.util.resumeArithmetic
+import com.eignex.klause.util.AlgebraicLift
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.RationalInterval
+import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.complete
+import com.eignex.klause.util.mapStored
 import com.eignex.util.numbers.BigFraction
 
 internal class AlgebraicSpecialization(val base: AlgebraicReal, coefficients: List<RationalPolynomial>) {
@@ -20,33 +26,33 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
             val coefficients = specialization.coefficients
             arithmetic.denseSize(coefficients.lastIndex)
             arithmetic.denseSize(specialization.base.definingPolynomial.degree)
-            var modulus = resumeArithmetic(rational.prepareSquareFree(specialization.base.definingPolynomial))
+            var modulus = awaitResult(rational.prepareSquareFree(specialization.base.definingPolynomial))
             var common = modulus
             for (coefficient in coefficients) {
                 arithmetic.step()
                 arithmetic.denseSize(coefficient.degree)
-                common = resumeArithmetic(rational.prepareGcd(common, coefficient))
+                common = awaitResult(rational.prepareGcd(common, coefficient))
             }
             // A null polynomial at an unselected conjugate makes the resultant identically zero.
             if (common.degree > 0) {
-                val (quotient, remainder) = resumeArithmetic(rational.prepareDivision(modulus, common))
+                val (quotient, remainder) = awaitResult(rational.prepareDivision(modulus, common))
                 check(remainder.isZero)
                 modulus = quotient
             }
             // Remove unselected conjugates where the leading coefficient vanishes so degree cannot drop.
             if (coefficients.isNotEmpty()) {
-                val leadCommon = resumeArithmetic(rational.prepareGcd(modulus, coefficients.last()))
+                val leadCommon = awaitResult(rational.prepareGcd(modulus, coefficients.last()))
                 if (leadCommon.degree > 0 && leadCommon.degree < modulus.degree &&
                     algebraic.signAt(coefficients.last(), specialization.base) != 0
                 ) {
-                    val (quotient, remainder) = resumeArithmetic(rational.prepareDivision(modulus, leadCommon))
+                    val (quotient, remainder) = awaitResult(rational.prepareDivision(modulus, leadCommon))
                     check(remainder.isZero)
                     modulus = quotient
                 }
             }
             val reduced = coefficients.map {
                 arithmetic.step()
-                resumeArithmetic(rational.prepareDivision(it, modulus)).second
+                awaitResult(rational.prepareDivision(it, modulus)).second
             }
             if (reduced.all {
                     arithmetic.step()
@@ -56,14 +62,14 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
                     arithmetic.step()
                     it[0]
                 })
-                yield(resumeArithmetic(algebraic.prepareRoots(constants)))
+                yield(awaitResult(algebraic.prepareRoots(constants)))
                 return@sequence
             }
             if (reduced.size == 2) {
                 try {
                     val field = AlgebraicRootField(algebraic, specialization.base, modulus)
-                    val expression = resumeArithmetic(field.prepareLinearRoot(reduced[0], reduced[1]))
-                    yield(listOf(resumeArithmetic(algebraic.prepareEvaluation(expression, specialization.base))))
+                    val expression = awaitResult(field.prepareLinearRoot(reduced[0], reduced[1]))
+                    yield(listOf(awaitResult(algebraic.prepareEvaluation(expression, specialization.base))))
                     return@sequence
                 } catch (_: PolynomialResourceLimit) {
                     // The image's matrix can be larger than the joint linear resultant's matrix.
@@ -81,7 +87,7 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
                 arithmetic.step()
                 PolynomialTerm(Monomial.of(mapOf(0 to exponent)), coefficient)
             })
-            val resultant = resumeArithmetic(arithmetic.prepareResultant(defining, relation, 0))
+            val resultant = awaitResult(arithmetic.prepareResultant(defining, relation, 0))
             check(resultant.variables.all { it == 1 })
             val annihilator = RationalPolynomial(arithmetic.coefficients(resultant, 1).mapStored(
                 BigFraction.ZERO, { it.isZero },
@@ -90,8 +96,8 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
                 it.coefficient(Monomial.ONE)
             })
             val field = AlgebraicRootField(algebraic, specialization.base, modulus)
-            val sequence = resumeArithmetic(field.prepareSturm(reduced))
-            val candidates = resumeArithmetic(algebraic.prepareRoots(annihilator))
+            val sequence = awaitResult(field.prepareSturm(reduced))
+            val candidates = awaitResult(algebraic.prepareRoots(annihilator))
             val checked = ArrayList<AlgebraicReal>()
             for ((index, candidate) in candidates.withIndex()) {
                 arithmetic.step()
@@ -153,7 +159,7 @@ internal class AlgebraicRootField(
                 arithmetic.step()
                 val reduced = reduce(value)
                 require(!reduced.isZero)
-                val attempt = resumeArithmetic(rational.prepareModularInverse(reduced, modulus))
+                val attempt = awaitResult(rational.prepareModularInverse(reduced, modulus))
                 attempt.inverse?.let {
                     yield(it)
                     return@sequence
@@ -170,13 +176,11 @@ internal class AlgebraicRootField(
         leading: RationalPolynomial,
     ): Iterator<RationalPolynomial?> =
         arithmetic.execution.iterator(sequence {
-            yield(negate(multiply(constant, resumeArithmetic(prepareInverse(leading)))))
+            yield(negate(multiply(constant, awaitResult(prepareInverse(leading)))))
         }.iterator())
 
-    fun linearRoot(constant: RationalPolynomial, leading: RationalPolynomial): RationalPolynomial {
-        val iterator = prepareLinearRoot(constant, leading)
-        while (true) iterator.next()?.let { return it }
-    }
+    fun linearRoot(constant: RationalPolynomial, leading: RationalPolynomial): RationalPolynomial =
+        prepareLinearRoot(constant, leading).complete()
 
     fun normalize(value: FieldPolynomial): FieldPolynomial {
         arithmetic.step()
@@ -199,7 +203,7 @@ internal class AlgebraicRootField(
     ): FieldPolynomial {
         val divisor = normalize(right)
         require(divisor.isNotEmpty())
-        val leadingInverse = resumeArithmetic(prepareInverse(divisor.last()))
+        val leadingInverse = awaitResult(prepareInverse(divisor.last()))
         var remaining = normalize(left)
         while (remaining.size >= divisor.size) {
             arithmetic.step()
@@ -229,7 +233,7 @@ internal class AlgebraicRootField(
             }
             yield(a)
         }.iterator())
-        while (true) iterator.next()?.let { return it }
+        return iterator.complete()
     }
 
     fun prepareSturm(value: FieldPolynomial): Iterator<List<FieldPolynomial>?> =

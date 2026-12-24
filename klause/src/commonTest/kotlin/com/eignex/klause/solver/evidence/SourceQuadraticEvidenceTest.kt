@@ -2,11 +2,23 @@ package com.eignex.klause.solver.evidence
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.evidence.QuadraticEngineSource
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceEvidenceVerifier
+import com.eignex.klause.evidence.SourceMappingEvidence
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourceQuadraticBoxDerivation
+import com.eignex.klause.evidence.SourceResultEvidence
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
@@ -15,7 +27,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.result.QuadraticCertificate
 import com.eignex.klause.solver.result.QuadraticClaim
@@ -37,7 +49,7 @@ class SourceQuadraticEvidenceTest {
     private val variable = QuadraticVariable.Int(SourceIntId(0))
     private val objective = QuadraticObjectiveSpec(
         listOf(
-            QuadraticObjectiveTerm(QuadraticCoefficient.ONE, variable, variable),
+            QuadraticObjectiveTerm(SemanticRational.ONE, variable, variable),
         ),
     )
     private val model = Problem(0, 1, arrayOf(IntDomain(-2, 3)), emptyArray())

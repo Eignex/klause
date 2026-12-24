@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -14,11 +15,11 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FinitePipelineRequest
-import com.eignex.klause.solver.problemProfileOf
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -43,10 +44,7 @@ class ArmNeedsTest {
 
     @Test
     fun `small ground tables should offer support ordering`() {
-        val model = Problem(
-            0, 2, Array(2) { IntDomain(0, 1) },
-            arrayOf<Factor>(Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1))),
-        ).bake()
+        val model = intProblem(Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1)), *Array(2) { IntDomain(0, 1) }).bake()
 
         val facts = ProblemFacts.of(model, problemProfileOf(model, false), LpConfig.OFF)
 
@@ -106,13 +104,32 @@ class ArmNeedsTest {
     }
 
     @Test
+    fun `zero objective binary substitution should retain LP arms for clausal and cardinality rows`() {
+        val side = 4
+        val rows = (0 until side).map { row ->
+            Linear(LongArray(side) { 1L }, IntArray(side) { row * side + it }, LinearOp.EQ, 2L)
+        } + (0 until side).map { column ->
+            Linear(LongArray(side) { 1L }, IntArray(side) { it * side + column }, LinearOp.GE, 1L)
+        }
+        val source = Problem(0, side * side, Array(side * side) { IntDomain(0, 1) }, rows)
+        val objective = LinearObjective(constant = 0L)
+        val prepared = FinitePipeline.prepare(FinitePipelineRequest(source, FiniteEngine.MIXED, objective))
+        val model = prepared.executableProblem()
+        val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AGGRESSIVE, prepared.objective)
+
+        val arms = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
+
+        assertTrue(arms.any { it.label == "lp-aggressive" })
+        assertTrue(facts.integerLinear)
+        assertTrue(objective.binaryIntegerSource == null)
+    }
+
+    @Test
     fun `binary cost channels should retain the linear companion`() {
-        val source = Problem(
-            0, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
-            listOf(
-                Linear(longArrayOf(2, 3, 1), intArrayOf(0, 1, 2), LinearOp.GE, 4),
-                Linear(longArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
-            ),
+        val source = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
+            Linear(longArrayOf(2, 3, 1), intArrayOf(0, 1, 2), LinearOp.GE, 4),
+            Linear(longArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(3, 5))
         val config = PresolveConfig(overrides = PresolvePass.entries.associateWith {
@@ -180,12 +197,9 @@ class ArmNeedsTest {
 
     @Test
     fun `unused real declarations should preserve the integer linear model fact`() {
-        val model = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-            arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3)),
-            numRealVars = 1,
+        val model = realProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
+            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         ).bake()
@@ -351,17 +365,15 @@ class ArmNeedsTest {
 
     @Test
     fun `binary equality eligibility should cover every factor`() {
-        val model = Problem(
-            0, 3, Array(3) { IntDomain(0, 1) },
-            listOf(
-                Linear.exact(
-                    intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
-                    List(2) { BigFraction.ONE }, LinearOp.EQ, BigFraction.ONE,
-                ),
-                Linear.exact(
-                    intArrayOf(Term.ofIntVar(1), Term.ofIntVar(2)),
-                    List(2) { BigFraction.ONE }, LinearOp.GE, BigFraction.ONE,
-                ),
+        val model = intProblem(
+            Array(3) { IntDomain(0, 1) },
+            Linear.exact(
+                intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+                List(2) { BigFraction.ONE }, LinearOp.EQ, BigFraction.ONE,
+            ),
+            Linear.exact(
+                intArrayOf(Term.ofIntVar(1), Term.ofIntVar(2)),
+                List(2) { BigFraction.ONE }, LinearOp.GE, BigFraction.ONE,
             ),
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(2, 3, 4))
@@ -371,12 +383,8 @@ class ArmNeedsTest {
         assertFalse(facts.binaryEqualityObjective)
     }
 
-    private fun linearModel(upper: Long = 5L) = Problem(
-        numBoolVars = 0,
-        numIntVars = 2,
-        intDomains = arrayOf(IntDomain(0, upper), IntDomain(0, upper)),
-        factors = arrayOf<Factor>(
-            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
-        ),
+    private fun linearModel(upper: Long = 5L) = intProblem(
+        Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
+        IntDomain(0, upper), IntDomain(0, upper),
     ).bake()
 }

@@ -1,12 +1,13 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelEvidence
 import com.eignex.klause.solver.incumbent.ModelEvidenceVerifier
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.util.ExecutionControl
 
 internal fun polynomialWitnessVerifier(

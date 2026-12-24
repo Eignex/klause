@@ -3,6 +3,7 @@ package com.eignex.klause.lp.relaxation
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -14,6 +15,7 @@ import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -115,9 +117,7 @@ class LpPreparationTemplatesTest {
 
     @Test
     fun `repeated factor roles should retain one component reference`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), arrayOf<Factor>(
-            Element(0, 0, longArrayOf(0, 1), false, 0),
-        ))
+        val problem = intProblem(Element(0, 0, longArrayOf(0, 1), false, 0), IntDomain(0, 1))
         val captured = FactorProjectionProviders.Default.prepare(problem)
 
         val templates = assertNotNull(captured.prepareLpTemplates(null, ExecutionControl.Never))
@@ -163,11 +163,7 @@ class LpPreparationTemplatesTest {
         val revised = objective.copy(intCoefficients = longArrayOf(2, 1, 1, 1, 1, 1))
         val view = Problem(1, 6, Array(6) { IntDomain(if (it == 0) 1 else 0, 10) }, source.factors)
         var work = 0L
-        val meter = WorkMeter { work += it }
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = work >= 12L
-            override val accounting: WorkMeter get() = meter
-        }
+        val token = ExecutionControl(Cancellation { work >= 12L }, WorkMeter { work += it })
 
         val stopped = selection.forEngineView(view).prepareLpTemplates(revised, token, reuseMetadata = true)
         val after = assertNotNull(selection.prepareLpTemplates(objective, ExecutionControl.Never, reuseMetadata = true))
@@ -230,11 +226,7 @@ class LpPreparationTemplatesTest {
         val consumer = CpToLpRelaxation(source, objective, projections = selection, reuseTemplateMetadata = true)
         val relaxation = consumer.build(RootDomains(source))
         var work = 0L
-        val meter = WorkMeter { work += it }
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = work >= 2L
-            override val accounting: WorkMeter get() = meter
-        }
+        val token = ExecutionControl(Cancellation { work >= 2L }, WorkMeter { work += it })
 
         var published = false
 
@@ -250,11 +242,7 @@ class LpPreparationTemplatesTest {
         val consumer = CpToLpRelaxation(source, objective, projections = selection, reuseTemplateMetadata = true)
         val relaxation = consumer.build(RootDomains(source))
         var work = 0L
-        val meter = WorkMeter { work += it }
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = work >= 2L
-            override val accounting: WorkMeter get() = meter
-        }
+        val token = ExecutionControl(Cancellation { work >= 2L }, WorkMeter { work += it })
         assertNull(relaxation.authoritativeWithTemplates(token))
 
         val recovered = assertNotNull(relaxation.authoritativeWithTemplates(ExecutionControl.Never))
@@ -269,11 +257,7 @@ class LpPreparationTemplatesTest {
             val captured = FactorProjectionProviders.Default.prepare(source)
             val relaxation = CpToLpRelaxation(source, objective, projections = captured).build(RootDomains(source))
             var charged = 0L
-            val meter = WorkMeter { charged += it }
-            val token = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = charged >= limit
-                override val accounting: WorkMeter get() = meter
-            }
+            val token = ExecutionControl(Cancellation { charged >= limit }, WorkMeter { charged += it })
             val reported = ArrayList<Long>()
 
             val imported = relaxation.authoritativeWithTemplates(token, onWork = { reported.add(it) })
@@ -342,11 +326,7 @@ class LpPreparationTemplatesTest {
             val first = CpToLpRelaxation(source, objective, projections = captured,
                 reuseTemplateIndexes = reuseIndexes).build(RootDomains(source))
             var work = 0L
-            val meter = WorkMeter { work += it }
-            val token = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = false
-                override val accounting: WorkMeter get() = meter
-            }
+            val token = ExecutionControl(accounting = WorkMeter { work += it })
             assertNotNull(first.authoritativeWithTemplates(token))
             val constructionWork = work
             val second = CpToLpRelaxation(source, objective, projections = captured,
@@ -449,9 +429,7 @@ class LpPreparationTemplatesTest {
     @Test
     fun `bound metadata should retain integers beyond floating precision`() {
         val lower = 9_007_199_254_740_993L
-        val problem = Problem(0, 1, arrayOf(IntDomain(lower, lower + 2)), arrayOf<Factor>(
-            Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, lower),
-        ))
+        val problem = intProblem(Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, lower), IntDomain(lower, lower + 2))
         val captured = FactorProjectionProviders.Default.prepare(problem)
         val relaxer = CpToLpRelaxation(problem, null, projections = captured, reuseTemplateMetadata = true)
 
@@ -489,11 +467,7 @@ class LpPreparationTemplatesTest {
     fun `interrupted preparation should charge work and retain the last complete snapshot`() {
         val before = assertNotNull(selection.prepareLpTemplates(objective, ExecutionControl.Never))
         var work = 0L
-        val meter = WorkMeter { work += it }
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = work >= 3L
-            override val accounting: WorkMeter get() = meter
-        }
+        val token = ExecutionControl(Cancellation { work >= 3L }, WorkMeter { work += it })
 
         val stopped = selection.prepareLpTemplates(objective, token)
         val after = assertNotNull(selection.prepareLpTemplates(objective, ExecutionControl.Never))
@@ -535,11 +509,7 @@ class LpPreparationTemplatesTest {
         val captured = FactorProjectionProviders.Default.prepare(problem)
         payloadRead = false
         var charged = 0L
-        val meter = WorkMeter { charged += it }
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 1_000L
-            override val accounting: WorkMeter get() = meter
-        }
+        val token = ExecutionControl(Cancellation { charged >= 1_000L }, WorkMeter { charged += it })
 
         val result = captured.prepareLpTemplates(objective, token)
 

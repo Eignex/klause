@@ -3,21 +3,24 @@ package com.eignex.klause.theory
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.source
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -35,7 +38,7 @@ class RealFiniteDomainEncoderTest {
             .remap(VarRemap(intArrayOf(), intArrayOf(), intArrayOf(1, 0)))
         for ((value, valid) in listOf(0.125 to true, 0.25 to false)) {
             val source = Problem(0, 0, emptyArray(), arrayOf(domain,
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, value)),
+                realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, value)),
                 numRealVars = 1, realLower = doubleArrayOf(-3.0), realUpper = doubleArrayOf(8.0))
 
             val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
@@ -51,9 +54,7 @@ class RealFiniteDomainEncoderTest {
         val source = Problem(1, 0, emptyArray(), arrayOf(
             RealFiniteDomain(0, doubleArrayOf(-1.0, 2.0)),
             RealFiniteDomain(1, doubleArrayOf(0.125)),
-            Linear.reified(
-                Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0,
-            ),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0),
         ), numRealVars = 2, realLower = doubleArrayOf(-1.0, 0.0), realUpper = doubleArrayOf(2.0, 1.0))
         val model = assertNotNull(source.preparePolynomialExecutionPlan().polynomialModel)
         val arithmetic = AlgebraicArithmetic()
@@ -79,10 +80,7 @@ class RealFiniteDomainEncoderTest {
             numRealVars = 1, realLower = doubleArrayOf(-3.0), realUpper = doubleArrayOf(8.0))
         val selected = FactorProjectionProviders.Default.prepare(source)
         var work = 0L
-        val stopped = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = work >= 2L
-            override val accounting: WorkMeter get() = WorkMeter { work += it }
-        }
+        val stopped = ExecutionControl(Cancellation { work >= 2L }, WorkMeter { work += it })
 
         val interrupted = selected.linearTheoryModel(EncodingTarget.LINEAR, cancellation = stopped)
         val fresh = selected.linearTheoryModel(EncodingTarget.LINEAR)

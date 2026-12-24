@@ -10,17 +10,14 @@ class LpLayoutStorageTest {
     @Test
     fun `compaction should weigh live nonzeros instead of row counts`() {
         val one = ExactLpNumber.of(1L)
-        val zero = ExactLpNumber.of(0L)
         val rows = LpScopedRows.initial(16).deactivate((1 until 16).toSet())
         val weights = (0..1).map { wideRow ->
-            val model = ExactLpModel(
-                List(16) { column ->
+            val model = exactModel(
+                List(32) { exactColumn() },
+                matrix = List(16) { column ->
                     if (column == 0) List(16) { ExactLpEntry(it, one) } else listOf(ExactLpEntry(wideRow, one))
                 },
-                List(16) { zero },
-                List(32) { ExactLpColumn(ExactLpBounds()) },
-                List(16) { ExactLpRow() },
-                ExactLpObjective(List(32) { zero }),
+                rhs = LongArray(16),
             )
             rows.storageWeight(model.layoutStorage)
         }
@@ -39,7 +36,7 @@ class LpLayoutStorageTest {
             val model = ExactLpModel(
                 listOf(List(16) { ExactLpEntry(it, one) }),
                 List(16) { zero },
-                List(17) { ExactLpColumn(ExactLpBounds()) },
+                List(17) { exactColumn() },
                 List(16) { row ->
                     ExactLpRow(
                         premises = if (row == 0) {

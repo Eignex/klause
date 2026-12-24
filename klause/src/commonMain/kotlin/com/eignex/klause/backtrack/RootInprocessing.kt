@@ -10,7 +10,6 @@ import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.storage.borrowBackingArray
 
 internal class RootSimplificationPass : InprocessingPass {
     override val preservesVariables: Boolean get() = true
@@ -34,9 +33,8 @@ internal class RootSimplificationPass : InprocessingPass {
         pending?.let { candidate ->
             sample.step()
             sample.ownedReferences(candidate, 2L, protected)
-            sample.owned(candidate.literals, candidate.literals.size.toLong() * Int.SIZE_BYTES, protected)
-            val residual = candidate.residual.borrowBackingArray()
-            sample.owned(residual, residual.size.toLong() * Int.SIZE_BYTES, protected)
+            sample.ownedArray(candidate.literals, protected)
+            sample.ownedArray(candidate.residual, protected)
         }
     }
 
@@ -352,7 +350,7 @@ internal class RootProbingPass : InprocessingPass {
         sample.ownedReferences(this, if (neighborhood == null) 1L else 2L, protected)
         sample.owned(this, 2L * Long.SIZE_BYTES + 2L + Int.SIZE_BYTES, protected)
         implications.retainedMemory(sample, protected)
-        neighborhood?.let { sample.owned(it, it.size.toLong() * Int.SIZE_BYTES, protected) }
+        neighborhood?.let { sample.ownedArray(it, protected) }
     }
 
     override fun hasContinuation(session: PropagationSession): Boolean =

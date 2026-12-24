@@ -139,9 +139,7 @@ internal object CommittedCorpusIndexes {
     fun write(index: CorpusIndex, workspace: File) {
         val target = file(workspace, index.collection)
         val kinds = index.files.any { it.kind != null }
-        target.parentFile.mkdirs()
-        val pending = Files.createTempFile(target.parentFile.toPath(), ".${index.collection}.", ".tmp")
-        try {
+        CorpusFiles.replace(target, ".${index.collection}.") { pending ->
             GZIPOutputStream(Files.newOutputStream(pending)).bufferedWriter().use { out ->
                 out.write(if (kinds) KIND_HEADER else HEADER)
                 out.write("\n")
@@ -150,12 +148,9 @@ internal object CommittedCorpusIndexes {
                     out.write("${entry.path}\t${entry.sha256}\t${entry.bytes}$kind\n")
                 }
             }
-            Files.move(pending, target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-            val normalized = target.toPath().toAbsolutePath().normalize().toString()
-            cache.keys.removeIf { it.path == normalized }
-        } finally {
-            Files.deleteIfExists(pending)
         }
+        val normalized = target.toPath().toAbsolutePath().normalize().toString()
+        cache.keys.removeIf { it.path == normalized }
     }
 
     fun capture(cache: File, workspace: File, selection: File) {
@@ -206,24 +201,8 @@ internal object CommittedCorpusIndexes {
     // Writes the committed index of every complete collection tree in the cache, or of the named ids alone.
     @JvmStatic
     fun main(args: Array<String>) {
-        require(args.size >= 2) { "usage: CommittedCorpusIndexes CORPUS_CACHE WORKSPACE [COLLECTION...]" }
-        val cache = File(args[0])
-        val workspace = File(args[1])
-        if (args.getOrNull(2) == "--selection") {
-            require(args.size == 4) { "--selection requires a selection JSONL file" }
-            capture(cache, workspace, File(args[3]))
-            return
-        }
-        val ids = args.drop(2).ifEmpty {
-            cache.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }.orEmpty().map { it.name }.sorted()
-        }
-        for (id in ids) {
-            val tree = File(cache, id)
-            require(tree.isDirectory) { "corpus collection '$id' is not materialized" }
-            if (File(tree, CorpusStore.SELECTIVE).exists()) {
-                System.err.println("skip $id: partial tree")
-                continue
-            }
+        val usage = "usage: CommittedCorpusIndexes CORPUS_CACHE WORKSPACE [COLLECTION...]"
+        refreshCommitted(args, usage, acceptsNamedPartial = false, ::capture) { id, tree, workspace ->
             refresh(fromSources(id, tree), workspace)
             System.err.println("indexed $id")
         }
@@ -240,13 +219,8 @@ internal class CorpusIndexes(private val root: File) {
         ?.takeIf { it.collection == id }
 
     fun save(index: CorpusIndex) {
-        directory.mkdirs()
-        val pending = Files.createTempFile(directory.toPath(), "${index.collection}.", ".tmp")
-        try {
+        CorpusFiles.replace(File(directory, "${index.collection}.json"), "${index.collection}.") { pending ->
             Files.writeString(pending, CorpusIndex.encode(index))
-            Files.move(pending, File(directory, "${index.collection}.json").toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-        } finally {
-            Files.deleteIfExists(pending)
         }
     }
 

@@ -4,7 +4,18 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.evidence.SourceEngineAttestation
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceMappingEvidence
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceResultEvidence
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.matchSourceClaims
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.result.QuadraticCertificate
 import com.eignex.klause.solver.result.QuadraticClaim
@@ -210,8 +221,8 @@ private fun QuadraticOptimizationResult.capturedEvidence(): SourceResultEvidence
     is QuadraticOptimizationResult.Unknown -> evidence
 }
 
-internal fun QuadraticOptimizationResult.capturedInvocations(): List<QuadraticEngineInvocation> {
-    val certificates = when (this) {
+private val QuadraticOptimizationResult.certificates
+    get() = when (this) {
         is QuadraticOptimizationResult.Optimal -> listOf(certificate, bound.certificate)
         is QuadraticOptimizationResult.UnattainedLimit -> listOf(certificate, bound.certificate)
         is QuadraticOptimizationResult.Unbounded -> listOf(certificate)
@@ -219,17 +230,9 @@ internal fun QuadraticOptimizationResult.capturedInvocations(): List<QuadraticEn
         is QuadraticOptimizationResult.BestFound -> listOfNotNull(bound?.certificate)
         is QuadraticOptimizationResult.Unknown -> listOfNotNull(bound?.certificate)
     }
-    return certificates.mapNotNull { it.invocation }
-}
 
-internal fun QuadraticOptimizationResult.capturedEvidencePackages(): List<SourceResultEvidence> {
-    val certificates = when (this) {
-        is QuadraticOptimizationResult.Optimal -> listOf(certificate, bound.certificate)
-        is QuadraticOptimizationResult.UnattainedLimit -> listOf(certificate, bound.certificate)
-        is QuadraticOptimizationResult.Unbounded -> listOf(certificate)
-        is QuadraticOptimizationResult.Infeasible -> listOf(certificate)
-        is QuadraticOptimizationResult.BestFound -> listOfNotNull(bound?.certificate)
-        is QuadraticOptimizationResult.Unknown -> listOfNotNull(bound?.certificate)
-    }
-    return listOfNotNull(capturedEvidence()) + certificates.mapNotNull { it.evidence }
-}
+internal fun QuadraticOptimizationResult.capturedInvocations(): List<QuadraticEngineInvocation> =
+    certificates.mapNotNull { it.invocation }
+
+internal fun QuadraticOptimizationResult.capturedEvidencePackages(): List<SourceResultEvidence> =
+    listOfNotNull(capturedEvidence()) + certificates.mapNotNull { it.evidence }

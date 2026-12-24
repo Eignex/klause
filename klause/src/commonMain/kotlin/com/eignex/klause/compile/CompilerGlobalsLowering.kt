@@ -14,7 +14,6 @@ import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.MddExpr
 import com.eignex.klause.model.Or
 import com.eignex.klause.model.TableConstraint
-import com.eignex.util.collections.IntArrayList
 
 /*
  * Layered-automaton globals (MDD, cost_mdd, cost_regular). Each posts the native [Mdd] factor when its
@@ -33,21 +32,17 @@ internal fun Lowering.assertMddNative(
     recordStride: Int,
     costRef: IntColumn? = null,
 ) {
-    val lifted = seqExpr.map { lift(it) }
-    if (lifted.all { it is IntColumn }) {
-        val seqIds = IntArray(lifted.size) { (lifted[it] as IntColumn).id }
-        val costId = costRef?.id ?: -1
-        factors += Mdd(
-            seq = seqIds,
-            numStatesPerLayer = numStatesPerLayer.toIntArray(),
-            layerStarts = layerStarts.toIntArray(),
-            transitions = LongArray(transitions.size) { transitions[it].toLong() },
-            initial = initial,
-            accepting = accepting.toIntArray(),
-            recordStride = recordStride,
-            cost = costId,
-        )
-    }
+    val seqIds = columnIdsOrNull(seqExpr.map { lift(it) }) ?: return
+    factors += Mdd(
+        seq = seqIds,
+        numStatesPerLayer = numStatesPerLayer.toIntArray(),
+        layerStarts = layerStarts.toIntArray(),
+        transitions = LongArray(transitions.size) { transitions[it].toLong() },
+        initial = initial,
+        accepting = accepting.toIntArray(),
+        recordStride = recordStride,
+        cost = costRef?.id ?: -1,
+    )
 }
 
 internal fun Lowering.assertMdd(expr: MddExpr) {
@@ -151,45 +146,6 @@ internal fun Lowering.assertCostRegular(expr: CostRegularExpr) {
     val numSymbols = expr.numSymbols
     val off = expr.symbolOffset
 
-    // The native MDD path expands the uniform DFA transitions into identical per-layer tables.
-    val liftedSeq = expr.seq.map { lift(it) }
-    val liftedCost = lift(expr.cost)
-    if (liftedSeq.all { it is IntColumn } && liftedCost is IntColumn) {
-        val baseRows = IntArrayList()
-        for (q in 0 until numStates) {
-            for (s in 0 until numSymbols) {
-                val dst = expr.transitions[q * numSymbols + s]
-                if (dst == 0) continue
-                baseRows.add(q)
-                baseRows.add(s + off)
-                baseRows.add(dst - 1)
-                baseRows.add(expr.weights[q * numSymbols + s])
-            }
-        }
-        if (!baseRows.isEmpty()) {
-            val flatTrans = IntArrayList()
-            val starts = IntArray(n + 1)
-            for (i in 0 until n) {
-                starts[i] = flatTrans.size
-                baseRows.forEach { flatTrans.add(it) }
-            }
-            starts[n] = flatTrans.size
-            assertMddNative(
-                expr.seq,
-                List(n + 1) { numStates },
-                starts.toList(),
-                flatTrans.toIntArray(),
-                expr.initial,
-                expr.accepting,
-                recordStride = 4,
-                costRef = liftedCost,
-            )
-        }
-    }
-
-    val stateRefs = layerStates(n, expr.initial, expr.accepting) { numStates }
-    if (expr.accepting.isEmpty()) return
-
     // Tuples (src, sym, dst, weight), the same for every layer.
     val tuples = mutableListOf<List<Int>>()
     for (q in 0 until numStates) {
@@ -199,5 +155,25 @@ internal fun Lowering.assertCostRegular(expr: CostRegularExpr) {
             tuples += listOf(q, s + off, dst - 1, expr.weights[q * numSymbols + s])
         }
     }
+
+    // The native MDD path expands the uniform DFA transitions into identical per-layer tables.
+    val liftedSeq = expr.seq.map { lift(it) }
+    val liftedCost = lift(expr.cost)
+    if (liftedSeq.all { it is IntColumn } && liftedCost is IntColumn && tuples.isNotEmpty()) {
+        val layer = tuples.flatten()
+        assertMddNative(
+            expr.seq,
+            List(n + 1) { numStates },
+            List(n + 1) { it * layer.size },
+            IntArray(n * layer.size) { layer[it % layer.size] },
+            expr.initial,
+            expr.accepting,
+            recordStride = 4,
+            costRef = liftedCost,
+        )
+    }
+
+    val stateRefs = layerStates(n, expr.initial, expr.accepting) { numStates }
+    if (expr.accepting.isEmpty()) return
     assertWeightedLayers(expr.seq, expr.cost, stateRefs, tuples.map { it[3] }) { tuples }
 }

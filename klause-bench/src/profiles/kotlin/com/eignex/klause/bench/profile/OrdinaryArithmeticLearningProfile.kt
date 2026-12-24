@@ -20,10 +20,10 @@ import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FinitePipelineRequest
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision

@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.localsearch.scoring.MoveScoring
 import com.eignex.klause.localsearch.strategy.AxisToken
 import com.eignex.klause.lp.bounding.LpConfig
@@ -9,6 +10,7 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -229,7 +231,7 @@ class ExecutionOptionsTest {
         )
         for (pairs in controls) {
             val legacy = assertFailsWith<PipelineConfigException> {
-                buildPortfolioScenario(EngineParams(pairs), null, 1, Kind.CSP, EngineMix.BACKTRACK, 6)
+                buildPortfolioScenario(EngineParams(pairs).reader(), null, 1, Kind.CSP, EngineMix.BACKTRACK, 6)
             }
             val typed = assertFailsWith<PipelineConfigException> {
                 buildPortfolioScenario(
@@ -249,7 +251,7 @@ class ExecutionOptionsTest {
     fun `fixed annotated search should reject selector overrides without decoding them`() {
         for (pairs in listOf(listOf("var-selector=invalid"), listOf("var-selector=vsids"))) {
             val legacy = assertFailsWith<PipelineConfigException> {
-                applyBacktrackParams(BacktrackParams(randomSeed = 0L), EngineParams(pairs))
+                applyFixedBacktrackParams(BacktrackParams(randomSeed = 0L), EngineParams(pairs).reader(), false)
             }
             val typed = assertFailsWith<PipelineConfigException> {
                 applyFixedBacktrackParams(

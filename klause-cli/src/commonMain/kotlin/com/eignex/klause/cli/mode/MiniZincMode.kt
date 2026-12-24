@@ -24,6 +24,8 @@ import com.eignex.klause.cli.stats.portfolioStatPairs
 import com.eignex.klause.cli.stats.presolveStatPairs
 import com.eignex.klause.cli.stats.printStatPairs
 import com.eignex.klause.cli.stats.searchStatPairs
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.flatzinc.FlatZincProgram
 import com.eignex.klause.formats.flatzinc.OznApplier
 import com.eignex.klause.formats.flatzinc.SolveDirective
@@ -35,10 +37,8 @@ import com.eignex.klause.formats.flatzinc.sourceAttachment
 import com.eignex.klause.formats.flatzinc.writeFlatZincSolution
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.result.LinearOptimizationResult
+import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.io.useSource

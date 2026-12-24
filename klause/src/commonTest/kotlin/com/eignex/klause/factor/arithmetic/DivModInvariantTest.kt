@@ -1,15 +1,15 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.formats.smtlib.admitSmt
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.DivModDefinition
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
-import com.eignex.klause.solver.Assignment
+import com.eignex.klause.localsearch.assignAndRecompute
+import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Move
 import com.eignex.util.numbers.bigIntOf
 import kotlin.random.Random
 import kotlin.test.Test
@@ -27,12 +27,7 @@ class DivModInvariantTest {
             intArrayOf(0, 1, 2, 2),
             intArrayOf(0, 1, 2, 0),
         )) {
-            val problem = Problem(
-                0,
-                4,
-                Array(4) { IntDomain(-8, 8) },
-                arrayOf<Factor>(DivMod(roles[0], roles[1], roles[2], roles[3])),
-            )
+            val problem = intProblem(DivMod(roles[0], roles[1], roles[2], roles[3]), *Array(4) { IntDomain(-8, 8) })
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
             for (v in 0..3) state.assignment.setInt(v, (v + 1).toLong())
             state.recompute()
@@ -50,12 +45,7 @@ class DivModInvariantTest {
 
     @Test
     fun `maintained quotient and remainder should follow dividend moves together`() {
-        val source = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(-8, 8), IntDomain(-3, 3), IntDomain(-2, 2)),
-            arrayOf<Factor>(DivMod(0, bigIntOf(3), 1, 2)),
-        )
+        val source = intProblem(DivMod(0, bigIntOf(3), 1, 2), IntDomain(-8, 8), IntDomain(-3, 3), IntDomain(-2, 2))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
         val sweep = assertNotNull(DefinitionalSweep.infer(source))
         state.invariants = sweep.network(source.numIntVars, source.numBoolVars)
@@ -117,22 +107,15 @@ class DivModInvariantTest {
 
     @Test
     fun `direct divisor repairs should use both current outputs`() {
-        val source = Problem(
-            0,
-            4,
-            arrayOf(
-                IntDomain(17, 17),
-                IntDomain(1, 8),
-                IntDomain(0, 8),
-                IntDomain(0, 8),
-            ),
-            arrayOf<Factor>(DivMod(0, 1, 2, 3)),
+        val source = intProblem(
+            DivMod(0, 1, 2, 3),
+            IntDomain(17, 17),
+            IntDomain(1, 8),
+            IntDomain(0, 8),
+            IntDomain(0, 8),
         )
         val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
-        for ((variable, value) in listOf(0 to 17L, 1 to 6L, 2 to 3L, 3 to 2L)) {
-            state.assignment.setInt(variable, value)
-        }
-        state.recompute()
+        state.assignAndRecompute(17, 6, 3, 2)
 
         state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
 
@@ -141,17 +124,9 @@ class DivModInvariantTest {
 
     @Test
     fun `direct repairs should offer a correlated output update`() {
-        val source = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(-8, 8), IntDomain(-3, 3), IntDomain(-2, 2)),
-            arrayOf<Factor>(DivMod(0, bigIntOf(3), 1, 2)),
-        )
+        val source = intProblem(DivMod(0, bigIntOf(3), 1, 2), IntDomain(-8, 8), IntDomain(-3, 3), IntDomain(-2, 2))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
-        state.assignment.setInt(0, -7)
-        state.assignment.setInt(1, 0)
-        state.assignment.setInt(2, 0)
-        state.recompute()
+        state.assignAndRecompute(-7, 0, 0)
 
         state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
 

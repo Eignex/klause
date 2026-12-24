@@ -41,7 +41,7 @@ internal object CliProfile {
             "com.eignex.klause.solver.pipeline.RetainedLinearQueries.prepareBooleanCenter",
         ),
         "neighborhood entry" to listOf(
-            "com.eignex.klause.solver.pipeline.ExactNeighborhood.advance",
+            "com.eignex.klause.solver.neighborhood.ExactNeighborhood.advance",
             "com.eignex.klause.solver.pipeline.OpenExactNeighborhood.check",
         ),
         "presolve probe entry" to listOf(
@@ -108,8 +108,7 @@ internal object CliProfile {
                         cpuCallers.merge(cliOperationCallers(event), 1L, Long::plus)
                         cpuModelCallers.merge(cliModelCallers(event), 1L, Long::plus)
                         cpuContexts.merge(cliContextCallers(event), 1L, Long::plus)
-                        val stack = event.stackTrace?.frames.orEmpty()
-                            .map { "${it.method.type.name}.${it.method.name}" }
+                        val stack = methodNames(event)
                         if (stack.firstOrNull()?.let {
                                 it.startsWith("kotlin.time.") || it.startsWith("java.util.concurrent.TimeUnit.")
                             } == true) {
@@ -161,8 +160,11 @@ internal object CliProfile {
         )
     }
 
+    private fun methodNames(event: RecordedEvent): List<String> =
+        event.stackTrace?.frames.orEmpty().map { "${it.method.type.name}.${it.method.name}" }
+
     private fun cliContextCallers(event: RecordedEvent): String {
-        val stack = event.stackTrace?.frames.orEmpty().map { "${it.method.type.name}.${it.method.name}" }
+        val stack = methodNames(event)
         return "${cliContextMarkers(stack)} | ${cliModelCallers(stack)}"
     }
 
@@ -178,33 +180,28 @@ internal object CliProfile {
         }
     }
 
-    private fun cliOperationCallers(event: RecordedEvent): String =
-        cliOperationCallers(event.stackTrace?.frames.orEmpty().map { "${it.method.type.name}.${it.method.name}" })
+    private fun cliOperationCallers(event: RecordedEvent): String = cliOperationCallers(methodNames(event))
 
     internal fun cliOperationCallers(stack: List<String>): String = stack.asSequence()
-        .filter {
-            it.startsWith("com.eignex.klause.") &&
-                !it.startsWith("com.eignex.klause.util.") && !it.startsWith("com.eignex.klause.bench.")
-        }
+        .filter(::isOperation)
         .take(CLI_CALLER_DEPTH)
         .joinToString(" <- ")
         .ifEmpty { "no captured Klause operation" }
+
+    private fun isOperation(method: String): Boolean = method.startsWith("com.eignex.klause.") &&
+        !method.startsWith("com.eignex.klause.util.") && !method.startsWith("com.eignex.klause.bench.")
 
     internal fun cliPolynomialCheckpointCallers(stack: List<String>): String {
         val checkpoint = stack.indexOf("com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic.step")
         if (checkpoint < 0) return "unknown: no captured polynomial checkpoint"
         return stack.asSequence().drop(checkpoint + 1)
-            .filter {
-                it.startsWith("com.eignex.klause.") &&
-                    !it.startsWith("com.eignex.klause.util.") && !it.startsWith("com.eignex.klause.bench.")
-            }
+            .filter(::isOperation)
             .take(MODEL_CALLER_DEPTH)
             .joinToString(" <- ")
             .ifEmpty { "unknown: no captured caller below polynomial checkpoint" }
     }
 
-    private fun cliModelCallers(event: RecordedEvent): String =
-        cliModelCallers(event.stackTrace?.frames.orEmpty().map { "${it.method.type.name}.${it.method.name}" })
+    private fun cliModelCallers(event: RecordedEvent): String = cliModelCallers(methodNames(event))
 
     internal fun cliModelCallers(stack: List<String>): String = stack.asSequence()
         .filter { frame ->
@@ -214,8 +211,7 @@ internal object CliProfile {
         .joinToString(" <- ")
         .ifEmpty { "no captured model-facing caller" }
 
-    private fun cliPhase(event: RecordedEvent): String =
-        cliPhase(event.stackTrace?.frames.orEmpty().map { "${it.method.type.name}.${it.method.name}" })
+    private fun cliPhase(event: RecordedEvent): String = cliPhase(methodNames(event))
 
     internal fun cliPhase(stack: List<String>): String {
         val methods = stack.map { it.replace('$', '.') }

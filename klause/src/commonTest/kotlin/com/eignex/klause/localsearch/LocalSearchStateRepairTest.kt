@@ -5,13 +5,16 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,19 +25,15 @@ class LocalSearchStateRepairTest {
     @Test
     fun `root repairs should preserve multiple selected Element requirements`() {
         for (definedResults in listOf(false, true)) {
-            val problem = Problem(
-                0,
-                9,
+            val problem = intProblem(
                 arrayOf(
                     IntDomain(0, 1), IntDomain(2, 3), IntDomain(1, 1), IntDomain(1, 1),
                     IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 0),
                 ),
-                arrayOf<Factor>(
-                    Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, -2),
-                    Element(0, 2, longArrayOf(4, 5), true, 0),
-                    Element(1, 3, longArrayOf(6, 7), true, 2),
-                    Cumulative(intArrayOf(0, 8), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-                ),
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, -2),
+                Element(0, 2, longArrayOf(4, 5), true, 0),
+                Element(1, 3, longArrayOf(6, 7), true, 2),
+                Cumulative(intArrayOf(0, 8), longArrayOf(1, 1), longArrayOf(1, 1), 1),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             val hints = if (definedResults) intArrayOf(1, 2, 3) else intArrayOf(1)
@@ -46,8 +45,7 @@ class LocalSearchStateRepairTest {
 
             state.moveSink.addChannelingIntSet(state, 0, 1)
             val coordinated = state.moveSink.list.filterIsInstance<Move.Compound>().single()
-            val predicted = state.netDelta(coordinated)
-            state.apply(coordinated)
+            val predicted = state.predictAndApply(coordinated)
 
             assertEquals(-1L, predicted)
             assertEquals(1L, state.assignment.intValue(5))
@@ -59,19 +57,15 @@ class LocalSearchStateRepairTest {
 
     @Test
     fun `joint root repairs should select cells from the complete propagated move`() {
-        val problem = Problem(
-            0,
-            11,
+        val problem = intProblem(
             arrayOf(
                 IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2), IntDomain(1, 1), IntDomain(1, 1),
                 IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 0),
             ),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-                Element(0, 3, longArrayOf(5, 6), true, 0),
-                Element(2, 4, longArrayOf(7, 8, 9), true, 0),
-                Cumulative(intArrayOf(0, 10), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-            ),
+            Linear(intArrayOf(1, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
+            Element(0, 3, longArrayOf(5, 6), true, 0),
+            Element(2, 4, longArrayOf(7, 8, 9), true, 0),
+            Cumulative(intArrayOf(0, 10), longArrayOf(1, 1), longArrayOf(1, 1), 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(2, 3, 4))).network(11, 0)
@@ -105,15 +99,13 @@ class LocalSearchStateRepairTest {
                 Element(1, 3, longArrayOf(6, 7), true, 2),
                 Cumulative(intArrayOf(0, 8), longArrayOf(1, 1), longArrayOf(1, 1), 1),
             ) + if (protection == "cell-definition") arrayOf<Factor>(Product(7, 7, 5)) else emptyArray()
-            val problem = Problem(
-                0,
-                9,
+            val problem = intProblem(
                 arrayOf(
                     IntDomain(0, 1), IntDomain(2, 3), IntDomain(1, 1), IntDomain(1, 1),
                     IntDomain(0, 1), IntDomain(0, if (protection == "cell-domain") 0 else 1),
                     IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 0),
                 ),
-                factors,
+                *factors,
             )
             val pins = when (protection) {
                 "cell-pin" -> Assumptions.None.withInt(5, 0)
@@ -139,9 +131,7 @@ class LocalSearchStateRepairTest {
 
     @Test
     fun `Element-preserving proposals should reject conflicting shared-cell targets`() {
-        val problem = Problem(
-            0,
-            8,
+        val problem = intProblem(
             arrayOf(
                 IntDomain(0, 1),
                 IntDomain(1, 2),
@@ -152,12 +142,10 @@ class LocalSearchStateRepairTest {
                 IntDomain(0, 1),
                 IntDomain(0, 0),
             ),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, -1),
-                Element(0, 2, longArrayOf(4, 5), true, 0),
-                Element(1, 3, longArrayOf(6, 5), true, 1),
-                Cumulative(intArrayOf(0, 7), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-            ),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, -1),
+            Element(0, 2, longArrayOf(4, 5), true, 0),
+            Element(1, 3, longArrayOf(6, 5), true, 1),
+            Cumulative(intArrayOf(0, 7), longArrayOf(1, 1), longArrayOf(1, 1), 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1, 2, 3))).network(8, 0)
@@ -178,18 +166,14 @@ class LocalSearchStateRepairTest {
     fun `unrelated primitive repair scores should preserve weights and committed state`() {
         for (coordinate in listOf("boolean", "integer", "real")) {
             for (allocated in listOf(false, true)) {
-                val problem = Problem(
-                    1,
-                    3,
-                    arrayOf(IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 3)),
-                    arrayOf<Factor>(
-                        Cumulative(intArrayOf(0, 1), longArrayOf(84, 84), longArrayOf(1, 1), 1),
-                        Clause(intArrayOf(Lit.make(0, true))),
-                        Linear(intArrayOf(2), intArrayOf(2), LinearOp.GE, 6),
-                        Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 2),
-                        Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 3.0),
-                    ),
-                    numRealVars = 1,
+                val problem = realProblem(
+                    Cumulative(intArrayOf(0, 1), longArrayOf(84, 84), longArrayOf(1, 1), 1),
+                    Clause(intArrayOf(Lit.make(0, true))),
+                    Linear(intArrayOf(2), intArrayOf(2), LinearOp.GE, 6),
+                    Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 2),
+                    realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 3.0),
+                    numBoolVars = 1,
+                    intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 3)),
                     realLower = doubleArrayOf(0.0),
                     realUpper = doubleArrayOf(10.0),
                 )
@@ -238,19 +222,15 @@ class LocalSearchStateRepairTest {
     @Test
     fun `cumulative repair scores should not reward crossing payload saturation`() {
         val demand = Int.MAX_VALUE.toLong()
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 0), IntDomain(demand, demand + 32)),
-            arrayOf<Factor>(
-                Cumulative(
-                    intArrayOf(0),
-                    longArrayOf(1),
-                    longArrayOf(demand),
-                    1,
-                    resourceVars = intArrayOf(1),
-                ),
+        val problem = intProblem(
+            Cumulative(
+                intArrayOf(0),
+                longArrayOf(1),
+                longArrayOf(demand),
+                1,
+                resourceVars = intArrayOf(1),
             ),
+            IntDomain(0, 0), IntDomain(demand, demand + 32),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.assignment.setInt(1, demand)
@@ -279,31 +259,25 @@ class LocalSearchStateRepairTest {
                     } else {
                         if (decreasing) 3 else 0
                     }
-                    val problem = Problem(
-                        1,
-                        1,
+                    val problem = intProblem(
                         arrayOf(IntDomain(0, 3).excludeValue(1).excludeValue(2)),
-                        arrayOf<Factor>(
-                            Linear.reified(
-                                Lit.make(0, true),
-                                intArrayOf(coefficient),
-                                intArrayOf(0),
-                                op,
-                                coefficient * threshold,
-                            ),
+                        Linear.reified(
+                            Lit.make(0, true),
+                            intArrayOf(coefficient),
+                            intArrayOf(0),
+                            op,
+                            coefficient * threshold,
                         ),
+                        numBoolVars = 1,
                     )
                     val assumptions = Assumptions.None.withBool(0, indicator)
                     val state = LocalSearchState(LocalSearchModel.open(problem), Random(0), assumptions)
-                    state.assignment.setInt(0, 3L - target)
-                    state.assignment.setBool(0, indicator)
-                    state.recompute()
+                    state.assignAndRecompute(3L - target, bools = booleanArrayOf(indicator))
                     val before = state.cost
 
                     state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
                     val move = state.moveSink.list.single() as Move.IntSet
-                    val predicted = state.netDelta(move)
-                    state.apply(move)
+                    val predicted = state.predictAndApply(move)
 
                     assertEquals(target, move.newValue, "$op $coefficient $indicator")
                     assertEquals(indicator, state.assignment.boolValue(0))
@@ -330,31 +304,25 @@ class LocalSearchStateRepairTest {
                         if (decreasing) 8 else 4
                     }
                     val domain = assertNotNull(IntDomain(0, 12).excludeValues(longArrayOf(1, 2, 4, 5, 6, 7, 8, 10, 11)))
-                    val problem = Problem(
-                        1,
-                        1,
+                    val problem = intProblem(
                         arrayOf(domain),
-                        arrayOf<Factor>(
-                            Linear.reified(
-                                Lit.make(0, true),
-                                intArrayOf(coefficient),
-                                intArrayOf(0),
-                                op,
-                                coefficient * threshold,
-                            ),
+                        Linear.reified(
+                            Lit.make(0, true),
+                            intArrayOf(coefficient),
+                            intArrayOf(0),
+                            op,
+                            coefficient * threshold,
                         ),
+                        numBoolVars = 1,
                     )
                     val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-                    state.assignment.setInt(0, if (decreasing) 0L else 12L)
-                    state.assignment.setBool(0, indicator)
-                    state.recompute()
+                    state.assignAndRecompute(if (decreasing) 0L else 12L, bools = booleanArrayOf(indicator))
                     val before = state.cost
 
                     state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
                     val move = state.moveSink.list.filterIsInstance<Move.Compound>().single()
                     val coordinate = move.parts.filterIsInstance<Move.IntSet>().single()
-                    val predicted = state.netDelta(move)
-                    state.apply(move)
+                    val predicted = state.predictAndApply(move)
 
                     assertEquals(target, coordinate.newValue, "$op $coefficient $indicator")
                     assertEquals(desiredTruth, state.assignment.boolValue(0))
@@ -372,17 +340,13 @@ class LocalSearchStateRepairTest {
         val domain = assertNotNull(
             IntDomain(0, 12).excludeValues(longArrayOf(1, 2, 4, 5, 6, 7, 8, 10, 11)),
         )
-        val problem = Problem(
-            1,
-            2,
+        val problem = intProblem(
             arrayOf(domain, domain),
-            arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 19)),
+            Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 19),
+            numBoolVars = 1,
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setInt(0, 12L)
-        state.assignment.setInt(1, 12L)
-        state.assignment.setBool(0, true)
-        state.recompute()
+        state.assignAndRecompute(12L, 12L, bools = booleanArrayOf(true))
 
         state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
         val moves = state.moveSink.list.toList()
@@ -398,13 +362,9 @@ class LocalSearchStateRepairTest {
             moves,
         )
         for (move in moves) {
-            state.assignment.setInt(0, 12L)
-            state.assignment.setInt(1, 12L)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(12L, 12L, bools = booleanArrayOf(true))
             val before = state.cost
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            val predicted = state.predictAndApply(move)
 
             assertEquals(-before, predicted)
             assertEquals(0L, state.cost)
@@ -414,16 +374,14 @@ class LocalSearchStateRepairTest {
     @Test
     fun `reified degree updates and scores should agree with recompute across moves`() {
         for (op in LinearOp.entries) {
-            val problem = Problem(
-                1,
-                1,
+            val problem = intProblem(
                 arrayOf(IntDomain(0, 10)),
-                arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(2), intArrayOf(0), op, 6)),
+                Linear.reified(Lit.make(0, true), intArrayOf(2), intArrayOf(0), op, 6),
+                numBoolVars = 1,
             )
             val state = LocalSearchState(problem.bake(), Random(1))
             state.violationSoftCap = 4
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(bools = booleanArrayOf(true))
             val moves = listOf(
                 Move.BoolFlip(0),
                 Move.IntSet(0, 3),
@@ -434,8 +392,7 @@ class LocalSearchStateRepairTest {
 
             for (move in moves) {
                 val before = state.cost
-                val predicted = state.netDelta(move)
-                state.apply(move)
+                val predicted = state.predictAndApply(move)
                 val cost = state.cost
                 val degree = state.factorDegree[0]
                 val breaks = state.breakScore(Move.BoolFlip(0))

@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -20,10 +21,9 @@ import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
 import com.eignex.klause.solver.pipeline.SourceAttachment
@@ -31,9 +31,10 @@ import com.eignex.klause.solver.pipeline.SourceExecutionPolicy
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.pipeline.prepareSource
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -350,12 +351,11 @@ class BinaryColumnObjectiveTest {
 
     @Test
     fun `shared opposite channels should coalesce their signed costs exactly`() {
-        val problem = Problem(
-            1, 2, Array(2) { IntDomain(0, 1) },
-            listOf(
-                Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-            ),
+        val problem = intProblem(
+            Array(2) { IntDomain(0, 1) },
+            Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+            numBoolVars = 1,
         ).bake()
         val original = LinearObjective(longArrayOf(7), longArrayOf(3, 5), constant = 11)
 
@@ -380,9 +380,9 @@ class BinaryColumnObjectiveTest {
             it == PresolvePass.SUBSTITUTE_BINARY_COLUMNS
         })
         for (maximize in listOf(false, true)) {
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK, objective, maximize,
-            ))
+            val invocation = prepareSource(
+                SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective, maximize = maximize,
+            )
             val policy = SourceExecutionPolicy(portfolioArms = 1, explicitPresolve = true)
 
             val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(SourceExecutionRequest(
@@ -412,7 +412,7 @@ class BinaryColumnObjectiveTest {
             }
             val source = BakedProblem(
                 numBoolVars = 1, numIntVars = 2,
-                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 2)), factors = factors,
+                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 2)), factors = factors.toTypedArray(),
                 seedDeductions = PropagationResult.Implied(
                     intArrayOf(0), booleanArrayOf(true), intArrayOf(), longArrayOf(),
                 ),

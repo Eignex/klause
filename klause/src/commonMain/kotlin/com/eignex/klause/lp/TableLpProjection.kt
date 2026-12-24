@@ -61,7 +61,7 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Table, boxes: Roo
 
     if (hi != null) return null
     if (numTuples > MAX_TABLE_TUPLES) return null
-    if (!prepareStatesBothBounds(boxes, xs)) return null
+    if (!prepareStatesBothBounds(boxes.problem, xs)) return null
     // Counts every tuple's selector, an upper bound on the root-feasible ones.
     return LpSizeEstimate(cols = numTuples.toLong(), rows = 1L + arity)
 }

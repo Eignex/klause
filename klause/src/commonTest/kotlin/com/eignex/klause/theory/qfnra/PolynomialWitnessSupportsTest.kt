@@ -6,6 +6,8 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
+import com.eignex.klause.formats.smtlib.polynomialSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -34,194 +36,99 @@ class PolynomialWitnessSupportsTest {
                   (>= (+ (* (- c e) (- c e)) (* (- d f) (- d f))) 2)))
                 """.trimIndent(),
             )
-            val arithmetic = PolynomialArithmetic()
-            val algebraic = AlgebraicArithmetic(arithmetic)
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-            val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
             var axes = 0
             var proposals = 0
 
-            val point = assertNotNull(PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-                atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(),
-                takeAxis = { ++axes <= 32 }, takeProposal = { ++proposals <= 63 },
-            ))
+            val point = assertNotNull(
+                source.supportPoint(takeAxis = { ++axes <= 32 }, takeProposal = { ++proposals <= 63 }),
+            )
 
-            val coordinates = point.mapValues { algebraic.rational(it.value) }
-            for (atom in atoms) {
-                assertTrue(atom.holds(algebraic.sign(algebraic.evaluate(atom.polynomial, coordinates))))
-            }
+            source.assertSatisfiedBy(point)
         }
     }
 
     @Test
     fun `source coefficients and strict inequalities guide local roots`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const a Real) (declare-const b Real) (declare-const c Real) (declare-const d Real)
-            (assert (and (= (+ (* 4 a a) (* b b)) 4) (= (+ (* c c) (* d d)) 9)
-              (> a 0) (< (* a c) 0)))
-            """.trimIndent(),
+        val source = polynomialSource(
+            "(and (= (+ (* 4 a a) (* b b)) 4) (= (+ (* c c) (* d d)) 9) (> a 0) (< (* a c) 0))", reals = "a b c d",
         )
-        val arithmetic = PolynomialArithmetic()
-        val algebraic = AlgebraicArithmetic(arithmetic)
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
 
-        val point = assertNotNull(PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        ))
+        val point = assertNotNull(source.supportPoint())
 
-        val coordinates = point.mapValues { algebraic.rational(it.value) }
-        for (atom in atoms) {
-            assertTrue(atom.holds(algebraic.sign(algebraic.evaluate(atom.polynomial, coordinates))))
-        }
+        source.assertSatisfiedBy(point)
     }
 
     @Test
     fun `fixed source coordinates stay protected during support joins`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const a Real) (declare-const b Real) (declare-const c Real) (declare-const d Real)
-            (assert (and (= (+ (* a a) (* b b)) 1) (= (+ (* c c) (* d d)) 1)
-              (>= (+ (* (- a c) (- a c)) (* (- b d) (- b d))) 2)))
-            """.trimIndent(),
+        val source = polynomialSource(
+            "(and (= (+ (* a a) (* b b)) 1) (= (+ (* c c) (* d d)) 1) " +
+                "(>= (+ (* (- a c) (- a c)) (* (- b d) (- b d))) 2))",
+            reals = "a b c d",
         )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
 
-        val point = assertNotNull(PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, mapOf(0 to BigFraction.ONE),
-            { true }, { true },
-        ))
+        val point = assertNotNull(source.supportPoint(fixed = mapOf(0 to BigFraction.ONE)))
 
         assertEquals(BigFraction.ONE, point.getValue(0))
     }
 
     @Test
     fun `unused declarations retain their captured zero seed`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const a Real) (declare-const b Real) (declare-const unused Real)
-            (assert (and (= (* a a) 4) (= (* b b) 9)))
-            """.trimIndent(),
-        )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
+        val source = polynomialSource("(and (= (* a a) 4) (= (* b b) 9))", reals = "a b unused")
 
-        val point = assertNotNull(PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        ))
+        val point = assertNotNull(source.supportPoint())
 
         assertEquals(BigFraction.ZERO, point.getValue(2))
     }
 
     @Test
     fun `zero seed can satisfy a singular equality support`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const a Real) (declare-const b Real) (declare-const c Real) (declare-const d Real)
-            (assert (and (= (* a b) 0) (= (+ (* c c) (* d d)) 1) (> c 0)))
-            """.trimIndent(),
-        )
-        val arithmetic = PolynomialArithmetic()
-        val algebraic = AlgebraicArithmetic(arithmetic)
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
+        val source = polynomialSource("(and (= (* a b) 0) (= (+ (* c c) (* d d)) 1) (> c 0))", reals = "a b c d")
 
-        val point = assertNotNull(PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        ))
+        val point = assertNotNull(source.supportPoint())
 
-        val coordinates = point.mapValues { algebraic.rational(it.value) }
-        for (atom in atoms) {
-            assertTrue(atom.holds(algebraic.sign(algebraic.evaluate(atom.polynomial, coordinates))))
-        }
+        source.assertSatisfiedBy(point)
     }
 
     @Test
     fun `overlapping equality supports decline a partial join`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const a Real) (declare-const b Real) (declare-const c Real)
-            (assert (and (= (+ (* a a) (* b b)) 1) (= (+ (* b b) (* c c)) 1)))
-            """.trimIndent(),
-        )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
+        val source = polynomialSource("(and (= (+ (* a a) (* b b)) 1) (= (+ (* b b) (* c c)) 1))", reals = "a b c")
 
-        val point = PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        )
+        val point = source.supportPoint()
 
         assertNull(point)
     }
 
     @Test
     fun `missing sparse roots do not refute a dense feasible source`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const a Real) (declare-const b Real) (declare-const c Real) (declare-const d Real)
-            (assert (and (= (* a b) 1) (= (* c d) 1)))
-            """.trimIndent(),
-        )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
+        val source = polynomialSource("(and (= (* a b) 1) (= (* c d) 1))", reals = "a b c d")
 
-        val point = PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        )
+        val point = source.supportPoint()
 
         assertNull(point)
-        assertIs<QfNraResult.Satisfiable>(solveQfNra(source.formula, source.boolCount, source.realCount))
+        assertIs<QfNraResult.Satisfiable>(source.solve())
     }
 
     @Test
     fun `nonrational roots cannot be replaced by isolating endpoints`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const a Real) (declare-const b Real) (assert (and (= (* a a) 2) (= (* b b) 3)))",
-        )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
+        val source = polynomialSource("(and (= (* a a) 2) (= (* b b) 3))", reals = "a b")
 
-        val point = PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        )
+        val point = source.supportPoint()
 
         assertNull(point)
     }
 
     @Test
     fun `coordinates outside equality supports retain their source obligations`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const a Real) (declare-const b Real) (declare-const outside Real)
-            (assert (and (= (* a a) 4) (= (* b b) 9) (> outside 0)))
-            """.trimIndent(),
-        )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
+        val source = polynomialSource("(and (= (* a a) 4) (= (* b b) 9) (> outside 0))", reals = "a b outside")
 
-        val point = PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        )
+        val point = source.supportPoint()
 
         assertNull(point)
     }
 
     @Test
     fun `guarded source restrictions stay with the complete witness check`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const a Real) (declare-const b Real)
-            (assert (and (= (* a a) 4) (= (* b b) 9) (or (> a 0) (> b 0))))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= (* a a) 4) (= (* b b) 9) (or (> a 0) (> b 0)))", reals = "a b")
         val arithmetic = PolynomialArithmetic()
         val algebraic = AlgebraicArithmetic(arithmetic)
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
@@ -240,16 +147,9 @@ class PolynomialWitnessSupportsTest {
 
     @Test
     fun `admission limits withhold unsupported support proposals`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const a Real) (declare-const b Real) (assert (and (= (* a a) 4) (= (* b b) 9)))",
-        )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
+        val source = polynomialSource("(and (= (* a a) 4) (= (* b b) 9))", reals = "a b")
         for ((terms, degree, bits) in listOf(Triple(1, 8, 4096), Triple(2048, 1, 4096), Triple(2048, 8, 2))) {
-            val point = PolynomialWitnessSupports(arithmetic, terms, degree, bits, 4).point(
-                atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-            )
+            val point = source.supportPoint(terms = terms, degree = degree, bits = bits)
 
             assertNull(point)
         }
@@ -257,19 +157,13 @@ class PolynomialWitnessSupportsTest {
 
     @Test
     fun `axis and proposal limits withhold an unfinished join`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const a Real) (declare-const b Real) (assert (and (= (* a a) 4) (= (* b b) 9)))",
-        )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
+        val source = polynomialSource("(and (= (* a a) 4) (= (* b b) 9))", reals = "a b")
         for ((axisLimit, proposalLimit) in listOf(0 to 64, 1 to 64, 32 to 0, 32 to 2)) {
             var axes = 0
             var proposals = 0
 
-            val point = PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-                atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(),
-                { ++axes <= axisLimit }, { ++proposals <= proposalLimit },
+            val point = source.supportPoint(
+                takeAxis = { ++axes <= axisLimit }, takeProposal = { ++proposals <= proposalLimit },
             )
 
             assertNull(point)
@@ -278,91 +172,65 @@ class PolynomialWitnessSupportsTest {
 
     @Test
     fun `specialized coefficient growth declines before root isolation`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const a Real) (declare-const b Real) (declare-const fixed Real)
-            (assert (and (= (* a a) (* fixed fixed)) (= (* b b) 1)))
-            """.trimIndent(),
-        )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
+        val source = polynomialSource("(and (= (* a a) (* fixed fixed)) (= (* b b) 1))", reals = "a b fixed")
 
-        val point = PolynomialWitnessSupports(arithmetic, 2048, 8, 3, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, mapOf(2 to BigFraction.ofLong(3)),
-            { true }, { true },
-        )
+        val point = source.supportPoint(fixed = mapOf(2 to BigFraction.ofLong(3)), bits = 3)
 
         assertNull(point)
     }
 
     @Test
     fun `zero factors need no irrelevant intermediate power growth`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const zero Real) (declare-const b Real) (declare-const fixed Real)
-            (assert (and (= (* zero fixed fixed) 0) (= (* b b) 1)))
-            """.trimIndent(),
-        )
-        val arithmetic = PolynomialArithmetic()
-        val algebraic = AlgebraicArithmetic(arithmetic)
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
+        val source = polynomialSource("(and (= (* zero fixed fixed) 0) (= (* b b) 1))", reals = "zero b fixed")
 
-        val point = assertNotNull(PolynomialWitnessSupports(arithmetic, 2048, 8, 3, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, mapOf(2 to BigFraction.ofLong(3)),
-            { true }, { true },
-        ))
+        val point = assertNotNull(source.supportPoint(fixed = mapOf(2 to BigFraction.ofLong(3)), bits = 3))
 
-        val coordinates = point.mapValues { algebraic.rational(it.value) }
-        for (atom in atoms) {
-            assertTrue(atom.holds(algebraic.sign(algebraic.evaluate(atom.polynomial, coordinates))))
-        }
+        source.assertSatisfiedBy(point)
     }
 
     @Test
     fun `source root isolation retains the caller dense coefficient limit`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const a Real) (declare-const b Real) (assert (and (= (* a a) 4) (= (* b b) 9)))",
-        )
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
-            .conjunctiveAtoms(PolynomialArithmetic(), 128))
+        val source = polynomialSource("(and (= (* a a) 4) (= (* b b) 9))", reals = "a b")
+        val atoms = source.conjunctiveAtoms()
         val arithmetic = PolynomialArithmetic(limits = PolynomialLimits(maxDenseCoefficients = 1))
 
-        assertFailsWith<PolynomialResourceLimit> {
-            PolynomialWitnessSupports(arithmetic, 2048, 8, 4096, 4).point(
-                atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-            )
-        }
+        assertFailsWith<PolynomialResourceLimit> { source.supportPoint(arithmetic, atoms) }
     }
 
     @Test
     fun `interruption publishes no partial support join`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const a Real) (declare-const b Real) (assert (and (= (* a a) 4) (= (* b b) 9)))",
-        )
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
-            .conjunctiveAtoms(PolynomialArithmetic(), 128))
+        val source = polynomialSource("(and (= (* a a) 4) (= (* b b) 9))", reals = "a b")
+        val atoms = source.conjunctiveAtoms()
         var completed = 0L
-        val counter = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { completed += it }
-        }
-        assertNotNull(PolynomialWitnessSupports(PolynomialArithmetic(counter), 2048, 8, 4096, 4).point(
-            atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-        ))
+        val counter = ExecutionControl(accounting = WorkMeter { completed += it })
+        assertNotNull(source.supportPoint(PolynomialArithmetic(counter), atoms))
         for (limit in listOf(1L, completed / 2, completed - 1)) {
             var spent = 0L
-            val cancellation = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = spent >= limit
-                override val accounting: WorkMeter get() = WorkMeter { spent += it }
-            }
+            val cancellation = ExecutionControl({ spent >= limit }, WorkMeter { spent += it })
 
             assertFailsWith<PolynomialInterrupted> {
-                PolynomialWitnessSupports(PolynomialArithmetic(cancellation), 2048, 8, 4096, 4).point(
-                    atoms, atoms.map { it.polynomial.terms }, source.realCount, emptyMap(), { true }, { true },
-                )
+                source.supportPoint(PolynomialArithmetic(cancellation), atoms)
             }
+        }
+    }
+
+    private fun SmtLibPolynomialProblem.supportPoint(
+        arithmetic: PolynomialArithmetic = PolynomialArithmetic(),
+        atoms: List<PolynomialAtom> = conjunctiveAtoms(arithmetic),
+        fixed: Map<Int, BigFraction> = emptyMap(),
+        terms: Int = 2048,
+        degree: Int = 8,
+        bits: Int = 4096,
+        takeAxis: () -> Boolean = { true },
+        takeProposal: () -> Boolean = { true },
+    ): Map<Int, BigFraction>? = PolynomialWitnessSupports(arithmetic, terms, degree, bits, 4)
+        .point(atoms, atoms.map { it.polynomial.terms }, realCount, fixed, takeAxis, takeProposal)
+
+    private fun SmtLibPolynomialProblem.assertSatisfiedBy(point: Map<Int, BigFraction>) {
+        val algebraic = AlgebraicArithmetic()
+        val coordinates = point.mapValues { algebraic.rational(it.value) }
+        for (atom in conjunctiveAtoms()) {
+            assertTrue(atom.holds(algebraic.sign(algebraic.evaluate(atom.polynomial, coordinates))))
         }
     }
 }

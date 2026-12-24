@@ -22,11 +22,8 @@ import kotlin.test.assertTrue
 class LpHintsTest {
     @Test
     fun `cancellation discards a reliable variable commitment`() {
-        val builder = LpBuilder()
-        builder.addVar(0, 10, cost = 1L)
-        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
-            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        val trail = boxTrail(columns = 1, upper = 10L)
+        val relaxation = integerRelaxation(trail)
         val variable = VarRef.IntVar(0)
         val down = SearchDecision.IntAtMost(0, 2)
         val up = SearchDecision.IntAtLeast(0, 3)
@@ -34,20 +31,13 @@ class LpHintsTest {
             val events = ArrayList<String>()
             val hints = LpHints(1, 0, directionalGains = true, applyAdvice = apply, observe = events::add)
             repeat(2) {
-                hints.beginNode(0, 100.0)
-                hints.record(relaxation, doubleArrayOf(2.75), DoubleArray(0))
-                hints.recordObjective(relaxation, 10.0)
+                hints.observeRoot(relaxation, doubleArrayOf(2.75), 10.0)
                 hints.branch(variable)
                 for ((decision, point, objective) in listOf(Triple(down, 2.0, 13.0), Triple(up, 3.0, 11.0))) {
-                    hints.commit(decision, 1)
-                    hints.beginNode(1, 100.0)
-                    hints.record(relaxation, doubleArrayOf(point), DoubleArray(0))
-                    hints.recordObjective(relaxation, objective)
+                    hints.observeChild(relaxation, decision, doubleArrayOf(point), objective)
                 }
             }
-            hints.beginNode(0, 100.0)
-            hints.record(relaxation, doubleArrayOf(2.75), DoubleArray(0))
-            hints.recordObjective(relaxation, 10.0)
+            hints.observeRoot(relaxation, doubleArrayOf(2.75), 10.0)
             hints.finishNode(trail.state)
             assertEquals(variable, hints.selectVariable(variable, variable))
             hints.branch(variable)
@@ -111,30 +101,25 @@ class LpHintsTest {
 
     @Test
     fun `missing reference measurements keep ordinary selection`() {
-        val builder = LpBuilder()
-        repeat(2) { builder.addVar(0, 10, cost = 1L) }
-        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0, 1),
-            booleanArrayOf(false, false), 0L, intArrayOf(0, 1), IntArray(0))
+        val trail = boxTrail(columns = 2, upper = 10L)
+        val relaxation = integerRelaxation(trail)
         val baseline = VarRef.IntVar(0)
         val proposal = VarRef.IntVar(1)
         val events = ArrayList<String>()
         val hints = LpHints(2, 0, directionalGains = true, observe = events::add)
         repeat(2) {
-            hints.beginNode(0, 100.0)
-            hints.record(relaxation, doubleArrayOf(2.25, 3.25), DoubleArray(0))
-            hints.recordObjective(relaxation, 10.0)
+            hints.observeRoot(relaxation, doubleArrayOf(2.25, 3.25), 10.0)
             hints.branch(proposal)
             for (up in listOf(false, true)) {
-                hints.commit(if (up) SearchDecision.IntAtLeast(1, 4) else SearchDecision.IntAtMost(1, 3), 1)
-                hints.beginNode(1, 100.0)
-                hints.record(relaxation, doubleArrayOf(2.25, if (up) 4.0 else 3.0), DoubleArray(0))
-                hints.recordObjective(relaxation, if (up) 13.0 else 11.0)
+                hints.observeChild(
+                    relaxation,
+                    if (up) SearchDecision.IntAtLeast(1, 4) else SearchDecision.IntAtMost(1, 3),
+                    doubleArrayOf(2.25, if (up) 4.0 else 3.0),
+                    if (up) 13.0 else 11.0,
+                )
             }
         }
-        hints.beginNode(0, 100.0)
-        hints.record(relaxation, doubleArrayOf(2.25, 3.25), DoubleArray(0))
-        hints.recordObjective(relaxation, 10.0)
+        hints.observeRoot(relaxation, doubleArrayOf(2.25, 3.25), 10.0)
 
         for (reference in listOf(null, baseline)) {
             val selected = hints.selectVariable(proposal, reference)
@@ -152,18 +137,14 @@ class LpHintsTest {
 
     @Test
     fun `sparse candidate ties retain kind and variable order among available variables`() {
-        val builder = LpBuilder()
-        repeat(4) { builder.addVar(0, 1, cost = 1L) }
-        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val trail = boxTrail(columns = 4, upper = 1L)
         val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0, 1, 0, 1),
             booleanArrayOf(true, true, false, false), 0L, intArrayOf(2, 3), intArrayOf(0, 1))
         val baseline = VarRef.IntVar(1)
         val hints = LpHints(2, 2, directionalGains = true)
         for (variable in listOf(VarRef.IntVar(0), VarRef.Bool(1), VarRef.Bool(0), baseline)) {
             val column = variable.varId + if (variable is VarRef.Bool) 0 else 2
-            hints.beginNode(0, 100.0)
-            hints.record(relaxation, DoubleArray(4) { 0.5 }, DoubleArray(0))
-            hints.recordObjective(relaxation, 10.0)
+            hints.observeRoot(relaxation, DoubleArray(4) { 0.5 }, 10.0)
             hints.branch(variable)
             repeat(2) {
                 for (up in listOf(false, true)) {
@@ -180,9 +161,7 @@ class LpHintsTest {
                 }
             }
         }
-        hints.beginNode(0, 100.0)
-        hints.record(relaxation, DoubleArray(4) { 0.5 }, DoubleArray(0))
-        hints.recordObjective(relaxation, 10.0)
+        hints.observeRoot(relaxation, DoubleArray(4) { 0.5 }, 10.0)
         for ((unavailable, expected) in listOf(
             emptySet<VarRef>() to VarRef.Bool(0),
             setOf<VarRef>(VarRef.Bool(0)) to VarRef.Bool(1),
@@ -196,9 +175,7 @@ class LpHintsTest {
 
     @Test
     fun `passive selection withholds advice from an unmatched current point`() {
-        val builder = LpBuilder()
-        repeat(2) { builder.addVar(0, 10, cost = 1L) }
-        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val trail = boxTrail(columns = 2, upper = 10L)
         val model = assertNotNull(trail.state.ownerWorkingModel())
         val relaxation = LpRelaxation(model, intArrayOf(0, 1), booleanArrayOf(false, false),
             0L, intArrayOf(0, 1), IntArray(0))
@@ -206,15 +183,15 @@ class LpHintsTest {
         val hints = LpHints(2, 0, directionalGains = true, observe = events::add)
         val proposal = VarRef.IntVar(1)
         repeat(2) {
-            hints.beginNode(0, 100.0)
-            hints.record(relaxation, doubleArrayOf(2.25, 3.25), DoubleArray(0))
-            hints.recordObjective(relaxation, 10.0)
+            hints.observeRoot(relaxation, doubleArrayOf(2.25, 3.25), 10.0)
             hints.branch(proposal)
             for (up in listOf(false, true)) {
-                hints.commit(if (up) SearchDecision.IntAtLeast(1, 4L) else SearchDecision.IntAtMost(1, 3L), 1)
-                hints.beginNode(1, 100.0)
-                hints.record(relaxation, doubleArrayOf(2.25, if (up) 4.0 else 3.0), DoubleArray(0))
-                hints.recordObjective(relaxation, if (up) 13.0 else 11.0)
+                hints.observeChild(
+                    relaxation,
+                    if (up) SearchDecision.IntAtLeast(1, 4L) else SearchDecision.IntAtMost(1, 3L),
+                    doubleArrayOf(2.25, if (up) 4.0 else 3.0),
+                    if (up) 13.0 else 11.0,
+                )
             }
         }
         hints.beginNode(0, 100.0)
@@ -240,28 +217,23 @@ class LpHintsTest {
             listOf(false, true) to false,
             listOf(false, true) to true,
         )) {
-            val builder = LpBuilder()
-            builder.addVar(0, 10, cost = 1)
-            val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
-                booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+            val trail = boxTrail(columns = 1, upper = 10L)
+            val relaxation = integerRelaxation(trail)
             var work = 0L
             val hints = LpHints(1, 0, directionalGains = true, charge = { work += it })
             val variable = VarRef.IntVar(0)
             for ((phase, directions) in listOf(prefix, listOf(false, false, true, true)).withIndex()) {
                 for (up in directions) {
-                    hints.beginNode(0, 100.0)
-                    hints.record(relaxation, doubleArrayOf(2.25), DoubleArray(0))
-                    hints.recordObjective(relaxation, 10.0)
+                    hints.observeRoot(relaxation, doubleArrayOf(2.25), 10.0)
                     hints.branch(variable)
-                    hints.commit(if (up) SearchDecision.IntAtLeast(0, 3) else SearchDecision.IntAtMost(0, 2), 1)
-                    hints.beginNode(1, 100.0)
-                    hints.record(relaxation, doubleArrayOf(if (up) 3.0 else 2.0), DoubleArray(0))
-                    hints.recordObjective(relaxation, if (up) 13.0 else 11.0)
+                    hints.observeChild(
+                        relaxation,
+                        if (up) SearchDecision.IntAtLeast(0, 3) else SearchDecision.IntAtMost(0, 2),
+                        doubleArrayOf(if (up) 3.0 else 2.0),
+                        if (up) 13.0 else 11.0,
+                    )
                 }
-                hints.beginNode(0, 100.0)
-                hints.record(relaxation, doubleArrayOf(2.25), DoubleArray(0))
-                hints.recordObjective(relaxation, 10.0)
+                hints.observeRoot(relaxation, doubleArrayOf(2.25), 10.0)
                 val before = work
 
                 val score = if (primitive) hints.directionalScore(variable.varId, isBool = false)
@@ -381,23 +353,15 @@ class LpHintsTest {
 
     @Test
     fun `disabled directional gains skip history bookkeeping`() {
-        val b = LpBuilder()
-        b.addVar(0, 10, cost = 1)
-        val trail = LpBoundTrail(assertNotNull(b.build(Sense.MINIMIZE).authoritativeModel()))
-        val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
-            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        val trail = boxTrail(columns = 1, upper = 10L)
+        val relaxation = integerRelaxation(trail)
         val observations = ArrayList<String>()
         var work = 0L
         val hints = LpHints(1, 0, directionalGains = false, observe = observations::add, charge = { work += it })
 
-        hints.beginNode(0, 100.0)
-        hints.record(relaxation, doubleArrayOf(2.25), DoubleArray(0))
-        hints.recordObjective(relaxation, 10.0)
+        hints.observeRoot(relaxation, doubleArrayOf(2.25), 10.0)
         hints.branch(VarRef.IntVar(0))
-        hints.commit(SearchDecision.IntAtMost(0, 2), 1)
-        hints.beginNode(1, 100.0)
-        hints.record(relaxation, doubleArrayOf(2.0), DoubleArray(0))
-        hints.recordObjective(relaxation, 11.0)
+        hints.observeChild(relaxation, SearchDecision.IntAtMost(0, 2), doubleArrayOf(2.0), 11.0)
         hints.finishNode()
         hints.resetHistory()
 
@@ -407,13 +371,10 @@ class LpHintsTest {
 
     @Test
     fun `compatible bound edits and sibling retraction retain the immediate parent gain`() {
-        val b = LpBuilder()
-        b.addVar(0, 10, cost = 1)
-        val trail = LpBoundTrail(assertNotNull(b.build(Sense.MINIMIZE).authoritativeModel()))
+        val trail = boxTrail(columns = 1, upper = 10L)
         val observations = ArrayList<String>()
         val hints = LpHints(1, 0, directionalGains = true, observe = observations::add)
-        fun relaxation() = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
-            booleanArrayOf(false), 0L, intArrayOf(0), IntArray(0))
+        fun relaxation() = integerRelaxation(trail)
         hints.beginNode(0, 100.0)
         hints.record(relaxation(), doubleArrayOf(2.25), DoubleArray(0))
         hints.recordObjective(relaxation(), 10.0)
@@ -435,9 +396,7 @@ class LpHintsTest {
     @Test
     fun `stable objective constants preserve small directional gains`() {
         for (constant in listOf(0L, 1L shl 60, -(1L shl 60))) {
-            val builder = LpBuilder()
-            builder.addVar(0, 10, cost = 1)
-            val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            val trail = boxTrail(columns = 1, upper = 10L)
             val relaxation = LpRelaxation(assertNotNull(trail.state.ownerWorkingModel()), intArrayOf(0),
                 booleanArrayOf(false), constant, intArrayOf(0), IntArray(0))
             val hints = LpHints(1, 0, directionalGains = true)
@@ -460,5 +419,35 @@ class LpHintsTest {
 
             assertEquals(sqrt(3.0), hints.directionalScore(variable), 1e-9, "constant=$constant")
         }
+    }
+
+    private fun boxTrail(columns: Int, upper: Long): LpBoundTrail {
+        val builder = LpBuilder()
+        repeat(columns) { builder.addVar(0, upper, cost = 1L) }
+        return LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+    }
+
+    private fun integerRelaxation(trail: LpBoundTrail): LpRelaxation {
+        val model = assertNotNull(trail.state.ownerWorkingModel())
+        return LpRelaxation(model, IntArray(model.n) { it }, BooleanArray(model.n), 0L, IntArray(model.n) { it },
+            IntArray(0))
+    }
+
+    private fun LpHints.observeRoot(relaxation: LpRelaxation, point: DoubleArray, objective: Double) {
+        beginNode(0, 100.0)
+        record(relaxation, point, DoubleArray(0))
+        recordObjective(relaxation, objective)
+    }
+
+    private fun LpHints.observeChild(
+        relaxation: LpRelaxation,
+        decision: SearchDecision,
+        point: DoubleArray,
+        objective: Double,
+    ) {
+        commit(decision, 1)
+        beginNode(1, 100.0)
+        record(relaxation, point, DoubleArray(0))
+        recordObjective(relaxation, objective)
     }
 }

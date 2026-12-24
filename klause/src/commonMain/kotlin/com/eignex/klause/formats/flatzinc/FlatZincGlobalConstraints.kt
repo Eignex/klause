@@ -17,9 +17,9 @@ import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.packLayeredMdd
 import com.eignex.klause.lowering.postValuePrecedence
+import com.eignex.klause.lowering.reifyLinear
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -69,11 +69,7 @@ internal fun FlatZincCompiler.emitMember(c: FznConstraint) {
         postFalseFactor()
         return
     }
-    val eqLits = IntArray(xs.size) {
-        val aux = newBool()
-        factors.add(Linear.reified(Lit.make(aux, true), intArrayOf(1, -1), intArrayOf(xs[it], y), LinearOp.EQ, 0))
-        Lit.make(aux, true)
-    }
+    val eqLits = IntArray(xs.size) { reifyLinear(intArrayOf(1, -1), intArrayOf(xs[it], y), LinearOp.EQ, 0) }
     factors.add(Cardinality(eqLits, min = 1, max = xs.size))
 }
 
@@ -306,6 +302,11 @@ internal fun FlatZincCompiler.emitDisjunctive(c: FznConstraint, strict: Boolean)
     expectArity(c, 2)
     val starts = evalIntVarArray(c.args[0])
     val (durations, durationVars) = resolveIntArrayConstOrVars(c.args[1])
+    // The source relation contains `d[i] >= 0`, while the factor lets a task of negative duration run nowhere.
+    if (durations.any { it < 0L }) return postFalseFactor()
+    for (v in durationVars) {
+        if (intDomains[v].min < 0L) factors.add(Linear(longArrayOf(1L), intArrayOf(v), LinearOp.GE, 0L))
+    }
     factors.add(Cumulative.unary(starts = starts, durations = durations, durationVars = durationVars))
     val canBeEmpty = if (durationVars.isEmpty()) durations.any { it == 0L } else
         durationVars.any { 0L in intDomains[it] }
@@ -363,11 +364,7 @@ private fun FlatZincCompiler.emitCountComparison(
         postFalseFactor()
         return
     }
-    val lits = IntArray(xs.size) { i ->
-        val aux = newBool()
-        factors.add(Linear.reified(Lit.make(aux, true), longArrayOf(1), intArrayOf(xs[i]), LinearOp.EQ, v))
-        Lit.make(aux, true)
-    }
+    val lits = IntArray(xs.size) { reifyLinear(longArrayOf(1), intArrayOf(xs[it]), LinearOp.EQ, v) }
     factors.add(Cardinality(lits, min = min.toInt(), max = max.toInt()))
 }
 

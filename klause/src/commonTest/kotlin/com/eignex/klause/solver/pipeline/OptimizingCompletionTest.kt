@@ -1,13 +1,13 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.Completion
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -19,17 +19,10 @@ import kotlin.test.assertTrue
 class OptimizingCompletionTest {
 
     // An integer x and an open continuous y with x ≤ y ≤ x + 1, the lower side `strict`; the objective minimizes y.
-    private fun model(strict: Boolean) = Problem(
-        numBoolVars = 0,
-        numIntVars = 1,
+    private fun model(strict: Boolean) = realProblem(
+        Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.LE, 0.0, strict),
+        Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
         intDomains = arrayOf(IntDomain(-1000, 1000)),
-        factors = arrayOf<Factor>(
-            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.LE, 0.0, strict),
-            Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
-        ),
-        numRealVars = 1,
-        realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-        realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
     )
 
     private fun complete(strict: Boolean): Completion {

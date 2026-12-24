@@ -6,6 +6,7 @@ import com.eignex.klause.bench.lab.configureLabPaths
 import com.eignex.klause.bench.metric.InstalledBuild
 import com.eignex.klause.bench.metric.SolveEvidence
 import com.eignex.klause.bench.metric.sha256
+import com.eignex.klause.bench.profile.NumericalResidualProfile.call
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.source.CommittedCorpusIndexes
 import com.eignex.klause.bench.source.CorpusFetcher
@@ -15,9 +16,7 @@ import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionOptions
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.SourceAttachment
@@ -30,6 +29,8 @@ import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executionKind
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -1084,8 +1085,4 @@ internal object FinitePortfolioLpCapture {
     }
 
     private fun get(owner: Any, name: String): Any = requireNotNull(call(owner, "get$name"))
-
-    @Suppress("SpreadOperator")
-    private fun call(owner: Any, name: String, vararg arguments: Any?): Any? =
-        NumericalResidualProfile.call(owner, name, *arguments)
 }

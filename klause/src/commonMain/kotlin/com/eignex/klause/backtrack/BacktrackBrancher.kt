@@ -4,14 +4,14 @@ import com.eignex.klause.backtrack.selector.IndomainCompactDiffnEnds
 import com.eignex.klause.backtrack.selector.IndomainRandom
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.boundsMidpoint
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.LeafColumns
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.search.BranchingConflict
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchBrancher
@@ -180,8 +180,9 @@ internal class BacktrackBrancher(
 
     fun onPropagation(implied: PropagationResult.Implied) {
         variables.onPropagation(implied)
-        val count = implied.numBools + implied.numInts + implied.intMinKeys.size + implied.intMaxKeys.size +
-            implied.intHoleVarIds.size + implied.intSetKeys.size
+        val deductions = implied.deductions
+        val count = implied.numBools + implied.numInts + deductions.intMinKeys.size + deductions.intMaxKeys.size +
+            deductions.intHoleVarIds.size + deductions.intSetKeys.size
         sink?.search?.observePropagation(count.toLong())
     }
 

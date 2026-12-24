@@ -1,24 +1,25 @@
 package com.eignex.klause.bench.profile
 
 import com.eignex.klause.bench.metric.sha256
+import com.eignex.klause.bench.profile.NumericalResidualProfile.call
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceScope
-import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.ExecutionOptions
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionPolicy
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
-import com.eignex.klause.solver.pipeline.TheoryParams
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -33,6 +34,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 internal object JointRepairLpCapture {
     private const val PIPELINE = "com.eignex.klause.solver.pipeline."
+    private const val NEIGHBORHOOD = "com.eignex.klause.solver.neighborhood."
 
     fun inspect(options: Map<String, String>, bytes: ByteArray, out: File) {
         val timeout = options["timeout-ms"]?.toLong() ?: 30_000L
@@ -70,9 +72,9 @@ internal object JointRepairLpCapture {
         val params = TheoryParams(timeout = active, randomSeed = seed + 9,
             sourceLpWorkLimit = 500_000_000L, sourceLpAllocationLimit = 256L * 1024 * 1024)
         val policy = Class.forName("com.eignex.klause.lp.SparseSourceLpPolicy").getConstructor().newInstance()
-        val owner = Class.forName(PIPELINE + "JointLinearRepair").constructors.single { it.parameterCount == 15 }
+        val owner = Class.forName(NEIGHBORHOOD + "JointLinearRepair").constructors.single { it.parameterCount == 14 }
             .newInstance(model, context, objective, params, policy, true, { null }, active, null,
-                null, null, true, null, null, null)
+                null, null, true, null, null)
         val window = ConditionWindow(limit)
         val authority = requireNotNull(field(owner, "authority"))
         val budget = requireNotNull(field(owner, "budget"))
@@ -301,7 +303,4 @@ internal object JointRepairLpCapture {
 
     private fun field(owner: Any, name: String): Any? =
         owner.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(owner)
-
-    private fun call(owner: Any, name: String, vararg args: Any?): Any? =
-        NumericalResidualProfile.call(owner, name, *args)
 }

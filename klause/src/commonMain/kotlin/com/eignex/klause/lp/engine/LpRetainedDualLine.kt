@@ -47,7 +47,6 @@ internal class LpRetainedDualLine(
     private val basis: Basis,
     private val duals: DoubleArray,
     private val pivotalRow: IndexedVector,
-    private val slot: Int,
     private val tolerance: Double,
     private val cancellation: ExecutionControl,
 ) {
@@ -58,23 +57,7 @@ internal class LpRetainedDualLine(
     private val order = IntArray(point.numVars)
     private val sortScratch = IntArray(point.numVars)
 
-    class Proposal(
-        val duals: DoubleArray,
-        val gain: Double,
-        private val parentBasis: Basis,
-        private val slot: Int,
-        private val entering: Int,
-        private val upper: Boolean,
-    ) {
-        fun childBasis(): Basis {
-            val headings = parentBasis.basicVars.copyOf()
-            val statuses = parentBasis.status.copyOf()
-            statuses[headings[slot]] = if (upper) VarStatus.AT_UPPER else VarStatus.AT_LOWER
-            headings[slot] = entering
-            statuses[entering] = VarStatus.BASIC
-            return Basis(headings, statuses)
-        }
-    }
+    class Proposal(val duals: DoubleArray, val gain: Double)
 
     fun price(): Boolean {
         for (column in basis.status.indices) {
@@ -108,7 +91,7 @@ internal class LpRetainedDualLine(
     }
 
     // Finite bound flips consume part of the violation before a breakpoint stops the dual step.
-    fun proposal(upper: Boolean, violation: Double, fundSort: ((Int) -> Boolean)? = null): Proposal? {
+    fun proposal(upper: Boolean, violation: Double, fundSort: (Int) -> Boolean): Proposal? {
         val direction = if (upper) 1.0 else -1.0
         var count = 0
         for (column in effects.indices) {
@@ -116,7 +99,7 @@ internal class LpRetainedDualLine(
                 (basis.status[column] == VarStatus.FREE && effects[column] != 0.0)
             ) columns[count++] = column
         }
-        if (count == 0 || fundSort?.invoke(count) == false) return null
+        if (count == 0 || !fundSort(count)) return null
         val sorted = argsortBy(count, order, sortScratch) { left, right ->
             ratio[columns[left]].compareTo(ratio[columns[right]])
         }
@@ -135,7 +118,7 @@ internal class LpRetainedDualLine(
                 val multipliers = DoubleArray(duals.size) { row ->
                     point.sourceDual(row, duals[row] + step * pivotalRow[row])
                 }
-                return Proposal(multipliers, gain, basis, slot, entering, upper)
+                return Proposal(multipliers, gain)
             }
             remaining -= span
             previousRatio = nextRatio
@@ -144,64 +127,17 @@ internal class LpRetainedDualLine(
     }
 }
 
-internal fun certifyRetainedDualPair(
-    state: LpExactState, column: Int, split: Long, down: LpRetainedDualLine.Proposal, up: LpRetainedDualLine.Proposal,
-    grant: LpCertificationGrant, limits: ReconstructionLimits, policy: LpCertificationPolicy,
-    cancellation: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
-): LpDirectionalBounds? {
-    val matrix = ProbeReconstructionMatrix()
-    var work = grant.work
-    var allocation = grant.allocation
-    fun check(
-        hint: LpRetainedDualLine.Proposal, endpoint: Long, upper: Boolean,
-    ): CertifiedLpBound? {
-        val projection = LpProjectionMeter(work, allocation, cancellation)
-        val child = try {
-            state.probeBound(column, upper, endpoint, projection)
-        } catch (_: LpProjectionStop) {
-            null
-        } finally {
-            work -= projection.work
-            allocation -= projection.allocation
-            observe(LpProbeMetrics(projection.work, 0L, 0, certificateAllocation = projection.allocation))
-        }
-        if (child == null || work == 0L || allocation == 0L) {
-            observe(LpProbeMetrics(0L, 0L, 0,
-                if (cancellation()) LpProbeDecline.CANCELLED else LpProbeDecline.ALLOWANCE))
-            return null
-        }
-        val checked = certifyLpProbeBound(
-            child, hint.duals, hint.childBasis(), LpCertificationGrant(work, allocation).restrict(limits),
-            policy, cancellation, matrix,
-        )
-        val metrics = checked.metrics
-        work -= metrics.work
-        allocation -= metrics.allocation
-        val decline = if (checked.bound != null) null else when (metrics.decline) {
-            ReconstructionDecline.WORK, ReconstructionDecline.ALLOCATION -> LpProbeDecline.ALLOWANCE
-            ReconstructionDecline.CANCELLED -> LpProbeDecline.CANCELLED
-            else -> LpProbeDecline.CERTIFICATE
-        }
-        observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline, certificateWork = metrics.work,
-            certificateAllocation = metrics.allocation, certificateBasisWork = metrics.basisWork,
-            certificateRestarts = metrics.verificationRestarts))
-        return checked.bound.takeUnless { cancellation() }
-    }
-    val below = check(down, split, upper = true) ?: return null
-    val above = check(up, split + 1L, upper = false) ?: return null
-    return LpDirectionalBounds(below, above)
-}
-
 internal fun checkNumericalDualPair(
     model: LpModel, column: Int, split: Long,
     down: LpRetainedDualLine.Proposal?, up: LpRetainedDualLine.Proposal?, allowance: Long,
     cancellation: ExecutionControl, retainDeductions: Boolean, observe: (LpProbeMetrics) -> Unit,
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ): LpNumericalDirectionalBounds? {
     val origin = model.exactState?.model?.column(column)?.origin?.exactLong() ?: return null
     val relative = subExact(split, origin)
     if (relative !in -MAX_EXACT_INTEGER until MAX_EXACT_INTEGER) return null
     val meter = LpProjectionMeter(allowance, minOf(allowance, Long.MAX_VALUE / 16L) * 16L, cancellation)
-    val checker = FloatDeductionCertificate.ChildBounds(model, meter, retainDeductions)
+    val checker = FloatDeductionCertificate.ChildBounds(model, meter, retainDeductions, feasibilityTolerance)
 
     fun child(dual: DoubleArray, endpoint: Long, upper: Boolean): Double? {
         if (cancellation()) {
@@ -209,7 +145,6 @@ internal fun checkNumericalDualPair(
             return null
         }
         val workBefore = meter.work
-        val bytesBefore = meter.allocation
         val bound = try {
             checker.lowerBound(dual, FloatChildSide(column, upper, endpoint.toDouble()))
         } catch (_: LpProjectionStop) {
@@ -222,7 +157,7 @@ internal fun checkNumericalDualPair(
             else -> null
         }
         observe(LpProbeMetrics(0L, 0L, if (decline == null) 1 else 0, decline,
-            certificateWork = meter.work - workBefore, certificateAllocation = meter.allocation - bytesBefore))
+            certificateWork = meter.work - workBefore))
         return bound.takeIf { decline == null }
     }
     val below = down?.let { child(it.duals, relative, upper = true) }

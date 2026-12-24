@@ -1,9 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -13,7 +10,7 @@ class FlatZincSetDifferenceTest {
     fun `set difference should reject uncancelled members outside the result universe`() {
         val cases = listOf("set_diff" to "{1}", "fzn_set_diff" to "1..2")
         for ((predicate, rightUniverse) in cases) {
-            val program = parseFlatZinc(
+            val result = solveFlatZinc(
                 """
                 var set of {2}: left = {2};
                 var set of $rightUniverse: right = {1};
@@ -22,8 +19,6 @@ class FlatZincSetDifferenceTest {
                 solve satisfy;
                 """.trimIndent(),
             )
-
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
             assertIs<SolveResult.Unsat>(result, predicate)
         }
@@ -39,7 +34,7 @@ class FlatZincSetDifferenceTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val result = program.solve()
 
         val sat = assertIs<SolveResult.Sat>(result)
         assertEquals("result = {1};", writeFlatZincSolution(program, sat.assignment).lineSequence().first())

@@ -7,15 +7,14 @@ import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.ir.WeightedClauseSource
+import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
-import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionOptions
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
@@ -24,10 +23,9 @@ import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
-import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.pipeline.prepareSource
+import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -127,28 +125,21 @@ class DimacsDecoderTest {
         var polls = 0
         val stop = ExecutionControl { ++polls > 2 }
 
-        val interrupted = SourceSetup.prepare(
-            SourceSetupRequest(attachment, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK, cancellation = stop),
-        )
+        val interrupted = prepareSource(attachment, cancellation = stop)
         val declined = assertIs<SourceExecutionResult.Declined>(
             SourceSetup.execute(SourceExecutionRequest(interrupted, ExecutionOptions())),
         )
         assertEquals(TerminationReason.Cancelled, declined.reason)
 
-        val enumInterrupted = SourceSetup.prepare(
-            SourceSetupRequest(
-                attachment, ExecutionOperation.ENUMERATE, FiniteEngine.BACKTRACK,
-                cancellation = ExecutionControl { true },
-            ),
+        val enumInterrupted = prepareSource(
+            attachment, ExecutionOperation.ENUMERATE, cancellation = ExecutionControl { true },
         )
         val enumDeclined = assertIs<SourceExecutionResult.Declined>(
             SourceSetup.execute(SourceExecutionRequest(enumInterrupted, ExecutionOptions())),
         )
         assertEquals(TerminationReason.Cancelled, enumDeclined.reason)
 
-        val retried = SourceSetup.prepare(
-            SourceSetupRequest(attachment, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
-        )
+        val retried = prepareSource(attachment)
         var witness: Sample? = null
         val solved = assertIs<SourceExecutionResult.Finite>(
             SourceSetup.execute(
@@ -178,18 +169,14 @@ class DimacsDecoderTest {
         var polls = 0
         val stop = ExecutionControl { ++polls > 2 }
 
-        val interrupted = SourceSetup.prepare(
-            SourceSetupRequest(attachment, ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK, cancellation = stop),
-        )
+        val interrupted = prepareSource(attachment, ExecutionOperation.OPTIMIZE, cancellation = stop)
         val declined = assertIs<SourceExecutionResult.Declined>(
             SourceSetup.execute(SourceExecutionRequest(interrupted, ExecutionOptions())),
         )
         assertEquals(TerminationReason.Cancelled, declined.reason)
         assertContentEquals(firstSoftBefore, doc.softClauses[0].literals)
 
-        val retried = SourceSetup.prepare(
-            SourceSetupRequest(attachment, ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK),
-        )
+        val retried = prepareSource(attachment, ExecutionOperation.OPTIMIZE)
         val solved = assertIs<SourceExecutionResult.Finite>(
             SourceSetup.execute(SourceExecutionRequest(retried, ExecutionOptions())),
         )

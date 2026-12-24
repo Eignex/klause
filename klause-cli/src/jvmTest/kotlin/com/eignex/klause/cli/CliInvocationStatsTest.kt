@@ -7,23 +7,12 @@ import com.eignex.klause.cli.driver.sourceSolvable
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SolveStats
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class CliInvocationStatsTest {
-
-    @Test
-    fun `interrupted source admission should report load without routing or a solve backend`() {
-        val context = RunContext().apply { loadElapsedMs = 7L }
-        val pipeline = SourceRendering.Interrupted(TerminationReason.Timeout)
-
-        val pairs = cliInvocationStats(context, pipeline).pairs(SolveStats.EMPTY).toMap()
-
-        assertEquals(mapOf("frontendLoadMs" to "7", "solvePipeline" to "interrupted"), pairs)
-    }
 
     @Test
     fun `routing snapshots should retain measured zero and stay owned by their invocation`() {

@@ -444,40 +444,23 @@ internal class KotlinBasisSolver private constructor(
         var transformStarted = false
         try {
             val symbolic = current.factors.symbolic
-            val first: TriangularSolveWork
-            val second: TriangularSolveWork
-            val transformEntries: Long
-            if (transpose) {
-                solveWorkspace.load(x, symbolic.columnPosition)
-                activeSolve = current.upperTranspose
-                first = checkNotNull(activeSolve).solve(solveWorkspace, expectedDensity)
-                completedUnits = saturatedAdd(completedUnits, first.units)
-                activeSolve = null
-                transformStarted = true
-                transformEntries = current.ft.backward(solveWorkspace)
-                completedUnits = saturatedAdd(completedUnits, transformEntries)
-                transformStarted = false
-                activeSolve = current.lowerTranspose
-                second = checkNotNull(activeSolve).solve(solveWorkspace, expectedDensity)
-                completedUnits = saturatedAdd(completedUnits, second.units)
-                activeSolve = null
-                solveWorkspace.write(x, symbolic.rowOrder)
-            } else {
-                solveWorkspace.load(x, symbolic.rowPosition)
-                activeSolve = current.lower
-                first = checkNotNull(activeSolve).solve(solveWorkspace, expectedDensity)
-                completedUnits = saturatedAdd(completedUnits, first.units)
-                activeSolve = null
-                transformStarted = true
-                transformEntries = current.ft.forward(solveWorkspace)
-                completedUnits = saturatedAdd(completedUnits, transformEntries)
-                transformStarted = false
-                activeSolve = current.upper
-                second = checkNotNull(activeSolve).solve(solveWorkspace, expectedDensity)
-                completedUnits = saturatedAdd(completedUnits, second.units)
-                activeSolve = null
-                solveWorkspace.write(x, symbolic.columnOrder)
-            }
+            val initial = if (transpose) current.upperTranspose else current.lower
+            val closing = if (transpose) current.lowerTranspose else current.upper
+            solveWorkspace.load(x, if (transpose) symbolic.columnPosition else symbolic.rowPosition)
+            activeSolve = initial
+            val first = initial.solve(solveWorkspace, expectedDensity)
+            completedUnits = saturatedAdd(completedUnits, first.units)
+            activeSolve = null
+            transformStarted = true
+            val transformEntries =
+                if (transpose) current.ft.backward(solveWorkspace) else current.ft.forward(solveWorkspace)
+            completedUnits = saturatedAdd(completedUnits, transformEntries)
+            transformStarted = false
+            activeSolve = closing
+            val second = closing.solve(solveWorkspace, expectedDensity)
+            completedUnits = saturatedAdd(completedUnits, second.units)
+            activeSolve = null
+            solveWorkspace.write(x, if (transpose) symbolic.rowOrder else symbolic.columnOrder)
             lastSolveWork = BasisSolveWork(first, second, transformEntries, x.count)
             recordSolveSuccess(transpose, checkNotNull(lastSolveWork).units)
             successful = true

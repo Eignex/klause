@@ -2,7 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
+import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
@@ -14,18 +14,23 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
+import com.eignex.klause.solver.incumbent.witnessCertificate
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
@@ -54,7 +59,7 @@ class QuadraticSourceWitnessTest {
         val objective = QuadraticObjectiveSpec(
             listOf(
                 QuadraticObjectiveTerm(
-                    QuadraticCoefficient.ONE,
+                    SemanticRational.ONE,
                     QuadraticVariable.Real(SourceRealId(0)),
                 ),
             ),
@@ -82,12 +87,8 @@ class QuadraticSourceWitnessTest {
 
     @Test
     fun `shared IR checking should reject a point that violates a continuous product`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 2.0),
         )
@@ -180,7 +181,7 @@ class QuadraticSourceWitnessTest {
         val objective = QuadraticObjectiveSpec(
             listOf(
                 QuadraticObjectiveTerm(
-                    QuadraticCoefficient.ONE,
+                    SemanticRational.ONE,
                     QuadraticVariable.Int(SourceIntId(0)),
                 ),
             ),

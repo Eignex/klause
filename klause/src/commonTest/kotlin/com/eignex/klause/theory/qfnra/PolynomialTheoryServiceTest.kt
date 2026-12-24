@@ -1,11 +1,11 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
-import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
+import com.eignex.klause.formats.smtlib.polynomialSource
+import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.QuadraticNativeScope
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
 class PolynomialTheoryServiceTest {
     @Test
     fun `a query should charge its supplied accounting owner`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (= x 1))")
+        val source = polynomialSource("(= x 1)", reals = "x")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         var charged = 0L
         val control = ExecutionControl(accounting = WorkMeter { charged += it })
@@ -33,7 +33,7 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `a resumed query should charge its current containing admission owner`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))")
+        val source = polynomialSource("(= (* x x) 2)", reals = "x")
         val first = QuadraticNativeScope(PolynomialTheoryParams(), concurrent = false)
         val second = QuadraticNativeScope(PolynomialTheoryParams(), concurrent = false)
         var current = first.polynomial
@@ -61,14 +61,11 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `projection continuation should retain native charges and refutation`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (= y (* x x)))
-            (assert (= (* x x) 2))
-            (assert (= (* y y) 3))
-            """.trimIndent(),
+        val source = polynomialSource(
+            "(= y (* x x))",
+            "(= (* x x) 2)",
+            "(= (* y y) 3)",
+            reals = "x y",
         )
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         val complete = service.invocation().use { assertIs<QfNraResult.Unsatisfiable>(it.check()) }
@@ -93,7 +90,7 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `paused query should retain native work without repeating preparation`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))")
+        val source = polynomialSource("(= (* x x) 2)", reals = "x")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         val required = service.invocation().use { it.check().stats.workSpent }
 
@@ -114,7 +111,7 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `closing paused query should retain charges and reject continuation`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (= x 1))")
+        val source = polynomialSource("(= x 1)", reals = "x")
         val invocation = PolynomialTheoryService(source.formula, source.boolCount, source.realCount).invocation()
         val pending = invocation.prepareCheck()
         assertNull(pending.next())
@@ -129,7 +126,7 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `solve cancellation should terminate paused query without a partial witness`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (= x 1))")
+        val source = polynomialSource("(= x 1)", reals = "x")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         var cancelled = false
         service.invocation(QfNraParams(cancellation = ExecutionControl { cancelled })).use { invocation ->
@@ -145,7 +142,7 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `query bounds should not replace fixed source coordinates`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert true)")
+        val source = polynomialSource("true", reals = "x")
         val service = PolynomialTheoryService(source.formula, 0, 1, mapOf(0 to BigFraction.ONE))
         val contradictory = PolynomialCondition(
             lower = mapOf(0 to BigFraction.ofLong(2)),
@@ -161,13 +158,7 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `conditioned queries should isolate finite pins`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const k Real)
-            (assert (= (* x x) k))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(= (* x x) k)", reals = "x k")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
         service.invocation().use { invocation ->
@@ -188,7 +179,7 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `widening a numeric condition discards its nonlinear refutation`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2))")
+        val source = polynomialSource("(= (* x x) 2)", reals = "x")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         val narrow = PolynomialCondition(lower = mapOf(0 to BigFraction.ZERO),
             upper = mapOf(0 to BigFraction.ONE))
@@ -207,9 +198,8 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `retracting a strict premise retains a singular nonlinear completion`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (declare-const b Bool) " +
-                "(assert (and (= (* x y) 0) (=> b (> x 0)) (=> (not b) (= x 0))))",
+        val source = polynomialSource(
+            "(and (= (* x y) 0) (=> b (> x 0)) (=> (not b) (= x 0)))", reals = "x y", bools = "b",
         )
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         val fixed = mapOf(1 to BigFraction.ONE)
@@ -232,13 +222,7 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `Boolean query conditions should preserve correlation`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const b Bool)
-            (declare-const x Real)
-            (assert (or b (= (* x x) (- 1))))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(or b (= (* x x) (- 1)))", reals = "x", bools = "b")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
         service.invocation().use { invocation ->
@@ -252,15 +236,10 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `native work should reach caller meter once`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (= x 1))")
+        val source = polynomialSource("(= x 1)", reals = "x")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         var charged = 0L
-        val token = object : ExecutionControl() {
-            override fun isCancelled() = false
-            override val accounting = WorkMeter { units ->
-                charged += units
-            }
-        }
+        val token = ExecutionControl(accounting = WorkMeter { charged += it })
 
         service.invocation(QfNraParams(cancellation = token)).use { invocation ->
             invocation.check()
@@ -271,7 +250,7 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `cancelled query should not contaminate a fresh invocation`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (= x 1))")
+        val source = polynomialSource("(= x 1)", reals = "x")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
         service.invocation().use { invocation ->
@@ -285,9 +264,7 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `compatible Boolean conditions should reuse a witness within the remaining allowance`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const b Bool) (declare-const x Real) (assert b) (assert (= (* x x) 2))",
-        )
+        val source = polynomialSource("b", "(= (* x x) 2)", reals = "x", bools = "b")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         val initial = service.invocation().use { it.check().stats.workSpent }
 
@@ -304,9 +281,7 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `incompatible Boolean conditions should still refute the current branch`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const b Bool) (declare-const x Real) (assert (or b (= (* x x) (- 1))))",
-        )
+        val source = polynomialSource("(or b (= (* x x) (- 1)))", reals = "x", bools = "b")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
         service.invocation().use { invocation ->
@@ -321,9 +296,7 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `numeric bounds should require a fresh check after a retained witness`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (assert (>= x 0)) (assert (= (* x x) 1))",
-        )
+        val source = polynomialSource("(>= x 0)", "(= (* x x) 1)", reals = "x")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
         service.invocation().use { invocation ->
@@ -336,7 +309,7 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `cancelled retained witness check should leave a later query available`() {
-        val source = SmtLibPolynomial.parse("(declare-const b Bool) (assert b)")
+        val source = polynomialSource("b", bools = "b")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
         service.invocation().use { invocation ->
@@ -351,13 +324,10 @@ class PolynomialTheoryServiceTest {
 
     @Test
     fun `Boolean preferences should share the invocation meter`() {
-        val source = SmtLibPolynomial.parse("(declare-const b Bool) (assert b)")
+        val source = polynomialSource("b", bools = "b")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         var charges = 0L
-        val meter = object : ExecutionControl() {
-            override fun isCancelled() = false
-            override val accounting = WorkMeter { units -> charges += units }
-        }
+        val meter = ExecutionControl(accounting = WorkMeter { charges += it })
         val invocation = service.invocation(QfNraParams(cancellation = meter))
         assertIs<QfNraResult.Satisfiable>(invocation.check())
 

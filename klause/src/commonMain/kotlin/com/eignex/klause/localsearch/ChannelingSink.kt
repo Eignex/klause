@@ -3,7 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.localsearch.Invariant
-import com.eignex.klause.localsearch.Move
+import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntHashSet
 
 /**
@@ -63,6 +63,7 @@ class ChannelingSink internal constructor(intVar: Int, newValue: Long) {
         for (fid in state.projection.boolOccurrences[boolVar]) {
             val row = (state.problem.factors[fid] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
             val value = binaryChannelValue(state, row, desired) ?: continue
+            if (value !in state.rootDomains[row.vars[0]]) continue
             val variable = row.vars[0]
             if (isPinned(variable) || !eligibility.allowsInt(variable)) continue
             if (value == state.assignment.intValue(variable)) continue
@@ -71,15 +72,15 @@ class ChannelingSink internal constructor(intVar: Int, newValue: Long) {
         }
     }
 
-    private fun binaryChannelValue(state: LocalSearchState, row: Linear, desired: Boolean): Long? {
-        if (row.op != LinearOp.EQ || row.vars.size != 1) return null
-        val constants = row.integerConstants ?: return null
-        if (constants.coeff(0) != 1L || constants.bound !in 0L..1L) return null
-        val domain = state.rootDomains[row.vars[0]]
-        if (domain.min < 0L || domain.max > 1L) return null
-        val value = if (desired) constants.bound else 1L - constants.bound
-        return if (value in domain) value else null
-    }
-
     internal fun toMove(): Move = parts?.let { Move.Compound(it) } ?: driver
+}
+
+// The value a 0/1 variable takes when `row`, an equality on it alone, evaluates to `truth`; null for any other row.
+internal fun binaryChannelValue(state: LocalSearchState, row: Linear, truth: Boolean): Long? {
+    if (row.op != LinearOp.EQ || row.vars.size != 1) return null
+    val constants = row.integerConstants ?: return null
+    if (constants.coeff(0) != 1L || constants.bound !in 0L..1L) return null
+    val domain = state.rootDomains[row.vars[0]]
+    if (domain.min < 0L || domain.max > 1L) return null
+    return if (truth) constants.bound else 1L - constants.bound
 }

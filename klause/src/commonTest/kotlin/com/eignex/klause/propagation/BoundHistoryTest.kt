@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -15,8 +16,7 @@ class BoundHistoryTest {
     fun `a late bound should retain its first reason across opposite moves and sibling branches`() {
         for (lower in listOf(false, true)) {
             val problem = Problem(2, 1, arrayOf(IntDomain(0, 10)), emptyArray())
-            val state = PropagationState(problem, Assumptions.None)
-            state.undoLogging = true
+            val state = recordingState(problem)
             check(state.pinBoolAsDecision(0, true))
             val first = intArrayOf(Lit.make(0, false))
             if (lower) check(state.tightenIntMin(0, 3, first)) else check(state.tightenIntMax(0, 7, first))

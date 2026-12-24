@@ -172,8 +172,9 @@ the value decides them.
 
 A gap remains. Two symbolic expressions may be equal in a way the solver does not
 recognize, and then neither equality nor inequality can be shown. Being close never counts
-as being equal. Regions are split to a small depth first and then deeper in each new pass,
-so a hard region does not keep the search from the others.
+as being equal. Regions are split and comparisons are refined to a small limit first and
+deeper in each new pass, so a hard region or an undecided equality does not keep the
+search from the others.
 
 ## Quadratic objectives
 

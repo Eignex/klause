@@ -7,7 +7,8 @@ import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.source
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -110,6 +111,37 @@ class FlatZincGlobalConstraintsTest {
             .toList()
 
         assertEquals(1, samples.size)
+    }
+
+    @Test
+    fun `a disjunctive should require nonnegative durations`() {
+        for (constraint in listOf("disjunctive", "disjunctive_strict")) {
+            val program = parseFlatZinc(
+                "var -2..1: d; constraint $constraint([0,1],[d,2]); solve satisfy;",
+                exactFloats = true,
+            )
+
+            val samples = BacktrackSolver(program.sourceProgram.problem.bake())
+                .enumerate(BacktrackParams(randomSeed = 0L)).toList()
+
+            val d = program.intVarsByName.getValue("d")
+            assertEquals(setOf(0L, 1L), samples.map { it.ints[d] }.toSet(), constraint)
+        }
+    }
+
+    @Test
+    fun `a disjunctive with an unavoidably negative duration should be infeasible`() {
+        for (duration in listOf("-1", "d")) {
+            val program = parseFlatZinc(
+                "var -2..-1: d; constraint disjunctive([0,5],[$duration,2]); solve satisfy;",
+                exactFloats = true,
+            )
+
+            val samples = BacktrackSolver(program.sourceProgram.problem.bake())
+                .enumerate(BacktrackParams(randomSeed = 0L)).toList()
+
+            assertEquals(0, samples.size, "duration $duration")
+        }
     }
 
     @Test

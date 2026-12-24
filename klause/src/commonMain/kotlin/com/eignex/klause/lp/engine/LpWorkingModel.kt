@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.saturatedAdd
 
 internal class LpWorkingModel(val source: LpExactState, auxiliary: ExactLpModel) {
@@ -40,7 +41,6 @@ internal data class LpWorkingMetrics(
     val attempts: Long,
     val solves: LpSolveMetrics,
     val owners: LpScopedMetrics,
-    val certificationAttempts: Long,
     val basisWork: Long,
     val continuationWork: Long,
     val continuationAllocation: Long,
@@ -72,7 +72,6 @@ internal class LpWorkingScope internal constructor(
     private var closed = false
     private var attempts = 0L
     private var solves = LpSolveMetrics()
-    private var certifications = 0L
     private var basisWork = 0L
     private var continuationWork = 0L
     private var continuationAllocation = 0L
@@ -87,7 +86,6 @@ internal class LpWorkingScope internal constructor(
         attempts,
         solves,
         owner.metrics,
-        certifications,
         basisWork,
         continuationWork,
         continuationAllocation,
@@ -140,7 +138,6 @@ internal class LpWorkingScope internal constructor(
         attempts++
         val accounting = object : LpCertificationObserver {
             override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-                certifications++
                 when (cost) {
                     LpCertifierCost.Reported -> Unit
                     is LpCertifierCost.Metered -> certificationWork = saturatedSum(certificationWork, cost.work)
@@ -200,15 +197,9 @@ internal class LpWorkingScope internal constructor(
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
     internal fun close(primary: Throwable? = null) {
         if (closed) return
         closed = true
-        try {
-            owner.close()
-        } catch (cleanup: Throwable) {
-            if (primary == null) throw cleanup
-            primary.addSuppressed(cleanup)
-        }
+        primary.suppressing { owner.close() }
     }
 }

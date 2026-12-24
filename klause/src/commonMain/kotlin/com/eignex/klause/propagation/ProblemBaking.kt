@@ -1,11 +1,12 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.isClausal
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -115,26 +116,14 @@ private fun Problem.quiescentNativeRoot(cancellation: ExecutionControl): Propaga
 internal fun BakedProblem.withAppendedFactor(
     extra: Factor,
     cancellation: ExecutionControl = this.cancellation,
-): BakedProblem = BakedProblem(
-    settings = this.settings,
-    semantics = this.semantics,
-    numBoolVars = numBoolVars,
-    numIntVars = numIntVars,
-    intDomains = rootIntDomainsInPlace,
-    factors = factors + extra,
+): BakedProblem = BakedProblem.overSameColumns(
+    this, rootIntDomainsInPlace, factors + extra,
     seedDeductions = rootDeductions,
-    cancellation = cancellation,
-    impliedFactorMask = impliedFactorMask?.let { it + false },
-    hasSymmetryBreaking = hasSymmetryBreaking,
-    numRealVars = numRealVars,
-    realLower = realLower,
-    realUpper = realUpper,
-    packedOpenIntLo = intBounds.openLowerBits,
-    packedOpenIntHi = intBounds.openUpperBits,
-    modelBounds = intBounds,
     alreadyFolded = true,
     rootDomainRefutation = rootDomainsRefuted,
-    projectionProviders = projectionProviders,
+    impliedFactorMask = impliedFactorMask?.let { it + false },
+    modelBounds = intBounds,
+    cancellation = cancellation,
     projectionSelection = factorProjections?.let { captured -> { target -> captured.appended(target) } },
 )
 
@@ -167,25 +156,13 @@ internal fun BakedProblem.conditionedRoot(assumptions: Assumptions, token: Execu
             intValues = longArrayOf(),
         )
     }
-    val conditioned = BakedProblem(
-        settings = this.settings,
-        semantics = this.semantics,
-        numBoolVars = numBoolVars,
-        numIntVars = numIntVars,
-        intDomains = state.intDomains.copyOf(),
-        factors = factors,
+    val conditioned = BakedProblem.overSameColumns(
+        this, state.intDomains.copyOf(), factors,
         seedDeductions = deductions,
-        cancellation = token,
-        impliedFactorMask = impliedFactorMask,
-        hasSymmetryBreaking = hasSymmetryBreaking,
-        numRealVars = numRealVars,
-        realLower = realLower,
-        realUpper = realUpper,
-        packedOpenIntLo = intBounds.openLowerBits,
-        packedOpenIntHi = intBounds.openUpperBits,
-        modelBounds = intBounds,
         rootDomainRefutation = rootDomainsRefuted,
-        projectionProviders = projectionProviders,
+        impliedFactorMask = impliedFactorMask,
+        modelBounds = intBounds,
+        cancellation = token,
         projectionSelection = factorProjections?.let { it::projectedOnSameFactors },
     )
     if (token()) throw CancellationException("root preparation cancelled")

@@ -10,6 +10,7 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.assignAndRecompute
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -50,10 +51,7 @@ class NValueTest {
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             val actual = values.flatMap { x ->
                 values.map { y ->
-                    state.assignment.setInt(0, x)
-                    state.assignment.setInt(1, y)
-                    state.assignment.setInt(2, 2L)
-                    state.recompute()
+                    state.assignAndRecompute(x, y, 2L)
                     if (state.cost == 0L) listOf(x, y, 2L) else null
                 }.filterNotNull()
             }.toSet()

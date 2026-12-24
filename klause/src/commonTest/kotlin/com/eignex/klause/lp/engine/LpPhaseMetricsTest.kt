@@ -27,10 +27,9 @@ class LpPhaseMetricsTest {
 
     @Test
     fun `a source coefficient outside exact binary64 range should import authority before accepting`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 2L, cost = 1L)
-            addRow(intArrayOf(x), longArrayOf(9_007_199_254_740_993L), Relation.GE, 9_007_199_254_740_993L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(9_007_199_254_740_993L), Relation.GE, 9_007_199_254_740_993L) {
+            addVar(0L, 2L, cost = 1L)
+        }
         val events = ArrayList<LpPhaseMetrics>()
 
         val result = solveAndCertify(model, observer = phaseObserver(events), floatAccept = { true })
@@ -60,10 +59,7 @@ class LpPhaseMetricsTest {
         assertTrue(events.none { it.phase == LpSolvePhase.AUTHORITATIVE_IMPORT })
     }
 
-    private fun phaseObserver(events: MutableList<LpPhaseMetrics>) = object : LpCertificationObserver {
-        override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
-        override fun observeExactInput(accepted: Boolean) = Unit
-        override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+    private fun phaseObserver(events: MutableList<LpPhaseMetrics>) = object : SilentCertificationObserver() {
         override fun observePhase(metrics: LpPhaseMetrics) {
             events += metrics
         }

@@ -246,32 +246,15 @@ internal class ParityInprocessingPass : InprocessingPass {
             val c1 = table.col1[slot]
             val c2 = table.col2[slot]
             val mask = table.masks[slot].toInt() and 0xFF
-            if (c2 == BINARY_SENTINEL) {
-                if (mask and BINARY_EVEN_MASK == BINARY_EVEN_MASK) {
-                    rowC0.add(c0)
-                    rowC1.add(c1)
-                    rowC2.add(BINARY_SENTINEL)
-                    rowRhs.add(1)
-                }
-                if (mask and BINARY_ODD_MASK == BINARY_ODD_MASK) {
-                    rowC0.add(c0)
-                    rowC1.add(c1)
-                    rowC2.add(BINARY_SENTINEL)
-                    rowRhs.add(0)
-                }
-            } else {
-                if (mask and TERNARY_EVEN_MASK == TERNARY_EVEN_MASK) {
-                    rowC0.add(c0)
-                    rowC1.add(c1)
-                    rowC2.add(c2)
-                    rowRhs.add(1)
-                }
-                if (mask and TERNARY_ODD_MASK == TERNARY_ODD_MASK) {
-                    rowC0.add(c0)
-                    rowC1.add(c1)
-                    rowC2.add(c2)
-                    rowRhs.add(0)
-                }
+            val even = if (c2 == BINARY_SENTINEL) BINARY_EVEN_MASK else TERNARY_EVEN_MASK
+            val odd = if (c2 == BINARY_SENTINEL) BINARY_ODD_MASK else TERNARY_ODD_MASK
+            for (rhs in 1 downTo 0) {
+                val forbidden = if (rhs == 1) even else odd
+                if (mask and forbidden != forbidden) continue
+                rowC0.add(c0)
+                rowC1.add(c1)
+                rowC2.add(c2)
+                rowRhs.add(rhs)
             }
         }
         return ExtractedRows(rowC0.toIntArray(), rowC1.toIntArray(), rowC2.toIntArray(), rowRhs.toIntArray())

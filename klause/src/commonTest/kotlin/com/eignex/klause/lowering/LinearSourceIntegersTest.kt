@@ -3,9 +3,11 @@ package com.eignex.klause.lowering
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
-import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.sourceRow
+import com.eignex.klause.ir.sourceTerms
+import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -20,15 +22,11 @@ class LinearSourceIntegersTest {
     fun `chained affine definitions should derive integer bounds independently of row order`() {
         val source = LinearSourceProblem(
             listOf(
-                LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE),
-                LinearSourceVariable("y", false), LinearSourceVariable("z", false),
+                sourceVariable("x", true, 0L, 1L), LinearSourceVariable("y", false), LinearSourceVariable("z", false),
             ),
             listOf(
-                LinearSourceRow(listOf(LinearSourceTerm(2, SemanticRational.ONE),
-                    LinearSourceTerm(1, SemanticRational.ofLong(-2))), SemanticRational.ONE, SemanticRational.ONE),
-                LinearSourceRow(listOf(LinearSourceTerm(1, SemanticRational.ONE),
-                    LinearSourceTerm(0, SemanticRational.ofLong(-3))),
-                    SemanticRational.ofLong(2), SemanticRational.ofLong(2)),
+                sourceRow(2 to 1L, 1 to -2L, lower = 1L, upper = 1L),
+                sourceRow(1 to 1L, 0 to -3L, lower = 2L, upper = 2L),
             ),
         )
 
@@ -41,10 +39,8 @@ class LinearSourceIntegersTest {
     @Test
     fun `a fractional affine definition should retain its continuous column`() {
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE),
-                LinearSourceVariable("z", false)),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(1, SemanticRational.ofLong(2)),
-                LinearSourceTerm(0, SemanticRational.ofLong(-1))), SemanticRational.ZERO, SemanticRational.ZERO)),
+            listOf(sourceVariable("x", true, 0L, 1L), LinearSourceVariable("z", false)),
+            listOf(sourceRow(1 to 2L, 0 to -1L, lower = 0L, upper = 0L)),
         )
 
         val bounds = assertNotNull(source.integralRealBounds(ExecutionControl.Never))
@@ -55,10 +51,9 @@ class LinearSourceIntegersTest {
     @Test
     fun `a guarded affine definition should retain its continuous column`() {
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE),
+            listOf(sourceVariable("x", true, 0L, 1L),
                 LinearSourceVariable("z", false)),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(1, SemanticRational.ONE),
-                LinearSourceTerm(0, SemanticRational.ofLong(-3))),
+            listOf(LinearSourceRow(sourceTerms(1 to 1L, 0 to -3L),
                 SemanticRational.ofLong(2), SemanticRational.ofLong(2), LinearSourceIndicator(0, true))),
         )
 
@@ -72,8 +67,7 @@ class LinearSourceIntegersTest {
         val source = LinearSourceProblem(
             listOf(LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ofLong(Long.MAX_VALUE)),
                 LinearSourceVariable("z", false)),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(1, SemanticRational.ONE),
-                LinearSourceTerm(0, SemanticRational.ofLong(-2))), SemanticRational.ZERO, SemanticRational.ZERO)),
+            listOf(sourceRow(1 to 1L, 0 to -2L, lower = 0L, upper = 0L)),
         )
 
         val bounds = assertNotNull(source.integralRealBounds(ExecutionControl.Never))
@@ -85,10 +79,8 @@ class LinearSourceIntegersTest {
     fun `integral affine bounds should retain integers beyond binary64 precision`() {
         val wide = SemanticRational.of(bigIntOf(10_000_000_000_000_001L), BIG_ONE)
         val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", true, SemanticRational.ZERO, SemanticRational.ONE),
-                LinearSourceVariable("z", false)),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(1, SemanticRational.ONE),
-                LinearSourceTerm(0, SemanticRational.ofLong(-3))), wide, wide)),
+            listOf(sourceVariable("x", true, 0L, 1L), LinearSourceVariable("z", false)),
+            listOf(LinearSourceRow(sourceTerms(1 to 1L, 0 to -3L), wide, wide)),
         )
 
         val bounds = assertNotNull(source.integralRealBounds(ExecutionControl.Never))

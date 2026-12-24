@@ -5,7 +5,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearForm
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.StructuralKey
@@ -77,12 +76,6 @@ internal class MatrixParallelRows {
 
     // Per-slot indexed state for O(1) retraction when a slot is modified or tombstoned.
     private val indexedSlots = MutableIntObjectMap<SlotRecord>()
-
-    fun reset() {
-        cursor.reset()
-        needsRebuild = false
-        clearIndices()
-    }
 
     private fun clearIndices() {
         integralBuckets.clear()
@@ -420,13 +413,7 @@ internal class MatrixParallelRows {
                     if (scan.poll()) return null
                     coeffs[k] = constants.coeff(k)
                 }
-                val b = constants.bound
-                when (row.relation) {
-                    LinearOp.LE -> MatrixRow.ofLong(refs, coeffs, false, 0L, true, b, upperStrict = row.strict)
-                    LinearOp.GE -> MatrixRow.ofLong(refs, coeffs, true, b, false, 0L, lowerStrict = row.strict)
-                    LinearOp.EQ -> MatrixRow.ofLong(refs, coeffs, true, b, true, b)
-                    LinearOp.NE -> MatrixRow.ofLong(refs, coeffs, false, b, false, 0L, excluded = true)
-                }
+                MatrixRow.ofRelation(refs, coeffs, row.relation, constants.bound, row.strict)
             }
             is IntegralConstants -> {
                 val coeffs = Array(n) { k ->
@@ -434,13 +421,7 @@ internal class MatrixParallelRows {
                     if (scan.poll()) return null
                     constants.exactCoeff(k)
                 }
-                val b = constants.exactBound
-                when (row.relation) {
-                    LinearOp.LE -> MatrixRow.ofWide(refs, coeffs, null, b, upperStrict = row.strict)
-                    LinearOp.GE -> MatrixRow.ofWide(refs, coeffs, b, null, lowerStrict = row.strict)
-                    LinearOp.EQ -> MatrixRow.ofWide(refs, coeffs, b, b)
-                    LinearOp.NE -> MatrixRow.ofWide(refs, coeffs, b, null, excluded = true)
-                }
+                MatrixRow.ofRelation(refs, coeffs, row.relation, constants.exactBound, row.strict)
             }
             is RealConstants -> {
                 val intSize = constants.intCoefficients.size
@@ -449,17 +430,7 @@ internal class MatrixParallelRows {
                     if (scan.poll()) return null
                     if (k < intSize) constants.intCoefficients.at(k) else constants.realCoefficients.at(k - intSize)
                 }
-                val b = constants.bound
-                when (row.relation) {
-                    LinearOp.LE -> MatrixRow.ofDouble(
-                        refs, coeffs, Double.NEGATIVE_INFINITY, b, upperStrict = row.strict,
-                    )
-                    LinearOp.GE -> MatrixRow.ofDouble(
-                        refs, coeffs, b, Double.POSITIVE_INFINITY, lowerStrict = row.strict,
-                    )
-                    LinearOp.EQ -> MatrixRow.ofDouble(refs, coeffs, b, b)
-                    LinearOp.NE -> MatrixRow.ofDouble(refs, coeffs, b, Double.POSITIVE_INFINITY, excluded = true)
-                }
+                MatrixRow.ofRelation(refs, coeffs, row.relation, constants.bound, row.strict)
             }
         }
     }
@@ -1118,34 +1089,12 @@ internal class MatrixParallelRows {
         scan: PresolveScan,
     ): Pair<DoubleKey, DoubleEntry>? {
         val n = row.size
-        val rawCoeffs = DoubleArray(n)
-        var rawLo: Double
-        var rawHi: Double
-        val lowerDiv: Double
-        val upperDiv: Double
-        when (row) {
-            is MatrixRow.DoubleRow -> {
-                for (k in 0 until n) rawCoeffs[k] = row.coeffs[k]
-                rawLo = row.lower
-                rawHi = row.upper
-                lowerDiv = 1.0
-                upperDiv = 1.0
-            }
-            is MatrixRow.LongRow -> {
-                for (k in 0 until n) rawCoeffs[k] = row.coeffs[k].toDouble()
-                rawLo = if (row.hasLower) row.lower.toDouble() else Double.NEGATIVE_INFINITY
-                rawHi = if (row.hasUpper) row.upper.toDouble() else Double.POSITIVE_INFINITY
-                lowerDiv = row.lowerDivisor.toDouble()
-                upperDiv = row.upperDivisor.toDouble()
-            }
-            is MatrixRow.WideRow -> {
-                for (k in 0 until n) rawCoeffs[k] = row.coeffs[k].toDouble()
-                rawLo = row.lower?.toDouble() ?: Double.NEGATIVE_INFINITY
-                rawHi = row.upper?.toDouble() ?: Double.POSITIVE_INFINITY
-                lowerDiv = row.lowerDivisor.toDouble()
-                upperDiv = row.upperDivisor.toDouble()
-            }
-        }
+        val source = row.inDoubles()
+        val rawCoeffs = source.coeffs
+        val rawLo = source.lower
+        val rawHi = source.upper
+        val lowerDiv = source.lowerDivisor
+        val upperDiv = source.upperDivisor
         if (!lowerDiv.isFinite() || lowerDiv <= 0.0 || !upperDiv.isFinite() || upperDiv <= 0.0) return null
         var maxAbs = 0.0
         for (k in 0 until n) {
@@ -1421,18 +1370,20 @@ internal class MatrixParallelRows {
         return !scan.stopped
     }
 
+    // Equal sides resolve deterministically: a row that must stay wins, then the higher `rank`, then the smaller slot.
+    private fun winsTie(a: DoubleEntry, b: DoubleEntry, rank: Int): Boolean = when {
+        a.droppable != b.droppable -> b.droppable
+        rank != 0 -> rank > 0
+        else -> a.slot < b.slot
+    }
+
     // Returns true if entry `a`'s upper side is at least as tight as `b`'s upper side in both nominal and slack bands.
     private fun dominatesUpperNumerical(a: DoubleEntry, b: DoubleEntry, relTolZero: Boolean): Boolean {
         if (a.absScale == b.absScale) {
             val tighter = a.upper < b.upper || (a.upper == b.upper && (a.upperStrict || !b.upperStrict))
             if (!tighter) return false
             if (a.upper == b.upper && a.upperStrict == b.upperStrict) {
-                // Break ties deterministically: non-droppable wins, then two-sided/EQ wins, then smaller slot wins.
-                if (!a.droppable && b.droppable) return true
-                if (a.droppable && !b.droppable) return false
-                if (a.hasLower && !b.hasLower) return true
-                if (!a.hasLower && b.hasLower) return false
-                return a.slot < b.slot
+                return winsTie(a, b, a.hasLower.compareTo(b.hasLower))
             }
             return true
         }
@@ -1445,11 +1396,7 @@ internal class MatrixParallelRows {
         val bTolDown = divDown(b.upper + b.upperSlack, b.absScale)
         if (aTolUp > bTolDown) return false
         if (aNomUp == bNomDown && aTolUp == bTolDown && a.upperStrict == b.upperStrict) {
-            if (!a.droppable && b.droppable) return true
-            if (a.droppable && !b.droppable) return false
-            if (a.absScale > b.absScale) return true
-            if (a.absScale < b.absScale) return false
-            return a.slot < b.slot
+            return winsTie(a, b, a.absScale.compareTo(b.absScale))
         }
         return true
     }
@@ -1459,11 +1406,7 @@ internal class MatrixParallelRows {
             val tighter = a.lower > b.lower || (a.lower == b.lower && (a.lowerStrict || !b.lowerStrict))
             if (!tighter) return false
             if (a.lower == b.lower && a.lowerStrict == b.lowerStrict) {
-                if (!a.droppable && b.droppable) return true
-                if (a.droppable && !b.droppable) return false
-                if (a.hasUpper && !b.hasUpper) return true
-                if (!a.hasUpper && b.hasUpper) return false
-                return a.slot < b.slot
+                return winsTie(a, b, a.hasUpper.compareTo(b.hasUpper))
             }
             return true
         }
@@ -1476,11 +1419,7 @@ internal class MatrixParallelRows {
         val bTolUp = divUp(b.lower - b.lowerSlack, b.absScale)
         if (aTolDown < bTolUp) return false
         if (aNomDown == bNomUp && aTolDown == bTolUp && a.lowerStrict == b.lowerStrict) {
-            if (!a.droppable && b.droppable) return true
-            if (a.droppable && !b.droppable) return false
-            if (a.absScale > b.absScale) return true
-            if (a.absScale < b.absScale) return false
-            return a.slot < b.slot
+            return winsTie(a, b, a.absScale.compareTo(b.absScale))
         }
         return true
     }

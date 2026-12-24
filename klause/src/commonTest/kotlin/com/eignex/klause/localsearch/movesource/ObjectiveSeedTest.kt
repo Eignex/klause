@@ -2,8 +2,8 @@ package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.BoolFoldDefinition
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -11,9 +11,9 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -58,14 +58,11 @@ class ObjectiveSeedTest {
 
     @Test
     fun `functional integer objective leaves another factor owns should generate no moves`() {
-        val problem = Problem(
-            1,
-            3,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(3, 3), IntDomain(0, 6)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Product(0, 1, 2),
-            ),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Product(0, 1, 2),
+            numBoolVars = 1,
         )
         val sweep = assertNotNull(DefinitionalSweep.infer(problem))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))

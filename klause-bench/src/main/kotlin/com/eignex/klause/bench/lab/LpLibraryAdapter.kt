@@ -9,7 +9,6 @@ import com.eignex.klause.bench.metric.BuildProvenance
 import com.eignex.klause.bench.metric.NativeCliBuild
 import com.eignex.klause.bench.metric.SolveEvidence
 import com.eignex.klause.bench.metric.SolveMetric
-import com.eignex.klause.bench.metric.SolveRecord
 import com.eignex.klause.bench.metric.SolverInvocation
 import com.eignex.klause.bench.metric.runtimeOptions
 import com.eignex.klause.bench.report.Reports
@@ -17,7 +16,6 @@ import com.eignex.klause.bench.runner.Budget
 import com.eignex.klause.bench.runner.Runners
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.lab.bench.*
-import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.nio.file.Files
 import java.time.Instant
@@ -116,18 +114,12 @@ internal object LpLibrarySuite : BenchSuite {
             "libraryPreset" to "satOptimized", "maxInstructions" to "1000",
             "sourceLowering" to "toProblem-exact-tolerance",
             "deadlinePolicy" to "public-library-inclusive-v1",
-            "runtimeFingerprint" to ComparisonProvenance.runtimeFingerprint(runtimeBuild),
-            "harnessFingerprint" to identities.harnessFingerprint,
-            "libraryFingerprint" to identities.libraryFingerprint,
+        ) + identities.controls(runtimeBuild) + mapOf(
             "heap-mib" to if (runtime == "native") "not-applicable-native" else p.getValue("heap-mib"),
             "gc" to if (runtime == "native") "compiled-default" else p.getValue("gc"),
         ))
-        val failure = KlauseLabSuite.failure(retained)
-        return BenchResult(case.id, if (failure == null) BenchStatus.SUCCESS else BenchStatus.FAILED,
-            metrics = KlauseLabSuite.metrics(retained) + LabRuntime.resourceMetrics(report),
-            artifacts = context.artifacts(),
-            details = Reports.json.encodeToJsonElement(SolveRecord.serializer(), retained) as JsonObject,
-            message = failure)
+        return KlauseLabSuite.result(case, retained, KlauseLabSuite.failure(retained),
+            LabRuntime.resourceMetrics(report), context.artifacts())
     }
 }
 

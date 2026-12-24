@@ -3,10 +3,13 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.GaussianXor
+import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.DeducedRestrictions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.stats.ValueOrderingStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -17,6 +20,7 @@ import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.klause.util.SharingMemorySnapshot
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
@@ -257,8 +261,6 @@ class PropagationSession private constructor(
         scopedLearnedAssertion = true
     }
 
-    private var scopeNextIntegerRow = false
-    private var integerRowPublicationLevel = 0
     internal val canProjectTreeConflict: Boolean get() = !scopedLearnedAssertion && !fixpointCancelled
     private var simplifiedRootSources: MutableSet<Int>? = null
     private var inprocessingRootPending = false
@@ -353,13 +355,16 @@ class PropagationSession private constructor(
         val base = state.undoTop
         val fid = state.addLearnedClause(clause, lbd, permanent = sourceReplacement, origin = origin,
             ownedLiterals = ownedLiterals)
-        val conflict = state.inprocessingFixpoint(fid, cancellation)
+        settleRoot(base, state.inprocessingFixpoint(fid, cancellation))
+    }
+
+    // Publishes a root fixpoint: a conflict is the session's verdict, and only a finished one moves the root mark.
+    private fun settleRoot(base: Int, conflict: IntArray?): PropagationResult {
         inprocessingRootPending = state.runCancelled
-        if (conflict != null) {
-            return@withRequiredInprocessingCancellation revertAndUnsat(conflict).also { bakedUnsat = it }
-        }
-        if (!inprocessingRootPending) levelStates[levelTop - 1] = state.mark()
-        if (inprocessingRootPending) PropagationResult.Implied.EMPTY else impliedSince(base)
+        if (conflict != null) return revertAndUnsat(conflict).also { bakedUnsat = it }
+        if (inprocessingRootPending) return PropagationResult.Implied.EMPTY
+        levelStates[levelTop - 1] = state.mark()
+        return impliedSince(base)
     }
 
     internal fun markRootUnsat() {
@@ -375,13 +380,7 @@ class PropagationSession private constructor(
             check(canSimplifyRoot)
             val base = state.undoTop
             state.setAttachedParities(parities)
-            val conflict = state.runAttachedParityFixpoint(cancellation)
-            inprocessingRootPending = state.runCancelled
-            if (conflict != null) {
-                return@withRequiredInprocessingCancellation revertAndUnsat(conflict).also { bakedUnsat = it }
-            }
-            if (!inprocessingRootPending) levelStates[levelTop - 1] = state.mark()
-            if (inprocessingRootPending) PropagationResult.Implied.EMPTY else impliedSince(base)
+            settleRoot(base, state.runAttachedParityFixpoint(cancellation))
         }
 
     internal fun retireRootSource(factor: Int, literals: IntArray) {
@@ -599,21 +598,12 @@ class PropagationSession private constructor(
             state: PropagationState,
             cancellation: ExecutionControl,
             conflict: IntArray?,
-        ): Iterator<PropagationSession?> = sequence {
-            var buffers: PropagationSessionBuffers? = null
-            for (next in PropagationSessionBuffers.preparation(state.problem)) {
-                if (next != null) buffers = next
-                yield(null)
-            }
-            var mark: PropagationState.LevelMark? = null
-            val marks = state.prepareMark()
-            while (mark == null) {
-                mark = marks.next()
-                if (mark == null) yield(null)
-            }
+        ): Iterator<PropagationSession?> = sequence<PropagationSession?> {
+            val buffers = prepared(PropagationSessionBuffers.preparation(state.problem))
+            val mark = awaitResult(state.prepareMark())
             yield(PropagationSession(
                 state.problem, cancellation, state.cancelFloor, state.nativeSat, state.pbLearning,
-                state.projection, state, conflict, checkNotNull(buffers), mark,
+                state.projection, state, conflict, buffers, mark,
             ))
         }.iterator()
 
@@ -674,19 +664,11 @@ class PropagationSession private constructor(
             yield(revertAndUnsat(state.conflictLevels ?: emptyIntArray()))
             return@sequence
         }
-        val queue = state.beginSeedFixpoint()
-        while (queue.hasNext()) {
-            queue.next()
-            yield(null)
+        val conflict = settleSeeds(includeLearned = false)
+        if (conflict != null) {
+            yield(revertAndUnsat(conflict))
+            return@sequence
         }
-        do {
-            val conflict = state.advanceRootFixpoint(cancellation)
-            if (conflict != null) {
-                yield(revertAndUnsat(conflict))
-                return@sequence
-            }
-            if (state.rootFixpointPending) yield(null)
-        } while (state.rootFixpointPending)
         if (boolean) {
             setDecisionBoolPin(v, if (value != 0L) 1 else 0)
             trail.add(encBool(v))
@@ -696,14 +678,22 @@ class PropagationSession private constructor(
             intPinnedLevel[v] = trail.size + 1
             trail.add(encInt(v))
         }
-        var mark: PropagationState.LevelMark? = null
-        val marks = state.prepareMark()
-        while (mark == null) {
-            mark = marks.next()
-            if (mark == null) yield(null)
-        }
-        levelPush(mark)
+        levelPush(awaitResult(state.prepareMark()))
         yield(null)
+    }
+
+    // Runs the seeded fixpoint a batch per step and returns the levels in conflict, or null once it settles.
+    private suspend inline fun SequenceScope<PropagationResult?>.settleSeeds(includeLearned: Boolean): IntArray? {
+        val queue = state.beginSeedFixpoint(includeLearned)
+        while (queue.hasNext()) {
+            queue.next()
+            yield(null)
+        }
+        do {
+            state.advanceRootFixpoint(cancellation)?.let { return it }
+            if (state.rootFixpointPending) yield(null)
+        } while (state.rootFixpointPending)
+        return null
     }
 
     internal val pendingClauseAttachments: Int get() = state.learned.pendingAttach.size
@@ -714,28 +704,15 @@ class PropagationSession private constructor(
         state.runCancelled = false
     }
 
-    internal fun prepareRestartClauseFixpoint(): Iterator<PropagationResult?> = sequence {
+    internal fun prepareRestartClauseFixpoint(): Iterator<PropagationResult?> = sequence<PropagationResult?> {
         val base = state.undoTop
-        val queue = state.beginSeedFixpoint(includeLearned = true)
-        while (queue.hasNext()) {
-            queue.next()
-            yield(null)
+        val conflict = settleSeeds(includeLearned = true)
+        if (conflict != null) {
+            state.deferUnfiredAttachments()
+            yield(revertAndUnsat(conflict))
+            return@sequence
         }
-        do {
-            val conflict = state.advanceRootFixpoint(cancellation)
-            if (conflict != null) {
-                state.deferUnfiredAttachments()
-                yield(revertAndUnsat(conflict))
-                return@sequence
-            }
-            if (state.rootFixpointPending) yield(null)
-        } while (state.rootFixpointPending)
-        var mark: PropagationState.LevelMark? = null
-        val marks = state.prepareMark()
-        while (mark == null) {
-            mark = marks.next()
-            if (mark == null) yield(null)
-        }
+        val mark = awaitResult(state.prepareMark())
         levelStates[levelTop - 1] = mark
         yield(impliedSince(base))
     }.iterator()
@@ -832,7 +809,6 @@ class PropagationSession private constructor(
         state.undoTo(requireNotNull(levelStates[0]))
         if (levelTop > 1) levelTruncateAfterRoot()
         clearPins()
-        expireIntegerRowBelow(0)
         seededRestrictions = assumptions.deductions
 
         // Iterating the primitive arrays directly (vs. forEachBool / forEachInt) lets the first
@@ -974,10 +950,6 @@ class PropagationSession private constructor(
 
     private fun seedImplied(reportImplied: Boolean): PropagationResult.Implied =
         if (reportImplied) computeImplied() else PropagationResult.Implied.EMPTY
-
-    internal fun retryInterruptedReseed() {
-        if (state.runCancelled) interruptedReseed = true
-    }
 
     private fun stopReseeding(pauseBetweenPins: (() -> Boolean)?): Boolean {
         if (state.runCancelled) return true
@@ -1151,6 +1123,16 @@ class PropagationSession private constructor(
         }
     }
 
+    // Registers whichever form the analysis learned and propagates it.
+    internal fun addLearned(learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint): PropagationResult =
+        when (learned) {
+            is ConflictAnalyzer.AnalysisResult.Learned -> addLearnedClause(Clause(learned.literals), learned.lbd)
+            is ConflictAnalyzer.AnalysisResult.LearnedPb -> learned.compactWeights
+                ?.let { addLearnedPb(it, learned.literals, learned.compactDegree, learned.lbd) }
+                ?: addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd)
+            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> addLearnedIntegerRow(learned)
+        }
+
     internal fun configureArithmeticLearning(workLimit: Long, allocationBytes: Long) {
         state.arithmeticLearningLimits = ArithmeticLearningLimits(workLimit, allocationBytes)
     }
@@ -1160,13 +1142,8 @@ class PropagationSession private constructor(
         state.integerRowReuse = reuse
     }
 
-    internal fun configureFirstIntegerRowSubtree(enabled: Boolean) {
-        scopeNextIntegerRow = enabled
-    }
-
     /** Enable exact mandatory integer-row learning for subsequent finite conflicts. */
     fun enableIntegerRowLearning() {
-        check(!state.incremental)
         state.integerRowLearning = true
         state.integerLearningTrailAtLevel = { level ->
             if (level in 0 until levelTop) levelStates[level]?.undoSize else null
@@ -1181,15 +1158,7 @@ class PropagationSession private constructor(
         registerAndPropagate(base = state.undoTop, attachmentStage = if (captureAttachment) "row" else null) {
             val before = state.work
             try {
-                val factor = state.addLearnedIntegerRow(row, lbd)
-                if (scopeNextIntegerRow) {
-                    scopeNextIntegerRow = false
-                    if (decisionLevel > 0) {
-                        state.subtreeIntegerRowIndex = factor - state.baseFactorCount
-                        integerRowPublicationLevel = decisionLevel
-                    }
-                }
-                factor
+                state.addLearnedIntegerRow(row, lbd)
             } finally {
                 state.integerRowAttachmentWork += state.work - before
             }
@@ -1427,7 +1396,7 @@ class PropagationSession private constructor(
     internal val learnedCompactionDue: Boolean
         get() {
             val state = retainedState ?: return false
-            if (state.nativeEngine != null || state.incremental) return false
+            if (state.nativeEngine != null) return false
             val live = state.learned.activeCount
             return state.learned.size - live > live && decisionLevel == 0 && !fixpointCancelled &&
                 !inprocessingRootPending && !state.rootFixpointPending && state.pendingFiniteMutation == null &&
@@ -1437,6 +1406,9 @@ class PropagationSession private constructor(
 
     internal val activeLearnedClauseCount: Int
         get() = retainedState?.let { it.nativeEngine?.activeCount ?: it.learned.activeCount } ?: 0
+
+    internal val learnedNativePbRowCount: Int
+        get() = retainedState?.nativeEngine?.pbRows?.count ?: 0
 
     // The rows a cap counts: native counts every active clause, the general store only rows that may retire.
     internal val reducibleLearnedClauseCount: Int
@@ -1834,8 +1806,6 @@ class PropagationSession private constructor(
             "learningIntegerDividedReasons" to it.integerRowDividedReasons,
             "learningIntegerPostInitialFires" to it.integerRowPostInitialFires,
             "learningIntegerPostInitialUsefulFires" to it.integerRowPostInitialUsefulFires,
-            "learningIntegerFirstSubtreeExits" to it.integerRowFirstSubtreeExits,
-            "learningIntegerFirstSiblingWakeSkips" to it.integerRowFirstSiblingWakeSkips,
         ) else counts
     } ?: retiredLifecycle
 
@@ -1982,44 +1952,82 @@ class PropagationSession private constructor(
     ): List<SharedClause>? {
         val out = ArrayList<SharedClause>()
         if (withholdsExports) return out
+        val native = state.nativeEngine
         var tokens = LongArray(0)
         for (i in 0 until learnedClauseCount) {
             if (cancelled()) return null
             // Permanent clauses are search-conditioned assertions (the incumbent objective bound, blocking
             // nogoods), not globally valid resolvents; a caller learning under assumptions must skip them.
             if (skipPermanent && learnedClausePermanent(i)) continue
-            if (!isLearnedClause(i)) continue // pseudo-Boolean nogoods aren't clause-portable
             // Another arm's clause, or one inprocessing derived from it, is that arm's to publish.
             if (learnedClauseOrigin(i) != OWN_ORIGIN) continue
             val lbd = learnedClauseLbd(i)
             if (lbd > maxLbd) continue
-            if (learnedClauseLiteralCount(i) > maxLen) continue
-            val native = state.nativeEngine
-            val literals = if (native == null) learnedClauseAt(i).literals else null
-            val length = learnedClauseLiteralCount(i)
-            if (tokens.size < length) tokens = LongArray(length)
-            for (offset in 0 until length) {
-                val lit = native?.literalOf(i, offset) ?: checkNotNull(literals)[offset]
-                val variable = Lit.variable(lit)
-                tokens[offset] = if (variable < problem.numBoolVars) lit.toLong() else {
-                    val atom = variable - problem.numBoolVars
-                    SharedClause.atomToken(state.atoms.intVar[atom].toLong(), state.atoms.kind[atom].ordinal.toLong(),
-                        state.atoms.threshold[atom], if (Lit.isPositive(lit)) 0L else 1L)
+            if (native != null) {
+                if (native.retiredOf(i)) continue
+                val length = native.literalCountOf(i)
+                if (length > maxLen) continue
+                if (tokens.size < length) tokens = LongArray(length)
+                for (offset in 0 until length) tokens[offset] = native.literalOf(i, offset).toLong()
+                val key = SharedClause.contentKey(tokens, length)
+                val proceed = exportUnlessShared(key, alreadyShared, out) {
+                    val exported = native.literalsOf(i)
+                    if (exported.isNotEmpty()) SharedClause(exported, emptyLongArray(), lbd, key)
+                    else asSharedClause(exported, lbd, key)
+                }
+                if (!proceed) return null
+            } else {
+                if (state.learned.retiredOf(i)) continue
+                when (val prop = state.learnedClauses[i]) {
+                    is ClausePropagator -> {
+                        val literals = prop.literals
+                        val length = literals.size
+                        if (length > maxLen) continue
+                        if (tokens.size < length) tokens = LongArray(length)
+                        for (offset in 0 until length) {
+                            val lit = literals[offset]
+                            val variable = Lit.variable(lit)
+                            tokens[offset] = if (variable < problem.numBoolVars) lit.toLong() else {
+                                val atom = variable - problem.numBoolVars
+                                SharedClause.atomToken(state.atoms.intVar[atom].toLong(),
+                                    state.atoms.kind[atom].ordinal.toLong(),
+                                    state.atoms.threshold[atom], if (Lit.isPositive(lit)) 0L else 1L)
+                            }
+                        }
+                        val key = SharedClause.contentKey(tokens, length)
+                        val proceed = exportUnlessShared(key, alreadyShared, out) { asSharedClause(literals, lbd, key) }
+                        if (!proceed) return null
+                    }
+
+                    is WatchedPseudoBooleanPropagator -> {
+                        val need = minOf(prop.literals.size, maxLen.coerceAtLeast(0))
+                        if (tokens.size < need) tokens = LongArray(need)
+                        if (!exportCompactPbRow(
+                                prop.literals, prop.weights, prop.boundValue, prop.limit,
+                                lbd, maxLen, tokens, alreadyShared, out,
+                            )
+                        ) return null
+                    }
+
+                    is LearnedExactPbPropagator -> {
+                        val need = minOf(prop.literals.size, maxLen.coerceAtLeast(0))
+                        if (tokens.size < need) tokens = LongArray(need)
+                        if (!exportExactPbRow(
+                                prop.literals, prop.weights, prop.degree, prop.limit,
+                                lbd, maxLen, tokens, alreadyShared, out,
+                            )
+                        ) return null
+                    }
+
+                    else -> continue
                 }
             }
-            val key = SharedClause.contentKey(tokens, length)
-            if (alreadyShared != null) {
-                when (alreadyShared(key)) {
-                    true -> continue
-                    null -> return null
-                    false -> Unit
-                }
-            }
-            val exported = literals ?: checkNotNull(native).literalsOf(i)
-            out.add(if (native != null && exported.isNotEmpty()) {
-                SharedClause(exported, emptyLongArray(), lbd, key)
-            } else asSharedClause(exported, lbd, key))
         }
+        val nativePb = native?.pbRows
+        if (nativePb != null && !nativePb.exportGlue(
+                maxLbd, maxLen, skipPermanent, tokens, alreadyShared, cancelled, out,
+            )
+        ) return null
         if (cancelled()) return null
         state.exportedLearnedAdmissions = state.nextLearnedAdmissionKey
         return out
@@ -2060,6 +2068,30 @@ class PropagationSession private constructor(
      * each time the clause is used; see [drainImportUses].
      */
     fun importClause(shared: SharedClause, origin: Int = OWN_ORIGIN) {
+        tryImportClause(shared, origin)
+    }
+
+    internal fun tryImportClause(shared: SharedClause, origin: Int = OWN_ORIGIN): Boolean {
+        val pb = shared.pb
+        if (pb != null) {
+            state.work += shared.boolLits.size.toLong() * 2L
+            val compact = pb.compactWeights
+            state.finiteWork.cancellation = cancellation
+            val fid = try {
+                if (compact != null) {
+                    state.addLearnedPb(compact, shared.boolLits, pb.compactDegree, shared.lbd, permanent = false,
+                        origin = origin)
+                } else {
+                    state.addLearnedPb(checkNotNull(pb.exactWeights), shared.boolLits, checkNotNull(pb.exactDegree),
+                        shared.lbd, permanent = false, origin = origin)
+                }
+            } catch (_: FinitePropagationInterrupted) {
+                state.runCancelled = true
+                return false
+            }
+            if (state.nativeEngine == null) state.learned.pendingAttach.add(fid)
+            return true
+        }
         state.work += shared.boolLits.size.toLong() + shared.atomQuads.size
         val lits = if (shared.atomQuads.isEmpty()) shared.boolLits else {
             val translated = IntArray(shared.boolLits.size + shared.atomQuads.size / SharedClause.QUAD)
@@ -2083,6 +2115,7 @@ class PropagationSession private constructor(
         }
         val fid = state.addLearnedClause(Clause(lits), shared.lbd, permanent = false, origin = origin)
         if (state.nativeEngine == null) state.learned.pendingAttach.add(fid)
+        return true
     }
 
     /**
@@ -2215,19 +2248,6 @@ class PropagationSession private constructor(
             levelPop()
         }
         state.undoTo(levelLast())
-        expireIntegerRowBelow(level)
-    }
-
-    private fun expireIntegerRowBelow(level: Int) {
-        val index = state.subtreeIntegerRowIndex
-        if (index < 0) return
-        if (level >= integerRowPublicationLevel) return
-        state.subtreeIntegerRowIndex = -1
-        if (state.retiredLearnedFactor(state.baseFactorCount + index)) return
-        val row = state.learned.store[index] as? LearnedIntegerPropagator ?: return
-        state.expiredSubtreeIntegerRowIndex = index
-        row.outsidePublicationSubtree = true
-        state.integerRowFirstSubtreeExits++
     }
 
     /** Pop until `v` of [kind] is no longer pinned. No-op if `v` is already unpinned. */
@@ -2335,10 +2355,7 @@ class PropagationSession private constructor(
         }
         val iKeys = IntArrayList()
         val iVals = LongArrayList()
-        var minKeys = emptyIntArray()
-        var minValues = emptyLongArray()
-        var maxKeys = emptyIntArray()
-        var maxValues = emptyLongArray()
+        var deductions = DeducedRestrictions.None
         if (iRaw.size > 0) {
             val sorted = iRaw.toIntArray()
             sorted.sort()
@@ -2364,20 +2381,21 @@ class PropagationSession private constructor(
                     }
                 }
             }
-            minKeys = mins.toIntArray()
-            minValues = minVals.toLongArray()
-            maxKeys = maxs.toIntArray()
-            maxValues = maxVals.toLongArray()
+            if (mins.size + maxs.size > 0) {
+                deductions = DeducedRestrictions(
+                    intMinKeys = mins.toIntArray(),
+                    intMinValues = minVals.toLongArray(),
+                    intMaxKeys = maxs.toIntArray(),
+                    intMaxValues = maxVals.toLongArray(),
+                )
+            }
         }
         return PropagationResult.Implied(
             boolKeys = boolKeys,
             boolValues = boolValues,
             intKeys = iKeys.toIntArray(),
             intValues = iVals.toLongArray(),
-            intMinKeys = minKeys,
-            intMinValues = minValues,
-            intMaxKeys = maxKeys,
-            intMaxValues = maxValues,
+            deductions = deductions,
         )
     }
 }

@@ -18,11 +18,7 @@ internal class RetainedArithmeticCursor<T : Any>(
         return try {
             cursor.next().also { if (it != null) close() }
         } catch (failure: Throwable) {
-            try {
-                close()
-            } catch (cleanup: Throwable) {
-                if (cleanup !== failure) failure.addSuppressed(cleanup)
-            }
+            failure.suppressing { close() }
             throw failure
         }
     }

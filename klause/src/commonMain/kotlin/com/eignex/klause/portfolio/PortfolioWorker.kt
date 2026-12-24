@@ -1,15 +1,20 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.engine.PortfolioLifecycleKind
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.Session
+import com.eignex.klause.engine.SolverParams
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
+import com.eignex.klause.meta.weighted.WeightedClauseSearch
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.SharedPropagationIndexes
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.Session
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.SolverParams
-import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CompletedEngineResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
@@ -20,9 +25,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
-import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
-import com.eignex.klause.solver.pipeline.WeightedClauseSearch
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 
 /**
@@ -100,7 +102,6 @@ class PortfolioWorker private constructor(
     }
 
     internal var controlsObjectiveCutoff: Boolean = false
-    internal var canonicalIncumbentIsCutoff: Boolean = false
 
     private var configuredModel: ModelIdentity? = null
     private var provesSourceResults = true
@@ -221,11 +222,11 @@ class PortfolioWorker private constructor(
             },
             samplesFn = { emptySequence() },
             resumableFn = resumableFn?.let { open ->
-                { bound, _, cancel, warm ->
+                { bound, shared, cancel, warm ->
                     projection.reset()
                     val seed = warm?.let { relaxation.extend(it, cancel ?: lifetime) }
-                    // Shared incumbents are in canonical coordinates, which the relaxation does not use.
-                    open(bound, null, cancel, seed)
+                    val sharedRelaxed = shared?.let { relaxation.sharedIncumbents(it, lifetime) }
+                    open(bound, sharedRelaxed, cancel, seed)
                         ?.let { WeightedClauseSearch(it, projection::project, projection::finish) }
                 }
             },
@@ -242,7 +243,6 @@ class PortfolioWorker private constructor(
             worker.restartingSearch = restartingSearch
             worker.atomicOptimizationOpening = atomicOptimizationOpening
             worker.controlsObjectiveCutoff = controlsObjectiveCutoff
-            worker.canonicalIncumbentIsCutoff = canonicalIncumbentIsCutoff
             worker.auxiliaryProof = auxiliaryProof
             worker.nativeProjection = nativeProjection
             worker.sharingMeter = sharingMeter
@@ -387,5 +387,24 @@ class PortfolioWorker private constructor(
         )
     }
 }
+
+// A worker over local-search parameters, which take a warm start and an instruction budget.
+internal fun localSearchWorker(
+    label: String,
+    armId: Int,
+    session: Session<LocalSearchParams>,
+    params: LocalSearchParams,
+    objective: Objective?,
+): PortfolioWorker = PortfolioWorker.of(
+    label,
+    armId,
+    session,
+    params,
+    objective,
+    withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
+    withInstructionBudget = { p, limit ->
+        p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
+    },
+)
 
 internal enum class CompanionRole { NumericalTraversal, JointRepair }

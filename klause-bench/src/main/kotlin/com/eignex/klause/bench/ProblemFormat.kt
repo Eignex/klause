@@ -19,19 +19,19 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.portfolio.hasFiniteIntegerRanges
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.hasFiniteIntegerRanges
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
-import com.eignex.klause.solver.pipeline.ProblemPipeline
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.sourceRoute
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.util.ExecutionControl
 import java.io.File
 
@@ -104,7 +104,7 @@ internal object OpbFormat : ProblemFormat {
     }
 }
 
-private fun refutedBenchProblem(semantics: EffectiveSourceSemantics, settings: ProblemSettings): Problem = Problem.of(
+internal fun refutedBenchProblem(semantics: EffectiveSourceSemantics, settings: ProblemSettings): Problem = Problem.of(
     1,
     0,
     emptyArray(),

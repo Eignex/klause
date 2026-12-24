@@ -1,10 +1,16 @@
 package com.eignex.klause.arithmetic.real
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
+import com.eignex.klause.util.ExactRealExpression
+import com.eignex.klause.util.ExactRealFunction
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -175,6 +181,101 @@ class ExactRealArithmeticTest {
         val comparison = arithmetic.compare(arithmetic.rational(q(0)), angle)
 
         assertEquals(-1, comparison)
+    }
+
+    @Test
+    fun `comparison should refine beyond thirty two terms to separate close values`() {
+        val arithmetic = arithmetic()
+        val exponential = arithmetic.function(ExactRealFunction.EXP, arithmetic.rational(q(1)))
+        val denominator = parseBigInt("1" + "0".repeat(60))
+        val below = arithmetic.rational(
+            BigFraction.of(
+                parseBigInt("2718281828459045235360287471352662497757247093699959574966967"),
+                denominator,
+            ),
+        )
+        val above = arithmetic.rational(
+            BigFraction.of(
+                parseBigInt("2718281828459045235360287471352662497757247093699959574966968"),
+                denominator,
+            ),
+        )
+
+        assertEquals(1, arithmetic.compare(exponential, below))
+        assertEquals(-1, arithmetic.compare(exponential, above))
+    }
+
+    @Test
+    fun `equal expressions under algebraic rearrangement should compare equal symbolically`() {
+        val arithmetic = arithmetic()
+        val exp1 = arithmetic.function(ExactRealFunction.EXP, arithmetic.rational(q(1)))
+        val log2 = arithmetic.function(ExactRealFunction.LOG, arithmetic.rational(q(2)))
+        val root2 = arithmetic.scalar(arithmetic.algebraic.roots(RationalPolynomial(listOf(q(-2), q(0), q(1)))).last())
+        val sinSq = arithmetic.power(arithmetic.function(ExactRealFunction.SIN, arithmetic.rational(q(1))), 2)
+        val cosSq = arithmetic.power(arithmetic.function(ExactRealFunction.COS, arithmetic.rational(q(1))), 2)
+
+        assertEquals(0, arithmetic.compare(arithmetic.add(listOf(exp1, log2)), arithmetic.add(listOf(log2, exp1))))
+        assertEquals(0, arithmetic.compare(
+            arithmetic.multiply(listOf(exp1, log2)),
+            arithmetic.multiply(listOf(log2, exp1)),
+        ))
+        assertEquals(0, arithmetic.compare(
+            arithmetic.add(listOf(exp1, exp1)),
+            arithmetic.multiply(listOf(arithmetic.rational(q(2)), exp1)),
+        ))
+        assertEquals(0, arithmetic.compare(
+            arithmetic.add(listOf(arithmetic.multiply(listOf(root2, exp1)), arithmetic.rational(q(1)))),
+            arithmetic.add(listOf(arithmetic.rational(q(1)), arithmetic.multiply(listOf(root2, exp1)))),
+        ))
+        assertEquals(
+            0,
+            arithmetic.compare(sinSq, arithmetic.add(listOf(arithmetic.rational(q(1)), arithmetic.negate(cosSq)))),
+        )
+    }
+
+    @Test
+    fun `unrecognized equal values should stop cleanly on cancellation`() {
+        val builder = arithmetic()
+        val left = builder.function(ExactRealFunction.EXP, builder.rational(q(1)))
+        val half = builder.function(ExactRealFunction.EXP, builder.rational(q(2).reciprocal()))
+        val right = builder.multiply(listOf(half, half))
+        var polls = 0
+        val stop = ExecutionControl { ++polls >= 200 }
+        val arithmetic = ExactRealArithmetic(
+            TranscendentalArithmetic(stop),
+            AlgebraicArithmetic(PolynomialArithmetic(stop)),
+        )
+
+        assertFailsWith<TranscendentalInterrupted> {
+            arithmetic.compare(left, right)
+        }
+    }
+
+    @Test
+    fun `unrecognized equal values should return null at resource limits`() {
+        val arithmetic = ExactRealArithmetic(
+            TranscendentalArithmetic(maximumWork = 2_000),
+            AlgebraicArithmetic(),
+        )
+        val left = arithmetic.function(ExactRealFunction.EXP, arithmetic.rational(q(1)))
+        val half = arithmetic.function(ExactRealFunction.EXP, arithmetic.rational(q(2).reciprocal()))
+        val right = arithmetic.multiply(listOf(half, half))
+
+        assertNull(arithmetic.compare(left, right))
+    }
+
+    @Test
+    fun `deep alternating sums and functions should compare equal iteratively`() {
+        val arithmetic = arithmetic()
+        val pi = arithmetic.pi()
+        var left = pi
+        var right = pi
+        repeat(3_000) {
+            left = arithmetic.add(listOf(arithmetic.function(ExactRealFunction.SIN, left), pi))
+            right = arithmetic.add(listOf(pi, arithmetic.function(ExactRealFunction.SIN, right)))
+        }
+
+        assertEquals(0, arithmetic.compare(left, right))
     }
 
     private fun arithmetic(): ExactRealArithmetic = ExactRealArithmetic(

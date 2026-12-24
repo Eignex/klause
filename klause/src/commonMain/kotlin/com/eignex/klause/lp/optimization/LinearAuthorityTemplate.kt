@@ -1,11 +1,10 @@
 package com.eignex.klause.lp.optimization
 
-import com.eignex.klause.lp.cut.SourceModelCut
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceInequality
+import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.lp.cut.SourceModelCuts
 import com.eignex.klause.simplex.exact.ExactRationalInequality
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceInequality
-import com.eignex.klause.solver.evidence.SourceProofContext
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.sortedRowColumns
 
@@ -17,48 +16,6 @@ internal class LinearAuthorityTemplate private constructor(
     val rows: List<ExactRationalInequality>,
     val cuts: SourceModelCuts?,
 ) {
-    fun withAdditional(
-        additional: List<SourceModelCut>,
-        cancellation: ExecutionControl,
-        maximumCandidates: Int = Int.MAX_VALUE,
-        onCost: (Long, Long) -> Unit = { _, _ -> },
-    ): LinearAuthorityTemplate? {
-        require(maximumCandidates >= additional.size)
-        if (additional.isEmpty() && (cuts == null || cuts.rows.size <= maximumCandidates)) return this
-        val prepared = cuts ?: return null
-        require(additional.size <= 64)
-        for (cut in additional) {
-            onCost(1L + cut.owners.size + cut.inequality.supportSize,
-                64L + cut.owners.size * 32L + cut.inequality.supportSize * 48L)
-            if (cancellation()) return null
-            require(cut.owners.all { it in rows.indices })
-            require(cut.inequality.coefficients.keys.all { it in indices })
-        }
-        onCost(prepared.rows.size.toLong() + additional.size,
-            64L + (prepared.rows.size.toLong() + additional.size) * 8L)
-        if (cancellation()) return null
-        return LinearAuthorityTemplate(source, numeric, coordinates, indices, rows,
-            prepared.withAdditional(additional, maximumCandidates))
-    }
-
-    fun withReplayCuts(
-        supplied: List<SourceModelCut>,
-        cancellation: ExecutionControl,
-        onCost: (Long, Long) -> Unit,
-    ): LinearAuthorityTemplate? {
-        require(cuts == null && supplied.size <= 64)
-        for (cut in supplied) {
-            onCost(1L + cut.owners.size + cut.inequality.supportSize, 64L)
-            if (cancellation()) return null
-            require(cut.owners.all { it in rows.indices })
-            require(cut.inequality.coefficients.keys.all { it in indices })
-        }
-        onCost(1L, 128L)
-        if (cancellation()) return null
-        return LinearAuthorityTemplate(source, numeric, coordinates, indices, rows,
-            SourceModelCuts.replay(supplied))
-    }
-
     fun matches(other: SourceProofContext): Boolean = source.scope.revision == other.scope.revision &&
         source.scope.objective == other.scope.objective &&
         source.scope.condition.bools == other.scope.condition.bools && source.hasSameLinearData(other)

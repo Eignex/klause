@@ -23,9 +23,19 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.bakeOptimizationRoot
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.reusesBake
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.ComponentPlan
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.IndependentLayout
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.finiteLinear
+import com.eignex.klause.solver.plan.independentLayout
+import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.plan.preparedWithComponents
+import com.eignex.klause.solver.plan.retainingLinearSource
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
@@ -76,8 +86,6 @@ class FinitePipelineRequest(
     } else {
         problem.preparedWithComponents(componentPlan, objective = objective)
     },
-    /** Whether the objective is the complete cost and permits exact affine substitution. */
-    val transformObjective: Boolean = true,
     /** Source-template policy shared by finite presolve and the consuming LP engines. */
     val sourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
     /** Whether presolve LP deductions accept float results within tolerances instead of exact certificates. */
@@ -163,7 +171,6 @@ object FinitePipeline {
             request.cancellation,
             request.presolveBudget,
             finiteLane = true,
-            transformObjective = request.transformObjective,
             solutionCoverage = request.solutionCoverage,
         )
         // A source rewrite moves factor ownership with the factors, so the routing plan does not index the

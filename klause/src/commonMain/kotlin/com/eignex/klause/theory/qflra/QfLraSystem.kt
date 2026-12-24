@@ -45,7 +45,6 @@ import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
-import kotlin.time.TimeSource
 
 internal class QfLraSystem(private val model: Problem) {
     fun build(booleanValue: (Int) -> Boolean?): QfLraRelaxation {
@@ -230,9 +229,6 @@ internal class LiveQfLraSystem(
     private val definitions = HashMap<ExactOrderedTerms, Int>(terms.size * 2 + 1).apply {
         for (index in terms.indices) put(terms[index], pointColumns + index)
     }
-    var batchSourceBounds = true
-    var observeAssertionCost = false
-    val assertionCost = SmtSourceAssertionCost()
     private var checkedPoint: List<BigFraction>? = null
     private var checkedState: LpExactState? = null
     private class PendingPointProof(val point: List<BigFraction>, val state: LpExactState)
@@ -414,16 +410,11 @@ internal class LiveQfLraSystem(
         committed: (Int) -> Unit,
     ): Boolean {
         if (stop() || lp.state == null) return false
-        val batch = SmtSourceBoundBatch(lp, ::assertBounds, committed)
+        val batch = SmtSourceBoundBatch(lp, committed)
         for ((index, input) in comparisons.withIndex()) {
             if (stop.pollStop()) return false
             if (lp.state?.conflict != null) return true
             require(input.comparison.op != LinearOp.NE)
-            if (!batchSourceBounds) {
-                if (!assertComparison(input.comparison, null, input.premise)) return false
-                committed(index)
-                continue
-            }
             // Direct source bounds can expose root fixings to the next comparison's normalization.
             if (lp.state?.depth == 0 && batch.hasBoundsBelow(pointColumns) && !batch.flush()) return batch.conflict
             val comparison = input.comparison
@@ -632,17 +623,8 @@ internal class LiveQfLraSystem(
         premise: SearchAtomPremise,
     ): Boolean {
         val bounds = prepareBounds(ordered, upper, threshold, strict, premise) ?: return false
-        return assertBounds(bounds) !is LpBoundBatchResult.Declined
+        return lp.assertBounds(bounds) !is LpBoundBatchResult.Declined
     }
-
-    private fun assertBounds(bounds: List<LpPremisedBound>): LpBoundBatchResult =
-        measureAssertion({ assertionCost.boundNs += it }) {
-            if (observeAssertionCost && bounds.isNotEmpty()) {
-                assertionCost.boundCalls++
-                assertionCost.boundSides += bounds.size
-            }
-            lp.assertBounds(bounds)
-        }
 
     private fun prepareBound(
         ordered: ExactOrderedTerms,
@@ -693,35 +675,22 @@ internal class LiveQfLraSystem(
             val state = lp.state ?: return null
             val id = state.rows.lastId + 1L
             val next = state.model.numVars
-            val appended = measureAssertion({ assertionCost.definitionNs += it }) {
-                if (observeAssertionCost) assertionCost.definitionAppends++
-                val terms = ExactLpRowTerms.Builder()
-                ordered.forEach { column, coefficient -> terms.add(column, ExactLpNumber.of(coefficient.negated())) }
-                lp.append(
-                    LpScopedRow(
-                        id,
-                        terms.build(),
-                        ExactLpNumber.of(0L),
-                        ExactLpColumn(ExactLpBounds(), integral = false),
-                    ),
-                    scoped = false,
-                )
-            }
+            val terms = ExactLpRowTerms.Builder()
+            ordered.forEach { column, coefficient -> terms.add(column, ExactLpNumber.of(coefficient.negated())) }
+            val appended = lp.append(
+                LpScopedRow(
+                    id,
+                    terms.build(),
+                    ExactLpNumber.of(0L),
+                    ExactLpColumn(ExactLpBounds(), integral = false),
+                ),
+                scoped = false,
+            )
             if (!appended) return null
             appendedDefinitions.put(next, ordered)
             definitions[ordered] = next
             next
         }
-
-    private inline fun <T> measureAssertion(record: (Long) -> Unit, action: () -> T): T {
-        if (!observeAssertionCost) return action()
-        val started = TimeSource.Monotonic.markNow()
-        return try {
-            action()
-        } finally {
-            record(started.elapsedNow().inWholeNanoseconds)
-        }
-    }
 
     private fun intern(ordered: ExactOrderedTerms, fixed: Map<Int, FixedSmtColumn>): NormalizedSmtTerm =
         intern(normalizeSmtTerm(ordered, fixed))
@@ -760,17 +729,8 @@ internal class LiveQfLraSystem(
 
 internal data class PremisedSmtComparison(val comparison: ExactComparison, val premise: SearchAtomPremise)
 
-internal class SmtSourceAssertionCost {
-    var definitionAppends = 0L
-    var definitionNs = 0L
-    var boundCalls = 0L
-    var boundSides = 0L
-    var boundNs = 0L
-}
-
 private class SmtSourceBoundBatch(
     private val lp: LpPropagator,
-    private val assertBounds: (List<LpPremisedBound>) -> LpBoundBatchResult,
     private val committed: (Int) -> Unit,
 ) {
     private val bounds = ArrayList<LpPremisedBound>()
@@ -804,7 +764,7 @@ private class SmtSourceBoundBatch(
     }
 
     fun flush(): Boolean {
-        val result = assertBounds(bounds)
+        val result = lp.assertBounds(bounds)
         if (result is LpBoundBatchResult.Declined) return false
         // Counts address strengthened sides, including both sides of an equality, rather than source rows.
         for (index in 0 until completedComparisons.size) {

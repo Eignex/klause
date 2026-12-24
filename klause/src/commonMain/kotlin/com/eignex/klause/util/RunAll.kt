@@ -1,0 +1,40 @@
+package com.eignex.klause.util
+
+// Runs every action, then throws the first failure with the later ones suppressed.
+@Suppress("TooGenericExceptionCaught")
+internal inline fun <T> Iterable<T>.runAll(action: (T) -> Unit) {
+    var failure: Throwable? = null
+    for (item in this) {
+        try {
+            action(item)
+        } catch (caught: Throwable) {
+            if (failure == null) failure = caught else if (failure !== caught) failure.addSuppressed(caught)
+        }
+    }
+    failure?.let { throw it }
+}
+
+// Runs `cleanup` while this failure, if any, is on its way out. The failure stays primary; a throwable cannot suppress
+// itself.
+@Suppress("TooGenericExceptionCaught")
+internal inline fun Throwable?.suppressing(cleanup: () -> Unit) {
+    try {
+        cleanup()
+    } catch (caught: Throwable) {
+        if (this == null) throw caught
+        if (caught !== this) addSuppressed(caught)
+    }
+}
+
+// Suppresses `secondary` where recording it may itself fail under heap exhaustion; this failure stays intact.
+@Suppress("TooGenericExceptionCaught")
+internal fun Throwable.suppressSafely(secondary: Throwable) {
+    if (secondary === this) return
+    try {
+        addSuppressed(secondary)
+    } catch (_: Throwable) {
+        return
+    }
+}
+
+internal fun runAll(vararg actions: () -> Unit) = actions.asList().runAll { it() }

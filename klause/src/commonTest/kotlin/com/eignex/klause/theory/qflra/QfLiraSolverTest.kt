@@ -4,8 +4,8 @@ import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -16,6 +16,11 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.openBounds
+import com.eignex.klause.propagation.startedSession
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
@@ -24,15 +29,12 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchModelKey
-import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
-import com.eignex.klause.solver.search.SourceBoundAtom
-import com.eignex.klause.solver.search.SourceBoundTerm
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -51,15 +53,11 @@ import kotlin.test.assertTrue
 class QfLiraSolverTest {
     @Test
     fun `nested source predicate retraction should preserve a strict ancestor`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(3.0))
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(3.0))
         ExactLiraSearchComponent(source).use { component ->
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            val first = assertNotNull(SourceBoundAtom.rationalSplit(session,
-                listOf(SourceBoundTerm(SearchRealValue(0), BigFraction.ONE)), BigFraction.ONE, strict = true))
-            val second = assertNotNull(SourceBoundAtom.rationalSplit(session,
-                listOf(SourceBoundTerm(SearchRealValue(0), BigFraction.ONE)), BigFraction.ofLong(2L)))
+            val session = startedSession(0, component)
+            val first = session.realSplit(BigFraction.ONE, strict = true)
+            val second = session.realSplit(BigFraction.ofLong(2L))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Theory(first.positive)))
             assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Theory(second.negative)))
 
@@ -76,24 +74,19 @@ class QfLiraSolverTest {
 
     @Test
     fun `rows sharing coefficients should keep distinct strict implications after bound strengthening`() {
-        val source = Problem(5, 0, emptyArray(), arrayOf(
-            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                LinearOp.LE, 1.0),
-            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
-                LinearOp.GE, 2.0),
+        val source = freeRealProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(1), doubleArrayOf(1.0), LinearOp.GE, 2.0),
             Linear.reified(Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
                 doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0, strict = true),
-            Linear.reified(Lit.make(3, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
-                doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0),
-            Linear.reified(Lit.make(4, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
-                LinearOp.GE, 2.0, strict = true),
-        ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
-            realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
+            reifiedRealRow(Lit.make(3, true), intArrayOf(0, 1), doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0),
+            reifiedRealRow(Lit.make(4, true), intArrayOf(1), doubleArrayOf(1.0), LinearOp.GE, 2.0, strict = true),
+            numBoolVars = 5,
+        )
         val prepared = assertNotNull(prepareExactLiraSource(source, ExecutionControl.Never))
         prepared.open().use { component ->
             component.useIncrementalLinearPropagation()
-            val session = SearchSession(listOf(component))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = sessionWithoutAtoms(component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
             assertNull(session.boolValue(2))
@@ -108,18 +101,15 @@ class QfLiraSolverTest {
     @Test
     fun `prepared rows with shared coefficients should preserve distinct strict thresholds`() {
         val source = Problem(3, intBounds = openBounds(0), factors = arrayOf(
-            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
-                doubleArrayOf(1.0, -1.0), LinearOp.LE, 1.0),
-            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
-                doubleArrayOf(1.0, -1.0), LinearOp.GE, 2.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 1.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.GE, 2.0),
             Linear.reified(Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
                 doubleArrayOf(1.0, -1.0), LinearOp.LE, 2.0, strict = true),
         ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
         val prepared = assertNotNull(prepareExactLiraSource(source, ExecutionControl.Never))
         prepared.open().use { component ->
-            val session = SearchSession(listOf(component))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = sessionWithoutAtoms(component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
             assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(2, true))))
             session.popTo(0)
@@ -134,17 +124,15 @@ class QfLiraSolverTest {
     @Test
     fun `affine guard implications should use current bound premises after backtracking`() {
         for (strict in listOf(false, true)) {
-            val source = Problem(3, 0, emptyArray(), arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
-                    doubleArrayOf(2.0, -3.0), LinearOp.LE, 1.0, strict),
+            val source = freeRealProblem(
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(2.0, -3.0), LinearOp.LE, 1.0, strict),
                 Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
                     doubleArrayOf(-4.0, 6.0), LinearOp.GE, -2.0, strict),
-            ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
-                realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
+                numBoolVars = 3,
+            )
             ExactLiraSearchComponent(source).use { component ->
                 component.useIncrementalLinearPropagation()
-                val session = SearchSession(listOf(component))
-                assertIs<ComponentResult.Consistent>(session.initialize())
+                val session = sessionWithoutAtoms(component)
                 assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
                 assertEquals(true, session.boolValue(1))
                 assertEquals(setOf(Lit.make(0, false), Lit.make(1, true)),
@@ -167,17 +155,16 @@ class QfLiraSolverTest {
     @Test
     fun `incremental root refresh should substitute a column fixed by a later source row`() {
         for (strict in listOf(false, true)) {
-            val source = Problem(3, 0, emptyArray(), arrayOf(
+            val source = freeRealProblem(
                 Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                     listOf(BigFraction.ONE, BigFraction.ofLong(2)), LinearOp.LE, BigFraction.ONE, strict),
                 Linear.exact(intArrayOf(Term.ofRealVar(1)), listOf(BigFraction.ONE),
                     LinearOp.EQ, BigFraction.ZERO),
-                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                    LinearOp.LE, 1.0, strict),
-                Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(2), doubleArrayOf(1.0),
-                    LinearOp.LE, 3.0),
-            ), numRealVars = 3, realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
-                realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY })
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0, strict),
+                reifiedRealRow(Lit.make(1, true), intArrayOf(2), doubleArrayOf(1.0), LinearOp.LE, 3.0),
+                numBoolVars = 3,
+                numRealVars = 3,
+            )
             val trigger = object : SearchComponent {
                 override fun propagate(context: SearchContext): ComponentResult {
                     if (context.boolValue(1) != null) return ComponentResult.Consistent
@@ -207,8 +194,7 @@ class QfLiraSolverTest {
         ))
         ExactLiraSearchComponent(source).use { component ->
             component.useIncrementalLinearPropagation()
-            val session = SearchSession(listOf(component))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = sessionWithoutAtoms(component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
             session.popTo(1)
@@ -225,22 +211,18 @@ class QfLiraSolverTest {
 
     @Test
     fun `incremental prepared rows should consume a strict consequence before Boolean completion`() {
-        val source = Problem(5, 0, emptyArray(), arrayOf(
-            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                LinearOp.LE, 1.0),
-            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
-                LinearOp.GE, 2.0),
+        val source = freeRealProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(1), doubleArrayOf(1.0), LinearOp.GE, 2.0),
             Linear.reified(Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
                 doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0, strict = true),
-            Linear.reified(Lit.make(3, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
-                LinearOp.GE, 2.0, strict = true),
-        ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
-            realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
+            reifiedRealRow(Lit.make(3, true), intArrayOf(1), doubleArrayOf(1.0), LinearOp.GE, 2.0, strict = true),
+            numBoolVars = 5,
+        )
         val prepared = assertNotNull(prepareExactLiraSource(source, ExecutionControl.Never))
         prepared.open().use { component ->
             component.useIncrementalLinearPropagation()
-            val session = SearchSession(listOf(component))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = sessionWithoutAtoms(component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
             assertNull(session.boolValue(2))
@@ -256,22 +238,18 @@ class QfLiraSolverTest {
 
     @Test
     fun `a strict bound should enable a guard after a closed endpoint declined`() {
-        val model = Problem(4, 0, emptyArray(), arrayOf(
-            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                LinearOp.LE, 1.0),
-            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
-                LinearOp.GE, 2.0),
+        val model = freeRealProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(1), doubleArrayOf(1.0), LinearOp.GE, 2.0),
             Linear.reified(Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
                 doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0, strict = true),
-            Linear.reified(Lit.make(3, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
-                LinearOp.GE, 2.0, strict = true),
-        ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
-            realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
+            reifiedRealRow(Lit.make(3, true), intArrayOf(1), doubleArrayOf(1.0), LinearOp.GE, 2.0, strict = true),
+            numBoolVars = 4,
+        )
         ExactLiraSearchComponent(model).use { component ->
             component.usePartialLinearPropagation()
             component.reusePartialLinearDeclines()
-            val session = SearchSession(listOf(component))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = sessionWithoutAtoms(component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
             assertNull(session.boolValue(2))
@@ -284,21 +262,17 @@ class QfLiraSolverTest {
 
     @Test
     fun `automatic partial propagation should complete the sole component after its own implication`() {
-        val model = Problem(3, 0, emptyArray(), arrayOf(
-            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                LinearOp.LE, 1.0),
-            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
-                LinearOp.GE, 2.0),
-            Linear.reified(Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
-                doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0),
-        ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
-            realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
+        val model = freeRealProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(1), doubleArrayOf(1.0), LinearOp.GE, 2.0),
+            reifiedRealRow(Lit.make(2, true), intArrayOf(0, 1), doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0),
+            numBoolVars = 3,
+        )
         for (cached in listOf(false, true)) {
             ExactLiraSearchComponent(model).use { component ->
                 component.usePartialLinearPropagation()
                 if (cached) component.reusePartialLinearDeclines()
-                val session = SearchSession(listOf(component))
-                assertIs<ComponentResult.Consistent>(session.initialize())
+                val session = sessionWithoutAtoms(component)
                 assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
 
                 assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
@@ -319,8 +293,7 @@ class QfLiraSolverTest {
             ExactLiraSearchComponent(model).use { component ->
                 component.usePartialLinearPropagation()
                 if (cached) component.reusePartialLinearDeclines()
-                val session = SearchSession(listOf(component))
-                assertIs<ComponentResult.Consistent>(session.initialize())
+                val session = sessionWithoutAtoms(component)
                 assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
                 assertEquals(true, session.boolValue(1))
                 session.popTo(0)
@@ -334,18 +307,14 @@ class QfLiraSolverTest {
 
     @Test
     fun `partial interval propagation should publish a guard with both active bound premises`() {
-        val model = Problem(3, 0, emptyArray(), arrayOf(
-            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                LinearOp.LE, 1.0),
-            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0),
-                LinearOp.GE, 2.0),
-            Linear.reified(Lit.make(2, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
-                doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0),
-        ), numRealVars = 2, realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
-            realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY })
+        val model = freeRealProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(1), doubleArrayOf(1.0), LinearOp.GE, 2.0),
+            reifiedRealRow(Lit.make(2, true), intArrayOf(0, 1), doubleArrayOf(2.0, -3.0), LinearOp.LE, -4.0),
+            numBoolVars = 3,
+        )
         ExactLiraSearchComponent(model).use { component ->
-            val session = SearchSession(listOf(component))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = sessionWithoutAtoms(component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
 
@@ -365,8 +334,7 @@ class QfLiraSolverTest {
             Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
         ))
         ExactLiraSearchComponent(model).use { component ->
-            val session = SearchSession(listOf(component))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = sessionWithoutAtoms(component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertEquals(1, component.probePartialLinearImplications().deductions.size)
             assertIs<ComponentResult.Consistent>(session.propagate())
@@ -382,8 +350,7 @@ class QfLiraSolverTest {
     fun `wide Boolean source rows should retain both reification directions in exact arithmetic`() {
         val wide = parseBigInt("18446744073709551616")
         val factor = ReifiedPseudoBoolean(0, arrayOf(wide), intArrayOf(Lit.make(1, false)), PbOp.EQ, wide)
-        val real = Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-            LinearOp.LE, 0.0)
+        val real = reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0)
         val problem = Problem(2, 0, emptyArray(), arrayOf(factor, real),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         for (indicator in listOf(false, true)) {
@@ -397,13 +364,11 @@ class QfLiraSolverTest {
 
     @Test
     fun `a clause-only Boolean decision should not spend an arithmetic check`() {
-        val model = Problem(
+        val model = intProblem(
+            openBounds(2),
+            Clause(intArrayOf(Lit.make(0, true))),
+            Linear.reified(Lit.make(2, true), intArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1),
             numBoolVars = 3,
-            intBounds = openBounds(2),
-            factors = arrayOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Linear.reified(Lit.make(2, true), intArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1),
-            ),
         )
         var checks = 0
         val context = object : SearchContext by SearchSession(emptyList()) {
@@ -423,18 +388,13 @@ class QfLiraSolverTest {
 
     @Test
     fun `a Boolean term in an arithmetic row should trigger partial propagation`() {
-        val source = Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
-        val factor = object : Factor by source {
-            override val linearForm: LinearForm = LinearForm.Conjunction(
-                listOf(
-                    TaggedLinearRow(
-                        intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofIntVar(0)),
-                        IntegerConstants(UnitConsts(2), 0L),
-                        LinearOp.LE,
-                    ),
-                ),
-            )
-        }
+        val factor = Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0).withRows(
+            TaggedLinearRow(
+                intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofIntVar(0)),
+                IntegerConstants(UnitConsts(2), 0L),
+                LinearOp.LE,
+            ),
+        )
         val model = Problem(
             numBoolVars = 2,
             intBounds = openBounds(),
@@ -467,14 +427,11 @@ class QfLiraSolverTest {
 
     @Test
     fun `ordinary source contradiction should need no disjunction name capacity`() {
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = openBounds(),
-            factors = arrayOf(
-                ComparisonClause(intArrayOf(0, 0), arrayOf(LinearOp.NE, LinearOp.NE), longArrayOf(0, 1)),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-            ),
+        val model = intProblem(
+            openBounds(),
+            ComparisonClause(intArrayOf(0, 0), arrayOf(LinearOp.NE, LinearOp.NE), longArrayOf(0, 1)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
         )
         ExactLiraSearchComponent(model).use { component ->
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0, maxAtoms = 0))
@@ -487,12 +444,9 @@ class QfLiraSolverTest {
 
     @Test
     fun `unnamed source disjunction should withhold a relaxation witness`() {
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = openBounds(),
-            factors = arrayOf(
-                ComparisonClause(intArrayOf(0, 0), arrayOf(LinearOp.EQ, LinearOp.EQ), longArrayOf(1, 2)),
-            ),
+        val model = intProblem(
+            openBounds(),
+            ComparisonClause(intArrayOf(0, 0), arrayOf(LinearOp.EQ, LinearOp.EQ), longArrayOf(1, 2)),
         )
         ExactLiraSearchComponent(model).use { component ->
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0, maxAtoms = 0))
@@ -509,20 +463,15 @@ class QfLiraSolverTest {
         for ((upper, sat) in listOf(0.5 to true, 1.0 to false)) {
             val below = strictRealBound(LinearOp.LE, 0.0)
             val above = strictRealBound(LinearOp.GE, upper)
-            val clause = object : Factor by below {
-                override val linearForm: LinearForm = LinearForm.Disjunction(below.linearRows + above.linearRows)
-            }
-            val model = Problem(
-                numBoolVars = 0,
+            val clause = below.withLinearForm(LinearForm.Disjunction(below.linearRows + above.linearRows))
+            val model = realProblem(
+                clause,
                 intBounds = openBounds(0),
-                numRealVars = 1,
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(1.0),
-                factors = arrayOf(clause),
             )
             ExactLiraSearchComponent(model).use { component ->
-                val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
-                assertIs<ComponentResult.Consistent>(session.initialize())
+                val session = startedSession(0, component)
 
                 val result = session.solve(0)
 
@@ -533,13 +482,11 @@ class QfLiraSolverTest {
 
     @Test
     fun `feasible partial check should not contribute a witness`() {
-        val model = Problem(
+        val model = intProblem(
+            openBounds(),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 10),
             numBoolVars = 2,
-            intBounds = openBounds(),
-            factors = arrayOf(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 10),
-            ),
         )
         val component = ExactLiraSearchComponent(model)
         val session = SearchSession(listOf(component))
@@ -555,25 +502,11 @@ class QfLiraSolverTest {
 
     @Test
     fun `strict affine ray should be refuted without exhausting the split budget`() {
-        val model = Problem(
+        val model = realProblem(
+            Linear.reified(Lit.make(0, true), intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.EQ, 1),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true),
             numBoolVars = 3,
             intBounds = openBounds(2),
-            factors = arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(2, -2), intArrayOf(0, 1), LinearOp.EQ, 1),
-                Linear.reified(
-                    activatorLit = Lit.make(1, true),
-                    intVars = intArrayOf(),
-                    intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.GE,
-                    bound = 0.0,
-                    strict = true,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
         val session = SearchSession(listOf(ExactLiraSearchComponent(model)), maxChecks = 6)
 
@@ -590,11 +523,7 @@ class QfLiraSolverTest {
     @Test
     fun `stopped exact source preparation should withhold the factory and retain its charge`() {
         var charged = 0L
-        val meter = WorkMeter { charged += it }
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 20L
-            override val accounting: WorkMeter get() = meter
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 20L }, WorkMeter { charged += it })
 
         assertNull(prepareExactLiraSource(partialModel(), stop))
         val stoppedCharge = charged
@@ -619,9 +548,7 @@ class QfLiraSolverTest {
         }
 
         prepared.open().use { fresh ->
-            val session = SearchSession(listOf(fresh), atoms = SearchAtomRegistry(0))
-
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, fresh)
             assertIs<SearchResult.Satisfied>(session.solve(0))
         }
     }
@@ -652,9 +579,7 @@ class QfLiraSolverTest {
         val keys = List(2) { SearchModelKey(ExactLiraAssignment::class) }
         for (index in keys.indices) {
             prepared.open { value, model -> model.contribute(keys[index], value) }.use { component ->
-                val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
-
-                assertIs<ComponentResult.Consistent>(session.initialize())
+                val session = startedSession(0, component)
                 val model = assertIs<SearchResult.Satisfied>(session.solve(0)).model
                 val witness = assertNotNull(model.valueOf(keys[index]))
                 assertEquals(BIG_ONE, witness.intValue(0) + witness.intValue(1))
@@ -666,23 +591,10 @@ class QfLiraSolverTest {
 
     @Test
     fun `prepared real source should preserve strict bounds on fresh openings`() {
-        val source = Problem(
-            numBoolVars = 0,
+        val source = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true),
             intBounds = openBounds(0),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(1.0),
-            factors = arrayOf(
-                Linear(
-                    intVars = intArrayOf(),
-                    intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.GE,
-                    bound = 0.0,
-                    strict = true,
-                ),
-            ),
         )
         val prepared = assertNotNull(prepareExactLiraSource(source, ExecutionControl.Never))
         for (key in List(2) { SearchModelKey(ExactLiraAssignment::class) }) {
@@ -700,20 +612,17 @@ class QfLiraSolverTest {
 
     @Test
     fun `sibling source scopes should discard derived disequality directions`() {
-        val model = Problem(
+        val model = intProblem(
+            openBounds(),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.NE, 0),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.NE, 1),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, -1),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
             numBoolVars = 1,
-            intBounds = openBounds(),
-            factors = arrayOf(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.NE, 0),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.NE, 1),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, -1),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
-            ),
         )
         ExactLiraSearchComponent(model).use { component ->
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(1, component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<SearchResult.Satisfied>(session.solve(1))
             session.popTo(0)
@@ -731,20 +640,17 @@ class QfLiraSolverTest {
 
     @Test
     fun `a retracted strict Boolean row should admit its closed sibling`() {
-        val source = Problem(
+        val source = realProblem(
+            reifiedRealRow(
+                Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.LE, 0.0, strict = true,
+            ),
             numBoolVars = 1,
             intBounds = openBounds(0),
-            numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(0.0, 0.0),
-            factors = arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
-                    doubleArrayOf(1.0, 2.0), LinearOp.LE, 0.0, strict = true),
-            ),
         )
         ExactLiraSearchComponent(source).use { component ->
-            val session = SearchSession(listOf(component))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = sessionWithoutAtoms(component)
             assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
 
             session.popTo(0)
@@ -760,17 +666,14 @@ class QfLiraSolverTest {
 
     @Test
     fun `a retracted Boolean row should preserve the integer leaf`() {
-        val source = Problem(
+        val source = intProblem(
+            openBounds(),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
             numBoolVars = 1,
-            intBounds = openBounds(),
-            factors = arrayOf(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
-            ),
         )
         ExactLiraSearchComponent(source).use { component ->
-            val session = SearchSession(listOf(component))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = sessionWithoutAtoms(component)
             assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
 
             session.popTo(0)
@@ -825,54 +728,30 @@ class QfLiraSolverTest {
         }
     }
 
-    private fun comparisonClauseModel(xUpper: Long) = Problem(
-        numBoolVars = 0,
-        intBounds = openBounds(2),
-        factors = arrayOf(
-            ComparisonClause(intArrayOf(0, 1), arrayOf(LinearOp.GE, LinearOp.LE), longArrayOf(5, -3)),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 1),
-            Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, xUpper),
-        ),
+    // Real columns that are unbounded on both sides.
+    private fun freeRealProblem(vararg factors: Factor, numBoolVars: Int, numRealVars: Int = 2) = realProblem(
+        *factors,
+        numBoolVars = numBoolVars,
+        realLower = DoubleArray(numRealVars) { Double.NEGATIVE_INFINITY },
+        realUpper = DoubleArray(numRealVars) { Double.POSITIVE_INFINITY },
     )
 
-    private fun partialModel(): Problem = Problem(
-        numBoolVars = 2,
-        intBounds = openBounds(),
-        factors = arrayOf(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
-        ),
+    private fun comparisonClauseModel(xUpper: Long) = intProblem(
+        openBounds(2),
+        ComparisonClause(intArrayOf(0, 1), arrayOf(LinearOp.GE, LinearOp.LE), longArrayOf(5, -3)),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 1),
+        Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, xUpper),
     )
 
     private fun strictRealBound(op: LinearOp, bound: Double) =
-        Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), op, bound, strict = true)
-
-    private fun openBounds(size: Int = 1): IntBounds {
-        val open = Bits(size).also { bits -> repeat(size, bits::set) }
-        return IntBounds.fromModelBounds(LongArray(size), LongArray(size), open, open)
-    }
+        realRow(intArrayOf(0), doubleArrayOf(1.0), op, bound, strict = true)
 
     @Test
     fun `linear adapter should enforce source predicates and retract their scope`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(1.0),
-            realUpper = doubleArrayOf(2.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(2.0))
         ExactLiraSearchComponent(source).use { component ->
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            val split = assertNotNull(
-                SourceBoundAtom.rationalSplit(
-                    session,
-                    listOf(SourceBoundTerm(SearchRealValue(0), BigFraction.ONE)),
-                    BigFraction.ZERO,
-                ),
-            )
+            val session = startedSession(0, component)
+            val split = session.realSplit()
 
             assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Theory(split.positive)))
             session.popTo(0)
@@ -882,3 +761,10 @@ class QfLiraSolverTest {
         }
     }
 }
+
+internal fun partialModel(): Problem = intProblem(
+    openBounds(),
+    Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
+    numBoolVars = 2,
+)

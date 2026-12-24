@@ -1,5 +1,7 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.boolProblem
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
@@ -7,7 +9,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.ClauseTier
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import kotlin.test.Test
@@ -45,10 +46,7 @@ class ClauseDbTest {
         forgetIfOverCap(session, params)
         assertTrue(session.nativeCapWindowPending)
         assertEquals(200, session.activeLearnedClauseCount)
-        val capture = session.queueLearnedRetirement(199, session.learnedRetirementGeneration,
-            256L, 256L, 1024L) { false }
-        session.authorizeLearnedRetirement(assertNotNull(capture.handle), true, 256L, 256L) { false }
-        session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
+        retire(session, 199)
 
         repeat(64) {
             if (session.nativeCapWindowPending) {
@@ -67,9 +65,7 @@ class ClauseDbTest {
     fun `cap selection and physical cleanup should share one work grant`() {
         for (native in listOf(false, true)) {
             for (tiered in listOf(false, true)) {
-                val session = PropagationSession(chainProblem().bake(), nativeSat = native)
-                assertEquals(native, session.usesNativeSat)
-                for (lbd in listOf(9, 8, 7, 1)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
+                val session = chainSession(native, 9, 8, 7, 1)
                 val before = session.work
 
                 forgetIfOverCap(session, BacktrackParams(
@@ -87,13 +83,8 @@ class ClauseDbTest {
     fun `retired slots should not consume full cap survivor quotas`() {
         for (native in listOf(false, true)) {
             for (tiered in listOf(false, true)) {
-                val session = PropagationSession(chainProblem().bake(), nativeSat = native)
-                assertEquals(native, session.usesNativeSat)
-                for (lbd in listOf(3, 7, 8, 9, 10)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
-                val capture = session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
-                    256L, 256L, 1024L) { false }
-                session.authorizeLearnedRetirement(assertNotNull(capture.handle), true, 256L, 256L) { false }
-                session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
+                val session = chainSession(native, 3, 7, 8, 9, 10)
+                retire(session, 0)
 
                 forgetIfOverCap(session, BacktrackParams(
                     randomSeed = 0L,
@@ -109,13 +100,8 @@ class ClauseDbTest {
     fun `full cap sweep events should count only newly retired rows`() {
         for (native in listOf(false, true)) {
             for (tiered in listOf(false, true)) {
-                val session = PropagationSession(chainProblem().bake(), nativeSat = native)
-                assertEquals(native, session.usesNativeSat)
-                for (lbd in listOf(3, 7, 8, 9, 10)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
-                val capture = session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
-                    256L, 256L, 1024L) { false }
-                session.authorizeLearnedRetirement(assertNotNull(capture.handle), true, 256L, 256L) { false }
-                session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
+                val session = chainSession(native, 3, 7, 8, 9, 10)
+                retire(session, 0)
                 val events = ArrayList<SearchEvent>()
 
                 forgetIfOverCap(session, BacktrackParams(
@@ -132,13 +118,8 @@ class ClauseDbTest {
     @Test
     fun `retired slot cleanup should preserve tier policy below the active limit`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(chainProblem().bake(), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
-            for (lbd in listOf(3, 7, 8, 9)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
-            val capture = session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
-                256L, 256L, 1024L) { false }
-            session.authorizeLearnedRetirement(assertNotNull(capture.handle), true, 256L, 256L) { false }
-            session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
+            val session = chainSession(native, 3, 7, 8, 9)
+            retire(session, 0)
             forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 3, tieredLearnedDb = true))
 
             assertEquals(List(3) { ClauseTier.UNSET },
@@ -194,13 +175,8 @@ class ClauseDbTest {
     fun `retired slot cleanup should respect the containing work grant`() {
         for (native in listOf(false, true)) {
             for (grant in listOf(0L, 1L, 10L)) {
-                val session = PropagationSession(chainProblem().bake(), nativeSat = native)
-                assertEquals(native, session.usesNativeSat)
-                for (lbd in listOf(3, 7, 8, 9)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
-                val capture = session.queueLearnedRetirement(0, session.learnedRetirementGeneration,
-                    256L, 256L, 1024L) { false }
-                session.authorizeLearnedRetirement(assertNotNull(capture.handle), true, 256L, 256L) { false }
-                session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
+                val session = chainSession(native, 3, 7, 8, 9)
+                retire(session, 0)
                 val before = session.work
 
                 forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 3, tieredLearnedDb = true,
@@ -214,8 +190,7 @@ class ClauseDbTest {
 
     @Test
     fun `appended permanent clauses should reduce a pending native cap quota`() {
-        val session = PropagationSession(chainProblem().bake(), nativeSat = true)
-        for (lbd in listOf(9, 8, 7)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
+        val session = chainSession(true, 9, 8, 7)
         val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 2, learnedMemoryWork = 64L)
         forgetIfOverCap(session, params)
 
@@ -230,8 +205,7 @@ class ClauseDbTest {
     @Test
     fun `compaction should invalidate pending cap handles`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(chainProblem().bake(), nativeSat = native)
-            for (lbd in listOf(9, 8, 7)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
+            val session = chainSession(native, 9, 8, 7)
             val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 2, learnedMemoryWork = 64L)
             forgetIfOverCap(session, params)
 
@@ -248,8 +222,7 @@ class ClauseDbTest {
     @Test
     fun `new clauses should join an unfinished ranked window`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(chainProblem().bake(), nativeSat = native)
-            for (lbd in listOf(9, 8, 7)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
+            val session = chainSession(native, 9, 8, 7)
             val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 2, learnedMemoryWork = 64L)
             forgetIfOverCap(session, params)
 
@@ -265,8 +238,7 @@ class ClauseDbTest {
     @Test
     fun `ranking should preserve protected survivors beside the heap`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(chainProblem().bake(), nativeSat = native)
-            for (lbd in listOf(1, 9, 2, 8, 7, 6)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
+            val session = chainSession(native, 1, 9, 2, 8, 7, 6)
             val params = BacktrackParams(
                 randomSeed = 0L,
                 maxLearnedClauses = 3, tieredLearnedDb = true, learnedMemoryWork = 64L,
@@ -346,8 +318,7 @@ class ClauseDbTest {
     fun `bounded cap selection preserves lower LBD and glue priority`() {
         for (native in listOf(false, true)) {
             for (tiered in listOf(false, true)) {
-                val session = PropagationSession(chainProblem().bake(), nativeSat = native)
-                for (lbd in listOf(9, 8, 7, 1)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
+                val session = chainSession(native, 9, 8, 7, 1)
 
                 forgetIfOverCap(session, BacktrackParams(
                     randomSeed = 0L,
@@ -362,8 +333,7 @@ class ClauseDbTest {
     @Test
     fun `a demoted mid tier survives until the following reduction`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(chainProblem().bake(), nativeSat = native)
-            for (lbd in listOf(5, 6, 7, 8)) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
+            val session = chainSession(native, 5, 6, 7, 8)
             val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 1, tieredLearnedDb = true)
 
             forgetIfOverCap(session, params)
@@ -375,36 +345,39 @@ class ClauseDbTest {
         }
     }
 
+    private fun chainSession(native: Boolean, vararg lbds: Int): PropagationSession {
+        val session = PropagationSession(chainProblem().bake(), nativeSat = native)
+        assertEquals(native, session.usesNativeSat)
+        for (lbd in lbds) session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), lbd)
+        return session
+    }
+
+    private fun retire(session: PropagationSession, index: Int, grant: Long = 256L, retained: Long = 1024L) {
+        val capture = session.queueLearnedRetirement(index, session.learnedRetirementGeneration,
+            grant, grant, retained) { false }
+        session.authorizeLearnedRetirement(assertNotNull(capture.handle), true, grant, grant) { false }
+        session.advanceLearnedRetirements(grant, grant, { false }, publicationPending = false)
+    }
+
     // Learned clauses over the last three variables, retired, so they outnumber the live rows added after them.
     private fun retiredJunk(session: PropagationSession, count: Int = 8) {
         val first = session.learnedClauseCount
         repeat(count) {
             session.addLearnedClause(Clause(intArrayOf(Lit.make(5, true), Lit.make(6, true), Lit.make(7, true))), 9)
         }
-        for (index in first until first + count) {
-            val capture = session.queueLearnedRetirement(index, session.learnedRetirementGeneration,
-                65_536L, 65_536L, 65_536L) { false }
-            session.authorizeLearnedRetirement(assertNotNull(capture.handle), true, 65_536L, 65_536L) { false }
-            session.advanceLearnedRetirements(65_536L, 65_536L, { false }, publicationPending = false)
-        }
+        for (index in first until first + count) retire(session, index, grant = 65_536L, retained = 65_536L)
     }
 
     // Implication chain a -> b -> c, so a learned (!a | !b | c) vivifies to (!a | c): probing a=true
     // propagates b and c, falsifying !b (dropped) and satisfying c (prefix proven implied).
-    private fun chainProblem(): Problem = Problem(
-        numBoolVars = 3,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = arrayOf<Factor>(
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
-        ),
+    private fun chainProblem(): Problem = boolProblem(
+        3,
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+        Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
     )
 
     private fun vivifiedLiterals(nativeSat: Boolean): Set<Int> {
-        val baked = chainProblem().bake()
-        val session = PropagationSession(baked, nativeSat = nativeSat)
-        assertEquals(nativeSat, session.usesNativeSat)
+        val session = chainSession(nativeSat)
         session.addLearnedClause(
             Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
             lbd = 3,

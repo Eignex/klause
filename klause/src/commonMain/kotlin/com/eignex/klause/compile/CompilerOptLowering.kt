@@ -1,13 +1,10 @@
 package com.eignex.klause.compile
 
 import com.eignex.klause.factor.Reified
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.NValue
-import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.ALL_DIFFERENT_WITNESS_MIN_ARITY
 import com.eignex.klause.lowering.allDifferentWindowSize
@@ -29,7 +26,6 @@ import com.eignex.klause.model.IntIfThenElse
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.NValueExprOpt
-import com.eignex.klause.model.NValueMode
 import com.eignex.klause.model.Not
 import com.eignex.klause.model.Or
 import com.eignex.klause.model.SubcircuitExpr
@@ -63,7 +59,7 @@ internal fun Lowering.reifyAllDifferent(terms: List<IntExpr>): Int {
 
 internal fun Lowering.reifyAllDifferentOpt(expr: AllDifferentOpt): Int {
     val terms = expr.terms.map { lift(it) }
-    val presentLits = IntArray(expr.presents.size) { lowerToLit(expr.presents[it]) }
+    val presentLits = lowerAllBool(expr.presents)
     witnessAllDifferentOpt(terms, presentLits)?.let { return it }
     val pairs = mutableListOf<BoolExpr>()
     for (i in terms.indices) {
@@ -84,9 +80,7 @@ internal fun Lowering.reifyAllDifferentOpt(expr: AllDifferentOpt): Int {
 // a value window the global can index.
 private fun Lowering.witnessAllDifferent(terms: List<IntExpr>): Int? {
     if (terms.size < ALL_DIFFERENT_WITNESS_MIN_ARITY) return null
-    if (!terms.all { it is IntColumn }) return null
-    val ids = IntArray(terms.size) { (terms[it] as IntColumn).id }
-    if (ids.toHashSet().size != ids.size) return null
+    val ids = distinctColumnIdsOrNull(terms) ?: return null
     var lo = Long.MAX_VALUE
     var hi = Long.MIN_VALUE
     for (id in ids) {
@@ -154,14 +148,9 @@ private fun Lowering.presenceSubstituted(
 internal fun Lowering.reifyNValueOpt(expr: NValueExprOpt): Int {
     val xsIds = IntArray(expr.xs.size) { varIdOfLifted(expr.xs[it]) }
     val nId = varIdOfLifted(expr.n)
-    val presentLits = lowerPresences(expr.presents)
-    val factorMode = when (expr.mode) {
-        NValueMode.EQ -> NValue.Mode.Eq
-        NValueMode.AT_LEAST -> NValue.Mode.AtLeast
-        NValueMode.AT_MOST -> NValue.Mode.AtMost
-    }
+    val presentLits = lowerAllBool(expr.presents)
     val aux = newBoolVar()
-    factors += Reified(aux, NValue(nId, xsIds, factorMode, presentLits))
+    factors += Reified(aux, NValue(nId, xsIds, expr.mode.toFactorMode(), presentLits))
     return Lit.make(aux, positive = true)
 }
 
@@ -192,28 +181,26 @@ internal fun Lowering.reifyGccOpt(expr: GccExprOpt): Int {
     return tseitinAnd(pieces)
 }
 
-internal fun Lowering.reifyDisjunctive(expr: DisjunctiveExpr): Int {
-    val pieces = mutableListOf<BoolExpr>()
-    for (i in expr.starts.indices) {
-        for (j in i + 1 until expr.starts.size) {
-            val di = expr.durations[i]
-            val dj = expr.durations[j]
-            if (di == 0 || dj == 0) continue
-            pieces += pairwiseNoOverlap(expr.starts[i], di, expr.starts[j], dj)
-        }
-    }
-    return if (pieces.isEmpty()) trueLit() else tseitinAnd(pieces)
-}
+internal fun Lowering.reifyDisjunctive(expr: DisjunctiveExpr): Int =
+    reifyPairwiseNoOverlap(expr.starts, expr.durations) { _, _, noOverlap -> noOverlap }
 
-internal fun Lowering.reifyDisjunctiveOpt(expr: DisjunctiveExprOpt): Int {
+internal fun Lowering.reifyDisjunctiveOpt(expr: DisjunctiveExprOpt): Int =
+    reifyPairwiseNoOverlap(expr.starts, expr.durations) { i, j, noOverlap ->
+        Or(listOf(Not(expr.presents[i]), Not(expr.presents[j]), noOverlap))
+    }
+
+private inline fun Lowering.reifyPairwiseNoOverlap(
+    starts: List<IntExpr>,
+    durations: List<Int>,
+    piece: (Int, Int, BoolExpr) -> BoolExpr,
+): Int {
     val pieces = mutableListOf<BoolExpr>()
-    for (i in expr.starts.indices) {
-        for (j in i + 1 until expr.starts.size) {
-            val di = expr.durations[i]
-            val dj = expr.durations[j]
+    for (i in starts.indices) {
+        for (j in i + 1 until starts.size) {
+            val di = durations[i]
+            val dj = durations[j]
             if (di == 0 || dj == 0) continue
-            val noOverlap = pairwiseNoOverlap(expr.starts[i], di, expr.starts[j], dj)
-            pieces += Or(listOf(Not(expr.presents[i]), Not(expr.presents[j]), noOverlap))
+            pieces += piece(i, j, pairwiseNoOverlap(starts[i], di, starts[j], dj))
         }
     }
     return if (pieces.isEmpty()) trueLit() else tseitinAnd(pieces)
@@ -259,14 +246,7 @@ private fun Lowering.reifyCircuitFactor(succ: List<IntExpr>, valueOffset: Int, s
 private fun Lowering.zeroBasedSuccessor(source: Int, valueOffset: Int): Int {
     val domain = intDomains[source]
     val offset = valueOffset.toLong()
-    val shifted = newIntVar(IntDomain(subExact(domain.min, offset), subExact(domain.max, offset)))
-    factors += Linear(
-        coeffs = intArrayOf(1, -1),
-        vars = intArrayOf(source, shifted),
-        op = LinearOp.EQ,
-        bound = valueOffset,
-    )
-    return shifted
+    return shiftedColumn(source, valueOffset, IntDomain(subExact(domain.min, offset), subExact(domain.max, offset)))
 }
 
 private fun Lowering.reifyCumulativeFactor(
@@ -277,17 +257,8 @@ private fun Lowering.reifyCumulativeFactor(
     presents: List<BoolExpr>?,
 ): Int {
     val startIds = IntArray(starts.size) { varIdOfLifted(starts[it]) }
-    val presentLits = if (presents == null) emptyIntArray() else lowerPresences(presents)
+    val presentLits = if (presents == null) emptyIntArray() else lowerAllBool(presents)
     val aux = newBoolVar()
-    factors += Reified(
-        auxBoolVar = aux,
-        body = Cumulative(
-            starts = startIds,
-            durations = LongArray(durations.size) { durations[it].toLong() },
-            resources = LongArray(resources.size) { resources[it].toLong() },
-            capacity = capacity.toLong(),
-            presents = presentLits,
-        ),
-    )
+    factors += Reified(aux, cumulativeOf(startIds, durations, resources, capacity, presentLits))
     return Lit.make(aux, positive = true)
 }

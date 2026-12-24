@@ -93,11 +93,7 @@ internal fun PropagationState.allocAtom(intVar: Int, kind: AtomKind, threshold: 
 // neighbours are linked; transitivity covers the rest, and each atom is materialized once, so no dedup is
 // needed. Clauses are queued, not registered, because `allocAtom` also runs inside conflict analysis where
 // the clause store must not be mutated.
-//
-// Skipped in incremental presolve: no conflict analysis needs them there, and registering them would push
-// factors into the learned store while incremental `factorAt` routes every tail id to the mid-life store.
 internal fun PropagationState.registerChannelingFor(newAtomId: Int) {
-    if (incremental) return
     val v = atoms.intVar[newAtomId]
     val k = atoms.threshold[newAtomId]
     val idx = atoms.byIntVar[v] ?: return
@@ -575,8 +571,7 @@ internal fun PropagationState.installLitWatch(
     val v = Lit.variable(lit)
     if (v < problem.numBoolVars) {
         val index = watches
-        val copyWork = if (index.hasPresolveSeed) index.prepareMutation(lit) else 0L
-        val indexWork = copyWork + index.pos.put(packWatch(fid, lit), index.postingSize(lit)) +
+        val indexWork = index.pos.put(packWatch(fid, lit), index.postingSize(lit)) +
             index.append(lit, fid, blocker)
         if (preparation) preparationIndexWork += indexWork else work += indexWork
     } else {

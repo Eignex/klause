@@ -1,6 +1,8 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.runAll
+import com.eignex.klause.util.suppressing
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
@@ -19,6 +21,7 @@ internal class ComponentLpSolver(
     private var solvers: List<LpSolver>,
     private val isolated: IntArray,
     private val numericalDeductions: Boolean = false,
+    private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ) : RetainedComponentLpSolverCapability,
     ResumableLpSolver,
     TableauCutSolver {
@@ -272,7 +275,7 @@ internal class ComponentLpSolver(
                 throw primary
             } finally {
                 activeChild = null
-                reportLpPreparation(preparationFailure) {
+                preparationFailure.suppressing {
                     val reported = persistent.lastMetrics
                     metrics += reported
                     if (reported.preparationOps > 0L) constructionReports++
@@ -415,7 +418,7 @@ internal class ComponentLpSolver(
                         throw primary
                     } finally {
                         activeChild = null
-                        reportLpPreparation(preparationFailure) {
+                        preparationFailure.suppressing {
                             val reported = child?.lastMetrics?.let {
                                 if (copied != null) it.copy(preparationOps = 0L) else it
                             }
@@ -453,11 +456,7 @@ internal class ComponentLpSolver(
         } catch (primary: Throwable) {
             failure = primary
             if (published || scalarCommitStarted) {
-                try {
-                    close()
-                } catch (cleanup: Throwable) {
-                    if (cleanup !== primary) primary.addSuppressed(cleanup)
-                }
+                primary.suppressing { close() }
             }
             throw primary
         } finally {
@@ -738,7 +737,7 @@ internal class ComponentLpSolver(
         val liftWork = model.m.toLong() + child.m
         if (!canCheck(child.farkasWorkBound() + liftWork)) return null
         var checkedWork = 0L
-        val local = floatFarkasRay(child, failed.ray, cancellation) { checkedWork += it }
+        val local = floatFarkasRay(child, failed.ray, cancellation, feasibilityTolerance) { checkedWork += it }
         if (local == null || cancellation()) {
             // A refused speculative check leaves the ordinary parent route pending.
             onAdditionalWork(checkedWork)
@@ -1249,19 +1248,7 @@ private fun LpModel.componentRestrictions(
     return parts
 }
 
-@Suppress("TooGenericExceptionCaught") // Release every child and preserve the original failure.
+// Releases every child. A failure under `primary` is suppressed instead of thrown.
 private fun closeComponentSolvers(solvers: List<LpSolver>, primary: Throwable? = null) {
-    var failure = primary
-    for (solver in solvers) {
-        try {
-            solver.close()
-        } catch (closeFailure: Throwable) {
-            if (failure == null) {
-                failure = closeFailure
-            } else if (failure !== closeFailure) {
-                failure.addSuppressed(closeFailure)
-            }
-        }
-    }
-    if (primary == null && failure != null) throw failure
+    if (primary == null) solvers.runAll { it.close() } else solvers.forEach { primary.suppressing { it.close() } }
 }

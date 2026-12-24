@@ -10,8 +10,8 @@ import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.presolve.PresolveBudget
-import com.eignex.klause.solver.pipeline.ProblemPipeline
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
+import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.util.ExecutionControl
 import java.io.File
 import kotlin.test.Test
@@ -24,26 +24,20 @@ import kotlin.test.assertTrue
 class CliModePresolveTest {
     @Test
     fun `comparison folding should publish a complete FlatZinc assignment satisfying both reifications`() {
-        val fzn = File.createTempFile("comparison-indicators", ".fzn").apply {
-            writeText("""
-                var 0..1: x :: output_var;
-                var 0..1: y :: output_var;
-                var bool: b :: output_var;
-                var bool: c :: output_var;
-                constraint int_eq_reif(x, 1, b);
-                constraint int_eq_reif(y, 1, c);
-                constraint bool_clause([b, c], []);
-                solve satisfy;
-            """.trimIndent())
-        }
-
-        val output = try {
-            captureStdout {
-                assertEquals(0, runCli(arrayOf("--presolve", "conservative", "-r", "3", "-p", "1", fzn.absolutePath)))
-            }
-        } finally {
-            fzn.delete()
-        }
+        val output = solveSource(
+            ".fzn",
+            """
+            var 0..1: x :: output_var;
+            var 0..1: y :: output_var;
+            var bool: b :: output_var;
+            var bool: c :: output_var;
+            constraint int_eq_reif(x, 1, b);
+            constraint int_eq_reif(y, 1, c);
+            constraint bool_clause([b, c], []);
+            solve satisfy;
+            """.trimIndent(),
+            "--presolve", "conservative", "-r", "3", "-p", "1",
+        )
 
         val values = Regex("(?m)^(x|y|b|c) = (0|1|false|true);$").findAll(output)
             .associate { it.groupValues[1] to it.groupValues[2] }
@@ -61,16 +55,12 @@ class CliModePresolveTest {
         var output = ""
 
         val text = captureStderr {
-            output = captureStdout {
-                assertEquals(0, runCli(arrayOf("--presolve", "none", "--param", "dry-run-presolve=true",
-                    mps.absolutePath)))
-            }
+            output = acceptedCli("--presolve", "none", "--param", "dry-run-presolve=true", mps.absolutePath)
         }
 
         val summary = Regex("source preparation: factors (\\d+), ints (\\d+), reals (\\d+)").find(text)
         assertTrue(summary != null, text)
-        assertTrue("presolveWork=" in text, text)
-        assertTrue("presolveStage_" in text, text)
+        assertMentions(text, "presolveWork=", "presolveStage_")
         val counts = Regex("source preparation factor ([^:]+): total=(\\d+), implied=(\\d+)").findAll(text).toList()
         assertTrue(counts.isNotEmpty(), text)
         assertEquals(summary.groupValues[1].toInt(), counts.sumOf { it.groupValues[2].toInt() })
@@ -81,29 +71,24 @@ class CliModePresolveTest {
     @Test
     fun `an SMT-LIB run should report what presolve did`() {
         // The coefficients share a divisor the bound does not, so `strengthen` divides the row through.
-        val smt = File.createTempFile("cli", ".smt2").apply {
-            writeText(
-                "(set-logic QF_LIA)\n(declare-const x Int)\n(declare-const y Int)\n" +
-                    "(assert (>= x 0))\n(assert (>= y 0))\n" +
-                    "(assert (<= (+ (* 2 x) (* 4 y)) 7))\n(check-sat)\n",
-            )
-            deleteOnExit()
-        }
-
-        val out = captureStdout { assertEquals(0, runCli(arrayOf("-s", smt.absolutePath))) }
+        val out = solveSource(
+            ".smt2",
+            "(set-logic QF_LIA)\n(declare-const x Int)\n(declare-const y Int)\n" +
+                "(assert (>= x 0))\n(assert (>= y 0))\n" +
+                "(assert (<= (+ (* 2 x) (* 4 y)) 7))\n(check-sat)\n",
+            "-s",
+        )
 
         assertTrue("presolvePasses=" in out, out)
     }
 
     @Test
     fun `the presolve dry run should report an open model instead of solving it`() {
-        val smt = File.createTempFile("cli", ".smt2").apply {
-            writeText(
-                "(set-logic QF_LIA)\n(declare-const x Int)\n(declare-const y Int)\n" +
-                    "(assert (<= (+ (* 2 x) (* 4 y)) 7))\n(check-sat)\n",
-            )
-            deleteOnExit()
-        }
+        val smt = sourceFile(
+            ".smt2",
+            "(set-logic QF_LIA)\n(declare-const x Int)\n(declare-const y Int)\n" +
+                "(assert (<= (+ (* 2 x) (* 4 y)) 7))\n(check-sat)\n",
+        )
 
         var out = ""
         val err = captureStderr {
@@ -121,25 +106,22 @@ class CliModePresolveTest {
     fun `the lp-harvest presolve pass should report its contribution when enabled`() {
         // The pairwise rows imply x+y+z <= 4.5, so the sum row is redundant; the `>= 1` row keeps
         // dual fixing from emptying the model before the harvest runs.
-        val fzn = File.createTempFile("cli", ".fzn").apply {
-            writeText(
-                "array[1..3] of var 0..10: x;\n" +
-                    "constraint int_lin_le([1,1],[x[1],x[2]],3);\n" +
-                    "constraint int_lin_le([1,1],[x[2],x[3]],3);\n" +
-                    "constraint int_lin_le([1,1],[x[1],x[3]],3);\n" +
-                    "constraint int_lin_le([1,1,1],[x[1],x[2],x[3]],5);\n" +
-                    "constraint int_lin_le([-1,-1,-1],[x[1],x[2],x[3]],-1);\n" +
-                    "solve satisfy;\n",
-            )
-            deleteOnExit()
-        }
+        val fzn = sourceFile(
+            ".fzn",
+            "array[1..3] of var 0..10: x;\n" +
+                "constraint int_lin_le([1,1],[x[1],x[2]],3);\n" +
+                "constraint int_lin_le([1,1],[x[2],x[3]],3);\n" +
+                "constraint int_lin_le([1,1],[x[1],x[3]],3);\n" +
+                "constraint int_lin_le([1,1,1],[x[1],x[2],x[3]],5);\n" +
+                "constraint int_lin_le([-1,-1,-1],[x[1],x[2],x[3]],-1);\n" +
+                "solve satisfy;\n",
+        )
         val off = captureStderr { main(arrayOf("--param", "dry-run-presolve=on", fzn.absolutePath)) }
         assertTrue("lp-harvest:" !in off, off)
         val on = captureStderr {
             main(arrayOf("--presolve", "default,+lp-harvest", "--param", "dry-run-presolve=on", fzn.absolutePath))
         }
-        assertTrue("lp-harvest:" in on, on)
-        assertTrue("redundant constraint" in on, on)
+        assertMentions(on, "lp-harvest:", "redundant constraint")
     }
 
     @Test
@@ -211,11 +193,7 @@ class CliModePresolveTest {
 
     @Test
     fun `routing should apply an explicit presolve budget before the configured fraction`() {
-        val oldBudget = System.getProperty(CliKnobs.presolveBudgetMs)
-        val oldFraction = System.getProperty(CliKnobs.presolveBudgetFraction)
-        try {
-            System.setProperty(CliKnobs.presolveBudgetMs, "12000")
-            System.setProperty(CliKnobs.presolveBudgetFraction, "0.02")
+        withSystemProperties(CliKnobs.presolveBudgetMs to "12000", CliKnobs.presolveBudgetFraction to "0.02") {
             val context = RunContext(CliOptions(timeLimitMs = 60_000L))
             assertFalse(context.routingCancellation()())
             val shared = requireNotNull(context.presolveBudget)
@@ -224,49 +202,21 @@ class CliModePresolveTest {
             System.setProperty(CliKnobs.presolveBudgetMs, "1")
             SolveCore.presolveAllowance(context, ExecutionControl.Never)
             assertSame(shared, context.presolveBudget)
-        } finally {
-            if (oldBudget == null) {
-                System.clearProperty(CliKnobs.presolveBudgetMs)
-            } else {
-                System.setProperty(CliKnobs.presolveBudgetMs, oldBudget)
-            }
-            if (oldFraction == null) {
-                System.clearProperty(CliKnobs.presolveBudgetFraction)
-            } else {
-                System.setProperty(CliKnobs.presolveBudgetFraction, oldFraction)
-            }
         }
     }
 
     @Test
     fun `routing should use the configured presolve fraction`() {
-        val oldBudget = System.getProperty(CliKnobs.presolveBudgetMs)
-        val oldFraction = System.getProperty(CliKnobs.presolveBudgetFraction)
-        try {
-            System.setProperty(CliKnobs.presolveBudgetMs, "invalid")
-            System.setProperty(CliKnobs.presolveBudgetFraction, "0.2")
+        withSystemProperties(CliKnobs.presolveBudgetMs to "invalid", CliKnobs.presolveBudgetFraction to "0.2") {
             val context = RunContext(CliOptions(timeLimitMs = 60_000L))
             assertFalse(context.routingCancellation()())
             assertEquals(presolveWorkFor(12_000L), context.presolveBudget?.allowance)
-        } finally {
-            if (oldBudget == null) {
-                System.clearProperty(CliKnobs.presolveBudgetMs)
-            } else {
-                System.setProperty(CliKnobs.presolveBudgetMs, oldBudget)
-            }
-            if (oldFraction == null) {
-                System.clearProperty(CliKnobs.presolveBudgetFraction)
-            } else {
-                System.setProperty(CliKnobs.presolveBudgetFraction, oldFraction)
-            }
         }
     }
 
     @Test
     fun `disabled presolve cap should remain disabled after routing`() {
-        val oldBudget = System.getProperty(CliKnobs.presolveBudgetMs)
-        try {
-            System.setProperty(CliKnobs.presolveBudgetMs, "0")
+        withSystemProperties(CliKnobs.presolveBudgetMs to "0") {
             val context = RunContext(CliOptions(timeLimitMs = 60_000L))
             assertFalse(context.routingCancellation()())
             assertTrue(context.presolveAllowanceInitialized)
@@ -275,12 +225,6 @@ class CliModePresolveTest {
             val (cancel, budget) = SolveCore.presolveAllowance(context, ExecutionControl.Never)
             assertFalse(cancel())
             assertEquals(null, budget)
-        } finally {
-            if (oldBudget == null) {
-                System.clearProperty(CliKnobs.presolveBudgetMs)
-            } else {
-                System.setProperty(CliKnobs.presolveBudgetMs, oldBudget)
-            }
         }
     }
 
@@ -300,11 +244,11 @@ class CliModePresolveTest {
 
     @Test
     fun `exhausted optional routing allowance should retain SMT complete admission`() {
-        val source = File.createTempFile("routing-admission", ".smt2").apply {
-            writeText("(declare-const x Int) (declare-const y Int) " +
-                "(assert (<= (+ (* 2 x) (* 3 y)) 1)) (check-sat)")
-            deleteOnExit()
-        }
+        val source = sourceFile(
+            ".smt2",
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (<= (+ (* 2 x) (* 3 y)) 1)) (check-sat)",
+        )
         val context = RunContext(CliOptions(engineParams = listOf("presolve-work-limit=1")))
 
         val loaded = SmtLibMode.newSession().load(source.absolutePath, context)

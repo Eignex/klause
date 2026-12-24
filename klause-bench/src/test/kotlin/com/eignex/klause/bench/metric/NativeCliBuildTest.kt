@@ -1,9 +1,9 @@
 package com.eignex.klause.bench.metric
 
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
-import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -31,24 +31,19 @@ class NativeCliBuildTest {
 
     @ParameterizedTest
     @ValueSource(strings = ["klause-cli.kexe", "libc.so.6"])
-    fun `changed native executable or runtime bytes should change the fingerprint`(name: String) {
-        val root = Files.createTempDirectory("native-cli-identity").toFile()
-        try {
-            val executable = root.resolve("klause-cli.kexe").apply { writeText("native executable") }
-            val library = root.resolve("libc.so.6").apply { writeText("runtime library") }
-            val harness = mapOf("bench.jar" to "harness identity")
-            val before = NativeCliBuild.capture(executable, listOf(library), harness, emptyMap())
+    fun `changed native executable or runtime bytes should change the fingerprint`(name: String, @TempDir root: File) {
+        val executable = root.resolve("klause-cli.kexe").apply { writeText("native executable") }
+        val library = root.resolve("libc.so.6").apply { writeText("runtime library") }
+        val harness = mapOf("bench.jar" to "harness identity")
+        val before = NativeCliBuild.capture(executable, listOf(library), harness, emptyMap())
 
-            val file = root.resolve(name)
-            val modified = file.lastModified()
-            file.writeText("changed bytes")
-            file.setLastModified(modified)
+        val file = root.resolve(name)
+        val modified = file.lastModified()
+        file.writeText("changed bytes")
+        file.setLastModified(modified)
 
-            val after = NativeCliBuild.capture(executable, listOf(library), harness, emptyMap())
+        val after = NativeCliBuild.capture(executable, listOf(library), harness, emptyMap())
 
-            assertNotEquals(before.fingerprint, after.fingerprint, name)
-        } finally {
-            root.deleteRecursively()
-        }
+        assertNotEquals(before.fingerprint, after.fingerprint, name)
     }
 }

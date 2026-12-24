@@ -6,15 +6,15 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.pipeline.FiniteEngine
-import com.eignex.klause.solver.pipeline.OpenTheoryExecution
-import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.OpenTheoryRequest
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.TheoryParams
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -40,8 +40,7 @@ class MpsCompilerExactTest {
         )
         val compiled = source.toProblem()
 
-        val witness = assertNotNull(assertNotNull(source.toLinearSourceProblem())
-            .checkMpsWitness(listOf(BigFraction.ONE, BigFraction.ONE)))
+        val witness = source.acceptedWitness(listOf(BigFraction.ONE, BigFraction.ONE))
 
         assertEquals(listOf(BigFraction.ONE, BigFraction.ONE), witness.values)
         assertTrue(compiled.sourceExact)
@@ -110,7 +109,7 @@ class MpsCompilerExactTest {
         val compiled = source.toProblem()
         val values = listOf(BigFraction.ONE, BigFraction.ofLong(2))
 
-        val witness = assertNotNull(assertNotNull(source.toLinearSourceProblem()).checkMpsWitness(values))
+        val witness = source.acceptedWitness(values)
 
         val objective = assertNotNull(witness.objective)
         assertEquals(BigFraction.of(bigIntOf(8), bigIntOf(10)), objective)
@@ -134,8 +133,7 @@ class MpsCompilerExactTest {
             )
             val compiled = source.toProblem()
 
-            val witness = assertNotNull(assertNotNull(source.toLinearSourceProblem())
-                .checkMpsWitness(listOf(BigFraction.ONE)))
+            val witness = source.acceptedWitness(listOf(BigFraction.ONE))
             val retained = checkNotNull(compiled.objective)
             val workingValue = BigFraction.ofLong(retained.intCoefficients.single() + retained.constant)
             val originalValue = workingValue * BigFraction.ofLong(compiled.objectiveScale).reciprocal()
@@ -164,57 +162,33 @@ class MpsCompilerExactTest {
         val source = Mps.parse(text, exact)
         val compiled = source.toProblem()
 
-        val execution = OpenTheoryPipeline.execute(
-            OpenTheoryRequest(compiled.model),
-            TheoryParams(openWorkLimit = 10000),
-        )
+        val result = satisfy(compiled, TheoryParams(openWorkLimit = 10000))
 
-        val sat = assertIs<OpenTheoryResult.Sat>(
-            assertIs<OpenTheoryExecution.Satisfy>(execution).result,
-        )
+        val sat = assertIs<OpenTheoryResult.Sat>(result)
         assertNotNull(assertNotNull(source.toLinearSourceProblem()).checkMpsWitness(
-            compiled.columns.map { column ->
-                val parts = sat.assignment.realValue(column.id).split('/')
-                BigFraction.of(parseBigInt(parts[0]), parts.getOrNull(1)?.let(::parseBigInt) ?: BIG_ONE)
-            },
+            compiled.columns.map { column -> fraction(sat.assignment.realValue(column.id)) },
         ))
     }
 
     @Test
     fun `complete strategies should refute an original decimal integrality conflict`() {
         for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.FIXED, FiniteEngine.MIXED)) {
-            val source = Mps.parse(
-                "ROWS\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 0.1\n" +
-                    " M1 'MARKER' 'INTEND'\nRHS\n RHS R 0.15\nBOUNDS\n FR B I\nENDATA",
-                exact,
-            ).toProblem()
+            val source = Mps.parse(fractionalInteger, exact).toProblem()
 
-            val execution = OpenTheoryPipeline.execute(
-                OpenTheoryRequest(source.model),
-                TheoryParams(openWorkLimit = 1000, maxFlips = 4),
-                engine,
-            )
+            val result = satisfy(source, TheoryParams(openWorkLimit = 1000, maxFlips = 4), engine)
 
-            assertIs<OpenTheoryResult.Unsat>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
+            assertIs<OpenTheoryResult.Unsat>(result)
         }
     }
 
     @Test
     fun `heuristic strategies should not refute the original decimal source`() {
         for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
-            val source = Mps.parse(
-                "ROWS\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 0.1\n" +
-                    " M1 'MARKER' 'INTEND'\nRHS\n RHS R 0.15\nBOUNDS\n FR B I\nENDATA",
-                exact,
-            ).toProblem()
+            val source = Mps.parse(fractionalInteger, exact).toProblem()
 
-            val execution = OpenTheoryPipeline.execute(
-                OpenTheoryRequest(source.model),
-                TheoryParams(openWorkLimit = 1000, maxFlips = 2),
-                engine,
-            )
+            val result = satisfy(source, TheoryParams(openWorkLimit = 1000, maxFlips = 2), engine)
 
-            val unknown = assertIs<OpenTheoryResult.Unknown>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
+            val unknown = assertIs<OpenTheoryResult.Unknown>(result)
             assertTrue(unknown.stats.ls.moves.sum > 0)
         }
     }
@@ -230,17 +204,11 @@ class MpsCompilerExactTest {
             )
             val source = parsed.toProblem()
 
-            val execution = OpenTheoryPipeline.execute(
-                OpenTheoryRequest(source.model),
-                TheoryParams(openWorkLimit = 10000, maxFlips = 8),
-                engine,
-            )
+            val result = satisfy(source, TheoryParams(openWorkLimit = 10000, maxFlips = 8), engine)
 
-            val sat = assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
+            val sat = assertIs<OpenTheoryResult.Sat>(result)
             val values = source.columns.map { column ->
-                val text = if (column.real) sat.assignment.realValue(column.id) else sat.assignment.intValue(column.id)
-                val parts = text.split('/')
-                BigFraction.of(parseBigInt(parts[0]), parts.getOrNull(1)?.let(::parseBigInt) ?: BIG_ONE)
+                fraction(if (column.real) sat.assignment.realValue(column.id) else sat.assignment.intValue(column.id))
             }
             assertNotNull(assertNotNull(parsed.toLinearSourceProblem()).checkMpsWitness(values), "$engine")
         }
@@ -252,13 +220,9 @@ class MpsCompilerExactTest {
             val source = Mps.parse("ROWS\n E R\nCOLUMNS\n X R 0.1\nRHS\n RHS R 0.3\nENDATA", exact)
                 .toProblem()
 
-            val execution = OpenTheoryPipeline.execute(
-                OpenTheoryRequest(source.model),
-                TheoryParams(cancellation = ExecutionControl { true }),
-                engine,
-            )
+            val result = satisfy(source, TheoryParams(cancellation = ExecutionControl { true }), engine)
 
-            val unknown = assertIs<OpenTheoryResult.Unknown>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
+            val unknown = assertIs<OpenTheoryResult.Unknown>(result)
             assertEquals(TerminationReason.Cancelled, unknown.reason)
         }
     }
@@ -272,26 +236,14 @@ class MpsCompilerExactTest {
         )
         val source = parsed.toProblem()
 
-        val execution = OpenTheoryPipeline.execute(
-            OpenTheoryRequest(
-                source.model,
-                source.objective?.toLinearObjective(),
-            ),
-            TheoryParams(openWorkLimit = 10000),
-        )
+        val result = optimize(source)
 
-        val unbounded = assertIs<OpenTheoryOptimum.Unbounded>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
+        val unbounded = assertIs<OpenTheoryOptimum.Unbounded>(result)
         val values = source.columns.map { column ->
-            val text = if (column.real) {
-                unbounded.witness.realValue(column.id)
-            } else {
-                unbounded.witness.intValue(column.id)
-            }
-            val parts = text.split('/')
-            BigFraction.of(parseBigInt(parts[0]), parts.getOrNull(1)?.let(::parseBigInt) ?: BIG_ONE)
+            fraction(if (column.real) unbounded.witness.realValue(column.id) else unbounded.witness.intValue(column.id))
         }
         assertEquals(
-            assertNotNull(assertNotNull(parsed.toLinearSourceProblem()).checkMpsWitness(values)).objective,
+            parsed.acceptedWitness(values).objective,
             unbounded.value,
         )
     }
@@ -304,19 +256,36 @@ class MpsCompilerExactTest {
         )
         val source = parsed.toProblem()
 
-        val execution = OpenTheoryPipeline.execute(
-            OpenTheoryRequest(
-                source.model,
-                source.objective?.toLinearObjective(),
-            ),
-            TheoryParams(openWorkLimit = 10000),
-        )
+        val result = optimize(source)
 
-        val optimal = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
+        val optimal = assertIs<OpenTheoryOptimum.Optimal>(result)
         assertEquals(
-            assertNotNull(assertNotNull(parsed.toLinearSourceProblem())
-                .checkMpsWitness(listOf(BigFraction.ofLong(3)))).objective,
+            parsed.acceptedWitness(listOf(BigFraction.ofLong(3))).objective,
             optimal.value,
         )
+    }
+
+    // One integer column whose only row holds at one and a half.
+    private val fractionalInteger = "ROWS\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 0.1\n" +
+        " M1 'MARKER' 'INTEND'\nRHS\n RHS R 0.15\nBOUNDS\n FR B I\nENDATA"
+
+    private fun satisfy(
+        source: MpsCompiled,
+        params: TheoryParams,
+        engine: FiniteEngine = FiniteEngine.FIXED,
+    ): OpenTheoryResult = assertIs<OpenTheoryExecution.Satisfy>(
+        OpenTheoryPipeline.execute(OpenTheoryRequest(source.model), params, engine),
+    ).result
+
+    private fun optimize(source: MpsCompiled): OpenTheoryOptimum = assertIs<OpenTheoryExecution.Optimize>(
+        OpenTheoryPipeline.execute(
+            OpenTheoryRequest(source.model, source.objective?.toLinearObjective()),
+            TheoryParams(openWorkLimit = 10000),
+        ),
+    ).result
+
+    private fun fraction(text: String): BigFraction {
+        val parts = text.split('/')
+        return BigFraction.of(parseBigInt(parts[0]), parts.getOrNull(1)?.let(::parseBigInt) ?: BIG_ONE)
     }
 }

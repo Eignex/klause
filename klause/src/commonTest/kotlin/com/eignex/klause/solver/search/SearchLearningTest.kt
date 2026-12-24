@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.klause.util.WorkMeter
@@ -130,17 +131,11 @@ class SearchLearningTest {
     fun `one work resumed slices should progress after cancelled optional reclamation`() {
         var limited = false
         var spent = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = limited && spent >= 1L
-            override val accounting: WorkMeter get() = WorkMeter { spent += it }
-        }
-        val session = SearchSession(emptyList(), cancellation = cancellation,
+        val cancellation = ExecutionControl(Cancellation { limited && spent >= 1L }, WorkMeter { spent += it })
+        val session = initializedSession(cancellation = cancellation,
             learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
-        session.initialize()
         session.learn(SearchExplanation(intArrayOf(1)))
-        val run = session.openRun(1, lifecycle = object : SearchRunLifecycle {
-            override fun onCancellation(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Pause
-        })
+        val run = session.openRun(1, lifecycle = pauseOnCancellation)
         limited = true
         var event: SearchRunEvent = SearchRunEvent.Paused
 
@@ -158,10 +153,7 @@ class SearchLearningTest {
     @Test
     fun `unchanged shared ownership should reuse its completed reclamation attempt`() {
         var charged = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val cancellation = ExecutionControl(accounting = WorkMeter { charged += it })
         val session = SearchSession(emptyList(), cancellation = cancellation,
             learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
         val first = session.reclaimLearningMemory()
@@ -217,8 +209,7 @@ class SearchLearningTest {
 
     @Test
     fun `soft reclamation should protect pending attachments through suspension and resume`() {
-        val session = SearchSession(emptyList(), learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
-        session.initialize()
+        val session = initializedSession(learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
         val run = session.openRun(2)
         run.pauseBeforeDecision = { true }
         assertIs<SearchRunEvent.Paused>(run.next())
@@ -295,11 +286,8 @@ class SearchLearningTest {
     @Test
     fun `cancellation should preserve pending learning until the search resumes`() {
         var cancelled = false
-        val session = SearchSession(emptyList(), cancellation = ExecutionControl { cancelled })
-        session.initialize()
-        val run = session.openRun(1, lifecycle = object : SearchRunLifecycle {
-            override fun onCancellation(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Pause
-        })
+        val session = initializedSession(cancellation = ExecutionControl { cancelled })
+        val run = session.openRun(1, lifecycle = pauseOnCancellation)
         session.learn(SearchExplanation(intArrayOf(0)))
         cancelled = true
         assertIs<SearchRunEvent.Paused>(run.next())
@@ -592,14 +580,12 @@ class SearchLearningTest {
     fun `growing soft reclamation should protect a root reason through suspended peer delivery`() {
         var blocked = true
         var publications = 0
-        val peer = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                if (decision == SearchDecision.Bool(2)) {
-                    if (blocked) return ComponentResult.Indeterminate
-                    publications++
-                }
-                return ComponentResult.Consistent
+        val peer = onAssertion { decision, _ ->
+            if (decision == SearchDecision.Bool(2)) {
+                if (blocked) return@onAssertion ComponentResult.Indeterminate
+                publications++
             }
+            ComponentResult.Consistent
         }
         val session = SearchSession(listOf(peer), learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
         assertIs<ComponentResult.Consistent>(session.initialize())

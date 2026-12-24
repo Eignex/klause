@@ -5,21 +5,19 @@ import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.sourceSolvable
 import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.mode.renderOpenTheoryModel
-import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.cli.output.VerdictContext
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.numbers.BigFraction
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -58,17 +56,13 @@ class SolveCoreCancellationTest {
         })
         val expected = CancellationException("linear consumer cancelled")
         val values = mutableListOf<BigFraction>()
-        var terminal = false
-        val output = object : ForwardingOutput(SmtLibOutput()) {
+        val output = object : RecordingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                assertFalse(terminal)
+                assertNull(verdictContext)
                 assertTrue("(/ 1.0 3.0)" in rendered, rendered)
                 values += assertIs<SourceValue.Rational>(objective).value
                 if (values.size == 2) throw expected
                 return true
-            }
-            override fun onVerdictContext(context: VerdictContext) {
-                terminal = true
             }
             override fun onComplete(verdict: Verdict) = error("cancelled publication cannot emit a terminal claim")
         }
@@ -77,6 +71,6 @@ class SolveCoreCancellationTest {
 
         assertSame(expected, thrown)
         assertEquals(listOf(BigFraction.ofLong(7), BigFraction.ofLong(6)), values)
-        assertFalse(terminal)
+        assertNull(output.verdictContext)
     }
 }

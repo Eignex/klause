@@ -11,8 +11,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -95,10 +93,7 @@ internal object CommittedCorpusFeatures {
     }
 
     fun write(table: CorpusFeatureTable, workspace: File) {
-        val target = file(workspace, table.collection)
-        target.parentFile.mkdirs()
-        val pending = Files.createTempFile(target.parentFile.toPath(), ".${table.collection}.", ".tmp")
-        try {
+        CorpusFiles.replace(file(workspace, table.collection), ".${table.collection}.") { pending ->
             GZIPOutputStream(Files.newOutputStream(pending)).bufferedWriter().use { out ->
                 out.write(HEADER)
                 out.write("\n")
@@ -107,9 +102,6 @@ internal object CommittedCorpusFeatures {
                     out.write("${entry.path}\t${entry.structure}\t${entry.logic}\t$themes\n")
                 }
             }
-            Files.move(pending, target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-        } finally {
-            Files.deleteIfExists(pending)
         }
     }
 
@@ -166,45 +158,55 @@ internal object CommittedCorpusFeatures {
             require(tree.isDirectory && !File(tree, CorpusStore.SELECTIVE).exists()) {
                 "corpus collection '$id' is not complete"
             }
-            val table = fromCollection(id, tree)
-            if (table.entries.isNotEmpty()) {
-                write(table, workspace)
-                System.err.println("classified $id (${table.entries.size} model(s))")
-            }
+            classify(id, tree, workspace)
         }
+    }
+
+    private fun classify(id: String, tree: File, workspace: File): Boolean {
+        val table = fromCollection(id, tree)
+        if (table.entries.isEmpty()) return false
+        write(table, workspace)
+        System.err.println("classified $id (${table.entries.size} model(s))")
+        return true
     }
 
     // Writes the committed feature table of every complete collection tree in the cache, or of the named ids alone.
     @JvmStatic
     fun main(args: Array<String>) {
-        require(args.size >= 2) {
-            "usage: CommittedCorpusFeatures CORPUS_CACHE WORKSPACE [--selection FILE | COLLECTION...]"
+        val usage = "usage: CommittedCorpusFeatures CORPUS_CACHE WORKSPACE [--selection FILE | COLLECTION...]"
+        refreshCommitted(args, usage, acceptsNamedPartial = true, ::capture) { id, tree, workspace ->
+            if (!classify(id, tree, workspace)) System.err.println("skip $id: no source-dependent models")
         }
-        val cache = File(args[0])
-        val workspace = File(args[1])
-        if (args.getOrNull(2) == "--selection") {
-            require(args.size == 4) { "--selection requires a selection JSONL file" }
-            capture(cache, workspace, File(args[3]))
-            return
+    }
+}
+
+// The command line shared by the committed feature tables and indexes.
+internal fun refreshCommitted(
+    args: Array<String>,
+    usage: String,
+    acceptsNamedPartial: Boolean,
+    capture: (cache: File, workspace: File, selection: File) -> Unit,
+    refresh: (id: String, tree: File, workspace: File) -> Unit,
+) {
+    require(args.size >= 2) { usage }
+    val cache = File(args[0])
+    val workspace = File(args[1])
+    if (args.getOrNull(2) == "--selection") {
+        require(args.size == 4) { "--selection requires a selection JSONL file" }
+        capture(cache, workspace, File(args[3]))
+        return
+    }
+    val named = args.drop(2)
+    val ids = named.ifEmpty {
+        cache.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }.orEmpty().map { it.name }.sorted()
+    }
+    for (id in ids) {
+        val tree = File(cache, id)
+        require(tree.isDirectory) { "corpus collection '$id' is not materialized" }
+        if (File(tree, CorpusStore.SELECTIVE).exists() && !(acceptsNamedPartial && named.isNotEmpty())) {
+            System.err.println("skip $id: partial tree")
+            continue
         }
-        val explicit = args.drop(2)
-        val ids = explicit.ifEmpty {
-            cache.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }.orEmpty().map { it.name }.sorted()
-        }
-        for (id in ids) {
-            val tree = File(cache, id)
-            require(tree.isDirectory) { "corpus collection '$id' is not materialized" }
-            if (explicit.isEmpty() && File(tree, CorpusStore.SELECTIVE).exists()) {
-                System.err.println("skip $id: partial tree")
-                continue
-            }
-            val table = fromCollection(id, tree)
-            if (table.entries.isNotEmpty()) {
-                write(table, workspace)
-                System.err.println("classified $id (${table.entries.size} model(s))")
-            } else {
-                System.err.println("skip $id: no source-dependent models")
-            }
-        }
+        refresh(id, tree, workspace)
     }
 }

@@ -12,11 +12,9 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.objective.LinearObjective
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -61,38 +59,31 @@ class SourceSolvableTest(private val direction: String) {
         val optimum = if (maximize) 3L else 2L
         assertEquals("x=$optimum" to optimum, points.last())
         assertEquals(Verdict.OPTIMAL, completed)
-        assertSame(assertNotNull(solvable.sourceInvocation), solvable.finiteShape.sourceInvocation)
-        assertSame(source, solvable.sourceInvocation.source.originalSource)
-        assertNull(solvable.definitionalSweep)
-        assertNull(solvable.lsObjective)
+        val invocation = assertNotNull(solvable.sourceInvocation)
+        assertSame(invocation.finiteShape().problem, solvable.finiteProblem)
+        assertSame(source, invocation.source.originalSource)
     }
 
     @Test
     fun `XCSP optimization should publish exact source units beyond binary64 integer precision`() {
-        val source = File.createTempFile("xcsp-source-setup", ".xml").apply {
-            writeText(
-                """
-                <instance format="XCSP3" type="COP">
-                  <variables><var id="x">1999999999..2000000000</var></variables>
-                  <objectives><$direction type="sum">
-                    <list>x</list><coeffs>2000000001</coeffs>
-                  </$direction></objectives>
-                </instance>
-                """.trimIndent(),
-            )
-        }
-        val output = try {
-            captureStdout {
-                main(arrayOf("--format", "xcsp3", "-e", "cp", "-p", "1", source.absolutePath))
-            }
-        } finally {
-            source.delete()
+        val source = sourceFile(
+            ".xml",
+            """
+            <instance format="XCSP3" type="COP">
+              <variables><var id="x">1999999999..2000000000</var></variables>
+              <objectives><$direction type="sum">
+                <list>x</list><coeffs>2000000001</coeffs>
+              </$direction></objectives>
+            </instance>
+            """.trimIndent(),
+        )
+        val output = captureStdout {
+            main(arrayOf("--format", "xcsp3", "-e", "cp", "-p", "1", source.absolutePath))
         }
 
         val objective = if (direction == "maximize") "4000000002000000000" else "3999999999999999999"
         val value = if (direction == "maximize") "2000000000" else "1999999999"
-        assertTrue("o $objective" in output.lines(), output)
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertPrints(output, "o $objective", "s OPTIMUM FOUND")
         assertTrue("<values> $value </values>" in output, output)
     }
 }

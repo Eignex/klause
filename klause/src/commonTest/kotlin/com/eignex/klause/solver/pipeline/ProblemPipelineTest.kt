@@ -1,22 +1,29 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.boundsUpTo
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.formats.smtlib.admitSmt
-import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.openBounds
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.IntVariableOwner
+import com.eignex.klause.solver.plan.PreparedExecutionKind
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -30,11 +37,8 @@ class ProblemPipelineTest {
 
     @Test
     fun `public route overloads should retain canonical pure real ownership`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
-        val expected = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source), ExecutionOperation.SATISFY, FiniteEngine.MIXED,
-        ))
+        val source = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
+        val expected = prepareSource(SourceAttachment(source), engine = FiniteEngine.MIXED)
 
         for (real in listOf(false, true)) {
             for (linear in listOf(false, true)) {
@@ -96,14 +100,7 @@ class ProblemPipelineTest {
         }
     }
 
-    private fun withNValueOverOpenColumn(): Problem {
-        val openHi = Bits(2).also { it.set(1) }
-        return Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(5, 0), null, openHi),
-            factors = arrayOf(NValue(0, intArrayOf(1))),
-        )
-    }
+    private fun withNValueOverOpenColumn() = Problem(0, boundsUpTo(5, null), arrayOf(NValue(0, intArrayOf(1))))
 
     @Test
     fun `refused model should name the column and the constraint that demanded it`() {
@@ -117,21 +114,8 @@ class ProblemPipelineTest {
 
     @Test
     fun `stop after unchanged bounds should not reuse runnable preparation`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intVars = intArrayOf(),
-                    intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.EQ,
-                    bound = 1.0,
-                ),
-            ),
-            numRealVars = 1,
+        val model = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -168,15 +152,7 @@ class ProblemPipelineTest {
 
     @Test
     fun `optional bound work exhaustion should retain complete linear admission`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
-            factors = arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)),
-        )
+        val model = openRow()
         val budget = PresolveBudget(1)
         val optional = budget.orSpent(ExecutionControl.Never)
 
@@ -193,17 +169,12 @@ class ProblemPipelineTest {
         assertNull(route.request.model.intDomainOrNull(1))
     }
 
+    private fun openRow() =
+        Problem(0, openBounds(2), arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)))
+
     @Test
     fun `containing cancellation after optional work should decline complete admission`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
-            factors = arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)),
-        )
+        val model = openRow()
         val budget = PresolveBudget(1)
         val containing = ExecutionControl { budget.spent() > 0 }
 
@@ -235,12 +206,7 @@ class ProblemPipelineTest {
 
     @Test
     fun `optional stop should retain fully proved bounds for finite admission`() {
-        val open = Bits(1).also { it.set(0) }
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, open),
-            factors = arrayOf(Linear(longArrayOf(2), intArrayOf(0), LinearOp.LE, 10)),
-        )
+        val model = Problem(0, boundsUpTo(null), arrayOf(Linear(longArrayOf(2), intArrayOf(0), LinearOp.LE, 10)))
         val budget = PresolveBudget(Long.MAX_VALUE)
         val optional = budget.orSpent(ExecutionControl.Never)
 
@@ -257,18 +223,7 @@ class ProblemPipelineTest {
 
     @Test
     fun `optional stop should retain proved partial bounds for complete admission`() {
-        val open = Bits(3).also {
-            it.set(1)
-            it.set(2)
-        }
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0, 0), longArrayOf(5, 0, 0), null, open),
-            factors = arrayOf(
-                AllDifferent(vars = intArrayOf(0, 1), domainMin = 0, domainSize = 6),
-                Linear(longArrayOf(1), intArrayOf(1), LinearOp.LE, 5),
-            ),
-        )
+        val model = partlyBoundable()
         val budget = PresolveBudget(Long.MAX_VALUE)
         val optional = budget.orSpent(ExecutionControl.Never)
 
@@ -285,18 +240,19 @@ class ProblemPipelineTest {
         assertSame(model, route.preparedPlan.originalSource)
     }
 
+    // A row bounds the second column, which has to differ from the first; nothing bounds the third.
+    private fun partlyBoundable() = Problem(0, boundsUpTo(5, null, null), arrayOf(
+        AllDifferent(vars = intArrayOf(0, 1), domainMin = 0, domainSize = 6),
+        Linear(longArrayOf(1), intArrayOf(1), LinearOp.LE, 5),
+    ))
+
     @Test
     fun `refuted model should be decided rather than declined for an unplaceable column`() {
-        val openHi = Bits(2).also { it.set(1) }
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(5, 0), null, openHi),
-            factors = arrayOf(
-                AllDifferent(vars = intArrayOf(0, 1), domainMin = 0, domainSize = 6),
-                Linear(longArrayOf(1), intArrayOf(1), LinearOp.LE, 3),
-                Linear(longArrayOf(-1), intArrayOf(1), LinearOp.LE, -5),
-            ),
-        )
+        val model = Problem(0, boundsUpTo(5, null), arrayOf(
+            AllDifferent(vars = intArrayOf(0, 1), domainMin = 0, domainSize = 6),
+            Linear(longArrayOf(1), intArrayOf(1), LinearOp.LE, 3),
+            Linear(longArrayOf(-1), intArrayOf(1), LinearOp.LE, -5),
+        ))
 
         for (stopAfterBounds in listOf(false, true)) {
             var stopped = false
@@ -313,24 +269,7 @@ class ProblemPipelineTest {
 
     @Test
     fun `column bounded by a row should be placed while another column stays open`() {
-        val openHi = Bits(3).also {
-            it.set(1)
-            it.set(2)
-        }
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0, 0, 0),
-                longArrayOf(5, 0, 0),
-                null,
-                openHi,
-            ),
-            factors = arrayOf(
-                AllDifferent(vars = intArrayOf(0, 1), domainMin = 0, domainSize = 6),
-                Linear(longArrayOf(1), intArrayOf(1), LinearOp.LE, 5),
-            ),
-        )
-
+        val model = partlyBoundable()
         val objective = LinearObjective(intCoefficients = longArrayOf(0, 1, 0), constant = 7)
 
         val route = model.pipelineRoute(objective = objective, maximize = true)
@@ -345,18 +284,7 @@ class ProblemPipelineTest {
 
     @Test
     fun `interrupted preparation should keep a completed partial bound closure`() {
-        val openHi = Bits(3).also {
-            it.set(1)
-            it.set(2)
-        }
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0, 0), longArrayOf(5, 0, 0), null, openHi),
-            factors = arrayOf(
-                AllDifferent(vars = intArrayOf(0, 1), domainMin = 0, domainSize = 6),
-                Linear(longArrayOf(1), intArrayOf(1), LinearOp.LE, 5),
-            ),
-        )
+        val model = partlyBoundable()
         var stopped = false
 
         val route = assertIs<SourceProblemRoute.UnsupportedOpen>(
@@ -381,12 +309,9 @@ class ProblemPipelineTest {
     fun `shared polynomial routing should keep the affine objective and source direction`() {
         for (factor in listOf(Product.real(0, 0, 1), Product.mixed(0, 0, 1))) {
             for (maximize in listOf(false, true)) {
-                val source = Problem(
-                    0,
-                    1,
-                    arrayOf(IntDomain(0, 1)),
-                    arrayOf(factor),
-                    numRealVars = 2,
+                val source = realProblem(
+                    factor,
+                    intDomains = arrayOf(IntDomain(0, 1)),
                     realLower = doubleArrayOf(-1.0, Double.NEGATIVE_INFINITY),
                     realUpper = doubleArrayOf(1.0, Double.POSITIVE_INFINITY),
                 )
@@ -403,15 +328,7 @@ class ProblemPipelineTest {
 
     @Test
     fun `pure linear real sources should keep their routing and source objective`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-1.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
         val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(1.0))
 
         val route = source.pipelineRoute(objective, routePureRealToTheory = true, routeLinearToTheory = true)
@@ -423,12 +340,8 @@ class ProblemPipelineTest {
 
     @Test
     fun `open distinct should retain its exact arithmetic route and open declaration`() {
-        val openUpper = Bits(2).also { it.set(1) }
-        val spec = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(9, 0), null, openUpper),
-            factors = arrayOf(AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 10)),
-        )
+        val spec = Problem(0, boundsUpTo(9, null),
+            arrayOf(AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 10)))
 
         assertEquals(ProblemPipeline.EXACT_LIRA, spec.sourceRoute())
         assertEquals(ProblemPipeline.EXACT_LIRA, spec.componentPlan().theoryPipeline)
@@ -438,17 +351,8 @@ class ProblemPipelineTest {
 
     @Test
     fun `pipeline route should keep component plans for finite and open models`() {
-        val finite = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
-            factors = emptyArray(),
-        )
-        val openUpper = Bits(1).also { it.set(0) }
-        val open = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
-            factors = emptyArray(),
-        )
+        val finite = Problem(0, boundsUpTo(1), emptyArray())
+        val open = Problem(0, boundsUpTo(null), emptyArray())
 
         val finiteRoute = assertIs<SourceProblemRoute.Finite>(finite.pipelineRoute())
         val openRoute = assertIs<SourceProblemRoute.OpenTheory>(open.pipelineRoute())
@@ -462,12 +366,7 @@ class ProblemPipelineTest {
 
     @Test
     fun `pipeline route should go finite when the LP relaxation bounds an open side`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
-            factors = arrayOf<Factor>(Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 10)),
-        )
+        val problem = Problem(0, boundsUpTo(null), arrayOf(Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 10)))
 
         var lpPasses = 0.0
         val route = assertIs<SourceProblemRoute.Finite>(
@@ -482,15 +381,8 @@ class ProblemPipelineTest {
 
     @Test
     fun `open route should keep LP proved bounds and leave unbounded columns open`() {
-        val openUpper = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), null, openUpper),
-            factors = arrayOf<Factor>(Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 10)),
-        )
+        val problem = Problem(0, boundsUpTo(null, null),
+            arrayOf(Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 10)))
 
         val route = assertIs<SourceProblemRoute.OpenTheory>(problem.pipelineRoute())
 
@@ -501,19 +393,10 @@ class ProblemPipelineTest {
 
     @Test
     fun `pipeline route should not bake a wide bounded model`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0, 0),
-                longArrayOf(1_000_000_000, 1_000_000_000),
-                null,
-                null,
-            ),
-            factors = arrayOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -1),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1),
-            ),
-        )
+        val problem = Problem(0, boundsUpTo(1_000_000_000, 1_000_000_000), arrayOf(
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -1),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1),
+        ))
 
         val route = assertIs<SourceProblemRoute.Finite>(problem.pipelineRoute())
 
@@ -525,21 +408,18 @@ class ProblemPipelineTest {
     fun `exact SMT-LIB real model with bounded auxiliary integers routes to open theory`() {
         val parsed = admitSmt(
             """
-            (set-logic QF_LRA)
-            (declare-const b Bool)
+            (set-logic QF_LIRA)
+            (declare-const i Int)
             (declare-const x Real)
-            (declare-const y Real)
-            (assert (= (ite b x y) 1.0))
+            (assert (<= 0 i 1))
+            (assert (= (+ (to_real i) x) 1.0))
             (assert (<= 0.0 x 2.0))
-            (assert (<= 0.0 y 2.0))
             """.trimIndent(),
         )
         assertTrue(parsed.model.numIntVars > 0)
         assertTrue(parsed.model.numRealVars > 0)
 
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(parsed.source, ExecutionOperation.SATISFY, FiniteEngine.MIXED),
-        )
+        val invocation = prepareSource(parsed.source, engine = FiniteEngine.MIXED)
 
         val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
         assertEquals(ProblemPipeline.EXACT_LIRA, route.request.route)

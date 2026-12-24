@@ -10,7 +10,7 @@ data class OpenTheoryWorkStats(
     val openTheoryDecisions: Long = 0,
     /** Accepted theory-check allowance uses. */
     val openTheoryChecks: Long = 0,
-    /** Accounting-policy sum of committed decisions, checks, and charged hint moves. */
+    /** Accounting-policy sum of committed decisions and checks. */
     val openWork: Long = 0,
 )
 
@@ -22,7 +22,7 @@ class OpenTheoryWorkSink(private val limit: Long = Long.MAX_VALUE) {
     private var theoryChecks = 0L
     private var work = 0L
 
-    /** Whether a charged event found the fixed-work allowance already spent, or spent the last of it. */
+    /** Whether a charged event or an allowance query found the fixed-work allowance already spent. */
     var exhausted: Boolean = false
         private set
 
@@ -46,9 +46,6 @@ class OpenTheoryWorkSink(private val limit: Long = Long.MAX_VALUE) {
 
     internal val acceptedChecks: Long get() = theoryChecks
 
-    /** Fixed-work allowance still unspent, which a producer sizing its own allowance may not exceed. */
-    fun remaining(): Long = (limit - work).coerceAtLeast(0)
-
     /** Charge one committed shared Boolean decision. */
     fun boolDecision(): Boolean = consume().also { if (it) boolDecisions++ }
 
@@ -60,15 +57,6 @@ class OpenTheoryWorkSink(private val limit: Long = Long.MAX_VALUE) {
 
     /** Charge one accepted theory check. */
     fun theoryCheck(): Boolean = consume().also { if (it) theoryChecks++ }
-
-    /**
-     * Charge the local-search moves a branch-order hint draw spent, keeping the allowance solve-wide.
-     * The charge is capped at [remaining], and filling the allowance marks it [exhausted].
-     */
-    fun hintMoves(moves: Long) {
-        work += moves.coerceIn(0, remaining())
-        if (work >= limit) exhausted = true
-    }
 
     /** Return the immutable public snapshot. */
     fun snapshot(): OpenTheoryWorkStats = OpenTheoryWorkStats(

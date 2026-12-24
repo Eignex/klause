@@ -1,11 +1,13 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.ir.PolynomialExpression
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.children
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.foldGraph
 import com.eignex.util.numbers.BigFraction
 
 private typealias QuadraticTerms = Map<List<Int>, BigFraction>
@@ -33,25 +35,8 @@ internal fun lowerQuadraticObjective(
         return result
     }
     val unit: QuadraticTerms = mapOf(emptyList<Int>() to BigFraction.ONE)
-    val values = HashMap<PolynomialExpression, QuadraticTerms>()
-    val work = ArrayDeque<Pair<PolynomialExpression, Boolean>>()
-    work.addLast(expression to false)
-    while (work.isNotEmpty()) {
-        step()
-        val (node, combine) = work.removeLast()
-        if (node in values) continue
-        val children = when (node) {
-            is PolynomialExpression.Sum -> node.operands
-            is PolynomialExpression.Product -> node.operands
-            is PolynomialExpression.Power -> listOf(node.base)
-            else -> emptyList()
-        }
-        if (!combine && children.isNotEmpty()) {
-            work.addLast(node to true)
-            for (child in children.asReversed()) work.addLast(child to false)
-            continue
-        }
-        values[node] = when (node) {
+    val terms: QuadraticTerms = foldGraph(expression, { step() }, { it.children() }) { node, operands ->
+        when (node) {
             is PolynomialExpression.Constant -> {
                 val value = BigFraction.of(node.numerator, node.denominator)
                 if (value == BigFraction.ZERO) emptyMap() else mapOf(emptyList<Int>() to value)
@@ -61,20 +46,20 @@ internal fun lowerQuadraticObjective(
                 mapOf(listOf(node.id.index) to BigFraction.ONE)
             }
             is PolynomialExpression.Sum -> LinkedHashMap<List<Int>, BigFraction>().also { result ->
-                for (child in children) {
-                    for ((powers, coefficient) in values.getValue(child)) {
+                for (operand in operands) {
+                    for ((powers, coefficient) in operand) {
                         add(result, powers, coefficient)
                     }
                 }
             }
             is PolynomialExpression.Product -> {
                 var product = unit
-                for (child in children) product = multiply(product, values.getValue(child)) ?: return null
+                for (operand in operands) product = multiply(product, operand) ?: return null
                 product
             }
             is PolynomialExpression.Power -> {
                 var power = unit
-                var factor = values.getValue(node.base)
+                var factor = operands.single()
                 var exponent = node.exponent
                 while (exponent > 0) {
                     step()
@@ -86,15 +71,14 @@ internal fun lowerQuadraticObjective(
             }
         }
     }
-    val terms = values.getValue(expression)
     val constant = terms[emptyList()] ?: BigFraction.ZERO
     val objective = terms.filterKeys { it.isNotEmpty() }.map { (powers, coefficient) ->
         step()
         QuadraticObjectiveTerm(
-            QuadraticCoefficient.of(coefficient.num, coefficient.den), sourceVariables.getValue(powers[0]),
+            SemanticRational.fromFraction(coefficient), sourceVariables.getValue(powers[0]),
             powers.getOrNull(1)?.let(sourceVariables::getValue),
         )
     }
     step()
-    return QuadraticObjectiveSpec(objective, QuadraticCoefficient.of(constant.num, constant.den))
+    return QuadraticObjectiveSpec(objective, SemanticRational.fromFraction(constant))
 }

@@ -1,15 +1,19 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryResource
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -29,12 +33,8 @@ class AffineOptimizationExecutionResourceTest(private val stop: String, private 
 
     @Test
     fun `affine representation should preserve the incomplete reason and native allowance`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(0.0, 2.0),
             realUpper = doubleArrayOf(2.0, 2.0),
         )
@@ -57,7 +57,7 @@ class AffineOptimizationExecutionResourceTest(private val stop: String, private 
                 source.pipelineRequest(),
                 QuadraticObjectiveSpec(
                     listOf(
-                        QuadraticObjectiveTerm(QuadraticCoefficient.ONE, QuadraticVariable.Real(SourceRealId(0))),
+                        QuadraticObjectiveTerm(SemanticRational.ONE, QuadraticVariable.Real(SourceRealId(0))),
                     ),
                 ),
                 params,

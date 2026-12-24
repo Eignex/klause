@@ -30,8 +30,7 @@ class MipOrderedSetModeTest {
             "--exact",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 1" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 1")
     }
 
     @Test
@@ -52,8 +51,7 @@ class MipOrderedSetModeTest {
             suffix = ".lp",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("v x=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "v x=2")
     }
 
     @Test
@@ -76,6 +74,8 @@ class MipOrderedSetModeTest {
         )
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        val objective = reportedObjective(output)
+        assertTrue(kotlin.math.abs(objective - 1.3) < 1e-4, output)
     }
 
     @Test
@@ -96,8 +96,7 @@ class MipOrderedSetModeTest {
             """.trimIndent(),
         )
 
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue("v X=1" in output.lines(), output)
+        assertPrints(output, "s SATISFIABLE", "v X=1")
     }
 
     @Test

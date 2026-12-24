@@ -2,8 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.solver.objective.BooleanObjectiveDelta
-import com.eignex.klause.solver.objective.FunctionalObjective
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
@@ -103,7 +102,10 @@ internal class LocalSearchProbe(
     // The stop condition of the open pick, for work inside it that polls on its own.
     val scoringControl: ExecutionControl get() = scoringCancellation
 
-    fun checkScoringWork() {
+    fun checkScoringWork() = chargeAndPollScoring()
+
+    @Suppress("NOTHING_TO_INLINE")
+    private inline fun chargeAndPollScoring() {
         scoringWork?.charge(1L)
         if (scoringCancellation === ExecutionControl.Never) return
         val polling = scoringPolling
@@ -126,17 +128,7 @@ internal class LocalSearchProbe(
     }
 
     private fun checkObjectiveProbeWork() {
-        if (!cancellable) return
-        scoringWork?.charge(1L)
-        if (scoringCancellation === ExecutionControl.Never) return
-        val polling = scoringPolling
-        if (polling != null) {
-            if (!polling.due(1)) return
-        } else if (scoringCountdown-- > 0) {
-            return
-        }
-        scoringCountdown = LOCAL_SEARCH_OPERATION_BATCH - 1
-        if (scoringCancellation()) throw LocalSearchScoringInterrupted
+        if (cancellable) chargeAndPollScoring()
     }
 
     // One objective call can outlast the stride between ordinary scoring polls.

@@ -1,13 +1,14 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,18 +25,14 @@ class GlobalCardinalityInvariantTest {
         domainHi: Int = 5,
     ): Problem {
         val n = xs.size
-        return Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(0, domainHi.toLong()) },
-            factors = arrayOf<Factor>(
-                GlobalCardinality(
-                    xs,
-                    LongArray(cover.size) { cover[it].toLong() },
-                    countLow = countLow,
-                    countHigh = countHigh,
-                ),
+        return intProblem(
+            GlobalCardinality(
+                xs,
+                LongArray(cover.size) { cover[it].toLong() },
+                countLow = countLow,
+                countHigh = countHigh,
             ),
+            *Array(n) { IntDomain(0, domainHi.toLong()) },
         )
     }
 
@@ -44,10 +41,7 @@ class GlobalCardinalityInvariantTest {
         // Both covered values are 2 short of their lower count.
         val p = problem(intArrayOf(0, 1, 2), intArrayOf(1, 2), intArrayOf(2, 2), intArrayOf(3, 3))
         val state = LocalSearchState(p.bake(), Random(0))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setInt(2, 0)
-        state.recompute()
+        state.assignAndRecompute(0, 0, 0)
         assertTrue(state.factors[0].isViolated(state, 0))
         assertEquals(4, state.factors[0].violationDegree(state, 0))
     }
@@ -141,10 +135,7 @@ class GlobalCardinalityInvariantTest {
     fun `delta should predict degree change when reassigning to a cover value`() {
         val p = problem(intArrayOf(0, 1, 2), intArrayOf(1), intArrayOf(2), intArrayOf(2))
         val state = LocalSearchState(p.bake(), Random(0))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setInt(2, 0)
-        state.recompute()
+        state.assignAndRecompute(0, 0, 0)
         val before = state.factors[0].violationDegree(state, 0)
         val delta = state.factors[0].deltaIfIntSet(state, 0, 0, 1)
         state.apply(Move.IntSet(0, 1))

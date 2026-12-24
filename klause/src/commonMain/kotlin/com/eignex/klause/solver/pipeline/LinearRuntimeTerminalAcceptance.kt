@@ -1,12 +1,13 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.bnb.linear.verifyTerminal
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.ir.OptimalityTolerance
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.klause.util.ExecutionControl
 
 internal fun LinearOptimizationResult.verifyRuntimeTerminal(

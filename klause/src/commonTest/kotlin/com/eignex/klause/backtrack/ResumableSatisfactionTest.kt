@@ -1,16 +1,15 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.SearchInitializationCancelled
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.PreparingSearchComponent
@@ -29,6 +28,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
@@ -62,160 +62,53 @@ class ResumableSatisfactionTest {
 
     @Test
     fun `a native cap reaching its quota should finish its pending pass before branching`() {
-        val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(4, 6)))).bake()
-        var native: PropagationSession? = null
-        var attempts = 0
-        val exchange = object : ClauseExchange {
-            override fun onSearchStart(session: PropagationSession) {
-                native = session
-                repeat(2) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-                session.maintainCapWindow(1, 10_000L, 64L,
-                    { session.activeLearnedClauseCount <= 1 }) { false }
-                assertEquals(1, session.activeLearnedClauseCount)
-                assertTrue(session.nativeCapWindowPending)
-            }
-            override fun onRestart(session: PropagationSession) = Unit
+        solvePendingCap(capParams(1, 128L, tiered = false), slices = 32, inject = { session ->
+            repeat(2) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
+            session.maintainCapWindow(1, 10_000L, 64L,
+                { session.activeLearnedClauseCount <= 1 }) { false }
+            assertEquals(1, session.activeLearnedClauseCount)
+        }) { session ->
+            assertFalse(session.nativeCapWindowPending)
+            assertEquals(1L, session.learnedLifecycle().getValue("learnedCapRankedPasses"))
+            assertEquals(1, session.activeLearnedClauseCount)
         }
-        val params = BacktrackParams(nativeSat = true, pbLearning = false, randomSeed = 1L,
-            maxLearnedClauses = 1, learnedMemoryWork = 128L, learnedMemoryScratchBytes = 64L,
-            tieredLearnedDb = false, clauseExchange = exchange,
-            branchObserver = object : SearchBranchAttemptObserver {
-                override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-                    val session = assertNotNull(native)
-                    assertFalse(session.nativeCapWindowPending)
-                    assertEquals(1L, session.learnedLifecycle().getValue("learnedCapRankedPasses"))
-                    assertEquals(1, session.activeLearnedClauseCount)
-                    attempts++
-                }
-            })
-
-        val result = BacktrackSolver(problem).resumableSolve(params).use { search ->
-            var verdict: SolveResult? = null
-            repeat(32) { if (verdict == null) verdict = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) }
-            assertNotNull(verdict)
-        }
-
-        assertIs<SolveResult.Sat>(result)
-        assertTrue(attempts > 0)
     }
 
     @Test
     fun `a suspended native heap should finish before the next decision`() {
-        val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(4, 6)))).bake()
-        var native: PropagationSession? = null
-        var attempts = 0
-        val exchange = object : ClauseExchange {
-            override fun onSearchStart(session: PropagationSession) {
-                native = session
-                repeat(257) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-                forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 128,
-                    learnedMemoryWork = 64L, learnedMemoryScratchBytes = 64L, tieredLearnedDb = false))
-                assertTrue(session.nativeCapWindowPending)
-            }
-            override fun onRestart(session: PropagationSession) = Unit
+        val params = capParams(128, 64L, tiered = false)
+        solvePendingCap(params, slices = 2048, inject = { it.overfill(params, copies = 257, lbd = 9) }) { session ->
+            assertFalse(session.nativeCapWindowPending, "active=${session.activeLearnedClauseCount}")
+            assertEquals(128, session.activeLearnedClauseCount)
         }
-        val params = BacktrackParams(nativeSat = true, pbLearning = false, randomSeed = 1L,
-            maxLearnedClauses = 128, learnedMemoryWork = 64L, learnedMemoryScratchBytes = 64L,
-            tieredLearnedDb = false, clauseExchange = exchange,
-            branchObserver = object : SearchBranchAttemptObserver {
-                override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-                    val session = assertNotNull(native)
-                    assertFalse(session.nativeCapWindowPending, "active=${session.activeLearnedClauseCount}")
-                    assertEquals(128, session.activeLearnedClauseCount)
-                    attempts++
-                }
-            })
-
-        val result = BacktrackSolver(problem).resumableSolve(params).use { search ->
-            var verdict: SolveResult? = null
-            repeat(2048) { if (verdict == null) verdict = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) }
-            assertNotNull(verdict)
-        }
-
-        assertIs<SolveResult.Sat>(result)
-        assertTrue(attempts > 0)
     }
 
     @Test
     fun `a funded native cap should finish one tier pass before branching`() {
+        val params = capParams(1, 128L, tiered = true)
         for (sliceWork in listOf(1L, -1L)) {
-            val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(4, 6)))).bake()
-            var native: PropagationSession? = null
-            var attempts = 0
-            val exchange = object : ClauseExchange {
-                override fun onSearchStart(session: PropagationSession) {
-                    native = session
-                    repeat(6) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 5) }
-                    forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 1,
-                        learnedMemoryWork = 128L, learnedMemoryScratchBytes = 64L, tieredLearnedDb = true))
-                    assertTrue(session.nativeCapWindowPending)
-                }
-                override fun onRestart(session: PropagationSession) = Unit
-            }
-            val params = BacktrackParams(nativeSat = true, pbLearning = false, randomSeed = 1L,
-                maxLearnedClauses = 1, learnedMemoryWork = 128L, learnedMemoryScratchBytes = 64L,
-                tieredLearnedDb = true, clauseExchange = exchange,
-                branchObserver = object : SearchBranchAttemptObserver {
-                    override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-                        val session = assertNotNull(native)
-                        assertFalse(session.nativeCapWindowPending)
-                        assertEquals(1L, session.learnedLifecycle().getValue("learnedCapRankedPasses"))
-                        assertEquals(6, session.activeLearnedClauseCount)
-                        attempts++
-                    }
-                })
-
-            val result = BacktrackSolver(problem).resumableSolve(params).use { search ->
-                var verdict: SolveResult? = null
-                repeat(32) {
-                    if (verdict == null) verdict = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceWork)
-                }
-                assertNotNull(verdict)
+            val result = solvePendingCap(params, slices = 32, sliceWork = sliceWork, inject = {
+                it.overfill(params, copies = 6, lbd = 5)
+            }) { session ->
+                assertFalse(session.nativeCapWindowPending)
+                assertEquals(1L, session.learnedLifecycle().getValue("learnedCapRankedPasses"))
+                assertEquals(6, session.activeLearnedClauseCount)
             }
 
-            assertIs<SolveResult.Sat>(result)
-            assertTrue(attempts > 0)
             assertEquals(1L, result.stats.search.learning.getValue("learnedCapRankedPasses"))
         }
     }
 
     @Test
     fun `an unfunded native cap continuation should allow search to progress`() {
-        val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(4, 6)))).bake()
-        var native: PropagationSession? = null
-        var attempts = 0
         var visits = 0L
-        val exchange = object : ClauseExchange {
-            override fun onSearchStart(session: PropagationSession) {
-                native = session
-                repeat(6) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 5) }
-                forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 1,
-                    learnedMemoryWork = 128L, learnedMemoryScratchBytes = 64L, tieredLearnedDb = true))
-                assertTrue(session.nativeCapWindowPending)
-                visits = session.nativeCapTraversalVisits
-            }
-            override fun onRestart(session: PropagationSession) = Unit
+        solvePendingCap(capParams(1, 0L, tiered = true), slices = 32, inject = {
+            it.overfill(capParams(1, 128L, tiered = true), copies = 6, lbd = 5)
+            visits = it.nativeCapTraversalVisits
+        }) { session ->
+            assertTrue(session.nativeCapWindowPending)
+            assertEquals(visits, session.nativeCapTraversalVisits)
         }
-        val params = BacktrackParams(nativeSat = true, pbLearning = false, randomSeed = 1L,
-            maxLearnedClauses = 1, learnedMemoryWork = 0L, learnedMemoryScratchBytes = 64L,
-            tieredLearnedDb = true, clauseExchange = exchange,
-            branchObserver = object : SearchBranchAttemptObserver {
-                override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-                    val session = assertNotNull(native)
-                    assertTrue(session.nativeCapWindowPending)
-                    assertEquals(visits, session.nativeCapTraversalVisits)
-                    attempts++
-                }
-            })
-
-        val result = BacktrackSolver(problem).resumableSolve(params).use { search ->
-            var verdict: SolveResult? = null
-            repeat(32) { if (verdict == null) verdict = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) }
-            assertNotNull(verdict)
-        }
-
-        assertIs<SolveResult.Sat>(result)
-        assertTrue(attempts > 0)
     }
 
     @Test
@@ -224,13 +117,10 @@ class ResumableSatisfactionTest {
         for (resumed in listOf(false, true)) {
             var observed = false
             var native: PropagationSession? = null
-            val exchange = object : ClauseExchange {
-                override fun onSearchStart(session: PropagationSession) {
-                    assertNotNull(session.explanationState.factorQueue.schedule)
-                    observed = true
-                    native = session
-                }
-                override fun onRestart(session: PropagationSession) = Unit
+            val exchange = onSearchStart { session ->
+                assertNotNull(session.explanationState.factorQueue.schedule)
+                observed = true
+                native = session
             }
             val params = BacktrackParams(randomSeed = 1L, nativeSat = false, pbLearning = false,
                 costAwarePropagation = true, clauseExchange = exchange)
@@ -250,12 +140,7 @@ class ResumableSatisfactionTest {
     fun `close should finish component cleanup before releasing its native generation`() {
         var native: PropagationSession? = null
         var closed = 0
-        val exchange = object : ClauseExchange {
-            override fun onSearchStart(session: PropagationSession) {
-                native = session
-            }
-            override fun onRestart(session: PropagationSession) = Unit
-        }
+        val exchange = onSearchStart { native = it }
         val component = object : SearchComponent, AutoCloseable {
             override fun close() {
                 assertNotNull(native).boolValue(0)
@@ -281,28 +166,18 @@ class ResumableSatisfactionTest {
         for (native in listOf(false, true)) {
             for (resumed in listOf(false, true)) {
                 var injected = false
-                val exchange = object : ClauseExchange {
-                    override fun onSearchStart(session: PropagationSession) {
-                        if (injected) return
-                        assertEquals(native, session.usesNativeSat)
-                        injected = true
-                        repeat(16) { session.addLearnedClause(Clause(intArrayOf(0, 1)), 9) }
-                    }
-                    override fun onRestart(session: PropagationSession) = Unit
+                val exchange = onSearchStart { session ->
+                    if (injected) return@onSearchStart
+                    assertEquals(native, session.usesNativeSat)
+                    injected = true
+                    repeat(16) { session.addLearnedClause(Clause(intArrayOf(0, 1)), 9) }
                 }
                 val params = BacktrackParams(nativeSat = native, randomSeed = 1L, pbLearning = false,
                     clauseExchange = exchange, learnedMemoryBytes = 0L,
                     learnedMemoryWork = 1_000_000L, maxDecisions = 100L)
                 val solver = BacktrackSolver(pigeonhole(3, 2).bake())
 
-                val result = if (resumed) solver.resumableSolve(params).use { search ->
-                    var verdict: SolveResult? = null
-                    repeat(100) {
-                        if (verdict == null) verdict = search.runSlice(ExecutionControl.Never,
-                            Long.MAX_VALUE, 1L)
-                    }
-                    assertNotNull(verdict)
-                }
+                val result = if (resumed) solver.resumableSolve(params).use { runWithin(it, slices = 100) }
                 else solver.solve(params)
 
                 assertIs<SolveResult.Unsat>(result)
@@ -375,6 +250,52 @@ class ResumableSatisfactionTest {
 
     private fun handle(problem: Problem): ResumableSolve =
         BacktrackSolver(problem.bake()).resumableSolve(BacktrackParams(randomSeed = 0L))
+
+    private fun runWithin(search: ResumableSolve, slices: Int, sliceWork: Long = 1L): SolveResult {
+        repeat(slices) {
+            search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceWork)?.let { return it }
+        }
+        fail("no verdict within $slices slices")
+    }
+
+    private fun capParams(cap: Int, memoryWork: Long, tiered: Boolean) = BacktrackParams(nativeSat = true,
+        pbLearning = false, randomSeed = 1L, maxLearnedClauses = cap, learnedMemoryWork = memoryWork,
+        learnedMemoryScratchBytes = 64L, tieredLearnedDb = tiered)
+
+    private fun PropagationSession.overfill(params: BacktrackParams, copies: Int, lbd: Int) {
+        repeat(copies) { addLearnedClause(Clause(intArrayOf(0, 2)), lbd) }
+        forgetIfOverCap(this, params)
+    }
+
+    private fun solvePendingCap(
+        params: BacktrackParams,
+        slices: Int,
+        sliceWork: Long = 1L,
+        inject: (PropagationSession) -> Unit,
+        onBranch: (PropagationSession) -> Unit,
+    ): SolveResult.Sat {
+        val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(4, 6)))).bake()
+        var native: PropagationSession? = null
+        var attempts = 0
+        val observed = params.copy(
+            clauseExchange = onSearchStart { session ->
+                native = session
+                inject(session)
+                assertTrue(session.nativeCapWindowPending)
+            },
+            branchObserver = object : SearchBranchAttemptObserver {
+                override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                    onBranch(assertNotNull(native))
+                    attempts++
+                }
+            },
+        )
+
+        val result = BacktrackSolver(problem).resumableSolve(observed).use { runWithin(it, slices, sliceWork) }
+
+        assertTrue(attempts > 0)
+        return assertIs<SolveResult.Sat>(result)
+    }
 
     private fun runToVerdict(search: ResumableSolve, sliceWork: Long): SolveResult {
         while (true) search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceWork)?.let { return it }

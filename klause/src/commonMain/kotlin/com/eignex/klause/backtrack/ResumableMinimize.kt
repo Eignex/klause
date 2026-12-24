@@ -11,6 +11,13 @@ import com.eignex.klause.backtrack.lp.prepareRootComponentOrder
 import com.eignex.klause.backtrack.lp.prepareRootComponentTrial
 import com.eignex.klause.backtrack.selector.IndomainBest
 import com.eignex.klause.backtrack.selector.SolutionGuided
+import com.eignex.klause.engine.GapBoundedSearch
+import com.eignex.klause.engine.ReseedGuard
+import com.eignex.klause.engine.SearchEvent
+import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.engine.SlicePausableSearch
+import com.eignex.klause.engine.SliceWorkAccounting
+import com.eignex.klause.engine.terminationReason
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpRootPointDisposition
@@ -29,7 +36,6 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.provesUnbounded
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.CpBranching
 import com.eignex.klause.propagation.CpSearchComponent
@@ -38,23 +44,17 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
-import com.eignex.klause.solver.GapBoundedSearch
-import com.eignex.klause.solver.ReseedGuard
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SearchInitializationCancelled
-import com.eignex.klause.solver.SlicePausableSearch
-import com.eignex.klause.solver.SliceWorkAccounting
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.UnsatCore
+import com.eignex.klause.result.withSourceSemantics
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.SingleIntObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.solver.result.UnsatCore
-import com.eignex.klause.solver.result.terminationReason
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
@@ -88,7 +88,6 @@ import com.eignex.klause.solver.validation.checkPointRestrictions
 import com.eignex.klause.solver.validation.exactRealCosts
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.solver.validation.verifyRealCoordinates
-import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
@@ -99,6 +98,9 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.bindStopControl
+import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.runAll
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -535,7 +537,8 @@ internal class ResumableMinimize(
                 applyAdvice = params.lpDirectionalAdvice,
                 committed = sink.lp::observeCheckedVariableCommit,
                 numericalCheckedHistory = !params.lpDirectionalGains && solver.lpSolveContext.numericalDeductions &&
-                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0))
+                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
+                feasibilityTolerance = solver.lpSolveContext.feasibilityTolerance)
         } else
             null
 
@@ -654,16 +657,13 @@ internal class ResumableMinimize(
                 cumulativeUnarySubsets = problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
                 rebindable = rebindable,
             )).also {
-                if (params.integerRowLearning) it.enableIntegerRowLearning()
+                val integerRowLearning = params.effectiveIntegerRowLearning(problem)
+                if (integerRowLearning) it.enableIntegerRowLearning()
                 if (cutoffRow) it.holdObjectiveCutoff(objective.boolWeightValues, objective.intCoefficientValues)
                 // A repair's row rests on its caller's cutoff, which no peer shares.
                 if (cutoffRow && rebindable) it.withholdsExports = true
                 it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
                 it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
-                it.configureFirstIntegerRowSubtree(
-                    solver.scopeFirstIntegerRow && !rebindable &&
-                        params.integerRowLearning && params.integerRowAdmission,
-                )
                 it.configureScheduling(params.costAwarePropagation)
             },
             branching = CpBranching.None,
@@ -751,7 +751,7 @@ internal class ResumableMinimize(
         ).session(
             cancellation = params.cancellation,
             learnedDb = params.sharedLearnedDb(),
-            atoms = if (params.integerRowLearning || (rebindable && problem.numIntVars > 0)) {
+            atoms = if (params.effectiveIntegerRowLearning(problem) || (rebindable && problem.numIntVars > 0)) {
                 SearchAtomRegistry(problem.numBoolVars)
             } else {
                 null
@@ -979,18 +979,7 @@ internal class ResumableMinimize(
     // A lazy sequence can be abandoned while suspended, so it must not carry native factors across a yield.
     internal fun releaseForSequenceYield() {
         check(!closed) { "search is closed" }
-        var failure: Throwable? = null
-        try {
-            lpEngine.releasePersistentSolvers()
-        } catch (closeFailure: Throwable) {
-            failure = closeFailure
-        }
-        try {
-            leafSolver?.releaseSolvers()
-        } catch (closeFailure: Throwable) {
-            failure?.addSuppressed(closeFailure) ?: run { failure = closeFailure }
-        }
-        failure?.let { throw it }
+        runAll({ lpEngine.releasePersistentSolvers() }, { leafSolver?.releaseSolvers() })
     }
 
     private fun closeAfter(failure: Throwable) {
@@ -2190,8 +2179,16 @@ internal class ResumableMinimize(
 
         override fun onResume(context: SearchContext): SearchRunDisposition {
             if (restartImports.pending) return finishRestart(context)
+            val cursor = session.nativeCapContinuationCursor
+            val heap = session.nativeCapContinuationHeap
+            val operation = session.nativeCapContinuationOperation
+            if (context.decisionLevel == 0 && session.nativeCapWindowPending) {
+                forgetIfOverCap(session, params, inprocessing?.retainsPublication == true)
+            }
             val simplified = simplify(context, false)
             if (simplified != SearchRunDisposition.Continue) return simplified
+            val continued = capContinuation(context, cursor, heap, operation)
+            if (continued != SearchRunDisposition.Continue) return continued
             if (leafPending) return SearchRunDisposition.Continue
             boundExchange.applySharedFloor()
             val local = incumbents.current()
@@ -2206,6 +2203,32 @@ internal class ResumableMinimize(
                             observedExternalCutoff, rootRoundingPending || rootLayoutPending)
                     }
                 }
+            }
+            return SearchRunDisposition.Continue
+        }
+
+        // A pending window that advanced takes its next bounded attempt inside the same slice so clauses admitted
+        // between restarts cannot outrun a single maintenance window.
+        private fun capContinuation(
+            context: SearchContext,
+            cursor: Long,
+            heap: Long,
+            operation: Long,
+        ): SearchRunDisposition {
+            var seenCursor = cursor
+            var seenHeap = heap
+            var seenOperation = operation
+            while (context.decisionLevel == 0 && session.nativeCapWindowPending &&
+                (session.nativeCapContinuationCursor != seenCursor || session.nativeCapContinuationHeap != seenHeap ||
+                    session.nativeCapContinuationOperation != seenOperation)
+            ) {
+                if (params.cancellation.pollStop()) {
+                    return if (pausable) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
+                }
+                seenCursor = session.nativeCapContinuationCursor
+                seenHeap = session.nativeCapContinuationHeap
+                seenOperation = session.nativeCapContinuationOperation
+                forgetIfOverCap(session, params, inprocessing?.retainsPublication == true)
             }
             return SearchRunDisposition.Continue
         }
@@ -2228,6 +2251,9 @@ internal class ResumableMinimize(
             boundExchange.applySharedFloor()
             boundExchange.publishFloor()
             boundExchange.importGlobalVarBounds()
+            val cursor = session.nativeCapContinuationCursor
+            val heap = session.nativeCapContinuationHeap
+            val operation = session.nativeCapContinuationOperation
             forgetIfOverCap(session, params, inprocessing?.retainsPublication == true)
             val simplified = simplify(context, true)
             if (simplified != SearchRunDisposition.Continue) return simplified
@@ -2236,7 +2262,7 @@ internal class ResumableMinimize(
                 val replay = replayPooledIncumbent && incumbents.current() == null
                 brancher.importPooledSolution(it.assignment, replay = replay)
             }
-            return SearchRunDisposition.Continue
+            return capContinuation(context, cursor, heap, operation)
         }
 
         override fun onCancellation(context: SearchContext): SearchRunDisposition {

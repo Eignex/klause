@@ -1,8 +1,9 @@
 package com.eignex.klause.bench.source
 
+import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.URI
-import java.nio.file.Files
 import java.util.zip.CRC32
 import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
@@ -15,7 +16,7 @@ import kotlin.test.assertTrue
 
 class CorpusZipCollectionTest {
     @Test
-    fun `a corrupted selected member fails its archive checksum before publication`() {
+    fun `a corrupted selected member fails its archive checksum before publication`(@TempDir root: File) {
         val original = "NAME ORIGINAL\nENDATA\n".encodeToByteArray()
         val name = "source.mps"
         val archive = ByteArrayOutputStream().also { out ->
@@ -32,20 +33,15 @@ class CorpusZipCollectionTest {
         }.toByteArray()
         archive[30 + name.length] = 'X'.code.toByte()
         val downloads = rangeDownload(archive)
-        val root = Files.createTempDirectory("zipcollection").toFile()
-        try {
-            assertFailsWith<IllegalArgumentException> {
-                CorpusZipCollection(URI("https://corpus.invalid/collection.zip"), "mps", 1024, downloads)
-                    .fetch("source.mps.zst", root)
-            }
-            assertEquals(emptyList(), root.list()!!.toList())
-        } finally {
-            root.deleteRecursively()
+        assertFailsWith<IllegalArgumentException> {
+            CorpusZipCollection(URI("https://corpus.invalid/collection.zip"), "mps", 1024, downloads)
+                .fetch("source.mps.zst", root)
         }
+        assertEquals(emptyList(), root.list()!!.toList())
     }
 
     @Test
-    fun `cold discovery and selection fetch only eligible selected member bodies`() {
+    fun `cold discovery and selection fetch only eligible selected member bodies`(@TempDir root: File) {
         val original = "NAME NEOS\nROWS\n N OBJECTIVE\nENDATA\n".encodeToByteArray()
         val gzip = ByteArrayOutputStream().also { out ->
             GZIPOutputStream(out).use { it.write(original) }
@@ -73,20 +69,15 @@ class CorpusZipCollectionTest {
         }.toByteArray()
         var transferred = 0
         val downloads = rangeDownload(archive) { transferred += it }
-        val root = Files.createTempDirectory("zipcollection").toFile()
-        try {
-            val collection = CorpusZipCollection(URI("https://corpus.invalid/collection.zip"), "mps", 1024, downloads)
-            assertEquals(listOf("nested/neos.mps.zst", "other.mps.zst"), collection.paths)
+        val collection = CorpusZipCollection(URI("https://corpus.invalid/collection.zip"), "mps", 1024, downloads)
+        assertEquals(listOf("nested/neos.mps.zst", "other.mps.zst"), collection.paths)
 
-            val selected = collection.fetch("nested/neos.mps.zst", root)
+        val selected = collection.fetch("nested/neos.mps.zst", root)
 
-            assertContentEquals(original, CorpusFiles.open(selected).use { it.readBytes() })
-            val stored = root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).path }.toList()
-            assertEquals(listOf("nested/neos.mps.zst"), stored)
-            assertTrue(transferred < archive.size / 2, "unselected archive bodies must remain unfetched")
-        } finally {
-            root.deleteRecursively()
-        }
+        assertContentEquals(original, CorpusFiles.open(selected).use { it.readBytes() })
+        val stored = root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).path }.toList()
+        assertEquals(listOf("nested/neos.mps.zst"), stored)
+        assertTrue(transferred < archive.size / 2, "unselected archive bodies must remain unfetched")
     }
 
     @Test

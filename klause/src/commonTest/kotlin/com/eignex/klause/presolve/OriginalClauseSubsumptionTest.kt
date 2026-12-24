@@ -7,6 +7,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,7 +18,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class OriginalClauseSubsumptionTest {
-    private fun clause(vararg literals: Int) = Clause(literals)
     private fun problem(vararg clauses: Clause) = Problem(3, 0, emptyArray(), clauses.toList())
 
     private fun models(factors: List<Factor>, variables: Int): Set<Int> = (0 until (1 shl variables)).filter { mask ->
@@ -126,22 +127,14 @@ class OriginalClauseSubsumptionTest {
     @Test
     fun `source scheduling should preserve objective columns and mixed theory participation when counting`() {
         val channel = Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)
-        val realRow = Linear(
-            intVars = intArrayOf(),
-            intCoeffs = doubleArrayOf(),
-            realVars = intArrayOf(0),
-            realCoeffs = doubleArrayOf(1.0),
-            op = LinearOp.GE,
-            bound = 0.0,
-        )
-        val problem = Problem(
-            3,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            listOf(clause(0, 2), clause(1, 2, 4), channel, realRow),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        val realRow = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0)
+        val problem = realProblem(
+            clause(0, 2),
+            clause(1, 2, 4),
+            channel,
+            realRow,
+            numBoolVars = 3,
+            intDomains = arrayOf(IntDomain(0, 2)),
         )
         val context = PresolveContext(solutionSetSensitive = true, objectiveBoolCoeffs = mapOf(0 to 7L, 1 to -3L))
 

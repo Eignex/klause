@@ -1,28 +1,41 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.lp.optimization.withLinearAuthority
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.LinearOptimizationResult
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryStats
+import com.eignex.klause.solver.open.QuadraticIncumbentPublication
+import com.eignex.klause.solver.open.QuadraticOptimizationExecution
+import com.eignex.klause.solver.open.SourceIncumbentPublication
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.open.withSourceSemantics
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -36,10 +49,7 @@ import kotlin.test.assertSame
 class ExecutionSemanticsTest {
     @Test
     fun `interrupted open entry points should retain the original source interpretation`() {
-        val source = Problem(
-            0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val request = OpenTheoryRequest(source, objective)
         val params = TheoryParams(cancellation = ExecutionControl { true })
@@ -58,10 +68,7 @@ class ExecutionSemanticsTest {
 
     @Test
     fun `qualified open optimization should preserve its accepted publication and native verdict`() {
-        val source = Problem(
-            0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val request = OpenTheoryRequest(source, LinearObjective(realCoefficients = doubleArrayOf(1.0)))
         val observed = mutableListOf<SourceIncumbentPublication>()
 
@@ -78,12 +85,9 @@ class ExecutionSemanticsTest {
 
     @Test
     fun `qualified quadratic optimization should preserve its accepted publication and exact verdict`() {
-        val source = Problem(
-            0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
+        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, x, x)))
         val observed = mutableListOf<QuadraticIncumbentPublication>()
 
         val execution = OpenTheoryPipeline.minimize(

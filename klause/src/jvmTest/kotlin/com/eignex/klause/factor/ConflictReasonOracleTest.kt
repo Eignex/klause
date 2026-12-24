@@ -8,11 +8,11 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.Invariant
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.propagatorProjection
+import com.eignex.klause.solution.Assumptions
 import org.junit.BeforeClass
 import kotlin.test.Test
 import kotlin.test.assertFailsWith

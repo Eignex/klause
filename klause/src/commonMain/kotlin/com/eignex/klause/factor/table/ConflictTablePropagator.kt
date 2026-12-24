@@ -8,8 +8,6 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.checkFiniteWork
 
 internal class ConflictTablePropagator(
-    val boolVars: IntArray,
-    val intVars: IntArray,
     private val xs: IntArray,
     private val tuples: LongArray,
     private val arity: Int,

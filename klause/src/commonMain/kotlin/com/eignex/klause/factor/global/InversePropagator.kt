@@ -16,7 +16,6 @@ import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.LongHashSet
 
 internal class InversePropagator(
-    val boolVars: IntArray,
     val intVars: IntArray,
     private val f: IntArray,
     private val g: IntArray,
@@ -29,18 +28,7 @@ internal class InversePropagator(
     private val disjoint = fIndexOf.size == f.size && gIndexOf.size == g.size && f.none(gIndexOf::contains)
 
     // Channel GAC reads interior domains; the dirty-variable delta scopes the O(n²) sweep to changed rows.
-    override val initialIntEventWatches: IntArray = run {
-        val distinct = intVars.toHashSet()
-        val out = IntArray(distinct.size * IntEvent.COUNT)
-        var w = 0
-        for (v in distinct) {
-            out[w++] = IntEvent.pack(v, IntEvent.LB_RAISED)
-            out[w++] = IntEvent.pack(v, IntEvent.UB_LOWERED)
-            out[w++] = IntEvent.pack(v, IntEvent.VALUE_REMOVED)
-            out[w++] = IntEvent.pack(v, IntEvent.FIXED)
-        }
-        out
-    }
+    override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(intVars)
 
     override val consumesIntEventDelta: Boolean = true
 
@@ -50,6 +38,44 @@ internal class InversePropagator(
                 state,
                 (state.refPayload[factorId] as? InverseCache)?.conflictVars ?: intVars,
             )
+
+    private fun confine(state: PropagationState, cache: InverseCache, vars: IntArray, lo: Long, hi: Long): Boolean {
+        for (v in vars) {
+            if (!state.tightenIntMin(v, lo) || !state.tightenIntMax(v, hi)) {
+                cache.conflictVars = intArrayOf(v)
+                return false
+            }
+        }
+        return true
+    }
+
+    // A fixed entry of `from` names the entry of `to` that must hold its index.
+    private fun channelFixed(
+        state: PropagationState,
+        cache: InverseCache,
+        from: IntArray,
+        fromOffset: Int,
+        to: IntArray,
+        toOffset: Int,
+    ): Boolean {
+        for (i in from.indices) {
+            val d = state.intDomains[from[i]]
+            if (d.min != d.max) continue
+            val index = d.min - toOffset
+            if (index !in to.indices) {
+                cache.conflictVars = intArrayOf(from[i])
+                return false
+            }
+            val image = to[index.toInt()]
+            val value = i.toLong() + fromOffset
+            val ant = state.composeIntVarAtomAntecedents(from[i])
+            if (!state.tightenIntMin(image, value, ant) || !state.tightenIntMax(image, value, ant)) {
+                cache.conflictVars = intArrayOf(from[i], image)
+                return false
+            }
+        }
+        return true
+    }
 
     // The matchings' bounds fallback tags each side: 0 for `f`, 1 for `g`.
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
@@ -78,66 +104,11 @@ internal class InversePropagator(
         }
         val gLo = gOffset.toLong()
         val gHi = gLo + g.size - 1
-        for (i in f.indices) {
-            if (!state.tightenIntMin(f[i], gLo)) {
-                cache.conflictVars = intArrayOf(f[i])
-                return false
-            }
-            if (!state.tightenIntMax(f[i], gHi)) {
-                cache.conflictVars = intArrayOf(f[i])
-                return false
-            }
-        }
+        if (!confine(state, cache, f, gLo, gHi)) return false
         val fLo = fOffset.toLong()
-        val fHi = fLo + f.size - 1
-        for (i in g.indices) {
-            if (!state.tightenIntMin(g[i], fLo)) {
-                cache.conflictVars = intArrayOf(g[i])
-                return false
-            }
-            if (!state.tightenIntMax(g[i], fHi)) {
-                cache.conflictVars = intArrayOf(g[i])
-                return false
-            }
-        }
-        for (i in f.indices) {
-            val d = state.intDomains[f[i]]
-            if (d.min != d.max) continue
-            val gIdxLong = d.min - gOffset
-            if (gIdxLong !in g.indices) {
-                cache.conflictVars = intArrayOf(f[i])
-                return false
-            }
-            val gIdx = gIdxLong.toInt()
-            val ant = state.composeIntVarAtomAntecedents(f[i])
-            if (!state.tightenIntMin(g[gIdx], i.toLong() + fOffset, ant)) {
-                cache.conflictVars = intArrayOf(f[i], g[gIdx])
-                return false
-            }
-            if (!state.tightenIntMax(g[gIdx], i.toLong() + fOffset, ant)) {
-                cache.conflictVars = intArrayOf(f[i], g[gIdx])
-                return false
-            }
-        }
-        for (i in g.indices) {
-            val d = state.intDomains[g[i]]
-            if (d.min != d.max) continue
-            val fIdxLong = d.min - fOffset
-            if (fIdxLong !in f.indices) {
-                cache.conflictVars = intArrayOf(g[i])
-                return false
-            }
-            val fIdx = fIdxLong.toInt()
-            val ant = state.composeIntVarAtomAntecedents(g[i])
-            if (!state.tightenIntMin(f[fIdx], i.toLong() + gOffset, ant)) {
-                cache.conflictVars = intArrayOf(g[i], f[fIdx])
-                return false
-            }
-            if (!state.tightenIntMax(f[fIdx], i.toLong() + gOffset, ant)) {
-                cache.conflictVars = intArrayOf(g[i], f[fIdx])
-                return false
-            }
-        }
+        if (!confine(state, cache, g, fLo, fLo + f.size - 1)) return false
+        if (!channelFixed(state, cache, f, fOffset, g, gOffset)) return false
+        if (!channelFixed(state, cache, g, gOffset, f, fOffset)) return false
         fun fChanged(i: Int) = full || fDirty[i]
         fun gChanged(j: Int) = full || gDirty[j]
         fun pair(i: Int, gIdx: Int): Boolean {

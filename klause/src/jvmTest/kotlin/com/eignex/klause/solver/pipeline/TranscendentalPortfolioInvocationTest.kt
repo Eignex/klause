@@ -3,8 +3,13 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.TranscendentalTheoryParams
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.plan.FiniteEngine
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
@@ -30,7 +35,7 @@ class TranscendentalPortfolioInvocationTest(private val engine: FiniteEngine) {
             (check-sat)
                 """.trimIndent(),
             )).source.originalSource)
-        val params = PolynomialTheoryParams(
+        val params = TranscendentalTheoryParams(
             maximumWork = 100000,
             strategy = PolynomialStrategyParams(
                 localSearch = LocalSearchParams(maxFlips = 16, maxInstructions = 100000, randomSeed = 17),
@@ -38,12 +43,11 @@ class TranscendentalPortfolioInvocationTest(private val engine: FiniteEngine) {
             ),
         )
 
-        val execution = source.pipelineRequest().execute(params, engine, 4)
+        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, engine, 4)
 
         val result = assertIs<OpenTheoryResult.Sat>(execution.result)
         assertEquals("log(2)", result.assignment.realValue(0))
         assertEquals(if (engine == FiniteEngine.FIXED) 0 else 4, result.stats.portfolio.arms.size)
-        assertEquals("transcendental", execution.nativeWorkScope)
     }
 
     @Test

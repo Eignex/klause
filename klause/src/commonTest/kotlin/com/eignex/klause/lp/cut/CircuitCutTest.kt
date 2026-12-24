@@ -1,14 +1,13 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.factor.circuit.Circuit
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
-import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.test.Test
@@ -22,21 +21,11 @@ class CircuitCutTest {
     // succ cost vector c1 > c0 > c3 > c2, so the min-cost assignment is succ = [1,0,3,2] — the two
     // 2-cycles {0↔1} and {2↔3}, i.e. a subtour, with cost 3·1 + 4·0 + 1·3 + 2·2 = 10.
     private fun circuitProblem(): Pair<Problem, LinearObjective> {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = Array(4) { IntDomain(0, 3) },
-            factors = arrayOf<Factor>(Circuit(intArrayOf(0, 1, 2, 3))),
-        )
+        val p = intProblem(Array(4) { IntDomain(0, 3) }, Circuit(intArrayOf(0, 1, 2, 3)))
         return p to LinearObjective(intCoefficients = longArrayOf(3L, 4L, 1L, 2L))
     }
 
     private fun relaxer(p: Problem, obj: LinearObjective) = CpToLpRelaxation(p, obj, circuitArcs = true)
-
-    private fun intCol(r: LpRelaxation, v: Int): Int {
-        for (c in r.colVarId.indices) if (!r.colIsBool[c] && r.colVarId[c] == v) return c
-        return -1
-    }
 
     @Test
     fun `repeated separation should keep cuts independent across changing support`() {
@@ -76,10 +65,10 @@ class CircuitCutTest {
         val sol = requireNotNull(RevisedSimplex(r.model).solve())
 
         assertEquals(10.0, sol.objective, eps)
-        assertEquals(1.0, sol.primalAt(intCol(r, 0)), eps)
-        assertEquals(0.0, sol.primalAt(intCol(r, 1)), eps)
-        assertEquals(3.0, sol.primalAt(intCol(r, 2)), eps)
-        assertEquals(2.0, sol.primalAt(intCol(r, 3)), eps)
+        assertEquals(1.0, sol.primalAt(r.intColOf[0]), eps)
+        assertEquals(0.0, sol.primalAt(r.intColOf[1]), eps)
+        assertEquals(3.0, sol.primalAt(r.intColOf[2]), eps)
+        assertEquals(2.0, sol.primalAt(r.intColOf[3]), eps)
 
         val cuts = CircuitSeparator().separate(CutContext(p, r, sol.primal, session))
         assertTrue(cuts.isNotEmpty())

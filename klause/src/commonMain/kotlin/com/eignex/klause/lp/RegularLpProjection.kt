@@ -2,7 +2,6 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.ir.IntDomain
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.storage.forEachSlot
 
 // Layer-expanded DFA flow hull: the flow polytope is integral, so the LP is the exact convex hull of the
@@ -49,34 +48,22 @@ internal fun Regular.emitLpRelaxation(builder: RelaxationBuilder) {
 internal suspend fun SequenceScope<Unit>.prepareLpHull(factor: Regular, boxes: RootBoxes): LpSizeEstimate? {
     val seq = factor.seq
 
-    if (!prepareStatesBothBounds(boxes, seq)) return null
+    if (!prepareStatesBothBounds(boxes.problem, seq)) return null
     val reach = prepareForwardReach(factor, boxes::domain) ?: return null
     return LpSizeEstimate(cols = reach.arcCount, rows = reach.arcCount + seq.size + 2L)
 }
 
-private class RegularReach(val states: Array<IntHashSet>, val arcCount: Long)
-
-private fun Regular.forwardReach(domainOf: (Int) -> IntDomain): RegularReach? {
-    var result: RegularReach? = null
-    sequence<Unit> { result = prepareForwardReach(this@forwardReach, domainOf) }.forEach { }
-    return result
-}
+private fun Regular.forwardReach(domainOf: (Int) -> IntDomain): LayeredReach? =
+    runLayeredReach { prepareForwardReach(this@forwardReach, domainOf) }
 
 private suspend fun SequenceScope<Unit>.prepareForwardReach(
     factor: Regular,
     domainOf: (Int) -> IntDomain,
-): RegularReach? {
+): LayeredReach? {
     val len = factor.seq.size
     val s = factor.alphabetSize
     val trans = factor.transitions
-    val pending = arrayOfNulls<IntHashSet>(len + 1)
-    yield(Unit)
-    for (i in pending.indices) {
-        pending[i] = IntHashSet()
-        if ((i + 1) % 256 == 0) yield(Unit)
-    }
-    @Suppress("UNCHECKED_CAST")
-    val reach = pending as Array<IntHashSet>
+    val reach = emptyLayers(len + 1)
     var visits = 0
     reach[0].add(factor.q0)
     var arcCount = 0L
@@ -103,5 +90,5 @@ private suspend fun SequenceScope<Unit>.prepareForwardReach(
         if (reach[t + 1].isEmpty()) return null
     }
     if (arcCount == 0L || arcCount > MAX_REGULAR_ARCS) return null
-    return RegularReach(reach, arcCount)
+    return LayeredReach(reach, arcCount)
 }

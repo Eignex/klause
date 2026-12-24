@@ -13,7 +13,6 @@ import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.intdomain.boundRestrictionWork
 import com.eignex.klause.ir.values
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
@@ -67,12 +66,7 @@ internal object SymmetryBreaking {
             matrix.syncCursor(cursor)
             return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = false)
         }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingBoolCols(cursor) &&
-            !matrix.changeLog.hasPendingIntCols(cursor) &&
-            !matrix.changeLog.hasPendingRealCols(cursor)
-        ) {
+        if (matrix.changeLog.unchangedSince(cursor, bools = true, ints = true, reals = true)) {
             return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = false)
         }
         if (control()) return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
@@ -590,9 +584,6 @@ internal object SymmetryBreaking {
         }
         return true
     }
-
-    internal fun refineColoursForTest(problem: BakedProblem): Pair<IntArray, IntArray> =
-        refineColours(problem, FiniteSymmetryColumns(problem), emptySet(), emptySet())
 
     private fun generatorRoundCost(problem: Problem): Long {
         var roundCost = 0L

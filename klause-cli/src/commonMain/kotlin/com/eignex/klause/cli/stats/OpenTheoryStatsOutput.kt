@@ -26,18 +26,6 @@ internal fun openTheoryStatPairs(stats: SolveStats, solveTimeMs: Long): List<Pai
                 "openNonAssertingConflicts" to "$nonAssertingConflicts",
                 "openReductionNs" to "$reductionNanos",
             ) + learning.map { (key, value) -> "shared" + key.replaceFirstChar { it.uppercase() } to "$value" }
-        } + with(stats.openHints) {
-            if (draws == 0L) {
-                emptyList()
-            } else {
-                listOf(
-                    "openHintDraws" to "$draws",
-                    "openHintProduced" to "$produced",
-                    "openHintVars" to "$hintedVars",
-                    "openHintSteered" to "$steeredSplits",
-                    "openHintMoves" to "$moves",
-                )
-            }
         } + openHintUsageStatPairs(stats) + smtStatPairs(stats, solveTimeMs)
     }
 
@@ -111,7 +99,7 @@ private fun smtStatPairs(stats: SolveStats, solveTimeMs: Long): List<Pair<String
     return out
 }
 
-internal fun openHintUsageStatPairs(stats: SolveStats): List<Pair<String, String>> = with(stats.openHints.usage) {
+internal fun openHintUsageStatPairs(stats: SolveStats): List<Pair<String, String>> = with(stats.openHints) {
     if (this == OpenHintUsageStats()) return emptyList()
     listOf(
         "openHintNoProvider" to "$noProvider",
@@ -136,14 +124,5 @@ internal fun openHintUsageStatPairs(stats: SolveStats): List<Pair<String, String
         "openHintEarlyPointUnavailable" to "$earlyPointUnavailable",
         "openHintForwardUncovered" to "$forwardUncovered",
         "openHintPrimitiveProviderNone" to "$primitiveProviderNone",
-    ) + listOfNotNull(
-        sourceBooleansMax?.let { "openHintSourceBooleansMax" to "$it" },
-        sourceClausesMax?.let { "openHintSourceClausesMax" to "$it" },
-        sourcePrimitiveEntriesMax?.let { "openHintSourcePrimitiveEntriesMax" to "$it" },
-        rawClausesMax?.let { "openHintRawClausesMax" to "$it" },
-        rawLiteralsMax?.let { "openHintRawLiteralsMax" to "$it" },
-        rawIncidencesMax?.let { "openHintRawIncidencesMax" to "$it" },
-        rawVariablesMax?.let { "openHintRawVariablesMax" to "$it" },
-        rawLedgerDebits?.let { "openHintRawLedgerDebits" to "$it" },
     )
 }

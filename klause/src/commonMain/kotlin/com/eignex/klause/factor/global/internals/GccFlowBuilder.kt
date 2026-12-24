@@ -335,95 +335,17 @@ internal class GccFlowBuilder(private val work: FinitePropagationWork) {
         return 0
     }
 
-    private var sccIndex = emptyIntArray()
-    private var sccLow = emptyIntArray()
-    private var sccOnStack = BooleanArray(0)
-    private var sccStk = emptyIntArray()
-    private var sccCall = emptyIntArray()
-    private var sccIter = emptyIntArray()
+    private var sccScratch: StrongComponentScratch? = null
 
-    // Iterative index/lowlink pass straight over the residual edges: materializing an adjacency would be a top
-    // cost on cardinality-heavy propagation. Callers read the partition only, not label values.
-    // Tarjan, "Depth-first search and linear graph algorithms", SIAM J. Comput. 1(2), 1972,
-    // https://doi.org/10.1137/0201010
+    // Walks the residual edges in place: materializing an adjacency would be a top cost on cardinality-heavy
+    // propagation. Callers read the partition only, not label values.
     fun computeSccResidual(limit: Int, sccId: IntArray) {
-        if (sccIndex.size < limit) {
-            sccIndex = IntArray(limit)
-            sccLow = IntArray(limit)
-            sccOnStack = BooleanArray(limit)
-            sccStk = IntArray(limit)
-            sccCall = IntArray(limit)
-            sccIter = IntArray(limit)
-        }
-        val index = sccIndex
-        val low = sccLow
-        val onStack = sccOnStack
-        val stk = sccStk
-        val call = sccCall
-        val iter = sccIter
-        for (i in 0 until limit) {
-            index[i] = -1
-            onStack[i] = false
-            sccId[i] = -1
-        }
-        var stackTop = 0
-        var nextIndex = 0
-        var nextScc = 0
-        for (start in 0 until limit) {
-            if (index[start] != -1) continue
-            var depth = 0
-            call[0] = start
-            iter[0] = 0
-            index[start] = nextIndex
-            low[start] = nextIndex
-            nextIndex++
-            stk[stackTop++] = start
-            onStack[start] = true
-            while (depth >= 0) {
-                val v = call[depth]
-                val neigh = adj[v]
-                var it = iter[depth]
-                var w = -1
-                while (it < neigh.size) {
-                    val e = neigh[it]
-                    val t = edgeTo[e]
-                    if (t < limit && capGet(e) > 0) {
-                        w = t
-                        break
-                    }
-                    it++
-                }
-                if (w >= 0) {
-                    iter[depth] = it + 1
-                    if (index[w] == -1) {
-                        depth++
-                        call[depth] = w
-                        iter[depth] = 0
-                        index[w] = nextIndex
-                        low[w] = nextIndex
-                        nextIndex++
-                        stk[stackTop++] = w
-                        onStack[w] = true
-                    } else if (onStack[w] && index[w] < low[v]) {
-                        low[v] = index[w]
-                    }
-                } else {
-                    if (low[v] == index[v]) {
-                        while (true) {
-                            val x = stk[--stackTop]
-                            onStack[x] = false
-                            sccId[x] = nextScc
-                            if (x == v) break
-                        }
-                        nextScc++
-                    }
-                    depth--
-                    if (depth >= 0) {
-                        val p = call[depth]
-                        if (low[v] < low[p]) low[p] = low[v]
-                    }
-                }
-            }
+        val scratch = sccScratch?.takeIf { it.capacity >= limit }
+            ?: StrongComponentScratch(limit).also { sccScratch = it }
+        sccId.fill(-1, 0, limit)
+        labelStrongComponents(adj, limit, scratch, sccId) { edge ->
+            val head = edgeTo[edge]
+            if (head < limit && capGet(edge) > 0) head else -1
         }
     }
 }

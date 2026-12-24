@@ -1,12 +1,14 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.forEachEqualTermGroup
+import com.eignex.klause.ir.termOrderKey
 import com.eignex.klause.util.VELTKAMP_SPLIT
 import com.eignex.klause.util.ceilDivOrNull
 import com.eignex.klause.util.floorDivOrNull
-import com.eignex.util.arrays.argsortBy
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -89,12 +91,36 @@ internal sealed class MatrixRow(
     val hasReals: Boolean get() = realCount > 0
     val isBoolOnly: Boolean get() = boolCount == size
     val isIntOnly: Boolean get() = intCount == size
-    val isRealOnly: Boolean get() = realCount == size
 
+    abstract val hasLower: Boolean
+    abstract val hasUpper: Boolean
     open val lowerDivisor: BigInt get() = BIG_ONE
     open val upperDivisor: BigInt get() = BIG_ONE
 
     fun ref(k: Int): Int = refs[k]
+
+    // The row in binary64, with a fresh coefficient array and an open side at infinity.
+    class InDoubles(row: MatrixRow, val coeffs: DoubleArray, val lower: Double, val upper: Double) {
+        val lowerDivisor: Double = row.lowerDivisor.toDouble()
+        val upperDivisor: Double = row.upperDivisor.toDouble()
+    }
+
+    // An excluded row has no sides, and `lower` holds the point it forbids.
+    fun inDoubles(): InDoubles = when (this) {
+        is DoubleRow -> InDoubles(this, coeffs.copyOf(), lower, upper)
+        is LongRow -> InDoubles(
+            this,
+            DoubleArray(size) { coeffs[it].toDouble() },
+            if (hasLower || excluded) lower.toDouble() else Double.NEGATIVE_INFINITY,
+            if (hasUpper) upper.toDouble() else Double.POSITIVE_INFINITY,
+        )
+        is WideRow -> InDoubles(
+            this,
+            DoubleArray(size) { coeffs[it].toDouble() },
+            lower?.toDouble() ?: Double.NEGATIVE_INFINITY,
+            upper?.toDouble() ?: Double.POSITIVE_INFINITY,
+        )
+    }
 
     fun indexOfRef(canonicalRef: Int): Int {
         val targetKey = canonicalOrderKey(canonicalRef)
@@ -146,53 +172,95 @@ internal sealed class MatrixRow(
                 r
             }
         }
-        return when (this) {
-            is LongRow -> ofLong(
-                refs = mappedRefs,
-                coeffs = coeffs,
-                hasLower = hasLower,
-                lower = lower,
-                hasUpper = hasUpper,
-                upper = upper,
-                lowerStrict = lowerStrict,
-                upperStrict = upperStrict,
-                excluded = excluded,
-                activator = nextAct,
-                lowerDivisor = lowerDivisor,
-                upperDivisor = upperDivisor,
-            )
-            is WideRow -> ofWide(
-                refs = mappedRefs,
-                coeffs = coeffs,
-                lower = lower,
-                upper = upper,
-                lowerStrict = lowerStrict,
-                upperStrict = upperStrict,
-                excluded = excluded,
-                activator = nextAct,
-                lowerDivisor = lowerDivisor,
-                upperDivisor = upperDivisor,
-            )
-            is DoubleRow -> ofDouble(
-                refs = mappedRefs,
-                coeffs = coeffs,
-                lower = lower,
-                upper = upper,
-                lowerStrict = lowerStrict,
-                upperStrict = upperStrict,
-                excluded = excluded,
-                activator = nextAct,
-            )
-        }
+        return withRefs(mappedRefs, nextAct)
+    }
+
+    // This row over other terms, in canonical form, with its coefficients and sides unchanged.
+    fun withRefs(newRefs: IntArray, newActivator: Int = activator): MatrixRow = when (this) {
+        is LongRow -> ofLong(
+            refs = newRefs,
+            coeffs = coeffs,
+            hasLower = hasLower,
+            lower = lower,
+            hasUpper = hasUpper,
+            upper = upper,
+            lowerStrict = lowerStrict,
+            upperStrict = upperStrict,
+            excluded = excluded,
+            activator = newActivator,
+            lowerDivisor = lowerDivisor,
+            upperDivisor = upperDivisor,
+        )
+        is WideRow -> ofWide(
+            refs = newRefs,
+            coeffs = coeffs,
+            lower = lower,
+            upper = upper,
+            lowerStrict = lowerStrict,
+            upperStrict = upperStrict,
+            excluded = excluded,
+            activator = newActivator,
+            lowerDivisor = lowerDivisor,
+            upperDivisor = upperDivisor,
+        )
+        is DoubleRow -> ofDouble(
+            refs = newRefs,
+            coeffs = coeffs,
+            lower = lower,
+            upper = upper,
+            lowerStrict = lowerStrict,
+            upperStrict = upperStrict,
+            excluded = excluded,
+            activator = newActivator,
+        )
+    }
+
+    // This row with one side opened, keeping the strictness and the divisor of the other.
+    fun withoutSide(dropLower: Boolean): MatrixRow = when (this) {
+        is LongRow -> LongRow(
+            refs = refs,
+            coeffs = coeffs,
+            hasLower = !dropLower && hasLower,
+            lower = if (dropLower) 0L else lower,
+            hasUpper = dropLower && hasUpper,
+            upper = if (dropLower) upper else 0L,
+            lowerStrict = !dropLower && lowerStrict,
+            upperStrict = dropLower && upperStrict,
+            excluded = false,
+            activator = activator,
+            lowerDivisor = if (dropLower) BIG_ONE else lowerDivisor,
+            upperDivisor = if (dropLower) upperDivisor else BIG_ONE,
+        )
+        is WideRow -> ofWide(
+            refs = refs,
+            coeffs = coeffs,
+            lower = if (dropLower) null else lower,
+            upper = if (dropLower) upper else null,
+            lowerStrict = !dropLower && lowerStrict,
+            upperStrict = dropLower && upperStrict,
+            activator = activator,
+            lowerDivisor = if (dropLower) BIG_ONE else lowerDivisor,
+            upperDivisor = if (dropLower) upperDivisor else BIG_ONE,
+        )
+        is DoubleRow -> DoubleRow(
+            refs = refs,
+            coeffs = coeffs,
+            lower = if (dropLower) Double.NEGATIVE_INFINITY else lower,
+            upper = if (dropLower) upper else Double.POSITIVE_INFINITY,
+            lowerStrict = !dropLower && lowerStrict,
+            upperStrict = dropLower && upperStrict,
+            excluded = false,
+            activator = activator,
+        )
     }
 
     // Compact 64-bit integral storage (fast path, zero BigInt allocations on common rows).
     class LongRow internal constructor(
         refs: IntArray,
         val coeffs: LongArray,
-        val hasLower: Boolean,
+        override val hasLower: Boolean,
         val lower: Long,
-        val hasUpper: Boolean,
+        override val hasUpper: Boolean,
         val upper: Long,
         lowerStrict: Boolean,
         upperStrict: Boolean,
@@ -230,8 +298,8 @@ internal sealed class MatrixRow(
         override val lowerDivisor: BigInt = BIG_ONE,
         override val upperDivisor: BigInt = BIG_ONE,
     ) : MatrixRow(refs, lowerStrict, upperStrict, excluded, activator) {
-        val hasLower: Boolean get() = !excluded && lower != null
-        val hasUpper: Boolean get() = !excluded && upper != null
+        override val hasLower: Boolean get() = !excluded && lower != null
+        override val hasUpper: Boolean get() = !excluded && upper != null
 
         fun coeff(k: Int): BigInt = coeffs[k]
     }
@@ -247,8 +315,8 @@ internal sealed class MatrixRow(
         excluded: Boolean,
         activator: Int,
     ) : MatrixRow(refs, lowerStrict, upperStrict, excluded, activator) {
-        val hasLower: Boolean get() = !excluded && lower.isFinite()
-        val hasUpper: Boolean get() = !excluded && upper.isFinite()
+        override val hasLower: Boolean get() = !excluded && lower.isFinite()
+        override val hasUpper: Boolean get() = !excluded && upper.isFinite()
 
         fun coeff(k: Int): Double = coeffs[k]
     }
@@ -315,11 +383,7 @@ internal sealed class MatrixRow(
         fun canonicalRef(ref: Int): Int =
             if (Term.isBool(ref)) Term.ofLit(Lit.make(Lit.variable(Term.lit(ref)), true)) else ref
 
-        internal fun canonicalOrderKey(ref: Int): Long = when {
-            Term.isBool(ref) -> Lit.variable(Term.lit(ref)).toLong()
-            Term.isInt(ref) -> (1L shl 32) or Term.intVar(ref).toLong()
-            else -> (2L shl 32) or Term.realVar(ref).toLong()
-        }
+        internal fun canonicalOrderKey(ref: Int): Long = termOrderKey(ref)
 
         fun ofLong(
             refs: IntArray,
@@ -337,8 +401,19 @@ internal sealed class MatrixRow(
         ): MatrixRow {
             require(refs.size == coeffs.size) { "row refs and coeffs size mismatch" }
             val n = refs.size
+            fun widened(): MatrixRow = ofWide(
+                refs = refs,
+                coeffs = Array(n) { bigIntOf(coeffs[it]) },
+                lower = if (hasLower || excluded) bigIntOf(lower) else null,
+                upper = if (hasUpper) bigIntOf(upper) else null,
+                lowerStrict = lowerStrict,
+                upperStrict = upperStrict,
+                excluded = excluded,
+                activator = activator,
+                lowerDivisor = lowerDivisor,
+                upperDivisor = upperDivisor,
+            )
             var shift = 0L
-            var overflow = false
             val rawCanonical = IntArray(n)
             val rawCoeffs = LongArray(n)
             for (k in 0 until n) {
@@ -346,80 +421,39 @@ internal sealed class MatrixRow(
                 val c = coeffs[k]
                 if (Term.isBool(r) && !Lit.isPositive(Term.lit(r))) {
                     rawCanonical[k] = Term.ofLit(Lit.make(Lit.variable(Term.lit(r)), true))
-                    if (c == Long.MIN_VALUE) {
-                        overflow = true
-                        break
-                    }
+                    if (c == Long.MIN_VALUE) return widened()
                     rawCoeffs[k] = -c
-                    val nextShift = addExactOrNull(shift, c)
-                    if (nextShift == null) {
-                        overflow = true
-                        break
-                    }
-                    shift = nextShift
+                    shift = addExactOrNull(shift, c) ?: return widened()
                 } else {
                     rawCanonical[k] = r
                     rawCoeffs[k] = c
                 }
             }
-            if (overflow) {
-                return ofWide(
-                    refs = refs,
-                    coeffs = Array(n) { bigIntOf(coeffs[it]) },
-                    lower = if (hasLower || excluded) bigIntOf(lower) else null,
-                    upper = if (hasUpper) bigIntOf(upper) else null,
-                    lowerStrict = lowerStrict,
-                    upperStrict = upperStrict,
-                    excluded = excluded,
-                    activator = activator,
-                    lowerDivisor = lowerDivisor,
-                    upperDivisor = upperDivisor,
-                )
-            }
             val shiftedLower = if (hasLower || excluded) {
-                subExactOrNull(lower, shift) ?: return promoteLongToWide(
-                    refs, coeffs, hasLower, lower, hasUpper, upper,
-                    lowerStrict, upperStrict, excluded, activator, lowerDivisor, upperDivisor,
-                )
+                subExactOrNull(lower, shift) ?: return widened()
             } else {
                 0L
             }
             val shiftedUpper = if (hasUpper) {
-                subExactOrNull(upper, shift) ?: return promoteLongToWide(
-                    refs, coeffs, hasLower, lower, hasUpper, upper,
-                    lowerStrict, upperStrict, excluded, activator, lowerDivisor, upperDivisor,
-                )
+                subExactOrNull(upper, shift) ?: return widened()
             } else {
                 0L
             }
 
-            val order = sortedOrderOrNull(rawCanonical)
             val outRefs = IntArray(n)
             val outCoeffs = LongArray(n)
             var outSize = 0
             var hasReal = false
-            var i = 0
-            while (i < n) {
-                val idx = order?.get(i) ?: i
-                val ref = rawCanonical[idx]
-                var sum = rawCoeffs[idx]
-                var j = i + 1
-                while (j < n) {
-                    val nextIdx = order?.get(j) ?: j
-                    if (rawCanonical[nextIdx] != ref) break
-                    sum = addExactOrNull(sum, rawCoeffs[nextIdx]) ?: return promoteLongToWide(
-                        refs, coeffs, hasLower, lower, hasUpper, upper,
-                        lowerStrict, upperStrict, excluded, activator, lowerDivisor, upperDivisor,
-                    )
-                    j++
-                }
+            var sum = 0L
+            forEachEqualTermGroup(rawCanonical, { sum = rawCoeffs[it] }, {
+                sum = addExactOrNull(sum, rawCoeffs[it]) ?: return widened()
+            }) { ref ->
                 if (sum != 0L) {
                     outRefs[outSize] = ref
                     outCoeffs[outSize] = sum
                     outSize++
                     if (Term.isReal(ref)) hasReal = true
                 }
-                i = j
             }
 
             var finalLower = shiftedLower
@@ -428,17 +462,11 @@ internal sealed class MatrixRow(
             var finalHiStrict = upperStrict
             if (!excluded && !hasReal) {
                 if (hasLower && finalLoStrict) {
-                    finalLower = addExactOrNull(finalLower, 1L) ?: return promoteLongToWide(
-                        refs, coeffs, hasLower, lower, hasUpper, upper,
-                        lowerStrict, upperStrict, excluded, activator, lowerDivisor, upperDivisor,
-                    )
+                    finalLower = addExactOrNull(finalLower, 1L) ?: return widened()
                     finalLoStrict = false
                 }
                 if (hasUpper && finalHiStrict) {
-                    finalUpper = subExactOrNull(finalUpper, 1L) ?: return promoteLongToWide(
-                        refs, coeffs, hasLower, lower, hasUpper, upper,
-                        lowerStrict, upperStrict, excluded, activator, lowerDivisor, upperDivisor,
-                    )
+                    finalUpper = subExactOrNull(finalUpper, 1L) ?: return widened()
                     finalHiStrict = false
                 }
             }
@@ -460,32 +488,6 @@ internal sealed class MatrixRow(
                 upperDivisor = upperDivisor,
             )
         }
-
-        private fun promoteLongToWide(
-            refs: IntArray,
-            coeffs: LongArray,
-            hasLower: Boolean,
-            lower: Long,
-            hasUpper: Boolean,
-            upper: Long,
-            lowerStrict: Boolean,
-            upperStrict: Boolean,
-            excluded: Boolean,
-            activator: Int,
-            lowerDivisor: BigInt,
-            upperDivisor: BigInt,
-        ): MatrixRow = ofWide(
-            refs = refs,
-            coeffs = Array(coeffs.size) { bigIntOf(coeffs[it]) },
-            lower = if (hasLower || excluded) bigIntOf(lower) else null,
-            upper = if (hasUpper) bigIntOf(upper) else null,
-            lowerStrict = lowerStrict,
-            upperStrict = upperStrict,
-            excluded = excluded,
-            activator = activator,
-            lowerDivisor = lowerDivisor,
-            upperDivisor = upperDivisor,
-        )
 
         fun ofWide(
             refs: IntArray,
@@ -516,28 +518,16 @@ internal sealed class MatrixRow(
                     rawCoeffs[k] = c
                 }
             }
-            val order = sortedOrderOrNull(rawCanonical)
             val outRefs = IntArray(n)
             val outCoeffs = ArrayList<BigInt>(n)
             var hasReal = false
-            var i = 0
-            while (i < n) {
-                val idx = order?.get(i) ?: i
-                val ref = rawCanonical[idx]
-                var sum = rawCoeffs[idx]
-                var j = i + 1
-                while (j < n) {
-                    val nextIdx = order?.get(j) ?: j
-                    if (rawCanonical[nextIdx] != ref) break
-                    sum += rawCoeffs[nextIdx]
-                    j++
-                }
+            var sum = BIG_ZERO
+            forEachEqualTermGroup(rawCanonical, { sum = rawCoeffs[it] }, { sum += rawCoeffs[it] }) { ref ->
                 if (!sum.isZero()) {
                     outRefs[outCoeffs.size] = ref
                     outCoeffs.add(sum)
                     if (Term.isReal(ref)) hasReal = true
                 }
-                i = j
             }
             var finalLower = lower?.let { it - shift }
             var finalUpper = if (excluded) null else upper?.let { it - shift }
@@ -614,28 +604,16 @@ internal sealed class MatrixRow(
                     rawCoeffs[k] = MatrixColumns.normalizeZero(c)
                 }
             }
-            val order = sortedOrderOrNull(rawCanonical)
             val outRefs = IntArray(n)
             val outCoeffs = DoubleArray(n)
             var outSize = 0
-            var i = 0
-            while (i < n) {
-                val idx = order?.get(i) ?: i
-                val ref = rawCanonical[idx]
-                var sum = rawCoeffs[idx]
-                var j = i + 1
-                while (j < n) {
-                    val nextIdx = order?.get(j) ?: j
-                    if (rawCanonical[nextIdx] != ref) break
-                    sum += rawCoeffs[nextIdx]
-                    j++
-                }
+            var sum = 0.0
+            forEachEqualTermGroup(rawCanonical, { sum = rawCoeffs[it] }, { sum += rawCoeffs[it] }) { ref ->
                 if (sum != 0.0) {
                     outRefs[outSize] = ref
                     outCoeffs[outSize] = MatrixColumns.normalizeZero(sum)
                     outSize++
                 }
-                i = j
             }
             val finalLower = if (excluded || lower.isFinite()) {
                 MatrixColumns.normalizeZero(lower - shift)
@@ -659,18 +637,61 @@ internal sealed class MatrixRow(
             )
         }
 
-        private fun sortedOrderOrNull(refs: IntArray): IntArray? {
-            var sorted = true
-            for (k in 1 until refs.size) {
-                if (canonicalOrderKey(refs[k - 1]) > canonicalOrderKey(refs[k])) {
-                    sorted = false
-                    break
-                }
-            }
-            return if (sorted) null else argsortBy(refs.size) { a, b ->
-                canonicalOrderKey(refs[a]).compareTo(canonicalOrderKey(refs[b]))
-            }
+        // A row `terms relation bound`. An equality or an exclusion has no strict form, so it ignores [strict].
+        fun ofRelation(
+            refs: IntArray,
+            coeffs: LongArray,
+            relation: LinearOp,
+            bound: Long,
+            strict: Boolean = false,
+            activator: Int = LinearRow.ALWAYS,
+            lowerDivisor: BigInt = BIG_ONE,
+            upperDivisor: BigInt = BIG_ONE,
+        ): MatrixRow {
+            val hasUpper = relation == LinearOp.LE || relation == LinearOp.EQ
+            return ofLong(
+                refs, coeffs,
+                hasLower = relation == LinearOp.GE || relation == LinearOp.EQ,
+                lower = if (relation == LinearOp.LE) 0L else bound,
+                hasUpper = hasUpper, upper = if (hasUpper) bound else 0L,
+                lowerStrict = strict && relation == LinearOp.GE, upperStrict = strict && relation == LinearOp.LE,
+                excluded = relation == LinearOp.NE, activator = activator,
+                lowerDivisor = lowerDivisor, upperDivisor = upperDivisor,
+            )
         }
+
+        fun ofRelation(
+            refs: IntArray,
+            coeffs: Array<BigInt>,
+            relation: LinearOp,
+            bound: BigInt?,
+            strict: Boolean = false,
+            activator: Int = LinearRow.ALWAYS,
+            lowerDivisor: BigInt = BIG_ONE,
+            upperDivisor: BigInt = BIG_ONE,
+        ): MatrixRow = ofWide(
+            refs, coeffs,
+            lower = if (relation == LinearOp.LE) null else bound,
+            upper = if (relation == LinearOp.LE || relation == LinearOp.EQ) bound else null,
+            lowerStrict = strict && relation == LinearOp.GE, upperStrict = strict && relation == LinearOp.LE,
+            excluded = relation == LinearOp.NE, activator = activator,
+            lowerDivisor = lowerDivisor, upperDivisor = upperDivisor,
+        )
+
+        fun ofRelation(
+            refs: IntArray,
+            coeffs: DoubleArray,
+            relation: LinearOp,
+            bound: Double,
+            strict: Boolean = false,
+            activator: Int = LinearRow.ALWAYS,
+        ): DoubleRow = ofDouble(
+            refs, coeffs,
+            lower = if (relation == LinearOp.LE) Double.NEGATIVE_INFINITY else bound,
+            upper = if (relation == LinearOp.LE || relation == LinearOp.EQ) bound else Double.POSITIVE_INFINITY,
+            lowerStrict = strict && relation == LinearOp.GE, upperStrict = strict && relation == LinearOp.LE,
+            excluded = relation == LinearOp.NE, activator = activator,
+        )
     }
 }
 
@@ -719,63 +740,26 @@ private fun exactBinary64Quotient(num: Double, den: Double): Double? {
     return if (roundTrip == frac) MatrixColumns.normalizeZero(d) else null
 }
 
-private fun complementRow(row: MatrixRow): MatrixRow = when (row) {
-    is MatrixRow.LongRow -> when {
-        row.excluded -> MatrixRow.ofLong(
-            row.refs, row.coeffs, hasLower = true, lower = row.lower, hasUpper = true, upper = row.lower,
-            activator = LinearRow.ALWAYS, lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
-        )
-        row.hasLower && row.hasUpper -> MatrixRow.ofLong(
-            row.refs, row.coeffs, hasLower = false, lower = row.lower, hasUpper = false, upper = 0L,
-            excluded = true, activator = LinearRow.ALWAYS,
-            lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
-        )
-        row.hasUpper -> MatrixRow.ofLong(
-            row.refs, row.coeffs, hasLower = true, lower = row.upper, hasUpper = false, upper = 0L,
-            lowerStrict = !row.upperStrict, activator = LinearRow.ALWAYS,
-            lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
-        )
-        else -> MatrixRow.ofLong(
-            row.refs, row.coeffs, hasLower = false, lower = 0L, hasUpper = true, upper = row.lower,
-            upperStrict = !row.lowerStrict, activator = LinearRow.ALWAYS,
-            lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
-        )
+private fun complementRow(row: MatrixRow): MatrixRow {
+    val relation = when {
+        row.excluded -> LinearOp.EQ
+        row.hasLower && row.hasUpper -> LinearOp.NE
+        row.hasUpper -> LinearOp.GE
+        else -> LinearOp.LE
     }
-
-    is MatrixRow.WideRow -> when {
-        row.excluded -> MatrixRow.ofWide(
-            row.refs, row.coeffs, lower = row.lower, upper = row.lower,
-            activator = LinearRow.ALWAYS, lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
+    val fromUpper = relation == LinearOp.GE
+    val strict = if (fromUpper) !row.upperStrict else !row.lowerStrict
+    return when (row) {
+        is MatrixRow.LongRow -> MatrixRow.ofRelation(
+            row.refs, row.coeffs, relation, if (fromUpper) row.upper else row.lower, strict,
+            lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
         )
-        row.hasLower && row.hasUpper -> MatrixRow.ofWide(
-            row.refs, row.coeffs, lower = row.lower, upper = null, excluded = true,
-            activator = LinearRow.ALWAYS, lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
+        is MatrixRow.WideRow -> MatrixRow.ofRelation(
+            row.refs, row.coeffs, relation, if (fromUpper) row.upper else row.lower, strict,
+            lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
         )
-        row.hasUpper -> MatrixRow.ofWide(
-            row.refs, row.coeffs, lower = row.upper, upper = null, lowerStrict = !row.upperStrict,
-            activator = LinearRow.ALWAYS, lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
-        )
-        else -> MatrixRow.ofWide(
-            row.refs, row.coeffs, lower = null, upper = row.lower, upperStrict = !row.lowerStrict,
-            activator = LinearRow.ALWAYS, lowerDivisor = row.lowerDivisor, upperDivisor = row.upperDivisor,
-        )
-    }
-
-    is MatrixRow.DoubleRow -> when {
-        row.excluded -> MatrixRow.ofDouble(
-            row.refs, row.coeffs, lower = row.lower, upper = row.lower, activator = LinearRow.ALWAYS,
-        )
-        row.hasLower && row.hasUpper -> MatrixRow.ofDouble(
-            row.refs, row.coeffs, lower = row.lower, upper = Double.POSITIVE_INFINITY,
-            excluded = true, activator = LinearRow.ALWAYS,
-        )
-        row.hasUpper -> MatrixRow.ofDouble(
-            row.refs, row.coeffs, lower = row.upper, upper = Double.POSITIVE_INFINITY,
-            lowerStrict = !row.upperStrict, activator = LinearRow.ALWAYS,
-        )
-        else -> MatrixRow.ofDouble(
-            row.refs, row.coeffs, lower = Double.NEGATIVE_INFINITY, upper = row.lower,
-            upperStrict = !row.lowerStrict, activator = LinearRow.ALWAYS,
+        is MatrixRow.DoubleRow -> MatrixRow.ofRelation(
+            row.refs, row.coeffs, relation, if (fromUpper) row.upper else row.lower, strict,
         )
     }
 }
@@ -798,6 +782,20 @@ private fun isTermSubstitutable(row: MatrixRow, k: Int, columns: MatrixColumns):
     }
 }
 
+// The value an integral row substitutes for a term, or null while the term stays. A real column counts only when
+// its fixed value is an integer in the range where binary64 holds every integer.
+private fun fixedIntegerOrNull(ref: Int, columns: MatrixColumns): Long? {
+    if (Term.isBool(ref)) return columns.boolValueOrNull(Lit.variable(Term.lit(ref)))?.let { if (it) 1L else 0L }
+    if (Term.isInt(ref)) {
+        val v = Term.intVar(ref)
+        return if (columns.isIntFixed(v)) columns.intFixedValue(v) else null
+    }
+    val r = Term.realVar(ref)
+    if (!columns.isRealFixed(r)) return null
+    val value = columns.realLower(r)
+    return if (value == floor(value) && abs(value) <= SAFE_INT_DOUBLE_LIMIT) value.toLong() else null
+}
+
 private fun substituteLongRow(
     row: MatrixRow.LongRow,
     nextActivator: Int,
@@ -810,22 +808,7 @@ private fun substituteLongRow(
     for (k in 0 until row.size) {
         val ref = row.refs[k]
         val c = row.coeffs[k]
-        val fixedVal: Long? = when {
-            Term.isBool(ref) -> columns.boolValueOrNull(Lit.variable(Term.lit(ref)))?.let { if (it) 1L else 0L }
-            Term.isInt(ref) -> {
-                val v = Term.intVar(ref)
-                if (columns.isIntFixed(v)) columns.intFixedValue(v) else null
-            }
-            else -> {
-                val r = Term.realVar(ref)
-                if (columns.isRealFixed(r)) {
-                    val d = columns.realLower(r)
-                    if (d == floor(d) && abs(d) <= SAFE_INT_DOUBLE_LIMIT) d.toLong() else null
-                } else {
-                    null
-                }
-            }
-        }
+        val fixedVal = fixedIntegerOrNull(ref, columns)
         if (fixedVal == null) {
             keepRefs[kept] = ref
             keepCoeffs[kept] = c
@@ -872,30 +855,12 @@ private fun substituteWideRow(
     for (k in 0 until row.size) {
         val ref = row.refs[k]
         val c = row.coeffs[k]
-        val fixedVal: BigInt? = when {
-            Term.isBool(ref) -> columns.boolValueOrNull(Lit.variable(Term.lit(ref)))?.let {
-                if (it) BIG_ONE else BIG_ZERO
-            }
-            Term.isInt(ref) -> if (columns.isIntFixed(Term.intVar(ref))) {
-                bigIntOf(columns.intFixedValue(Term.intVar(ref)))
-            } else {
-                null
-            }
-            else -> {
-                val r = Term.realVar(ref)
-                if (columns.isRealFixed(r)) {
-                    val d = columns.realLower(r)
-                    if (d == floor(d) && abs(d) <= SAFE_INT_DOUBLE_LIMIT) bigIntOf(d.toLong()) else null
-                } else {
-                    null
-                }
-            }
-        }
+        val fixedVal = fixedIntegerOrNull(ref, columns)
         if (fixedVal == null) {
             keepRefs[keepCoeffs.size] = ref
             keepCoeffs.add(c)
-        } else if (!fixedVal.isZero()) {
-            shift += c * fixedVal
+        } else if (fixedVal != 0L) {
+            shift += c * bigIntOf(fixedVal)
         }
     }
     return MatrixRow.ofWide(
@@ -1009,7 +974,7 @@ private fun foldZeroVar(
     columns: MatrixColumns,
     journal: MatrixUndoJournal?,
 ): RowFoldResult {
-    val ok = satisfiesZero(row, columns)
+    val ok = satisfies(row, atOne = false, columns)
     if (!ok) {
         journal?.recordMatrixInfeasible()
         columns.markInfeasible()
@@ -1023,170 +988,88 @@ private fun foldZeroVarActivated(
     columns: MatrixColumns,
     journal: MatrixUndoJournal?,
 ): RowFoldResult {
-    val holdsExact = satisfiesZeroExact(row)
-    if (!columns.relaxesRows) {
-        val changed = columns.pinBool(activator, holdsExact, journal)
-        columns.markInitialBoolPinConsumed(activator, journal)
-        return RowFoldResult.Tombstone(changedBool = if (changed) activator else -1)
-    }
+    val holdsExact = satisfiesExactly(row, atOne = false)
     // Reified rows with false activator hold their exact complement; true activator holds within source slack.
-    if (holdsExact) {
-        val changed = columns.pinBool(activator, true, journal)
-        columns.markInitialBoolPinConsumed(activator, journal)
-        return RowFoldResult.Tombstone(changedBool = if (changed) activator else -1)
-    }
-    if (!satisfiesZero(row, columns)) {
-        val changed = columns.pinBool(activator, false, journal)
-        columns.markInitialBoolPinConsumed(activator, journal)
-        return RowFoldResult.Tombstone(changedBool = if (changed) activator else -1)
-    }
-    return RowFoldResult.Retain(row)
-}
-
-private fun satisfiesZeroExact(row: MatrixRow): Boolean = when (row) {
-    is MatrixRow.LongRow -> when {
-        row.excluded -> row.lower != 0L
-        row.hasLower && (0L < row.lower || (row.lowerStrict && row.lower == 0L)) -> false
-        row.hasUpper && (0L > row.upper || (row.upperStrict && row.upper == 0L)) -> false
-        else -> true
-    }
-
-    is MatrixRow.WideRow -> when {
-        row.excluded -> row.lower == null || !row.lower.isZero()
-        row.lower != null && (BIG_ZERO < row.lower || (row.lowerStrict && row.lower.isZero())) -> false
-        row.upper != null && (BIG_ZERO > row.upper || (row.upperStrict && row.upper.isZero())) -> false
-        else -> true
-    }
-
-    is MatrixRow.DoubleRow -> when {
-        row.excluded -> row.lower != 0.0
-        row.hasLower && (0.0 < row.lower || (row.lowerStrict && row.lower == 0.0)) -> false
-        row.hasUpper && (0.0 > row.upper || (row.upperStrict && row.upper == 0.0)) -> false
-        else -> true
+    return when {
+        !columns.relaxesRows || holdsExact -> pinFolded(activator, holdsExact, columns, journal)
+        !satisfies(row, atOne = false, columns) -> pinFolded(activator, false, columns, journal)
+        else -> RowFoldResult.Retain(row)
     }
 }
 
-private fun satisfiesZero(row: MatrixRow, columns: MatrixColumns): Boolean = when (row) {
-    is MatrixRow.LongRow -> satisfiesIntegral(
-        value = 0L,
-        hasLower = row.hasLower,
-        lower = row.lower,
-        hasUpper = row.hasUpper,
-        upper = row.upper,
-        lowerStrict = row.lowerStrict,
-        upperStrict = row.upperStrict,
-        excluded = row.excluded,
-        lowerDivisor = row.lowerDivisor,
-        upperDivisor = row.upperDivisor,
-        columns = columns,
-    )
-
-    is MatrixRow.WideRow -> satisfiesWide(
-        value = BIG_ZERO,
-        lower = row.lower,
-        upper = row.upper,
-        lowerStrict = row.lowerStrict,
-        upperStrict = row.upperStrict,
-        excluded = row.excluded,
-        lowerDivisor = row.lowerDivisor,
-        upperDivisor = row.upperDivisor,
-        columns = columns,
-    )
-
-    is MatrixRow.DoubleRow -> satisfiesDouble(
-        value = 0.0,
-        activityMag = 0.0,
-        row = row,
-        columns = columns,
-    )
-}
-
-private fun satisfiesIntegral(
-    value: Long,
-    hasLower: Boolean,
-    lower: Long,
-    hasUpper: Boolean,
-    upper: Long,
-    lowerStrict: Boolean,
-    upperStrict: Boolean,
-    excluded: Boolean,
-    lowerDivisor: BigInt,
-    upperDivisor: BigInt,
+private fun pinFolded(
+    boolVar: Int,
+    value: Boolean,
     columns: MatrixColumns,
-): Boolean {
-    if (excluded) return value != lower
-    if (!columns.relaxesRows) {
-        if (hasLower && (value < lower || (lowerStrict && value == lower))) return false
-        if (hasUpper && (value > upper || (upperStrict && value == upper))) return false
-        return true
-    }
-    val vD = value.toDouble()
-    if (hasLower) {
-        val dL = lowerDivisor.toDouble()
-        val lScaled = lower.toDouble() / dL
-        val vScaled = vD / dL
-        val slack = if (lowerStrict) 0.0 else columns.rowSlack(lScaled, abs(vScaled))
-        if (vScaled < lScaled - slack || (lowerStrict && vScaled <= lScaled)) return false
-    }
-    if (hasUpper) {
-        val dU = upperDivisor.toDouble()
-        val uScaled = upper.toDouble() / dU
-        val vScaled = vD / dU
-        val slack = if (upperStrict) 0.0 else columns.rowSlack(uScaled, abs(vScaled))
-        if (vScaled > uScaled + slack || (upperStrict && vScaled >= uScaled)) return false
-    }
-    return true
+    journal: MatrixUndoJournal?,
+): RowFoldResult {
+    val changed = columns.pinBool(boolVar, value, journal)
+    columns.markInitialBoolPinConsumed(boolVar, journal)
+    return RowFoldResult.Tombstone(changedBool = if (changed) boolVar else -1)
 }
 
-private fun satisfiesWide(
-    value: BigInt,
-    lower: BigInt?,
-    upper: BigInt?,
-    lowerStrict: Boolean,
-    upperStrict: Boolean,
-    excluded: Boolean,
-    lowerDivisor: BigInt,
-    upperDivisor: BigInt,
-    columns: MatrixColumns,
-): Boolean {
-    if (excluded) return lower == null || value != lower
-    if (!columns.relaxesRows) {
-        if (lower != null && (value < lower || (lowerStrict && value == lower))) return false
-        if (upper != null && (value > upper || (upperStrict && value == upper))) return false
-        return true
+// Whether the row holds without tolerance when its single variable is one, or when every variable is zero.
+private fun satisfiesExactly(row: MatrixRow, atOne: Boolean): Boolean {
+    val lowerOrder: Int
+    val upperOrder: Int
+    when (row) {
+        is MatrixRow.LongRow -> {
+            val value = if (atOne) row.coeffs[0] else 0L
+            lowerOrder = value.compareTo(row.lower)
+            upperOrder = value.compareTo(row.upper)
+        }
+        is MatrixRow.WideRow -> {
+            val value = if (atOne) row.coeffs[0] else BIG_ZERO
+            lowerOrder = row.lower?.let { value.compareTo(it) } ?: 1
+            upperOrder = row.upper?.let { value.compareTo(it) } ?: -1
+        }
+        is MatrixRow.DoubleRow -> {
+            val value = if (atOne) row.coeffs[0] else 0.0
+            lowerOrder = value.compareTo(MatrixColumns.normalizeZero(row.lower))
+            upperOrder = value.compareTo(MatrixColumns.normalizeZero(row.upper))
+        }
     }
-    val vD = value.toDouble()
-    if (lower != null) {
-        val dL = lowerDivisor.toDouble()
-        val lScaled = lower.toDouble() / dL
-        val vScaled = vD / dL
-        val slack = if (lowerStrict) 0.0 else columns.rowSlack(lScaled, abs(vScaled))
-        if (vScaled < lScaled - slack || (lowerStrict && vScaled <= lScaled)) return false
-    }
-    if (upper != null) {
-        val dU = upperDivisor.toDouble()
-        val uScaled = upper.toDouble() / dU
-        val vScaled = vD / dU
-        val slack = if (upperStrict) 0.0 else columns.rowSlack(uScaled, abs(vScaled))
-        if (vScaled > uScaled + slack || (upperStrict && vScaled >= uScaled)) return false
-    }
-    return true
+    if (row.excluded) return lowerOrder != 0
+    if (row.hasLower && (lowerOrder < 0 || (row.lowerStrict && lowerOrder == 0))) return false
+    return !row.hasUpper || (upperOrder <= 0 && !(row.upperStrict && upperOrder == 0))
 }
 
-private fun satisfiesDouble(
-    value: Double,
-    activityMag: Double,
-    row: MatrixRow.DoubleRow,
-    columns: MatrixColumns,
-): Boolean {
-    if (row.excluded) return value != row.lower
+// `satisfiesExactly` within the source tolerance of each side, measured on the scale of the source row.
+private fun satisfies(row: MatrixRow, atOne: Boolean, columns: MatrixColumns): Boolean {
+    if (row.excluded || !columns.relaxesRows) return satisfiesExactly(row, atOne)
+    val value: Double
+    val lower: Double
+    val upper: Double
+    when (row) {
+        is MatrixRow.LongRow -> {
+            value = if (atOne) row.coeffs[0].toDouble() else 0.0
+            lower = row.lower.toDouble()
+            upper = row.upper.toDouble()
+        }
+        is MatrixRow.WideRow -> {
+            value = if (atOne) row.coeffs[0].toDouble() else 0.0
+            lower = row.lower?.toDouble() ?: 0.0
+            upper = row.upper?.toDouble() ?: 0.0
+        }
+        is MatrixRow.DoubleRow -> {
+            value = if (atOne) row.coeffs[0] else 0.0
+            lower = row.lower
+            upper = row.upper
+        }
+    }
     if (row.hasLower) {
-        val slack = if (row.lowerStrict) 0.0 else columns.rowSlack(row.lower, activityMag)
-        if (value < row.lower - slack || (row.lowerStrict && value <= row.lower)) return false
+        val divisor = row.lowerDivisor.toDouble()
+        val side = lower / divisor
+        val scaled = value / divisor
+        val slack = if (row.lowerStrict) 0.0 else columns.rowSlack(side, abs(scaled))
+        if (scaled < side - slack || (row.lowerStrict && scaled <= side)) return false
     }
     if (row.hasUpper) {
-        val slack = if (row.upperStrict) 0.0 else columns.rowSlack(row.upper, activityMag)
-        if (value > row.upper + slack || (row.upperStrict && value >= row.upper)) return false
+        val divisor = row.upperDivisor.toDouble()
+        val side = upper / divisor
+        val scaled = value / divisor
+        val slack = if (row.upperStrict) 0.0 else columns.rowSlack(side, abs(scaled))
+        if (scaled > side + slack || (row.upperStrict && scaled >= side)) return false
     }
     return true
 }
@@ -1197,39 +1080,8 @@ private fun foldSingleBool(
     columns: MatrixColumns,
     journal: MatrixUndoJournal?,
 ): RowFoldResult {
-    val holds0 = satisfiesZero(row, columns)
-    val holds1 = when (row) {
-        is MatrixRow.LongRow -> satisfiesIntegral(
-            value = row.coeffs[0],
-            hasLower = row.hasLower,
-            lower = row.lower,
-            hasUpper = row.hasUpper,
-            upper = row.upper,
-            lowerStrict = row.lowerStrict,
-            upperStrict = row.upperStrict,
-            excluded = row.excluded,
-            lowerDivisor = row.lowerDivisor,
-            upperDivisor = row.upperDivisor,
-            columns = columns,
-        )
-        is MatrixRow.WideRow -> satisfiesWide(
-            value = row.coeffs[0],
-            lower = row.lower,
-            upper = row.upper,
-            lowerStrict = row.lowerStrict,
-            upperStrict = row.upperStrict,
-            excluded = row.excluded,
-            lowerDivisor = row.lowerDivisor,
-            upperDivisor = row.upperDivisor,
-            columns = columns,
-        )
-        is MatrixRow.DoubleRow -> satisfiesDouble(
-            value = row.coeffs[0],
-            activityMag = abs(row.coeffs[0]),
-            row = row,
-            columns = columns,
-        )
-    }
+    val holds0 = satisfies(row, atOne = false, columns)
+    val holds1 = satisfies(row, atOne = true, columns)
     return when {
         !holds0 && !holds1 -> {
             journal?.recordMatrixInfeasible()
@@ -1237,11 +1089,7 @@ private fun foldSingleBool(
             RowFoldResult.Tombstone()
         }
         holds0 && holds1 -> RowFoldResult.Tombstone()
-        else -> {
-            val changed = columns.pinBool(boolVar, holds1, journal)
-            columns.markInitialBoolPinConsumed(boolVar, journal)
-            RowFoldResult.Tombstone(changedBool = if (changed) boolVar else -1)
-        }
+        else -> pinFolded(boolVar, holds1, columns, journal)
     }
 }
 
@@ -1268,12 +1116,7 @@ private fun foldSingleIntLong(
             return if (columns.hasIntUpper(v)) RowFoldResult.Tombstone() else RowFoldResult.Retain(row)
         }
         if (row.lower % a != 0L) return RowFoldResult.Tombstone()
-        val q = row.lower / a
-        return when (columns.excludeIntValue(v, q, journal)) {
-            IntExcludeResult.ALREADY_EXCLUDED -> RowFoldResult.Tombstone()
-            IntExcludeResult.EXCLUDED, IntExcludeResult.INFEASIBLE -> RowFoldResult.Tombstone(changedInt = v)
-            IntExcludeResult.RETAIN_OPEN_INTERIOR -> RowFoldResult.Retain(row)
-        }
+        return foldExcludedInt(row, v, row.lower / a, columns, journal)
     }
     if (columns.relaxesRows && (row.lowerDivisor > BIG_ONE || row.upperDivisor > BIG_ONE)) {
         val dL = row.lowerDivisor.toDouble()
@@ -1332,16 +1175,7 @@ private fun foldSingleIntWide(
     if (row.excluded) {
         val point = row.lower ?: return RowFoldResult.Tombstone()
         if (!(point % a).isZero()) return RowFoldResult.Tombstone()
-        val q = point / a
-        if (!q.fitsLong()) {
-            val outOfBounds = (q.signum() > 0 && columns.hasIntUpper(v)) || (q.signum() < 0 && columns.hasIntLower(v))
-            return if (outOfBounds) RowFoldResult.Tombstone() else RowFoldResult.Retain(row)
-        }
-        return when (columns.excludeIntValue(v, q.toLongExact(), journal)) {
-            IntExcludeResult.ALREADY_EXCLUDED -> RowFoldResult.Tombstone()
-            IntExcludeResult.EXCLUDED, IntExcludeResult.INFEASIBLE -> RowFoldResult.Tombstone(changedInt = v)
-            IntExcludeResult.RETAIN_OPEN_INTERIOR -> RowFoldResult.Retain(row)
-        }
+        return foldExcludedInt(row, v, point / a, columns, journal)
     }
     var derivedLo: BigInt? = null
     var derivedHi: BigInt? = null
@@ -1363,49 +1197,74 @@ private fun foldSingleIntWide(
             derivedLo = if (derivedLo == null || cand > derivedLo) cand else derivedLo
         }
     }
-    if (derivedLo != null && derivedHi != null && derivedLo > derivedHi) {
+    return foldDerivedInt(row, v, derivedLo, derivedHi, columns, journal)
+}
+
+private fun foldExcludedInt(
+    row: MatrixRow,
+    v: Int,
+    point: Long,
+    columns: MatrixColumns,
+    journal: MatrixUndoJournal?,
+): RowFoldResult = when (columns.excludeIntValue(v, point, journal)) {
+    IntExcludeResult.ALREADY_EXCLUDED -> RowFoldResult.Tombstone()
+    IntExcludeResult.EXCLUDED, IntExcludeResult.INFEASIBLE -> RowFoldResult.Tombstone(changedInt = v)
+    IntExcludeResult.RETAIN_OPEN_INTERIOR -> RowFoldResult.Retain(row)
+}
+
+private fun foldExcludedInt(
+    row: MatrixRow,
+    v: Int,
+    point: BigInt,
+    columns: MatrixColumns,
+    journal: MatrixUndoJournal?,
+): RowFoldResult {
+    if (point.fitsLong()) return foldExcludedInt(row, v, point.toLongExact(), columns, journal)
+    val outOfBounds = if (point.signum() > 0) columns.hasIntUpper(v) else columns.hasIntLower(v)
+    return if (outOfBounds) RowFoldResult.Tombstone() else RowFoldResult.Retain(row)
+}
+
+// Moves the exact bounds a row derives for `v` into the column. The row stays when a bound beyond Long meets an
+// open side, which the column cannot store.
+private fun foldDerivedInt(
+    row: MatrixRow,
+    v: Int,
+    derivedLo: BigInt?,
+    derivedHi: BigInt?,
+    columns: MatrixColumns,
+    journal: MatrixUndoJournal?,
+): RowFoldResult {
+    fun infeasible(): RowFoldResult {
         journal?.recordMatrixInfeasible()
         columns.markInfeasible()
         return RowFoldResult.Tombstone(changedInt = v)
     }
+    if (derivedLo != null && derivedHi != null && derivedLo > derivedHi) return infeasible()
     var changed = false
-    var retainRow = false
-    derivedLo?.let { lo ->
+    var retain = false
+    if (derivedLo != null) {
         when {
-            lo.fitsLong() -> if (columns.tightenIntLower(v, lo.toLongExact(), journal)) changed = true
-            lo.signum() > 0 -> {
-                if (columns.hasIntUpper(v)) {
-                    journal?.recordMatrixInfeasible()
-                    columns.markInfeasible()
-                    return RowFoldResult.Tombstone(changedInt = v)
-                }
-                retainRow = true
-            }
-            else -> if (!columns.hasIntLower(v)) retainRow = true
+            derivedLo.fitsLong() -> changed = columns.tightenIntLower(v, derivedLo.toLongExact(), journal)
+            derivedLo.signum() < 0 -> retain = !columns.hasIntLower(v)
+            columns.hasIntUpper(v) -> return infeasible()
+            else -> retain = true
         }
     }
-    if (!columns.infeasible) {
-        derivedHi?.let { hi ->
-            when {
-                hi.fitsLong() -> if (columns.tightenIntUpper(v, hi.toLongExact(), journal)) changed = true
-                hi.signum() < 0 -> {
-                    if (columns.hasIntLower(v)) {
-                        journal?.recordMatrixInfeasible()
-                        columns.markInfeasible()
-                        return RowFoldResult.Tombstone(changedInt = v)
-                    }
-                    retainRow = true
-                }
-                else -> if (!columns.hasUpper(v)) retainRow = true
-            }
+    if (derivedHi != null && !columns.infeasible) {
+        when {
+            derivedHi.fitsLong() -> if (columns.tightenIntUpper(v, derivedHi.toLongExact(), journal)) changed = true
+            derivedHi.signum() > 0 -> if (!columns.hasIntUpper(v)) retain = true
+            columns.hasIntLower(v) -> return infeasible()
+            else -> retain = true
         }
     }
     val ch = if (changed) v else -1
-    return if (retainRow &&
-        !columns.infeasible) RowFoldResult.Retain(row, changedInt = ch) else RowFoldResult.Tombstone(changedInt = ch)
+    return if (retain && !columns.infeasible) {
+        RowFoldResult.Retain(row, changedInt = ch)
+    } else {
+        RowFoldResult.Tombstone(changedInt = ch)
+    }
 }
-
-private fun MatrixColumns.hasUpper(v: Int): Boolean = hasIntUpper(v)
 
 private fun foldSingleIntDouble(
     row: MatrixRow.DoubleRow,
@@ -1427,17 +1286,7 @@ private fun foldSingleIntDouble(
         val exactPoint = BigFraction.ofDouble(row.lower) ?: return RowFoldResult.Retain(row)
         val q = exactPoint * exactA.reciprocal()
         if (!q.isInteger) return RowFoldResult.Tombstone()
-        val qLong = q.toLongExactOrNull()
-        if (qLong == null) {
-            val outOfBounds = (q.signum() > 0 && columns.hasIntUpper(v)) ||
-                (q.signum() < 0 && columns.hasIntLower(v))
-            return if (outOfBounds) RowFoldResult.Tombstone() else RowFoldResult.Retain(row)
-        }
-        return when (columns.excludeIntValue(v, qLong, journal)) {
-            IntExcludeResult.ALREADY_EXCLUDED -> RowFoldResult.Tombstone()
-            IntExcludeResult.EXCLUDED, IntExcludeResult.INFEASIBLE -> RowFoldResult.Tombstone(changedInt = v)
-            IntExcludeResult.RETAIN_OPEN_INTERIOR -> RowFoldResult.Retain(row)
-        }
+        return foldExcludedInt(row, v, q.floorInteger(), columns, journal)
     }
     var derivedLo: BigInt? = null
     var derivedHi: BigInt? = null
@@ -1461,40 +1310,7 @@ private fun foldSingleIntDouble(
             derivedLo = if (derivedLo == null || cand > derivedLo) cand else derivedLo
         }
     }
-    if (derivedLo != null && derivedHi != null && derivedLo > derivedHi) {
-        journal?.recordMatrixInfeasible()
-        columns.markInfeasible()
-        return RowFoldResult.Tombstone(changedInt = v)
-    }
-    var changed = false
-    var retain = false
-    derivedLo?.let { lo ->
-        if (lo.fitsLong()) {
-            if (columns.tightenIntLower(v, lo.toLongExact(), journal)) changed = true
-        } else if (lo.signum() > 0 && columns.hasIntUpper(v)) {
-            journal?.recordMatrixInfeasible()
-            columns.markInfeasible()
-            return RowFoldResult.Tombstone(changedInt = v)
-        } else if (!columns.hasIntLower(v) || lo.signum() > 0) {
-            retain = true
-        }
-    }
-    if (!columns.infeasible) {
-        derivedHi?.let { hi ->
-            if (hi.fitsLong()) {
-                if (columns.tightenIntUpper(v, hi.toLongExact(), journal)) changed = true
-            } else if (hi.signum() < 0 && columns.hasIntLower(v)) {
-                journal?.recordMatrixInfeasible()
-                columns.markInfeasible()
-                return RowFoldResult.Tombstone(changedInt = v)
-            } else if (!columns.hasIntUpper(v) || hi.signum() < 0) {
-                retain = true
-            }
-        }
-    }
-    val ch = if (changed) v else -1
-    return if (retain &&
-        !columns.infeasible) RowFoldResult.Retain(row, changedInt = ch) else RowFoldResult.Tombstone(changedInt = ch)
+    return foldDerivedInt(row, v, derivedLo, derivedHi, columns, journal)
 }
 
 private fun exactIntLower(ratio: BigFraction, strict: Boolean): BigInt {
@@ -1525,51 +1341,30 @@ private fun foldSingleIntFloatNumerical(
     if (upper.isFinite() && (!aUpper.isFinite() || aUpper == 0.0)) return RowFoldResult.Retain(row)
     var changed = false
     var allFolded = true
-    if (lower.isFinite()) {
-        val effL = widenLowerBoundFloat(lower, columns)
-        val raw = effL / aLower
-        if (aLower > 0.0) {
-            val cand = if (isExactDoubleDivision(effL, aLower, raw)) raw else raw.nextDown()
+
+    // Bounds `v` by `side / a`, rounded so that no admitted value is lost.
+    fun foldSide(side: Double, a: Double, below: Boolean) {
+        val raw = side / a
+        val exact = isExactDoubleDivision(side, a, raw)
+        if (below) {
+            val cand = if (exact) raw else raw.nextDown()
             if (cand.isFinite() && abs(cand) <= SAFE_INT_DOUBLE_LIMIT) {
                 if (columns.tightenIntLower(v, ceil(cand).toLong(), journal)) changed = true
-            } else if (cand < -SAFE_INT_DOUBLE_LIMIT && columns.hasIntLower(v)) {
-                // Redundant against existing finite lower bound.
-            } else {
+            } else if (!(cand < -SAFE_INT_DOUBLE_LIMIT && columns.hasIntLower(v))) {
                 allFolded = false
             }
         } else {
-            val cand = if (isExactDoubleDivision(effL, aLower, raw)) raw else raw.nextUp()
+            val cand = if (exact) raw else raw.nextUp()
             if (cand.isFinite() && abs(cand) <= SAFE_INT_DOUBLE_LIMIT) {
                 if (columns.tightenIntUpper(v, floor(cand).toLong(), journal)) changed = true
-            } else if (cand > SAFE_INT_DOUBLE_LIMIT && columns.hasIntUpper(v)) {
-                // Redundant against existing finite upper bound.
-            } else {
+            } else if (!(cand > SAFE_INT_DOUBLE_LIMIT && columns.hasIntUpper(v))) {
                 allFolded = false
             }
         }
     }
+    if (lower.isFinite()) foldSide(-widenUpperBoundFloat(-lower, columns), aLower, below = aLower > 0.0)
     if (!columns.infeasible && upper.isFinite()) {
-        val effU = widenUpperBoundFloat(upper, columns)
-        val raw = effU / aUpper
-        if (aUpper > 0.0) {
-            val cand = if (isExactDoubleDivision(effU, aUpper, raw)) raw else raw.nextUp()
-            if (cand.isFinite() && abs(cand) <= SAFE_INT_DOUBLE_LIMIT) {
-                if (columns.tightenIntUpper(v, floor(cand).toLong(), journal)) changed = true
-            } else if (cand > SAFE_INT_DOUBLE_LIMIT && columns.hasIntUpper(v)) {
-                // Redundant against existing finite upper bound.
-            } else {
-                allFolded = false
-            }
-        } else {
-            val cand = if (isExactDoubleDivision(effU, aUpper, raw)) raw else raw.nextDown()
-            if (cand.isFinite() && abs(cand) <= SAFE_INT_DOUBLE_LIMIT) {
-                if (columns.tightenIntLower(v, ceil(cand).toLong(), journal)) changed = true
-            } else if (cand < -SAFE_INT_DOUBLE_LIMIT && columns.hasIntLower(v)) {
-                // Redundant against existing finite lower bound.
-            } else {
-                allFolded = false
-            }
-        }
+        foldSide(widenUpperBoundFloat(upper, columns), aUpper, below = aUpper < 0.0)
     }
     val ch = if (changed) v else -1
     return if (allFolded || columns.infeasible) {
@@ -1591,20 +1386,6 @@ private fun widenUpperBoundFloat(upper: Double, columns: MatrixColumns): Double 
         Double.POSITIVE_INFINITY
     }
     return maxOf(s1, s2, s3).nextUp()
-}
-
-private fun widenLowerBoundFloat(lower: Double, columns: MatrixColumns): Double {
-    val absTol = columns.absTolerance
-    val relTol = columns.relTolerance
-    val s1 = lower - absTol
-    if (relTol == 0.0) return if (absTol == 0.0) lower else s1.nextDown()
-    val s2 = lower - relTol * abs(lower)
-    val s3 = if (relTol < 1.0) {
-        if (lower <= 0.0) lower / (1.0 - relTol) else lower / (1.0 + relTol)
-    } else {
-        Double.NEGATIVE_INFINITY
-    }
-    return minOf(s1, s2, s3).nextDown()
 }
 
 private fun foldSingleReal(
@@ -1685,36 +1466,6 @@ private fun foldSingleRealExact(
         return RowFoldResult.Retain(row, changedReal = ch)
     }
     // One side of a two-sided exact real row folded into column bounds; retain only the remaining non-dyadic side.
-    val remaining = dropFoldedSide(row, dropLower = foldedLower)
+    val remaining = row.withoutSide(dropLower = foldedLower)
     return RowFoldResult.Retain(remaining, changedReal = ch)
-}
-
-private fun dropFoldedSide(row: MatrixRow, dropLower: Boolean): MatrixRow = when (row) {
-    is MatrixRow.DoubleRow -> MatrixRow.ofDouble(
-        refs = row.refs,
-        coeffs = row.coeffs,
-        lower = if (dropLower) Double.NEGATIVE_INFINITY else row.lower,
-        upper = if (dropLower) row.upper else Double.POSITIVE_INFINITY,
-        activator = row.activator,
-    )
-    is MatrixRow.LongRow -> MatrixRow.ofLong(
-        refs = row.refs,
-        coeffs = row.coeffs,
-        hasLower = !dropLower && row.hasLower,
-        lower = if (dropLower) 0L else row.lower,
-        hasUpper = dropLower && row.hasUpper,
-        upper = if (dropLower) row.upper else 0L,
-        activator = row.activator,
-        lowerDivisor = if (dropLower) BIG_ONE else row.lowerDivisor,
-        upperDivisor = if (dropLower) row.upperDivisor else BIG_ONE,
-    )
-    is MatrixRow.WideRow -> MatrixRow.ofWide(
-        refs = row.refs,
-        coeffs = row.coeffs,
-        lower = if (dropLower) null else row.lower,
-        upper = if (dropLower) row.upper else null,
-        activator = row.activator,
-        lowerDivisor = if (dropLower) BIG_ONE else row.lowerDivisor,
-        upperDivisor = if (dropLower) row.upperDivisor else BIG_ONE,
-    )
 }

@@ -1,8 +1,6 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.localsearch.schedule.AdaptivePolicy
-import com.eignex.klause.localsearch.schedule.RoundLog
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.LubyIterator
 
 /** Restart logic for [LocalSearchSolver]: when to restart ([shouldRestart]) and how ([restart]). */
@@ -21,10 +19,7 @@ interface RestartPolicy {
      *  assignment since its last published sample; initialization and post-publication restarts pass null. */
     fun restart(state: LocalSearchState, bestSoFar: Sample?)
 
-    /**
-     * Clears per-solve state so another problem's incumbents cannot affect the next solve; called at solve start.
-     * [ScheduleBundle][com.eignex.klause.localsearch.schedule.ScheduleBundle] excludes it from adaptive-member resets.
-     */
+    /** Clears per-solve state so another problem's incumbents cannot affect the next solve; called at solve start. */
     fun reset() {}
 }
 
@@ -115,55 +110,6 @@ class AdaptivePerturbationRestart(val maxFlipsBeforeRestart: Int = 10_000, val p
 
     override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
         if (bestSoFar == null) state.restart() else anchorAndPerturb(state, bestSoFar, perturbationStrength)
-    }
-}
-
-/**
- * Restarts after [patience] consecutive rounds without a strict best-cost improvement, or at
- * [maxFlipsBeforeRestart] if a round never completes. Anchors on the best sample when one exists.
- */
-class StagnationRestart(
-    /** Consecutive no-improvement rounds before a restart fires. */
-    val patience: Int = 8,
-    /** Hard flip ceiling that forces a restart even if no round has completed. */
-    val maxFlipsBeforeRestart: Int = 100_000,
-    /** Variables perturbed when anchoring on the best sample. */
-    val perturbationStrength: Int = 5,
-) : RestartPolicy,
-    AdaptivePolicy {
-    init {
-        require(patience >= 1) { "patience ≥ 1, got $patience" }
-        require(maxFlipsBeforeRestart >= 1) { "maxFlipsBeforeRestart ≥ 1, got $maxFlipsBeforeRestart" }
-        require(perturbationStrength >= 0) { "perturbationStrength ≥ 0, got $perturbationStrength" }
-    }
-
-    private var bestCost: Double = Double.POSITIVE_INFINITY
-    private var roundsSinceImprovement: Int = 0
-    private var pendingRestart: Boolean = false
-
-    override fun observe(round: RoundLog) {
-        if (round.bestCost < bestCost) {
-            bestCost = round.bestCost
-            roundsSinceImprovement = 0
-        } else if (++roundsSinceImprovement >= patience) {
-            pendingRestart = true
-        }
-    }
-
-    override fun shouldRestart(stepsSinceLastRestart: Int): Boolean =
-        pendingRestart || stepsSinceLastRestart >= maxFlipsBeforeRestart
-
-    override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
-        pendingRestart = false
-        roundsSinceImprovement = 0
-        bestCost = Double.POSITIVE_INFINITY
-        if (bestSoFar == null) state.restart() else anchorAndPerturb(state, bestSoFar, perturbationStrength)
-    }
-
-    override fun reset() {
-        pendingRestart = false
-        roundsSinceImprovement = 0
-        bestCost = Double.POSITIVE_INFINITY
     }
 }
 

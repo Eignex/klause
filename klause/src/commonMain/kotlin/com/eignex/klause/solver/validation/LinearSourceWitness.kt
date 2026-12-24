@@ -1,10 +1,9 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.QuadraticSourceProblem
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceCircularFunction
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceExponentialFunction
@@ -14,7 +13,7 @@ import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -237,5 +236,3 @@ private fun minimumMagnitude(lower: BigFraction, upper: BigFraction): BigFractio
 }
 
 private fun BigFraction.magnitude(): BigFraction = if (this < BigFraction.ZERO) negated() else this
-
-private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

@@ -7,7 +7,6 @@ import com.eignex.klause.cli.output.linearOptimalityTolerance
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -15,21 +14,15 @@ import kotlin.test.assertEquals
 class MpsNumericalSemanticsTest {
     @Test
     fun `loading MPS without statistics should emit the captured invocation policy`() {
-        val source = File.createTempFile("mps-policy", ".mps").apply {
-            writeText("NAME T\nROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA\n")
-        }
+        val source = sourceFile(".mps", "NAME T\nROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA\n")
         val context = RunContext(CliOptions(exact = true))
-        try {
-            val text = captureStdout { MpsMode.newSession().load(source.absolutePath, context) }
+        val text = captureStdout { MpsMode.newSession().load(source.absolutePath, context) }
 
-            assertEquals(
-                "c numericalSemantics=${linearNumericalSemantics(checkNotNull(context.sourceSemantics))}\n" +
-                    "c optimalityTolerance=${linearOptimalityTolerance(checkNotNull(context.sourceSemantics))}\n",
-                text.replace("\r\n", "\n"),
-            )
-        } finally {
-            source.delete()
-        }
+        assertEquals(
+            "c numericalSemantics=${linearNumericalSemantics(checkNotNull(context.sourceSemantics))}\n" +
+                "c optimalityTolerance=${linearOptimalityTolerance(checkNotNull(context.sourceSemantics))}\n",
+            text.replace("\r\n", "\n"),
+        )
     }
 
     @Test

@@ -2,11 +2,8 @@ package com.eignex.klause.cli
 
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 @RunWith(Parameterized::class)
 class StructuredOutputSourceSemanticsTest(
@@ -25,25 +22,18 @@ class StructuredOutputSourceSemanticsTest(
         )
     }
 
-    private val fzn = File.createTempFile("source-semantics", ".fzn").apply {
-        writeText("var int: x :: output_var; constraint int_eq(x, 5); solve satisfy;")
-        deleteOnExit()
-    }
+    private val fzn = sourceFile(".fzn", "var int: x :: output_var; constraint int_eq(x, 5); solve satisfy;")
 
     @Test
     fun `overridden declaration bounds are reported beside the verdict`() {
-        val out = captureStdout {
-            assertEquals(0, runCli(arrayOf("--unbounded-int-hi", "3", "-o", mode, fzn.absolutePath)))
-        }
+        val out = acceptedCli("--unbounded-int-hi", "3", "-o", mode, fzn.absolutePath)
 
-        assertTrue(status in out, out)
-        assertTrue(label in out, out)
-        assertTrue(upperBound in out, out)
+        assertMentions(out, status, label, upperBound)
     }
 
     @Test
     fun `source semantics are omitted without overrides`() {
-        val out = captureStdout { assertEquals(0, runCli(arrayOf("-o", mode, fzn.absolutePath))) }
+        val out = acceptedCli("-o", mode, fzn.absolutePath)
 
         assertFalse(label in out, out)
     }

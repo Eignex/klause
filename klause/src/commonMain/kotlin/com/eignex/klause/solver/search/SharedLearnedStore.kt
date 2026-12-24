@@ -12,7 +12,6 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
         var permanent = false
         var previous: Row? = null
         var next: Row? = null
-        var permanentPrevious: Row? = null
         var permanentNext: Row? = null
         var signaturePrevious: Row? = null
         var signatureNext: Row? = null
@@ -141,22 +140,9 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
     private fun linkPermanent(row: Row) {
         if (row.permanent) return
         row.permanent = true
-        row.permanentPrevious = lastPermanent
         lastPermanent?.permanentNext = row
         if (firstPermanent == null) firstPermanent = row
         lastPermanent = row
-        ownershipRevision++
-    }
-
-    private fun unlinkPermanent(row: Row) {
-        if (!row.permanent) return
-        row.permanentPrevious?.permanentNext = row.permanentNext
-        row.permanentNext?.permanentPrevious = row.permanentPrevious
-        if (firstPermanent === row) firstPermanent = row.permanentNext
-        if (lastPermanent === row) lastPermanent = row.permanentPrevious
-        row.permanentPrevious = null
-        row.permanentNext = null
-        row.permanent = false
         ownershipRevision++
     }
 
@@ -476,7 +462,7 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
             anyProtected = anyProtected || retained
             sample.owned(row, 26L, retained)
             sample.ownedReferences(row, 13L, retained)
-            row.literals?.let { sample.owned(it, it.size.toLong() * Int.SIZE_BYTES, retained) }
+            row.literals?.let { sample.ownedArray(it, retained) }
             row.firstWatch?.let { sample.ownedReferences(it, 4L, retained) }
             row.secondWatch?.let { sample.ownedReferences(it, 4L, retained) }
             row = row.next

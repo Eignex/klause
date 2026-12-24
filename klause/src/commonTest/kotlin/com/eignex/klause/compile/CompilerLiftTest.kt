@@ -9,6 +9,7 @@ import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
+import com.eignex.klause.formats.smtlib.admitAssertions
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.ir.IntDomain
@@ -17,7 +18,6 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.model.IntAbs
 import com.eignex.klause.model.IntDomainSpec
 import com.eignex.klause.model.IntLit
@@ -30,10 +30,10 @@ import com.eignex.klause.model.InverseChannel
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SchemaEntry
 import com.eignex.klause.model.SymmetricAllDifferent
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.IntHandle
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.abs
@@ -45,13 +45,12 @@ import com.eignex.klause.schema.ne
 import com.eignex.klause.schema.plus
 import com.eignex.klause.schema.rem
 import com.eignex.klause.schema.times
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
+import com.eignex.klause.solver.pipeline.prepareSource
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.random.Random
@@ -366,12 +365,7 @@ class CompilerLiftTest {
 
     @Test
     fun `SMT division should retain a shared Euclidean relation with a negative divisor`() {
-        val parsed = admitSmt(
-            """
-            (declare-const a Int) (assert (<= (- 8) a 8))
-            (assert (= (div a (- 3)) 3)) (assert (= (mod a (- 3)) 2))
-            """.trimIndent(),
-        )
+        val parsed = admitAssertions("(<= (- 8) a 8)", "(= (div a (- 3)) 3)", "(= (mod a (- 3)) 2)", ints = "a")
         val factor = parsed.model.factors.filterIsInstance<DivMod>().single()
         val samples = BacktrackSolver(parsed.model.bake()).enumerate(BacktrackParams(
             randomSeed = 0L,
@@ -429,9 +423,7 @@ class CompilerLiftTest {
             "FlatZinc" to parseFlatZinc(
                 "var 1..3: x; constraint int_times(x, x, 4); solve satisfy;",
             ).problem,
-            "SMT product" to admitSmt(
-                "(declare-const x Int) (assert (and (<= 1 x 3) (= (* x x) 4)))",
-            ).model,
+            "SMT product" to admitAssertions("(and (<= 1 x 3) (= (* x x) 4))", ints = "x").model,
             "XCSP3" to Xcsp3.parse(
                 """<instance><variables><var id="x">1..3</var></variables>
                     <constraints><intension>eq(mul(x,x),4)</intension></constraints></instance>""",
@@ -456,9 +448,7 @@ class CompilerLiftTest {
     @Test
     fun `native powers should preserve source grading with pinned outputs`() {
         for ((exponent, expected) in listOf(2 to 4L, 3 to 8L)) {
-            val parsed = admitSmt(
-                "(declare-const x Int) (assert (and (<= 1 x 3) (= (^ x $exponent) $expected)))",
-            )
+            val parsed = admitAssertions("(and (<= 1 x 3) (= (^ x $exponent) $expected))", ints = "x")
             val problem = parsed.model
             val power = problem.factors.filterIsInstance<Power>().single()
             val output = (power.result as Power.Coordinate.Integer).id.index
@@ -510,10 +500,7 @@ class CompilerLiftTest {
                         "product" to NamedConstraint((handle(left) * handle(right)) eq handle(result)),
                     ),
                 ).compile().problem,
-                admitSmt(
-                    "(declare-const x Int) (declare-const y Int) " +
-                        "(assert (and (<= 0 x 4) (<= 0 y 4) (= (* $left $right) $result)))",
-                ).model,
+                admitAssertions("(and (<= 0 x 4) (<= 0 y 4) (= (* $left $right) $result))", ints = "x y").model,
                 parseFlatZinc(
                     "var 0..4: x; var 0..4: y; " +
                         "constraint int_times($left, $right, $result); solve satisfy;",
@@ -560,9 +547,7 @@ class CompilerLiftTest {
             assertEquals(program.floatVarsByName.getValue("x").varId, source.b)
             if (source.isReal) assertEquals(source.a, source.b)
             else assertEquals(program.intVarsByName.getValue("n"), source.intOperand)
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SourceAttachment(program.problem), ExecutionOperation.SATISFY, FiniteEngine.LOCAL_SEARCH,
-            ))
+            val invocation = prepareSource(SourceAttachment(program.problem), engine = FiniteEngine.LOCAL_SEARCH)
             val route = assertIs<SourceProblemRoute.Finite>(invocation.route)
             val problem = route.problem
             val product = problem.factors.filterIsInstance<Product>().single { it.isInteger }

@@ -1,11 +1,13 @@
 package com.eignex.klause.presolve.structural
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -24,10 +26,11 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.Presolver
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.presolve.boolPoint
+import com.eignex.klause.presolve.countFeasible
+import com.eignex.klause.presolve.isFeasible
+import com.eignex.klause.presolve.pos
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -73,35 +76,11 @@ class RedundantConstraintsTest {
         )
         return SubsumeOutcome(matrix, changed = p12.changed || p35, infeasible = matrix.infeasible)
     }
-    private fun isFeasible(problem: Problem, ints: LongArray, boolMask: Int = 0): Boolean {
-        var a = Assumptions.None
-        for (v in 0 until problem.numIntVars) a = a.withInt(v, ints[v])
-        for (v in 0 until problem.numBoolVars) a = a.withBool(v, boolMask and (1 shl v) != 0)
-        return problem.propagate(a) !is PropagationResult.Unsat
-    }
-
-    private fun feasibleCount(problem: Problem): Int {
-        val n = problem.numIntVars
-        val ints = LongArray(n) { problem.finiteIntDomain(it).min }
-        var count = 0
-        while (true) {
-            if (isFeasible(problem, ints.copyOf())) count++
-            var i = 0
-            while (i < n) {
-                ints[i]++
-                if (ints[i] <= problem.finiteIntDomain(i).max) break
-                ints[i] = problem.finiteIntDomain(i).min
-                i++
-            }
-            if (i == n) break
-        }
-        return count
-    }
 
     private fun checkPreserved(name: String, problem: Problem, expectDrop: Boolean): Problem {
         val res = runSubsume(problem, finite = true)
         val out = res.materialize()
-        assertEquals(feasibleCount(problem), feasibleCount(out), "$name: feasible set changed")
+        assertEquals(countFeasible(problem), countFeasible(out), "$name: feasible set changed")
         if (expectDrop) {
             assertTrue(out.factors.size < problem.factors.size, "$name: expected a constraint to be dropped")
         } else {
@@ -123,8 +102,9 @@ class RedundantConstraintsTest {
 
             for (reduced in listOf(source, finite)) {
                 for (mask in 0..3) {
-                    assertEquals(mask != 0, isFeasible(reduced, longArrayOf(), mask), "shared=$shared mask=$mask")
-                    assertEquals(isFeasible(problem, longArrayOf(), mask), isFeasible(reduced, longArrayOf(), mask))
+                    val bools = boolPoint(mask, 2)
+                    assertEquals(mask != 0, isFeasible(reduced, longArrayOf(), bools), "shared=$shared mask=$mask")
+                    assertEquals(isFeasible(problem, longArrayOf(), bools), isFeasible(reduced, longArrayOf(), bools))
                 }
                 assertEquals(1, reduced.factors.size)
             }
@@ -155,8 +135,8 @@ class RedundantConstraintsTest {
                 for (x in 0..2L) {
                     for (y in 0..2L) {
                         assertEquals(
-                            isFeasible(original, longArrayOf(x, y), mask),
-                            isFeasible(mat1, longArrayOf(x, y), mask),
+                            isFeasible(original, longArrayOf(x, y), boolPoint(mask, 2)),
+                            isFeasible(mat1, longArrayOf(x, y), boolPoint(mask, 2)),
                         )
                     }
                 }
@@ -208,12 +188,10 @@ class RedundantConstraintsTest {
 
     @Test
     fun `an upper and lower bound that meet should fuse into an equality`() {
-        val p = Problem(
-            0, 3, Array(3) { IntDomain(0, 10) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
-            ),
+        val p = intProblem(
+            Array(3) { IntDomain(0, 10) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
         )
         val out = runSubsume(p, finite = true).materialize()
         val eqs = out.factors.filterIsInstance<Linear>().filter { it.op == LinearOp.EQ }
@@ -225,24 +203,20 @@ class RedundantConstraintsTest {
 
     @Test
     fun `crossing parallel bounds should prove infeasibility`() {
-        val p = Problem(
-            0, 3, Array(3) { IntDomain(0, 10) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
-            ),
+        val p = intProblem(
+            Array(3) { IntDomain(0, 10) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
         )
         assertTrue(runSubsume(p).infeasible)
     }
 
     @Test
     fun `a proper parallel interval should merge into one two-sided interval row`() {
-        val p = Problem(
-            0, 3, Array(3) { IntDomain(0, 10) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
-            ),
+        val p = intProblem(
+            Array(3) { IntDomain(0, 10) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
         )
         val out = checkPreserved("proper-interval", p, expectDrop = true)
         assertEquals(1, out.factors.size)
@@ -251,12 +225,10 @@ class RedundantConstraintsTest {
 
     @Test
     fun `an equality contradicted by a tighter inequality should be infeasible`() {
-        val p = Problem(
-            0, 3, Array(3) { IntDomain(0, 10) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 5),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
-            ),
+        val p = intProblem(
+            Array(3) { IntDomain(0, 10) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 5),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
         )
         assertTrue(runSubsume(p).infeasible)
     }
@@ -264,12 +236,10 @@ class RedundantConstraintsTest {
     @Test
     fun `wide proportional bounds should fuse without narrowing their constants`() {
         val huge = BIG_ONE shl 100
-        val model = Problem(
-            0, 3, Array(3) { IntDomain(0, 10) },
-            listOf(
-                Linear(intArrayOf(0, 1), arrayOf(huge, huge), LinearOp.LE, huge * bigIntOf(3)),
-                Linear(intArrayOf(0, 1), arrayOf(huge, huge), LinearOp.GE, huge * bigIntOf(3)),
-            ),
+        val model = intProblem(
+            Array(3) { IntDomain(0, 10) },
+            Linear(intArrayOf(0, 1), arrayOf(huge, huge), LinearOp.LE, huge * bigIntOf(3)),
+            Linear(intArrayOf(0, 1), arrayOf(huge, huge), LinearOp.GE, huge * bigIntOf(3)),
         )
 
         val res = runSubsume(model)
@@ -302,11 +272,9 @@ class RedundantConstraintsTest {
 
     @Test
     fun `comparison alternatives should not be used as simultaneous bounds`() {
-        val model = Problem(
-            0, 3, Array(3) { IntDomain(0, 10) },
-            listOf(
-                ComparisonClause(intArrayOf(0, 0), arrayOf(LinearOp.LE, LinearOp.GE), longArrayOf(0, 2)),
-            ),
+        val model = intProblem(
+            ComparisonClause(intArrayOf(0, 0), arrayOf(LinearOp.LE, LinearOp.GE), longArrayOf(0, 2)),
+            *Array(3) { IntDomain(0, 10) },
         )
 
         assertTrue(runSubsume(model).isEmpty)
@@ -335,12 +303,10 @@ class RedundantConstraintsTest {
 
     @Test
     fun `orienting a minimum long bound should preserve an exact contradiction`() {
-        val model = Problem(
-            0, 3, Array(3) { IntDomain(0, 10) },
-            listOf(
-                Linear(longArrayOf(-1), intArrayOf(0), LinearOp.LE, Long.MIN_VALUE),
-                Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, Long.MAX_VALUE),
-            ),
+        val model = intProblem(
+            Array(3) { IntDomain(0, 10) },
+            Linear(longArrayOf(-1), intArrayOf(0), LinearOp.LE, Long.MIN_VALUE),
+            Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, Long.MAX_VALUE),
         )
 
         assertTrue(runSubsume(model).infeasible)
@@ -379,16 +345,12 @@ class RedundantConstraintsTest {
 
     @Test
     fun `an eligible knapsack implied by an exclusion triangle should spend clique work and be dropped`() {
-        val model = Problem(
+        val model = boolProblem(
             3,
-            0,
-            emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-                PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 5),
-            ),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
+            PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 5),
         )
         val budget = PresolveBudget(1_000_000)
 
@@ -403,12 +365,7 @@ class RedundantConstraintsTest {
     @Test
     fun `a declared knapsack implied by a clique should be dropped without finite domains`() {
         val source = PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 7)
-        val model = Problem(
-            3,
-            0,
-            emptyArray(),
-            listOf(Cardinality(intArrayOf(pos(1), pos(2)), 0, 1), object : Factor by source {}),
-        )
+        val model = boolProblem(3, Cardinality(intArrayOf(pos(1), pos(2)), 0, 1), object : Factor by source {})
 
         val res = runSubsume(model)
 
@@ -424,19 +381,15 @@ class RedundantConstraintsTest {
 
         val reduced = runSubsume(problem).materialize()
 
-        assertFalse(isFeasible(reduced, longArrayOf(), boolMask = 0b011))
+        assertFalse(isFeasible(reduced, longArrayOf(), booleanArrayOf(true, true, false)))
     }
 
     @Test
     fun `a clique cover should count every repeated literal coefficient`() {
-        val model = Problem(
+        val model = boolProblem(
             2,
-            0,
-            emptyArray(),
-            listOf(
-                Cardinality(intArrayOf(pos(0), pos(1)), 0, 1),
-                PseudoBoolean(longArrayOf(2, 2, 1), intArrayOf(pos(0), pos(0), pos(1)), PbOp.LE, 3),
-            ),
+            Cardinality(intArrayOf(pos(0), pos(1)), 0, 1),
+            PseudoBoolean(longArrayOf(2, 2, 1), intArrayOf(pos(0), pos(0), pos(1)), PbOp.LE, 3),
         )
 
         val res = runSubsume(model)
@@ -446,14 +399,10 @@ class RedundantConstraintsTest {
 
     @Test
     fun `negated-equivalent inequalities should be deduplicated`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             dom(2, 3),
-            listOf(
-                le(3, 0, 1, 1, 1),
-                Linear(intArrayOf(-1, -1), intArrayOf(0, 1), LinearOp.GE, -3),
-            ),
+            le(3, 0, 1, 1, 1),
+            Linear(intArrayOf(-1, -1), intArrayOf(0, 1), LinearOp.GE, -3),
         )
         val factorsBefore = problem.factors
         val out = checkPreserved("negated-equiv", problem, expectDrop = true)
@@ -557,15 +506,10 @@ class RedundantConstraintsTest {
     @Test
     fun `a row whose extra term is open should not be dominated`() {
         val openHi = Bits(3).also { it.set(2) }
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0, 0, 0),
-                longArrayOf(3, 3, 0),
-                null,
-                openHi,
-            ),
-            factors = arrayOf(le(2, 0, 1, 1, 1), le(5, 0, 1, 1, 1, 2, 1)),
+        val problem = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0, 0, 0), longArrayOf(3, 3, 0), null, openHi),
+            le(2, 0, 1, 1, 1),
+            le(5, 0, 1, 1, 1, 2, 1),
         )
 
         val res = runSubsume(problem)
@@ -581,68 +525,33 @@ class RedundantConstraintsTest {
         assertEquals(1, out.factors.size)
     }
 
-    private fun pos(v: Int) = Lit.make(v, true)
-
-    private fun feasibleCountBools(problem: Problem): Int {
-        val b = problem.numBoolVars
-        var count = 0
-        for (mask in 0 until (1 shl b)) {
-            var a = Assumptions.None
-            for (v in 0 until b) a = a.withBool(v, (mask shr v) and 1 == 1)
-            if (problem.propagate(a) !is PropagationResult.Unsat) count++
-        }
-        return count
-    }
-
-    private fun checkPbPreserved(name: String, problem: Problem, expectDrop: Boolean): Problem {
-        val res = runSubsume(problem, finite = true)
-        val out = res.materialize()
-        assertEquals(feasibleCountBools(problem), feasibleCountBools(out), "$name: feasible set changed")
-        if (expectDrop) {
-            assertTrue(out.factors.size < problem.factors.size, "$name: expected a constraint to be dropped")
-        } else {
-            assertTrue(res.isEmpty, "$name: expected no change")
-        }
-        return out
-    }
-
     @Test
     fun `a weighted knapsack implied by a partial clique cover should be dropped`() {
         // Clique-aware activity is 5 + max(2, 2) = 7.
-        val problem = Problem(
+        val problem = boolProblem(
             3,
-            0,
-            emptyArray(),
-            listOf(
-                Cardinality(intArrayOf(pos(1), pos(2)), min = 0, max = 1),
-                PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 7L),
-            ),
+            Cardinality(intArrayOf(pos(1), pos(2)), min = 0, max = 1),
+            PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 7L),
         )
-        checkPbPreserved("clique-partial-cover", problem, expectDrop = true)
+        checkPreserved("clique-partial-cover", problem, expectDrop = true)
     }
 
     @Test
     fun `a knapsack not implied by the clique should be kept`() {
         // Clique-aware activity is 5 + 2 = 7 > 6.
-        val problem = Problem(
+        val problem = boolProblem(
             3,
-            0,
-            emptyArray(),
-            listOf(
-                Cardinality(intArrayOf(pos(1), pos(2)), min = 0, max = 1),
-                PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 6L),
-            ),
+            Cardinality(intArrayOf(pos(1), pos(2)), min = 0, max = 1),
+            PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 6L),
         )
-        checkPbPreserved("clique-not-implied", problem, expectDrop = false)
+        checkPreserved("clique-not-implied", problem, expectDrop = false)
     }
 
     @Test
     fun `an all-different over overlapping domains should be kept`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            listOf(AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2)),
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2),
+            IntDomain(0, 1), IntDomain(0, 1),
         )
         checkPreserved("real-alldiff", problem, expectDrop = false)
     }

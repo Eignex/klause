@@ -45,7 +45,7 @@ class LpCaptureTest {
             LpBuilder().apply { addVar(0L, 3L, cost = 1L) }
                 .build(Sense.MINIMIZE).authoritativeModel(),
         )
-        val logical = ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))))
+        val logical = exactColumn(0L)
         val rows = listOf(
             LpScopedRow(0L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-1L), logical),
             LpScopedRow(1L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-2L), logical),
@@ -81,13 +81,7 @@ class LpCaptureTest {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)))),
-            emptyList(),
-            ExactLpObjective(listOf(one)),
-        )
+        val source = exactModel(listOf(exactColumn(0L, 1L)), costs = longArrayOf(1L))
         val column = LpStructuralColumn(
             ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), third, false, 7),
             third,
@@ -96,7 +90,7 @@ class LpCaptureTest {
             5,
             listOf(0 to third, 1 to one),
             one,
-            ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
+            exactColumn(0L),
             ExactLpRow(false, premises = ExactLpPremises(emptyList(), listOf(11))),
         )
         val capture = LpExactCapture.capture(
@@ -134,7 +128,7 @@ class LpCaptureTest {
         val columns = intArrayOf(0, 1)
         val coefficients = arrayOf(third, negativeZero)
         val terms = ExactLpRowTerms.fromColumns(columns) { coefficients[it] }
-        val row = LpScopedRow(0L, terms, zero, ExactLpColumn(ExactLpBounds()))
+        val row = LpScopedRow(0L, terms, zero, exactColumn())
         columns.reverse()
         coefficients.reverse()
         val capture = LpExactCapture.capture(
@@ -160,14 +154,7 @@ class LpCaptureTest {
 
     @Test
     fun `row state keys should distinguish identity lifetime tombstones and retired high water`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            listOf(zero),
-            listOf(ExactLpColumn(ExactLpBounds()), ExactLpColumn(ExactLpBounds())),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero)),
-        )
+        val source = exactModel(listOf(exactColumn(), exactColumn()), rhs = longArrayOf(0L))
         val original = LpExactState(source)
         val key = assertNotNull(LpExactCapture.stateKey(original))
         val variants = listOf(
@@ -193,7 +180,7 @@ class LpCaptureTest {
             listOf(third),
             listOf(
                 ExactLpColumn(ExactLpBounds(), third, integral = false, tag = 17),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(negativeZero), ExactLpSide(negativeZero))),
+                exactColumn(negativeZero, negativeZero),
                 ExactLpColumn(ExactLpBounds(ExactLpSide(third, strict = true, premises))),
             ),
             listOf(ExactLpRow(global = false, strict = true, premises)),
@@ -225,14 +212,7 @@ class LpCaptureTest {
 
     @Test
     fun `exact capture should decode versions 2 3 and 5 and reject version 4`() {
-        val zero = ExactLpNumber.of(0L)
-        val model = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val model = exactModel(listOf(exactColumn(0L)))
         val bytes = LpExactCapture.capture(model, LpReplaySettings("versions", 0L), listOf(LpExactReplayEvent.Push()))
             .encode()
 
@@ -245,14 +225,7 @@ class LpCaptureTest {
 
     @Test
     fun `exact capture should reject unknown format and event versions`() {
-        val zero = ExactLpNumber.of(0L)
-        val model = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val model = exactModel(listOf(exactColumn(0L)))
         val bytes = LpExactCapture.capture(
             model,
             LpReplaySettings("version", 0L),
@@ -268,14 +241,7 @@ class LpCaptureTest {
 
     @Test
     fun `exact state keys should distinguish weaker witnesses and restored revisions`() {
-        val zero = ExactLpNumber.of(0L)
-        val model = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val model = exactModel(listOf(exactColumn(0L)))
         val trail = LpBoundTrail(model)
         val first = assertNotNull(LpExactCapture.stateKey(trail.state))
         assertTrue(trail.push(ExecutionControl.Never))
@@ -293,27 +259,14 @@ class LpCaptureTest {
     @Test
     fun `the exact state key should decline oversized rational bytes below the value budget`() {
         val large = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 4096, BIG_ONE))
-        val model = ExactLpModel(
-            List(40) { emptyList() },
-            emptyList(),
-            List(40) { ExactLpColumn(ExactLpBounds(), origin = large) },
-            emptyList(),
-            ExactLpObjective(List(40) { ExactLpNumber.of(0L) }),
-        )
+        val model = exactModel(List(40) { ExactLpColumn(ExactLpBounds(), origin = large) })
 
         assertNull(LpExactCapture.stateKey(LpExactState(model)))
     }
 
     @Test
     fun `integer model capture should reject exact projection and round trip native status`() {
-        val zero = ExactLpNumber.of(0L)
-        val model = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds())),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val model = exactModel(listOf(exactColumn()))
         val working = assertNotNull(LpExactState(model).toWorkingModel())
 
         assertFailsWith<IllegalArgumentException> { LpCapturedModel.capture(working) }

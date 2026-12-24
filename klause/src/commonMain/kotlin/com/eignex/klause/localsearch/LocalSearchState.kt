@@ -2,23 +2,21 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.DEFAULT_VIOLATION_SOFT_CAP
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.realResidualSolveTolerance
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.SparseRegularInvariant
+import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.Invariant
-import com.eignex.klause.localsearch.Move
-import com.eignex.klause.localsearch.movesource.ViolatedRepairs
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.Assignment
-import com.eignex.klause.solver.AssignmentCheckCapability
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.executionCapabilities
-import com.eignex.klause.solver.objective.BooleanObjectiveDelta
-import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
@@ -44,6 +42,8 @@ class LocalSearchState private constructor(
     val projection: LocalSearchProblem,
     buffers: LocalSearchBuffers,
 ) {
+    internal val realSolveTolerance: Double =
+        realResidualSolveTolerance(model.problem.semantics.effective.feasibilityTolerance)
     constructor(
         model: LocalSearchModel,
         rng: Random,
@@ -111,8 +111,6 @@ class LocalSearchState private constructor(
     internal val jumpSink: MoveSink by lazy(LazyThreadSafetyMode.NONE) { MoveSink() }
 
     internal val repairChainDegrees: RepairChainDegrees by lazy(LazyThreadSafetyMode.NONE) { RepairChainDegrees() }
-    internal val repairChainFirsts: MoveSink by lazy(LazyThreadSafetyMode.NONE) { MoveSink() }
-    internal val repairChainProposals: MoveSink by lazy(LazyThreadSafetyMode.NONE) { MoveSink() }
 
     // Clause degrees are binary, so their maintained break/make counts sum the exact raw delta.
     internal val repairChainClauseOnly: Boolean by lazy(LazyThreadSafetyMode.NONE) {
@@ -178,10 +176,6 @@ class LocalSearchState private constructor(
 
     /** Aggregated hard cost `Σ factorDegree`, zero iff feasible; a `Long` so many large residuals cannot overflow. */
     var cost: Long = 0L
-        internal set
-
-    /** Lowest [cost] this state has seen, kept across [restart] so aspiration can use the all-time minimum. */
-    var bestCostSeen: Long = Long.MAX_VALUE
         internal set
 
     internal var booleanRepairs: BooleanRepairClosure? = null
@@ -384,7 +378,6 @@ class LocalSearchState private constructor(
         definitionValues?.clear()
         // Initialize break/make vectors from factor deltas (payloads are current after initialize()).
         if (boolScoresInitialized) addAllBreakMake()
-        if (cost < bestCostSeen) bestCostSeen = cost
     }
 
     // The passes of `recompute` are separate methods: each loops over every factor or variable, and one body
@@ -429,7 +422,6 @@ class LocalSearchState private constructor(
         trackedMoveStarted = false
         try {
             applyWithDefinitions(move, null)
-            if (cost < bestCostSeen) bestCostSeen = cost
         } finally {
             moveActive = false
         }
@@ -443,48 +435,23 @@ class LocalSearchState private constructor(
      * other primitives read occurrence deltas or maintained Boolean scores.
      */
     fun breakScore(move: Move): Int {
-        if (feedsDefinitions(move)) return evaluateMove(move).breakScore
-        return when (move) {
-            is Move.BoolFlip -> boolBreakCount[move.varId]
-
-            is Move.IntSet -> {
-                var count = 0
-                forEachIntFactorDelta(move.varId, move.newValue) { _, d -> if (d > 0) count++ }
-                count
-            }
-
-            is Move.RealSet -> {
-                var count = 0
-                forEachRealFactorDelta(move.varId, move.newValue) { _, d -> if (d > 0) count++ }
-                count
-            }
-
-            is Move.Compound -> evaluateMove(move).breakScore
-        }
+        if (move is Move.Compound || feedsDefinitions(move)) return evaluateMove(move).breakScore
+        if (move is Move.BoolFlip) return boolBreakCount[move.varId]
+        var count = 0
+        forEachFactorDelta(move) { _, d -> if (d > 0) count++ }
+        return count
     }
 
     /** Count of factors whose violation degree decreases under a primitive [move]. Definition
      *  inputs use a reversible propagated probe; other primitives use occurrence deltas or
      *  maintained Boolean scores. Compound moves return zero. */
     fun makeScore(move: Move): Int {
-        if (move !is Move.Compound && feedsDefinitions(move)) return evaluateMove(move).makeScore
-        return when (move) {
-            is Move.BoolFlip -> boolMakeCount[move.varId]
-
-            is Move.IntSet -> {
-                var count = 0
-                forEachIntFactorDelta(move.varId, move.newValue) { _, d -> if (d < 0) count++ }
-                count
-            }
-
-            is Move.RealSet -> {
-                var count = 0
-                forEachRealFactorDelta(move.varId, move.newValue) { _, d -> if (d < 0) count++ }
-                count
-            }
-
-            is Move.Compound -> 0 // Compound make rarely useful; skip the apply-revert dance.
-        }
+        if (move is Move.Compound) return 0 // Compound make rarely useful; skip the apply-revert dance.
+        if (feedsDefinitions(move)) return evaluateMove(move).makeScore
+        if (move is Move.BoolFlip) return boolMakeCount[move.varId]
+        var count = 0
+        forEachFactorDelta(move) { _, d -> if (d < 0) count++ }
+        return count
     }
 
     /** `breakScore(move) + shapingLambda · objectiveDelta(move)`; just the break score when shaping is off or the
@@ -606,28 +573,10 @@ class LocalSearchState private constructor(
 
     /** Net cost change if [move] were applied, without mutating state. */
     fun netDelta(move: Move): Long {
-        if (feedsDefinitions(move)) return evaluateMove(move).netDelta
-        return when (move) {
-            is Move.BoolFlip -> {
-                var sum = 0L
-                forEachBoolFactorDelta(move.varId) { _, d -> sum += d }
-                sum
-            }
-
-            is Move.IntSet -> {
-                var sum = 0L
-                forEachIntFactorDelta(move.varId, move.newValue) { _, d -> sum += d }
-                sum
-            }
-
-            is Move.RealSet -> {
-                var sum = 0L
-                forEachRealFactorDelta(move.varId, move.newValue) { _, d -> sum += d }
-                sum
-            }
-
-            is Move.Compound -> evaluateMove(move).netDelta
-        }
+        if (move is Move.Compound || feedsDefinitions(move)) return evaluateMove(move).netDelta
+        var sum = 0L
+        forEachFactorDelta(move) { _, d -> sum += d }
+        return sum
     }
 
     /**
@@ -657,37 +606,13 @@ class LocalSearchState private constructor(
      *  a probe checks [FactorWeightBook.allocated] first. */
     fun weightedNetDelta(move: Move): Double {
         val w = weights.factorWeights
-        if (feedsDefinitions(move)) return evaluateMove(move).weightedNetDelta
-        return when (move) {
-            is Move.BoolFlip -> {
-                var sum = 0.0
-                forEachBoolFactorDelta(move.varId) { fid, d ->
-                    if (d != 0) sum += w[fid] * d
-                }
-                sum
-            }
-
-            is Move.IntSet -> {
-                var sum = 0.0
-                forEachIntFactorDelta(move.varId, move.newValue) { fid, d ->
-                    if (d != 0) sum += w[fid] * d
-                }
-                sum
-            }
-
-            is Move.RealSet -> {
-                var sum = 0.0
-                forEachRealFactorDelta(move.varId, move.newValue) { fid, d ->
-                    if (d != 0) sum += w[fid] * d
-                }
-                sum
-            }
-
-            // Compound: exact, via the same apply-evaluate-revert raw netDelta uses, diffing
-            // per-factor degrees against the weight vector. A per-part approximation against the
-            // initial state would double-count intermediate breaks on strongly-coupled chains.
-            is Move.Compound -> evaluateMove(move).weightedNetDelta
-        }
+        // Compound: exact, via the same apply-evaluate-revert raw netDelta uses, diffing
+        // per-factor degrees against the weight vector. A per-part approximation against the
+        // initial state would double-count intermediate breaks on strongly-coupled chains.
+        if (move is Move.Compound || feedsDefinitions(move)) return evaluateMove(move).weightedNetDelta
+        var sum = 0.0
+        forEachFactorDelta(move) { fid, d -> if (d != 0) sum += w[fid] * d }
+        return sum
     }
 
     internal fun repairNetDelta(move: Move, weighted: Boolean): Double {
@@ -723,6 +648,13 @@ class LocalSearchState private constructor(
         return Move.Compound(parts + repairs)
     }
 
+    private inline fun forEachFactorDelta(move: Move, action: (factorId: Int, delta: Int) -> Unit) = when (move) {
+        is Move.BoolFlip -> forEachBoolFactorDelta(move.varId, action)
+        is Move.IntSet -> forEachIntFactorDelta(move.varId, move.newValue, action)
+        is Move.RealSet -> forEachRealFactorDelta(move.varId, move.newValue, action)
+        is Move.Compound -> error("a compound move is graded by a probe")
+    }
+
     internal inline fun forEachBoolFactorDelta(v: Int, action: (factorId: Int, delta: Int) -> Unit) {
         for (factorId in projection.boolOccurrences[v]) {
             checkScoringWork()
@@ -742,36 +674,6 @@ class LocalSearchState private constructor(
             checkScoringWork()
             action(factorId, factors[factorId].deltaIfRealSet(this, factorId, v, newValue))
         }
-    }
-
-    /** Repair moves of a uniformly random violated factor, or null when none is violated or it proposed none. */
-    fun proposeMovesFromRandomViolated(): List<Move>? {
-        if (violated.isEmpty()) return null
-        moveSink.clear()
-        ViolatedRepairs.SINGLE.generate(this, moveSink)
-        val raw = moveSink.list
-        return if (raw.isEmpty()) null else raw
-    }
-
-    /** Greedy reservoir-sampled pick: the move with the smallest [shapedBreakScore]
-     *  (ties broken uniformly at random). Returns `null` on an empty input. */
-    fun greedyPickByShapedBreak(moves: List<Move>): Move? {
-        if (moves.isEmpty()) return null
-        var bestBreak = Double.POSITIVE_INFINITY
-        var bestCount = 0
-        var pick: Move? = null
-        for (m in moves) {
-            val brk = shapedBreakScore(m)
-            if (brk < bestBreak) {
-                bestBreak = brk
-                bestCount = 1
-                pick = m
-            } else if (brk == bestBreak) {
-                bestCount++
-                if (rng.nextInt(bestCount) == 0) pick = m
-            }
-        }
-        return pick
     }
 
     internal fun restoreProbeCoordinate(slot: Int, value: Long) {

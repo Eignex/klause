@@ -1,10 +1,10 @@
 package com.eignex.klause.formats
 
-import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
+import com.eignex.klause.util.CircularFunction
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.unaryMinus

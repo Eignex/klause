@@ -1,14 +1,16 @@
 package com.eignex.klause.factor.tree
 
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.pinBoolAsDecision
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -62,8 +64,7 @@ class RootedTreePropagatorTest {
 
     @Test
     fun `a closing edge should cite the selected path`() {
-        val state = PropagationState(triangle(IntDomain(1, 1)), Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(triangle(IntDomain(1, 1)))
         check(state.pinBoolAsDecision(3, true) && state.pinBoolAsDecision(4, true))
 
         assertNull(state.runToFixpoint(allFactors = true))
@@ -75,18 +76,15 @@ class RootedTreePropagatorTest {
         )
     }
 
-    private fun triangle(root: IntDomain): Problem = Problem(
-        numBoolVars = 6,
-        numIntVars = 1,
-        intDomains = arrayOf(root),
-        factors = arrayOf(
-            RootedTree(
-                from = intArrayOf(0, 1, 0),
-                to = intArrayOf(1, 2, 2),
-                root = 0,
-                nodes = IntArray(3) { Lit.make(it, true) },
-                edges = IntArray(3) { Lit.make(it + 3, true) },
-            ),
+    private fun triangle(root: IntDomain): Problem = intProblem(
+        arrayOf(root),
+        RootedTree(
+            from = intArrayOf(0, 1, 0),
+            to = intArrayOf(1, 2, 2),
+            root = 0,
+            nodes = IntArray(3) { Lit.make(it, true) },
+            edges = IntArray(3) { Lit.make(it + 3, true) },
         ),
+        numBoolVars = 6,
     )
 }

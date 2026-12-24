@@ -1,6 +1,9 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.plan.FiniteEngine
 import org.junit.Test
 import kotlin.test.assertIs
 
@@ -13,9 +16,7 @@ class SourceExecutionProjectionTest {
             (assert (>= x $huge))
             (assert (<= x 1.0))
         """.trimIndent()).source
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.MIXED,
-        ))
+        val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
 
         val result = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(SourceExecutionRequest(invocation)))
 
@@ -35,9 +36,7 @@ class SourceExecutionProjectionTest {
             (assert (=> b (> n 5)))
             (assert (=> b (< n 3)))
         """.trimIndent()).source
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source, ExecutionOperation.SATISFY, FiniteEngine.MIXED,
-        ))
+        val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
 
         val result = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(SourceExecutionRequest(invocation)))
 

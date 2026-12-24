@@ -1,17 +1,17 @@
 package com.eignex.klause.solver.incumbent
 
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.checkWitness
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceScope
-import com.eignex.klause.solver.evidence.checkWitness
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.sourceCondition
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.pipeline.PreparedSourcePlan
+import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf

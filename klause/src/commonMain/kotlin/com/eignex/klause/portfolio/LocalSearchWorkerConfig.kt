@@ -1,10 +1,12 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.objective.objectiveBoundOverlay
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
+import com.eignex.klause.localsearch.FunctionalObjective
 import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchPreparation
@@ -14,15 +16,14 @@ import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
+import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.stats.ProblemClass
 
 // Materialises a `LocalSearchRecipe` into a `LocalSearchSession` worker. The recipe owns the search axes; this
@@ -77,6 +78,8 @@ internal class LocalSearchWorkerConfig private constructor(
         objective: WeightedClauseObjective,
         occurrences: WeightedClauseOccurrences,
         projection: LocalSearchPreparation?,
+        relaxation: WeightedClauseRelaxation?,
+        pools: SharedPools?,
         index: Int,
         armId: Int,
         seed: Long,
@@ -98,9 +101,23 @@ internal class LocalSearchWorkerConfig private constructor(
             normalizeWeightsByClass = true,
             reportResiduals = reportResiduals,
             reportPhaseTimes = reportPhaseTimes,
+            pooledIncumbents = pools?.solutions,
             nodeBudget = nodeBudget,
         )
-        val preparedObjective = PreparedWeightedClauseObjective(objective, occurrences)
+        val preparedObjective = PreparedWeightedClauseObjective(
+            objective,
+            occurrences,
+            extendPooled = relaxation?.let { view -> { sample, cancel -> view.extend(sample, cancel) } },
+            projectPooled = relaxation?.let { view ->
+                { sample, cancel ->
+                    when {
+                        sample.numBoolVars == objective.source.numOriginalBoolVars -> sample
+                        sample.numBoolVars >= view.problem.numBoolVars -> view.sourceSample(sample, cancel)
+                        else -> null
+                    }
+                }
+            },
+        )
         return PortfolioWorker.ofWeightedMinimize(
             workerLabel,
             armId,
@@ -190,17 +207,9 @@ internal class LocalSearchWorkerConfig private constructor(
             pooledIncumbents = matchedPools?.solutions,
             nodeBudget = nodeBudget,
         )
-        return PortfolioWorker.of(
-            workerLabel,
-            armId,
-            session,
-            params,
-            objective = objective,
-            withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
-            withInstructionBudget = { p, limit ->
-                p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
-            },
-        ).alsoClose(completion).bindEvidence(evidenceModel)
+        return localSearchWorker(workerLabel, armId, session, params, objective)
+            .alsoClose(completion)
+            .bindEvidence(evidenceModel)
     }
 
     // No completion is supplied for real columns: the engine then builds the one that keeps the values the score
@@ -239,17 +248,8 @@ internal class LocalSearchWorkerConfig private constructor(
             pooledIncumbents = pools?.solutions,
             nodeBudget = nodeBudget,
         )
-        return PortfolioWorker.of(
-            workerLabel,
-            armId,
-            solver.session(),
-            params,
-            scorer,
-            withWarmStart = { p, sample -> p.copy(initialAssignment = sample) },
-            withInstructionBudget = { p, limit ->
-                p.copy(maxInstructions = minOf(p.maxInstructions ?: Long.MAX_VALUE, limit))
-            },
-        ).bindEvidence(ModelIdentity.of(problem, scorer.objective))
+        return localSearchWorker(workerLabel, armId, solver.session(), params, scorer)
+            .bindEvidence(ModelIdentity.of(problem, scorer.objective))
     }
 
     companion object {

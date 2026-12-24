@@ -5,10 +5,10 @@ import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.reportLinearOptimization
-import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
-import com.eignex.klause.solver.pipeline.OpenTheoryExecution
-import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
+import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.stats.LpStats
 import com.eignex.util.numbers.BigFraction
 

@@ -127,6 +127,7 @@ internal class OznLexer(private val source: String) {
 
             "output", "array", "set", "of", "var", "par", "int", "bool", "float", "string",
             "if", "then", "elseif", "else", "endif", "in", "where", "let", "not", "xor",
+            "union", "diff", "symdiff", "intersect", "subset", "superset",
             "div", "mod",
             "show", "show2d", "show3d", "show_int", "show_float", "fix",
             "array1d", "array2d", "array3d", "array4d", "array5d", "array6d",
@@ -142,6 +143,10 @@ internal class OznLexer(private val source: String) {
 
     private fun punct(ln: Int): OznToken {
         val c = source[pos]
+        if (pos + 2 < source.length && source.startsWith("<->", pos)) {
+            pos += 3
+            return OznToken(OznTokenKind.PUNCT, "<->", ln)
+        }
         if (pos + 1 < source.length) {
             val two = when (val pair = source.substring(pos, pos + 2)) {
                 "..", "==", "!=", "<=", ">=", "->", "<-", "++", "/\\", "\\/", "::" -> pair

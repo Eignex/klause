@@ -1,8 +1,8 @@
 package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.solution.Move
 
 /**
  * Random pair-swap candidate generation. A pair swap escapes plateaus where every single flip

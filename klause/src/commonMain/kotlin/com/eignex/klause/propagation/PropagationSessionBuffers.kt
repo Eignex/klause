@@ -10,22 +10,12 @@ internal class PropagationSessionBuffers(
 ) {
     companion object {
         fun preparation(problem: Problem): Sequence<PropagationSessionBuffers?> = sequence {
-            val boolPinned = IntArray(problem.numBoolVars)
-            yield(null)
-            for (v in boolPinned.indices) {
-                boolPinned[v] = -1
-                if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
+            val boolPinned = prepareAbsentColumn(problem.numBoolVars)
             val intPinnedSet = BooleanArray(problem.numIntVars)
             yield(null)
             val intPinnedVal = LongArray(problem.numIntVars)
             yield(null)
-            val impliedIntUndo = IntArray(problem.numIntVars)
-            yield(null)
-            for (v in impliedIntUndo.indices) {
-                impliedIntUndo[v] = -1
-                if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
+            val impliedIntUndo = prepareAbsentColumn(problem.numIntVars)
             yield(PropagationSessionBuffers(boolPinned, intPinnedSet, intPinnedVal, impliedIntUndo))
         }
     }

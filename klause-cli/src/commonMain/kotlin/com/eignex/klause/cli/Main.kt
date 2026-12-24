@@ -14,10 +14,10 @@ import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.cli.output.StructuredOutput
 import com.eignex.klause.cli.output.sourceQualified
+import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.mps.MpsLoweringException
-import com.eignex.klause.solver.pipeline.PipelineConfigException
-import com.eignex.klause.solver.result.UnsoundnessException
+import com.eignex.klause.result.UnsoundnessException
 import com.eignex.util.process.exitProcess
 import com.eignex.util.process.printErrorLine
 import com.eignex.util.process.processProperty

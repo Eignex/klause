@@ -1,11 +1,11 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.arithmetic.polynomial.RationalInterval
 import com.eignex.klause.arithmetic.transcendental.numericalExponential
 import com.eignex.klause.ir.SourceExponentialFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
+import com.eignex.klause.util.RationalInterval
 import com.eignex.klause.util.outwardInterval
 import com.eignex.util.numbers.BigFraction
 

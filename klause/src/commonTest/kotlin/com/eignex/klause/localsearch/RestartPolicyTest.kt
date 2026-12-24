@@ -1,7 +1,9 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -9,13 +11,13 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.movesource.ConfiguredSource
 import com.eignex.klause.localsearch.movesource.ViolatedRepairs
-import com.eignex.klause.localsearch.schedule.RoundLog
 import com.eignex.klause.localsearch.schedule.ScheduleBundle
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import kotlin.random.Random
@@ -27,13 +29,10 @@ import kotlin.test.assertTrue
 class RestartPolicyTest {
     @Test
     fun `anchored perturbations should preserve Boolean and integer pins`() {
-        val problem = Problem(
-            1,
-            1,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            ),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            numBoolVars = 1,
         )
         val pins = Assumptions.None.withBool(0, true).withInt(0, 1)
         val anchor = Sample(booleanArrayOf(true), longArrayOf(1))
@@ -61,18 +60,16 @@ class RestartPolicyTest {
 
     @Test
     fun `a crossover in a scored walk should inherit real coordinates`() {
-        for (linkage in listOf(false, true)) {
-            val state = mixed(reals = 2)
-            state.scoredGuide = ScoredObjectiveGuide(state, ObjectiveScorer(Objective { 0.0 }))
-            val policy = IteratedLocalSearchRestart(populationSize = 2, crossoverRate = 1.0, linkageAware = linkage)
-            val parent = Sample(BooleanArray(0), LongArray(3), doubleArrayOf(0.25, 0.75))
-            policy.onLocalOptimum(state, parent, 1.0)
-            policy.onLocalOptimum(state, parent, 0.0)
+        val state = mixed(reals = 2)
+        state.scoredGuide = ScoredObjectiveGuide(state, ObjectiveScorer(Objective { 0.0 }))
+        val policy = IteratedLocalSearchRestart(populationSize = 2, crossoverRate = 1.0)
+        val parent = Sample(BooleanArray(0), LongArray(3), doubleArrayOf(0.25, 0.75))
+        policy.onLocalOptimum(state, parent, 1.0)
+        policy.onLocalOptimum(state, parent, 0.0)
 
-            policy.restart(state, null)
+        policy.restart(state, null)
 
-            assertEquals(listOf(0.25, 0.75), state.assignment.snapshot().reals.toList())
-        }
+        assertEquals(listOf(0.25, 0.75), state.assignment.snapshot().reals.toList())
     }
 
     @Test
@@ -81,7 +78,6 @@ class RestartPolicyTest {
             { AdaptivePerturbationRestart(perturbationStrength = 3) },
             { IteratedLocalSearchRestart(perturbationKind = PerturbationKind.BasinHopping) },
             { IteratedLocalSearchRestart(populationSize = 2, crossoverRate = 1.0) },
-            { IteratedLocalSearchRestart(populationSize = 2, crossoverRate = 1.0, linkageAware = true) },
         )
         for (open in policies) {
             val (discrete, withReals) = listOf(0, 2).map { reals ->
@@ -184,32 +180,6 @@ class RestartPolicyTest {
         assertEquals(listOf(1, 1, 2, 1, 1, 2, 4, 1, 1, 2, 1, 1, 2, 4, 8), emitted)
     }
 
-    private fun round(bestCost: Double): RoundLog =
-        RoundLog(proposed = 1, accepted = 1, costMean = 0.0, costVariance = 0.0, bestCost = bestCost, temperature = 1.0)
-
-    @Test
-    fun `stagnation restart should reset its counter on a strict improvement`() {
-        val p = StagnationRestart(patience = 3, maxFlipsBeforeRestart = 1_000_000)
-        p.observe(round(5.0))
-        p.observe(round(5.0)) // flat: 1
-        p.observe(round(4.0)) // improvement resets the counter
-        p.observe(round(4.0)) // flat: 1
-        p.observe(round(4.0)) // flat: 2
-        assertFalse(p.shouldRestart(0), "an improvement must reset the no-progress counter")
-    }
-
-    @Test
-    fun `stagnation restart should honour the hard flip ceiling and clear on restart`() {
-        val p = StagnationRestart(patience = 100, maxFlipsBeforeRestart = 500)
-        assertFalse(p.shouldRestart(499))
-        assertTrue(p.shouldRestart(500), "the ceiling must force a restart even without stagnation")
-        repeat(101) { p.observe(round(5.0)) } // 1 watermark round + 100 flat rounds (patience)
-        assertTrue(p.shouldRestart(0), "stagnation must trigger after patience flat rounds")
-        val state = LocalSearchState(Problem(1, 0, emptyArray(), emptyList()).bake(), Random(0))
-        p.restart(state, bestSoFar = null)
-        assertFalse(p.shouldRestart(0), "restart must clear the pending trigger")
-    }
-
     @Test
     fun `engine should use the restart policy from the strategy schedule bundle`() {
         // The spy never restarts, so it is only queried if the engine reads the bundle's policy.
@@ -221,15 +191,11 @@ class RestartPolicyTest {
             }
             override fun restart(state: LocalSearchState, bestSoFar: Sample?) = state.restart()
         }
-        val problem = Problem(
-            numBoolVars = 6,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Cardinality.exactlyOne(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-                Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-            ),
+        val problem = boolProblem(
+            6,
+            Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Cardinality.exactlyOne(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+            Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
         )
         val strategy = SourceDrivenStrategy(
             sources = listOf(ConfiguredSource(ViolatedRepairs(sampleCount = 1))),

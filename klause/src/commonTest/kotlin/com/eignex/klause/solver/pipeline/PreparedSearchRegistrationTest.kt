@@ -1,19 +1,24 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.solver.AssignmentCheckCapability
+import com.eignex.klause.propagation.inertPropagation
+import com.eignex.klause.realProblem
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.PropagationCapability
+import com.eignex.klause.solver.plan.ComponentResponsibility
+import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ClauseSearchComponent
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -151,11 +156,7 @@ class PreparedSearchRegistrationTest {
         val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(0))))
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
-                PropagationProjection(
-                    PropagationCapability.INERT,
-                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "The original clause is checked at the complete point.",
-                ) { NoPropagator }
+                inertPropagation("The original clause is checked at the complete point.")
             },
         )
         val ownership = source.componentPlan(providers.prepare(source), preferFinite = true)
@@ -212,12 +213,7 @@ class PreparedSearchRegistrationTest {
 
     @Test
     fun `registered Boolean peers should enforce all source clauses`() {
-        val source = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 2))),
-        )
+        val source = boolProblem(2, Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 2)))
         val prepared = PreparedSearchRegistrations(
             source,
             source.factors.indices.map { factor ->
@@ -278,22 +274,9 @@ class PreparedSearchRegistrationTest {
 
     @Test
     fun `prepared exact openings should isolate cached outcomes`() {
-        val source = Problem(
+        val source = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
             numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -319,22 +302,9 @@ class PreparedSearchRegistrationTest {
 
     @Test
     fun `published exact coordinates should outlive their producer`() {
-        val source = Problem(
+        val source = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
             numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )

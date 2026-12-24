@@ -3,7 +3,6 @@ package com.eignex.klause.propagation
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.storage.borrowBackingArray
 
 // The least activity Σ c(i)·b(i) of a word-safe row `Σ c(i)·x(i) ≤ bound`, where b(i) is the bound of x(i) that
 // minimizes its term. Every write is trailed, so undo restores the activity together with the bounds it sums.
@@ -96,13 +95,10 @@ internal open class MinimumRowActivity(
 
     open fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
         sample.owned(this, 2L * Long.SIZE_BYTES + 1L, protected)
-        sample.owned(seen, seen.size.toLong() * Long.SIZE_BYTES, protected)
-        val terms = priorTerm.borrowBackingArray()
-        val bounds = priorBound.borrowBackingArray()
-        val minima = priorMinimum.borrowBackingArray()
-        sample.owned(terms, terms.size.toLong() * Int.SIZE_BYTES, protected)
-        sample.owned(bounds, bounds.size.toLong() * Long.SIZE_BYTES, protected)
-        sample.owned(minima, minima.size.toLong() * Long.SIZE_BYTES, protected)
+        sample.ownedArray(seen, protected)
+        sample.ownedArray(priorTerm, protected)
+        sample.ownedArray(priorBound, protected)
+        sample.ownedArray(priorMinimum, protected)
     }
 
     companion object {

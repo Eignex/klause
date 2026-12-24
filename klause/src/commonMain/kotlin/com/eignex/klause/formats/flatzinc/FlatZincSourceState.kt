@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceSetup
@@ -9,7 +9,7 @@ import com.eignex.klause.stats.LpStats
 
 /** Attach original source declarations and construction hints. */
 fun FlatZincProgram.sourceAttachment(): SourceAttachment =
-    SourceAttachment(problem, definitionHints, searchHints?.toSearchHints())
+    SourceAttachment(problem, definitionHints, searchHints)
 
 /** Prepare execution over the original source. */
 fun FlatZincProgram.prepareSourceExecution(request: SourceSetupRequest): PreparedSourceInvocation {

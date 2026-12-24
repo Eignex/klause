@@ -11,38 +11,52 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class AmplNlModeTest {
+    // The ten header rows of an NL source, each with its line end. A row left out states a text source of a linear
+    // model without discrete variables, nonzeros or common expressions.
+    //
+    // `dimensions` counts variables, constraints, objectives, ranges, equations and, when present, logical
+    // constraints. `nonlinear` counts nonlinear constraints and objectives, then any complementarity conditions, and
+    // `nonlinearVariables` counts the variables nonlinear in constraints, in objectives and in both. `nonzeros`
+    // counts Jacobian and gradient entries. `arithmetic` is the byte order of a binary `encoding`, 1 for little endian.
+    private fun nlHeaderRows(
+        dimensions: String,
+        nonlinear: String = "0 0",
+        nonlinearVariables: String = "0 0 0",
+        discrete: String = "0 0 0 0 0",
+        nonzeros: String = "0 0",
+        commonExpressions: String = "0 0 0 0 0",
+        encoding: Char = 'g',
+        arithmetic: Int = 0,
+    ): String = """
+        ${encoding}3 1 1 0
+         $dimensions
+         $nonlinear
+         0 0
+         $nonlinearVariables
+         0 0 $arithmetic 1
+         $discrete
+         $nonzeros
+         0 0
+         $commonExpressions
+    """.trimIndent() + "\n"
+
     @Test
     fun `a common logarithm used only by a free NL row should leave its argument unrestricted`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            deleteOnExit()
-            writeText(
-                """
-                g3 1 1 0
-                 1 1 0 0 0
-                 1 0
-                 0 0
-                 1 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 1 0
-                V1 0 1
-                o43
-                v0
-                C0
-                v1
-                r
-                3
-                b
-                4 -1
-                """.trimIndent(),
-            )
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveNl(
+            nlHeaderRows(
+                "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 1 0",
+            ) + """
+            V1 0 1
+            o43
+            v0
+            C0
+            v1
+            r
+            3
+            b
+            4 -1
+            """.trimIndent(),
+        )
 
         assertTrue("v x0=-1" in output.lines(), output)
     }
@@ -52,18 +66,7 @@ class AmplNlModeTest {
         val file = File.createTempFile("klause-nl", ".nl.gz").apply {
             deleteOnExit()
         }
-        val header = """
-            H3 1 1 0
-             1 0 0 0 0 1
-             0 0
-             0 0
-             0 0 0
-             0 0 2 1
-             0 0 0 0 0
-             0 0
-             0 0
-             0 0 0 0 0
-        """.trimIndent().encodeToByteArray() + 10.toByte()
+        val header = nlHeaderRows("1 0 0 0 0 1", encoding = 'H', arithmetic = 2).encodeToByteArray()
         val records = ByteBuffer.allocate(96).order(ByteOrder.BIG_ENDIAN).apply {
             val suffix = "sstatus".encodeToByteArray()
             put('S'.code.toByte()).putLong(1).putLong(1).putInt(suffix.size).put(suffix).putLong(0).putLong(3)
@@ -80,97 +83,61 @@ class AmplNlModeTest {
             assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
         }
 
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue("v x0=70000" in output.lines(), output)
+        assertPrints(output, "s SATISFIABLE", "v x0=70000")
     }
 
     @Test
     fun `the NL CLI should optimize a mixed affine objective in source units`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            writeText(
-                """
-                g3 1 1 0
-                 2 1 1 0 0
-                 0 0
-                 0 0
-                 0 0 0
-                 0 0 0 1
-                 0 1 0 0 0
-                 2 2
-                 0 0
-                 0 0 0 0 0
-                C0
-                n0
-                O0 1
-                n2
-                r
-                1 5
-                b
-                0 0 10
-                0 0 4
-                k1
-                1
-                J0 2
-                0 1
-                1 2
-                G0 2
-                0 1
-                1 3
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
+        val output = solveNl(
+            nlHeaderRows("2 1 1 0 0", discrete = "0 1 0 0 0", nonzeros = "2 2") + """
+            C0
+            n0
+            O0 1
+            n2
+            r
+            1 5
+            b
+            0 0 10
+            0 0 4
+            k1
+            1
+            J0 2
+            0 1
+            1 2
+            G0 2
+            0 1
+            1 3
+            """.trimIndent(),
+        )
 
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
-
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 9" in output.lines(), output)
-        assertTrue("v x0=1 x1=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 9", "v x0=1 x1=2")
     }
 
     @Test
     fun `affine NL leaves should recover a point inside the original absolute bands`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            writeText(
-                """
-                g3 1 1 0
-                 2 2 1 0 0
-                 0 0
-                 0 0
-                 0 0 0
-                 0 0 0 1
-                 0 1 0 0 0
-                 2 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                n0
-                C1
-                n0
-                O0 0
-                n0
-                r
-                2 1.000000075
-                1 0.999999925
-                b
-                2 0
-                4 0
-                k1
-                2
-                J0 1
-                0 1
-                J1 1
-                0 1
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveNl(
+            nlHeaderRows("2 2 1 0 0", discrete = "0 1 0 0 0", nonzeros = "2 0") + """
+            C0
+            n0
+            C1
+            n0
+            O0 0
+            n0
+            r
+            2 1.000000075
+            1 0.999999925
+            b
+            2 0
+            4 0
+            k1
+            2
+            J0 1
+            0 1
+            J1 1
+            0 1
+            """.trimIndent(),
+            exact = false,
+        )
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertTrue(output.lines().any { it.startsWith("v x0=") && it.endsWith(" x1=0") }, output)
@@ -178,42 +145,25 @@ class AmplNlModeTest {
 
     @Test
     fun `a polynomial NL row and a logical row should share the same source coordinate`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            writeText(
-                """
-                g3 1 1 0
-                 1 1 0 0 1 1
-                 1 0
-                 0 0
-                 1 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 1 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                o5
-                v0
-                n2
-                L0
-                o23
-                v0
-                n1
-                r
-                4 4
-                b
-                0 0 2
-                k0
-                J0 1
-                0 0
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveNl(
+            nlHeaderRows("1 1 0 0 1 1", nonlinear = "1 0", nonlinearVariables = "1 0 0", nonzeros = "1 0") + """
+            C0
+            o5
+            v0
+            n2
+            L0
+            o23
+            v0
+            n1
+            r
+            4 4
+            b
+            0 0 2
+            k0
+            J0 1
+            0 0
+            """.trimIndent(),
+        )
 
         assertTrue("s UNSATISFIABLE" in output.lines(), output)
     }
@@ -228,31 +178,18 @@ class AmplNlModeTest {
 
         for ((bound, complementarity, body) in cases) {
             val fixed = bound == "4 2"
-            val file = File.createTempFile("klause-nl", ".nl").apply {
-                writeText(
-                    """
-                    g3 1 1 0
-                     1 ${if (fixed) 1 else 2} 0 0 0
-                     0 0 1 0 0 0
-                     0 0
-                     0 0 0
-                     0 0 0 1
-                     0 0 0 0 0
-                     ${if (fixed) 0 else 1} 0
-                     0 0
-                     0 0 0 0 0
-                    C0
-                    $body
-                    r
-                    $complementarity
-                    """.trimIndent() + if (fixed) "\nb\n$bound\n" else "\n4 2\nb\n$bound\nk0\nJ1 1\n0 1\n",
-                )
-                deleteOnExit()
-            }
-
-            val output = captureStdout {
-                assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", "--param", "node-limit=1000", file.absolutePath)))
-            }
+            val output = solveSource(
+                ".nl",
+                nlHeaderRows(
+                    "1 ${if (fixed) 1 else 2} 0 0 0", nonlinear = "0 0 1 0 0 0", nonzeros = "${if (fixed) 0 else 1} 0",
+                ) + """
+                C0
+                $body
+                r
+                $complementarity
+                """.trimIndent() + if (fixed) "\nb\n$bound\n" else "\n4 2\nb\n$bound\nk0\nJ1 1\n0 1\n",
+                "-p", "1", "-e", "cp", "--param", "node-limit=1000",
+            )
 
             assertTrue("s SATISFIABLE" in output.lines(), output)
             val point = output.lineSequence().single { it.startsWith("v ") }.removePrefix("v x0=").toBigDecimal()
@@ -262,339 +199,105 @@ class AmplNlModeTest {
 
     @Test
     fun `an NL complementarity row should enforce its interior equality`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            writeText(
-                """
-                g3 1 1 0
-                 1 1 0 0 0
-                 0 0 1 0 0 0
-                 0 0
-                 0 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 1 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                n-1
-                r
-                5 1 1
-                b
-                2 0
-                k0
-                J0 1
-                0 1
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
+        val output = solveNl(
+            nlHeaderRows("1 1 0 0 0", nonlinear = "0 0 1 0 0 0", nonzeros = "1 0") + """
+            C0
+            n-1
+            r
+            5 1 1
+            b
+            2 0
+            k0
+            J0 1
+            0 1
+            """.trimIndent(),
+        )
 
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue("v x0=1" in output.lines(), output)
+        assertPrints(output, "s SATISFIABLE", "v x0=1")
     }
 
     @Test
     fun `a logarithm in an inactive NL branch should impose no domain restriction`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            writeText(
-                """
-                g3 1 1 0
-                 1 1 0 0 1
-                 1 0
-                 0 0
-                 1 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                o35
-                o29
-                v0
-                n0
-                o43
-                v0
-                o3
-                n28
-                o5
-                n2
-                n2
-                r
-                4 7
-                b
-                4 0
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
+        val output = solveSingleNlRow("o35 o29 v0 n0 o43 v0 o3 n28 o5 n2 n2", "4 7", "4 0")
 
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue("v x0=0" in output.lines(), output)
+        assertPrints(output, "s SATISFIABLE", "v x0=0")
     }
 
     @Test
     fun `an inverse hyperbolic operation should keep its domain inside the selected branch`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            writeText(
-                """
-                g3 1 1 0
-                 1 0 1 0 0
-                 0 1
-                 0 0
-                 0 1 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                O0 0
-                o35
-                o29
-                v0
-                n0
-                o47
-                n1
-                n7
-                b
-                4 0
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveNl(
+            nlHeaderRows("1 0 1 0 0", nonlinear = "0 1", nonlinearVariables = "0 1 0") + """
+            O0 0
+            o35
+            o29
+            v0
+            n0
+            o47
+            n1
+            n7
+            b
+            4 0
+            """.trimIndent(),
+        )
 
         assertTrue("o 7" in output.lines(), output)
     }
 
     @Test
     fun `an NL square root should determine its operand through an irrational value`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            writeText(
-                """
-                g3 1 1 0
-                 1 1 0 0 1
-                 1 0
-                 0 0
-                 1 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                o5
-                o39
-                v0
-                n2
-                r
-                4 2
-                b
-                0 0 4
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveSingleNlRow("o5 o39 v0 n2", "4 2", "0 0 4")
 
         assertTrue("v x0=2" in output.lines(), output)
     }
 
     @Test
     fun `an NL fixed fractional power should recover the original base`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            writeText(
-                """
-                g3 1 1 0
-                 1 1 0 0 1
-                 1 0
-                 0 0
-                 1 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                o5
-                v0
-                n1.5
-                r
-                4 8
-                b
-                0 0 6
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveSingleNlRow("o5\nv0\nn1.5", "4 8", "0 0 6")
 
         assertTrue(output.lines().any { it == "v x0=4" || it == "v x0=root(1;[-64,0,0,1])" }, output)
     }
 
     @Test
     fun `an NL quotient should determine its variable divisor`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            deleteOnExit()
-            writeText(
-                """
-                g3 1 1 0
-                 1 1 0 0 1
-                 1 0
-                 0 0
-                 1 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                o3
-                n6
-                v0
-                r
-                4 3
-                b
-                0 -3 3
-                """.trimIndent(),
-            )
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveSingleNlRow("o3\nn6\nv0", "4 3", "0 -3 3")
 
         assertTrue("v x0=2" in output.lines(), output)
     }
 
     @Test
     fun `an evaluated NL quotient should require a nonzero divisor`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            deleteOnExit()
-            writeText(
-                """
-                g3 1 1 0
-                 1 1 0 0 1
-                 1 0
-                 0 0
-                 1 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                o3
-                n0
-                v0
-                r
-                4 0
-                b
-                4 0
-                """.trimIndent(),
-            )
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveSingleNlRow("o3\nn0\nv0", "4 0", "4 0")
 
         assertTrue("s UNSATISFIABLE" in output.lines(), output)
     }
 
     @Test
     fun `an inactive NL quotient should permit a zero divisor`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            deleteOnExit()
-            writeText(
-                """
-                g3 1 1 0
-                 1 1 0 0 1
-                 1 0
-                 0 0
-                 1 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                o35
-                o29
-                v0
-                n0
-                o3
-                n6
-                v0
-                n7
-                r
-                4 7
-                b
-                4 0
-                """.trimIndent(),
-            )
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveSingleNlRow("o35 o29 v0 n0 o3 n6 v0 n7", "4 7", "4 0")
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
     }
 
     @Test
     fun `a numerical NL conditional should refute an active zero divisor`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            deleteOnExit()
-            writeText(
-                """
-                g3 1 1 0
-                 1 1 0 0 1
-                 1 0
-                 0 0
-                 1 0 0
-                 0 0 0 1
-                 0 0 0 1 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                o35
-                o28
-                v0
-                n0
-                o3
-                n0
-                v0
-                n0
-                r
-                4 0
-                b
-                4 0
-                """.trimIndent(),
-            )
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveNl(
+            nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0", discrete = "0 0 0 1 0") + """
+            C0
+            o35
+            o28
+            v0
+            n0
+            o3
+            n0
+            v0
+            n0
+            r
+            4 0
+            b
+            4 0
+            """.trimIndent(),
+            exact = false,
+        )
 
         assertTrue("s UNSATISFIABLE" in output.lines(), output)
     }
@@ -606,6 +309,10 @@ class AmplNlModeTest {
         assertTrue(output.lines().any { it == "v x0=-2" || it == "v x0=root(1;[8,0,0,1])" }, output)
     }
 
+    private fun solveNl(text: String, exact: Boolean = true): String =
+        solveSource(".nl", text, *(if (exact) arrayOf("--exact") else emptyArray<String>()), "-p", "1", "-e", "cp")
+
+    // Spaces in [expression] separate its lines.
     private fun solveSingleNlRow(
         expression: String,
         row: String,
@@ -615,66 +322,24 @@ class AmplNlModeTest {
         logical: String? = null,
         nativeWorkLimit: Int? = 100000,
     ): String {
-        val body = if (logical == null) expression else "$expression\nL0\n$logical"
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            deleteOnExit()
-            writeText(
-                """
-                g3 1 1 0
-                 1 1 0 0 1 ${if (logical == null) 0 else 1}
-                 1 0
-                 0 0
-                 1 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                """.trimIndent() + "\n$body\nr\n$row\nb\n$bound\n",
-            )
-        }
+        val lines = expression.replace(' ', '\n')
+        val body = if (logical == null) lines else "$lines\nL0\n$logical"
         val mode = if (exact) listOf("--exact") else buildList {
             addAll(listOf("--param", "node-limit=$nodeLimit"))
             if (nativeWorkLimit != null) addAll(listOf("--param", "nra-work-limit=$nativeWorkLimit"))
         }
-        return captureStdout {
-            assertEquals(0, runCli((mode + listOf("-p", "1", "-e", "cp", file.absolutePath)).toTypedArray()))
-        }
+        return solveSource(
+            ".nl",
+            nlHeaderRows(
+                "1 1 0 0 1 ${if (logical == null) 0 else 1}", nonlinear = "1 0", nonlinearVariables = "1 0 0",
+            ) + listOf("C0", body, "r", row, "b", bound, "").joinToString("\n"),
+            *mode.toTypedArray(), "-p", "1", "-e", "cp",
+        )
     }
 
     @Test
     fun `an NL quotient should share coordinates with real functions`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            deleteOnExit()
-            writeText(
-                """
-                g3 1 1 0
-                 1 1 0 0 1
-                 1 0
-                 0 0
-                 1 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                o3
-                n6
-                o44
-                v0
-                r
-                4 6
-                b
-                4 0
-                """.trimIndent(),
-            )
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveSingleNlRow("o3 n6 o44 v0", "4 6", "4 0")
 
         assertTrue("v x0=0" in output.lines(), output)
     }
@@ -683,27 +348,21 @@ class AmplNlModeTest {
     fun `a function NL objective should attain a symbolic maximum at a closed bound`() {
         val output = optimizeUnary(44, "0 1 2")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o exp(2)" in output.lines(), output)
-        assertTrue("v x0=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o exp(2)", "v x0=2")
     }
 
     @Test
     fun `an exact NL sine objective should prove the fixed principal root optimum`() {
         val output = optimizeUnary(41, "4 2", argument = "o39\nv0", minimize = true)
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o sin(root(2;[-2,0,1]))" in output.lines(), output)
-        assertTrue("v x0=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o sin(root(2;[-2,0,1]))", "v x0=2")
     }
 
     @Test
     fun `an exact NL inverse hyperbolic sine objective should prove the fixed argument optimum`() {
         val output = optimizeUnary(50, "4 0.75", minimize = true)
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o log(root(2;[-1,-3/2,1]))" in output.lines(), output)
-        assertTrue("v x0=3/4" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o log(root(2;[-1,-3/2,1]))", "v x0=3/4")
     }
 
     @Test
@@ -711,9 +370,7 @@ class AmplNlModeTest {
         for (gradientCoefficient in listOf(null, "0")) {
             val output = optimizeUnary(50, "0 -0.75 0.75", gradientCoefficient = gradientCoefficient)
 
-            assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-            assertTrue("o log(2)" in output.lines(), output)
-            assertTrue("v x0=3/4" in output.lines(), output)
+            assertPrints(output, "s OPTIMUM FOUND", "o log(2)", "v x0=3/4")
         }
     }
 
@@ -721,9 +378,7 @@ class AmplNlModeTest {
     fun `an exact NL inverse hyperbolic sine objective should prove the maximum on a positive interval`() {
         val output = optimizeUnary(50, "0 0.75 1.875")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o log(root(2;[-1,-15/4,1]))" in output.lines(), output)
-        assertTrue("v x0=15/8" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o log(root(2;[-1,-15/4,1]))", "v x0=15/8")
     }
 
     @Test
@@ -739,9 +394,7 @@ class AmplNlModeTest {
         for ((argument, fraction, odds) in listOf(Triple("0.6", "3/5", "4"), Triple("-0.6", "-3/5", "1/4"))) {
             val output = optimizeUnary(47, "4 $argument", minimize = true)
 
-            assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-            assertTrue("o product(1/2,log($odds))" in output.lines(), output)
-            assertTrue("v x0=$fraction" in output.lines(), output)
+            assertPrints(output, "s OPTIMUM FOUND", "o product(1/2,log($odds))", "v x0=$fraction")
         }
     }
 
@@ -758,26 +411,21 @@ class AmplNlModeTest {
     fun `an exact NL logistic objective should prove the fixed zero argument optimum`() {
         val output = optimizeUnary(79, "4 0", minimize = true)
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 0.5" in output.lines(), output)
-        assertTrue("v x0=0" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 0.5", "v x0=0")
     }
 
     @Test
     fun `an exact NL logistic objective should prove a symbolic maximum at the upper bound`() {
         val output = optimizeUnary(79, "0 1 2")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o logistic(2)" in output.lines(), output)
-        assertTrue("v x0=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o logistic(2)", "v x0=2")
     }
 
     @Test
     fun `an exact NL logistic objective should prove the rational value of a fixed log argument`() {
         val output = optimizeUnary(79, "4 3", argument = "o43\nv0")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 0.75" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 0.75")
     }
 
     @Test
@@ -813,16 +461,14 @@ class AmplNlModeTest {
         val output = optimizeUnary(79, "4 0", argument = "o79\n".repeat(5_999) + "v0",
             options = listOf("--statistics", "--param", "nra-work-limit=12000"))
 
-        assertTrue("s UNKNOWN" in output.lines(), output)
-        assertTrue("c transcendentalWork=12000" in output.lines(), output)
+        assertPrints(output, "s UNKNOWN", "c transcendentalWork=12000")
     }
 
     @Test
     fun `a numerical NL exponential objective should be reported in decimals`() {
         val output = optimizeUnary(44, "0 0 0", exact = false, argument = "n2")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("c optimizationStatus=gap-optimum" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "c optimizationStatus=gap-optimum")
         assertEquals(exp(2.0), reportedObjective(output), 1e-9, output)
     }
 
@@ -859,8 +505,7 @@ class AmplNlModeTest {
     fun `a numerical NL logarithm should invert an underflowing exponential`() {
         val output = optimizeUnary(43, "0 0 0", exact = false, argument = "o44\nn-1000")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o -1000" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o -1000")
     }
 
     @Test
@@ -881,45 +526,29 @@ class AmplNlModeTest {
 
     @Test
     fun `a numerical NL logical disjunction should accept a decisive operand`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            deleteOnExit()
-            writeText(
-                """
-                g3 1 1 0
-                 1 0 0 0 0 1
-                 0 0
-                 0 0
-                 1 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 2 0 0 0 0
-                V1 0 0
-                o44
-                n1
-                V2 0 0
-                o44
-                n2
-                L0
-                o20
-                o23
-                v0
-                n3
-                o24
-                o2
-                v1
-                v1
-                v2
-                b
-                4 0
-                """.trimIndent(),
-            )
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveNl(
+            nlHeaderRows("1 0 0 0 0 1", nonlinearVariables = "1 0 0", commonExpressions = "2 0 0 0 0") + """
+            V1 0 0
+            o44
+            n1
+            V2 0 0
+            o44
+            n2
+            L0
+            o20
+            o23
+            v0
+            n3
+            o24
+            o2
+            v1
+            v1
+            v2
+            b
+            4 0
+            """.trimIndent(),
+            exact = false,
+        )
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
     }
@@ -935,8 +564,7 @@ class AmplNlModeTest {
     fun `a two argument arctangent should preserve negative zero on the branch cut`() {
         val output = optimizeUnary(48, "4 0", argument = "n-0\nn-1")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o product(-1,pi)" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o product(-1,pi)")
     }
 
     @Test
@@ -987,36 +615,20 @@ class AmplNlModeTest {
 
     @Test
     fun `a numerical two argument arctangent should qualify a row with two bounded operands`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            deleteOnExit()
-            writeText(
-                """
-                g3 1 1 0
-                 2 1 0 0 1
-                 1 0
-                 0 0
-                 2 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                o48
-                v0
-                v1
-                r
-                0 0.6 0.9
-                b
-                0 1 2
-                0 1 2
-                """.trimIndent(),
-            )
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveNl(
+            nlHeaderRows("2 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "2 0 0") + """
+            C0
+            o48
+            v0
+            v1
+            r
+            0 0.6 0.9
+            b
+            0 1 2
+            0 1 2
+            """.trimIndent(),
+            exact = false,
+        )
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
     }
@@ -1025,28 +637,22 @@ class AmplNlModeTest {
     fun `an arctangent NL objective should attain its maximum on a negative interval`() {
         val output = optimizeUnary(49, "0 -3 -2")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o atan(-2)" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o atan(-2)")
     }
 
     @Test
     fun `an inverse sine NL objective should attain its maximum across zero`() {
         val output = optimizeUnary(51, "0 -0.5 0.5")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o asin(1/2)" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o asin(1/2)")
     }
 
     @Test
     fun `an inverse cosine NL objective should attain its maximum at the lower end`() {
         val output = optimizeUnary(53, "0 -0.5 0.5")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o acos(-1/2)" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o acos(-1/2)")
     }
-
-    private fun reportedObjective(output: String): Double =
-        output.lineSequence().last { it.startsWith("o ") }.substringAfter("o ").toDouble()
 
     private fun optimizeUnary(
         opcode: Int,
@@ -1061,223 +667,95 @@ class AmplNlModeTest {
         val variables = bounds.lineSequence().count()
         val objective = if (logical == null) argument else "$argument\nL0\n$logical"
         val gradient = gradientCoefficient?.let { "\nG0 1\n0 $it" }.orEmpty()
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            deleteOnExit()
-            writeText(
-                """
-                g3 1 1 0
-                 $variables 0 1 0 0 ${if (logical == null) 0 else 1}
-                 0 1
-                 0 0
-                 0 $variables 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 ${if (gradientCoefficient == null) 0 else 1}
-                 0 0
-                 0 0 0 0 0
-                O0 ${if (minimize) 0 else 1}
-                o$opcode
-                $objective
-                b
-                $bounds
-                """.trimIndent() + gradient,
-            )
-        }
-
         val mode = if (exact) arrayOf("--exact") else arrayOf(
             "--param", "node-limit=100", "--param", "nra-work-limit=100000",
         )
-        return captureStdout {
-            assertEquals(0, runCli(arrayOf(*mode, *options.toTypedArray(), "-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        return solveSource(
+            ".nl",
+            nlHeaderRows(
+                "$variables 0 1 0 0 ${if (logical == null) 0 else 1}", nonlinear = "0 1",
+                nonlinearVariables = "0 $variables 0", nonzeros = "0 ${if (gradientCoefficient == null) 0 else 1}",
+            ) + listOf("O0 ${if (minimize) 0 else 1}", "o$opcode", objective, "b\n$bounds$gradient").joinToString("\n"),
+            *mode, *options.toTypedArray(), "-p", "1", "-e", "cp",
+        )
     }
 
     @Test
     fun `an NL disjunction should leave its unused operands unevaluated`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            writeText(
-                """
-                g3 1 1 0
-                 1 0 0 0 0 1
-                 0 0
-                 0 0
-                 0 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                L0
-                o20
-                o24
-                v0
-                n0
-                o29
-                o43
-                v0
-                n0
-                b
-                4 0
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveNl(
+            nlHeaderRows("1 0 0 0 0 1") + """
+            L0
+            o20
+            o24
+            v0
+            n0
+            o29
+            o43
+            v0
+            n0
+            b
+            4 0
+            """.trimIndent(),
+        )
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
     }
 
     @Test
     fun `a singleton NL distinct operation should require a defined operand`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            writeText(
-                """
-                g3 1 1 0
-                 1 0 0 0 0 1
-                 0 0
-                 0 0
-                 0 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                L0
-                o74
-                1
-                o43
-                v0
-                b
-                4 0
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveNl(
+            nlHeaderRows("1 0 0 0 0 1") + """
+            L0
+            o74
+            1
+            o43
+            v0
+            b
+            4 0
+            """.trimIndent(),
+        )
 
         assertTrue("s UNSATISFIABLE" in output.lines(), output)
     }
 
     @Test
     fun `an empty NL numberof operation should require a defined target`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            writeText(
-                """
-                g3 1 1 0
-                 1 1 0 0 1
-                 1 0
-                 0 0
-                 1 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                o60
-                1
-                o43
-                v0
-                r
-                4 0
-                b
-                4 0
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
-
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
+        val output = solveSingleNlRow("o60 1 o43 v0", "4 0", "4 0")
 
         assertTrue("s UNSATISFIABLE" in output.lines(), output)
     }
 
     @Test
     fun `an NL piecewise-linear term should keep its zero anchor between breakpoints`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            writeText(
-                """
-                g3 1 1 0
-                 1 1 0 0 1
-                 1 0
-                 0 0
-                 1 0 0
-                 0 0 0 1
-                 0 0 0 0 0
-                 0 0
-                 0 0
-                 0 0 0 0 0
-                C0
-                o64
-                2
-                s1
-                n-1
-                s3
-                v0
-                r
-                4 -4
-                b
-                4 -2
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
+        val output = solveSingleNlRow("o64 2 s1 n-1 s3 v0", "4 -4", "4 -2")
 
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue("v x0=-2" in output.lines(), output)
+        assertPrints(output, "s SATISFIABLE", "v x0=-2")
     }
 
     @Test
     fun `a common NL expression should preserve the mixed integer objective`() {
-        val file = File.createTempFile("klause-nl", ".nl").apply {
-            writeText(
-                """
-                g3 1 1 0
-                 2 0 1 0 0
-                 0 1
-                 0 0
-                 0 2 0
-                 0 0 0 1
-                 0 0 0 0 1
-                 0 2
-                 0 0
-                 0 0 1 0 0
-                V2 1 0
-                1 1
-                o5
-                v0
-                n2
-                O0 0
-                v2
-                b
-                4 1.5
-                0 1 3
-                G0 2
-                0 0
-                1 0
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
+        val output = solveNl(
+            nlHeaderRows(
+                "2 0 1 0 0", nonlinear = "0 1", nonlinearVariables = "0 2 0", discrete = "0 0 0 0 1",
+                nonzeros = "0 2", commonExpressions = "0 0 1 0 0",
+            ) + """
+            V2 1 0
+            1 1
+            o5
+            v0
+            n2
+            O0 0
+            v2
+            b
+            4 1.5
+            0 1 3
+            G0 2
+            0 0
+            1 0
+            """.trimIndent(),
+        )
 
-        val output = captureStdout {
-            assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
-        }
-
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 3.25" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 3.25")
         assertTrue(output.lines().any { it == "v x0=3/2 x1=1" || it == "v x0=1.5 x1=1" }, output)
     }
 }

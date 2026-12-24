@@ -4,13 +4,13 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.forEachBinaryPartner
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -47,8 +47,7 @@ class RootInprocessingTest {
     @Test
     fun `a root slice should advance within its configured clause limit`() {
         for (native in listOf(false, true)) {
-            val session =
-                PropagationSession(rootProblem(intArrayOf(1), intArrayOf(0, 2, 4)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(1), intArrayOf(0, 2, 4))
             val pass = RootSimplificationPass()
             val params = BacktrackParams(randomSeed = 0L, rootSimplifyBatch = 1)
 
@@ -158,8 +157,7 @@ class RootInprocessingTest {
     @Test
     fun `physical compaction should invalidate a pending learned candidate`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(rootProblem(intArrayOf(1)).bake(), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = rootSession(native, intArrayOf(1))
             session.addLearnedClause(Clause(intArrayOf(1, 2)), 2)
             session.addLearnedClause(Clause(intArrayOf(0, 4, 6)), 3)
             val pass = RootSimplificationPass()
@@ -230,7 +228,7 @@ class RootInprocessingTest {
     @Test
     fun `a root without Boolean facts should not spend the simplification allowance`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(rootProblem(intArrayOf(0, 2, 4)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(0, 2, 4))
             val work = session.work
 
             RootSimplificationPass().run(session, BacktrackParams(randomSeed = 0L), null)
@@ -261,7 +259,7 @@ class RootInprocessingTest {
     @Test
     fun `new unconditional root facts should revisit earlier source clauses`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(rootProblem(intArrayOf(0, 2, 4)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(0, 2, 4))
             val pass = RootSimplificationPass()
             pass.run(session, BacktrackParams(randomSeed = 0L), null)
             session.addRootDerivedClause(Clause(intArrayOf(1)), 1, 0, false)
@@ -277,9 +275,7 @@ class RootInprocessingTest {
     @Test
     fun `a completed tiny root scan should wait for changed input`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(
-                rootProblem(intArrayOf(0, 2, 4), intArrayOf(6)).bake(), nativeSat = native,
-            )
+            val session = rootSession(native, intArrayOf(0, 2, 4), intArrayOf(6))
             val pass = RootSimplificationPass()
             val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 1L)
             repeat(12) { pass.run(session, params, null) }
@@ -294,8 +290,7 @@ class RootInprocessingTest {
     @Test
     fun `root refresh should preserve imported origin through compaction`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(rootProblem(intArrayOf(1)).bake(), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = rootSession(native, intArrayOf(1))
             session.importClause(SharedClause(intArrayOf(0, 2, 4), longArrayOf(), 3), origin = 7)
 
             val loop = Inprocessing(listOf(RootSimplificationPass()), cadence = 1)
@@ -316,8 +311,7 @@ class RootInprocessingTest {
     fun `a retained active reason should not starve later root candidates`() {
         for ((native, work) in listOf(false to Long.MAX_VALUE, true to Long.MAX_VALUE,
             false to 256L, true to 256L)) {
-            val session = PropagationSession(rootProblem(intArrayOf(1)).bake(), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = rootSession(native, intArrayOf(1))
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
             session.addLearnedClause(Clause(intArrayOf(0, 4, 6)), 3)
             val pass = RootSimplificationPass()
@@ -339,8 +333,7 @@ class RootInprocessingTest {
     fun `an unfundable learned selection should yield without replacement admission`() {
         for (native in listOf(false, true)) {
             for (grant in listOf(1L, 10L)) {
-                val session = PropagationSession(rootProblem(intArrayOf(1)).bake(), nativeSat = native)
-                assertEquals(native, session.usesNativeSat)
+                val session = rootSession(native, intArrayOf(1))
                 session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
                 session.addLearnedClause(Clause(intArrayOf(0, 4, 6)), 3)
                 val loop = Inprocessing(listOf(RootSimplificationPass()), cadence = 1)
@@ -361,8 +354,7 @@ class RootInprocessingTest {
     @Test
     fun `a satisfied root clause should retain its live historical reason`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(rootProblem(intArrayOf(1)).bake(), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = rootSession(native, intArrayOf(1))
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
             val reason = assertNotNull(session.boolReasonClause(1)).toList()
 
@@ -440,8 +432,7 @@ class RootInprocessingTest {
     @Test
     fun `a root slice should refresh binaries using facts proved by its funded probe`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(rootProblem(intArrayOf(0, 2), intArrayOf(0, 3),
-                intArrayOf(1, 4, 6)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(0, 2), intArrayOf(0, 3), intArrayOf(1, 4, 6))
             val params = BacktrackParams(randomSeed = 0L, rootSimplification = true, rootProbeBatch = 2)
             val loop = assertNotNull(Inprocessing.from(params))
 
@@ -476,8 +467,7 @@ class RootInprocessingTest {
     @Test
     fun `pass buffer resets should preserve unfinished source retirement`() {
         for ((native, release) in listOf(false to false, false to true, true to false, true to true)) {
-            val session =
-                PropagationSession(rootProblem(intArrayOf(0, 2, 4), intArrayOf(1)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(0, 2, 4), intArrayOf(1))
             val pass = RootSimplificationPass()
             pass.run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 11L), null)
             assertEquals(1, session.learnedClauseCount)
@@ -494,3 +484,9 @@ class RootInprocessingTest {
 
 internal fun rootProblem(vararg clauses: IntArray): Problem = Problem(4, 0, emptyArray(),
     Array<Factor>(clauses.size) { Clause(clauses[it]) })
+
+internal fun rootSession(native: Boolean, vararg clauses: IntArray): PropagationSession {
+    val session = PropagationSession(rootProblem(*clauses).bake(), nativeSat = native)
+    assertEquals(native, session.usesNativeSat)
+    return session
+}

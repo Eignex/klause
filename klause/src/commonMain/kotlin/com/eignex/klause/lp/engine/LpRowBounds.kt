@@ -25,12 +25,7 @@ internal class LpRowBound internal constructor(
     fun premiseRows(): IntArray = (if (companionRow < 0) intArrayOf(row) else intArrayOf(row, companionRow)) +
         (definingRows ?: intArrayOf())
 
-    fun integerBound(): Long? = when {
-        upper && strict -> value.ceilLongOrNull()?.takeIf { it != Long.MIN_VALUE }?.minus(1L)
-        upper -> value.floorLongOrNull()
-        strict -> value.floorLongOrNull()?.takeIf { it != Long.MAX_VALUE }?.plus(1L)
-        else -> value.ceilLongOrNull()
-    }
+    fun integerBound(): Long? = integerEndpoint(value, strict, upper)
 
     fun forEachSupport(action: (Int, Boolean) -> Unit) {
         if (lattice) {

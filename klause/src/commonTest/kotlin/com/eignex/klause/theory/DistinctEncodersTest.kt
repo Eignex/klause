@@ -10,21 +10,24 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.pipeline.FiniteEngine
-import com.eignex.klause.solver.pipeline.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.OpenTheoryRequest
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.TheoryCompletion
-import com.eignex.klause.solver.pipeline.TheoryParams
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
-import com.eignex.klause.solver.pipeline.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.source
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -91,8 +94,7 @@ class DistinctEncodersTest {
         val distinct = AllDifferent((0..1).map {
             AllDifferent.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE))
         })
-        val source = Problem(0, 0, emptyArray(), arrayOf(distinct), numRealVars = 2,
-            realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
+        val source = realProblem(distinct, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
         val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
             if (factor === distinct && target == EncodingTarget.POLYNOMIAL) AllDifferentEncoder.polynomial
             else BuiltInEncoderProvider.select(factor, target)
@@ -118,10 +120,7 @@ class DistinctEncodersTest {
             else BuiltInEncoderProvider.select(factor, target)
         })
         var work = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = work > 0L
-            override val accounting: WorkMeter get() = WorkMeter { work += it }
-        }
+        val cancellation = ExecutionControl(Cancellation { work > 0L }, WorkMeter { work += it })
         val declines = mutableListOf<EncoderDecline>()
 
         val installed = providers.prepare(source).installLinearFactor(0, EncodingTarget.LINEAR,

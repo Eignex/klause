@@ -16,8 +16,8 @@ data class ConflictAnalysisStats(
 ) {
     /** Combine two workers' conflict-analysis counts (additive). */
     fun mergedWith(o: ConflictAnalysisStats): ConflictAnalysisStats = ConflictAnalysisStats(
-        notApplicable = SumResult(notApplicable.sum + o.notApplicable.sum),
-        nonAsserting = SumResult(nonAsserting.sum + o.nonAsserting.sum),
+        notApplicable = notApplicable + o.notApplicable,
+        nonAsserting = nonAsserting + o.nonAsserting,
     )
 }
 

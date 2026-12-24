@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
@@ -12,22 +13,30 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.provesUnbounded
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
+import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.portfolio.ArmFault
+import com.eignex.klause.portfolio.FiniteObjectiveBound
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.linear.hasNominalFloatOperands
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.exactly
 import com.eignex.klause.solver.encodingPreparationScope
-import com.eignex.klause.solver.exactly
+import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.remapped
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.capturedRealAcceptance
@@ -145,10 +154,14 @@ class FiniteSolveRequest(
 
     // A source that accepts points within a positive feasibility tolerance accepts LP deductions within
     // tolerances too; every other source, and `--exact`, which zeroes the tolerance, certifies them exactly.
-    internal val lpSolveContext: LpSolveContext get() = LpSolveContext.finite(
-        numerical = shape.sourceInvocation?.source?.semantics?.effective?.feasibilityTolerance?.isExact == false &&
-            shape.sourceInvocation?.linearSource?.acceptedModelExact != true,
-    )
+    internal val lpSolveContext: LpSolveContext get() {
+        val policy = shape.sourceInvocation?.source?.semantics?.effective?.feasibilityTolerance
+        val numerical = policy?.isExact == false && shape.sourceInvocation?.linearSource?.acceptedModelExact != true
+        return LpSolveContext.finite(
+            numerical = numerical,
+            feasibilityTolerance = policy.simplexFeasibilityTolerance(),
+        )
+    }
 
     /** Captured frontend `key=value` parameters; empty for directly typed options. */
     val engineParams: List<String> get() = executionOptions.originalPairs.toList()
@@ -516,8 +529,6 @@ internal fun FinitePipeline.solve(
             optimize = request.shape.optimize,
             objective = preparation.objective,
             scorer = scorer,
-            localSearchObjective = request.shape.localSearchObjective,
-            definitionalSweep = request.shape.definitionalSweep,
             searchHints = searchHints,
             cores = request.cores,
             // A source that accepts points within its slack completes numerically in every worker; exact
@@ -661,7 +672,6 @@ private fun FiniteSolveRequest.preparationRequest(
     return FinitePipelineRequest(
         problem = shape.finiteProblem, componentPlan = shape.componentPlan, preparedPlan = shape.preparedPlan,
         engine = engine, objective = shape.linearObjective,
-        transformObjective = shape.localSearchObjective == null,
         presolveConfig = if (weighted) presolveConfig.forWeightedClauses() else presolveConfig,
         explicitPresolveConfig = explicitPresolveConfig,
         solutionSetSensitive = weighted || solutionSetSensitive ||

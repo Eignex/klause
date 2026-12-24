@@ -3,8 +3,10 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.meta.coreguided.CoreGuidedSolver
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
@@ -14,7 +16,6 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.stats.SharingChannel
 
 internal class CoreGuidedWorkerConfig(
@@ -91,7 +92,7 @@ internal class CoreGuidedWorkerConfig(
             workerLabel,
             armId,
             CoreGuidedSolver(
-                problem, LpSolveContext.finite(numericalLp), maximumWork, maximumMillis, coreRefinement,
+                problem, LpSolveContext.forProblem(problem, numericalLp), maximumWork, maximumMillis, coreRefinement,
                 continueProductive, nativeWatchProjection = matched?.nativeProjection,
             ).session(),
             params,

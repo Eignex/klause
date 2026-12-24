@@ -1,8 +1,8 @@
 package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.solution.Move
 
 internal class DiffnRelocations(
     private val xs: IntArray,

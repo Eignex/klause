@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Move
 import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.Test

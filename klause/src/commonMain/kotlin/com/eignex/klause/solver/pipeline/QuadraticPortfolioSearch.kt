@@ -1,11 +1,11 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 

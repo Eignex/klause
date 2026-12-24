@@ -13,10 +13,9 @@ import kotlin.test.assertNull
 class ReconstructionAuthorityTest {
     @Test
     fun `repeated matrix captures should preserve every admission charge`() {
-        val source = assertNotNull(LpBuilder().apply {
+        val source = assertNotNull(singleRowLp(longArrayOf(3L), Relation.LE, 7L) {
             addVar(0L, 5L)
-            addRow(intArrayOf(0), longArrayOf(3L), Relation.LE, 7L)
-        }.build(Sense.MINIMIZE).authoritativeModel())
+        }.authoritativeModel())
         val sibling = source.copy()
         val firstMeter = ReconstructionMeter()
         val secondMeter = ReconstructionMeter()
@@ -30,10 +29,9 @@ class ReconstructionAuthorityTest {
 
     @Test
     fun `a retained matrix should preserve tighter admission refusals`() {
-        val source = assertNotNull(LpBuilder().apply {
+        val source = assertNotNull(singleRowLp(longArrayOf(1L shl 40), Relation.LE, 7L) {
             addVar(0L, 5L)
-            addRow(intArrayOf(0), longArrayOf(1L shl 40), Relation.LE, 7L)
-        }.build(Sense.MINIMIZE).authoritativeModel())
+        }.authoritativeModel())
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         ReconstructionAuthority(model, ReconstructionMeter())
         val limits = listOf(
@@ -57,10 +55,9 @@ class ReconstructionAuthorityTest {
 
     @Test
     fun `a shared matrix should read current bounds origins and objective`() {
-        val source = assertNotNull(LpBuilder().apply {
+        val source = assertNotNull(singleRowLp(longArrayOf(3L), Relation.LE, 7L) {
             addVar(0L, 5L, cost = 2L)
-            addRow(intArrayOf(0), longArrayOf(3L), Relation.LE, 7L)
-        }.build(Sense.MINIMIZE).authoritativeModel())
+        }.authoritativeModel())
         ReconstructionAuthority(assertNotNull(LpExactState(source).toWorkingModel()), ReconstructionMeter())
         val changed = source.copy(
             columns = listOf(source.column(0).copy(bounds = ExactLpBounds(
@@ -106,7 +103,7 @@ class ReconstructionAuthorityTest {
         ReconstructionAuthority(assertNotNull(LpExactState(source).toWorkingModel()), ReconstructionMeter())
         val appended = source.appendScopedRow(LpScopedRow(
             1L, listOf(0 to ExactLpNumber.of(3L)), ExactLpNumber.of(7L),
-            ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)))),
+            exactColumn(0L),
         ))
 
         val current = ReconstructionAuthority(assertNotNull(LpExactState(appended).toWorkingModel()),
@@ -137,15 +134,11 @@ class ReconstructionAuthorityTest {
         val columns = 4097
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val minusOne = ExactLpNumber.of(-1L)
-        val minusThree = ExactLpNumber.of(-3L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, minusThree))) + List(columns - 1) { emptyList() },
-            listOf(minusOne),
-            listOf(ExactLpColumn(ExactLpBounds(), integral = false)) +
-                List(columns) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false) },
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(one) + List(columns) { zero }),
+        val source = exactModel(
+            listOf(exactColumn(integral = false)) + List(columns) { exactColumn(0L, integral = false) },
+            matrix = listOf(exactEntries(-3L)) + List(columns - 1) { emptyList() },
+            rhs = longArrayOf(-1L),
+            objective = ExactLpObjective(listOf(one) + List(columns) { zero }),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val limits = LpSolveContext.Production.reconstructionLimits(model)
@@ -157,19 +150,11 @@ class ReconstructionAuthorityTest {
 
     @Test
     fun `bound certification should follow remaining solve and execution quota budgets`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val minusOne = ExactLpNumber.of(-1L)
-        val minusThree = ExactLpNumber.of(-3L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, minusThree))),
-            listOf(minusOne),
-            listOf(
-                ExactLpColumn(ExactLpBounds(), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(one, zero)),
+        val source = exactModel(
+            listOf(exactColumn(integral = false), exactColumn(0L, integral = false)),
+            matrix = listOf(exactEntries(-3L)),
+            rhs = longArrayOf(-1L),
+            costs = longArrayOf(1L, 0L),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val duals = doubleArrayOf(-1.0 / 3.0)

@@ -11,10 +11,20 @@ import com.eignex.klause.ir.holds
 import com.eignex.klause.localsearch.ChannelingSink
 import com.eignex.klause.localsearch.DegreeUpdatingInvariant
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move.BoolFlip
-import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.VariableJumpInvariant
+import com.eignex.klause.solution.Move.BoolFlip
+import com.eignex.klause.solution.Move.IntSet
+
+// A wide row is sampled afresh each pick: enumerating it floods one pick with more candidates than the
+// deadline can score, while successive samples still cover different slices of the row.
+internal inline fun forEachRepairIndex(state: LocalSearchState, size: Int, action: (Int) -> Unit) {
+    if (size <= LINEAR_REPAIR_SAMPLE_CAP) {
+        for (i in 0 until size) action(i)
+    } else {
+        repeat(LINEAR_REPAIR_SAMPLE_CAP) { action(state.rng.nextInt(size)) }
+    }
+}
 
 // Compact 64-bit integer linear invariant covering unconditional, implied, and equivalent rows.
 internal class LinearInvariant(
@@ -231,17 +241,8 @@ internal class LinearInvariant(
         if (target != cur) sink.addChannelingIntSet(state, intVar, target)
     }
 
-    // A wide row is sampled afresh each pick: enumerating it floods one pick with more candidates than the
-    // deadline can score, while successive samples still cover different slices of the row.
-    private inline fun forEachRepairTerm(state: LocalSearchState, action: (Int) -> Unit) {
-        val n = vars.size
-        if (n <= LINEAR_REPAIR_SAMPLE_CAP) {
-            for (i in 0 until n) action(i)
-        } else {
-            val rng = state.rng
-            repeat(LINEAR_REPAIR_SAMPLE_CAP) { action(rng.nextInt(n)) }
-        }
-    }
+    private inline fun forEachRepairTerm(state: LocalSearchState, action: (Int) -> Unit) =
+        forEachRepairIndex(state, vars.size, action)
 
     override fun contributeChanneling(
         state: LocalSearchState,
@@ -368,26 +369,18 @@ internal class LinearInvariant(
         val holds = op.holds(state.longPayload[factorId], bound)
         when (reification) {
             Linear.Reification.NONE -> Unit
-            Linear.Reification.IMPLIED -> {
-                if (holds) return
-                if (isActive(state)) {
-                    state.boolBreakCount[activatorVar]--
-                    state.boolMakeCount[activatorVar]++
-                } else {
-                    state.boolMakeCount[activatorVar]--
-                    state.boolBreakCount[activatorVar]++
-                }
-            }
-            Linear.Reification.EQUIVALENT -> {
-                val nowViolated = isActive(state) != holds
-                if (nowViolated) {
-                    state.boolBreakCount[activatorVar]--
-                    state.boolMakeCount[activatorVar]++
-                } else {
-                    state.boolMakeCount[activatorVar]--
-                    state.boolBreakCount[activatorVar]++
-                }
-            }
+            Linear.Reification.IMPLIED -> if (!holds) swapActivatorScore(state, isActive(state))
+            Linear.Reification.EQUIVALENT -> swapActivatorScore(state, isActive(state) != holds)
+        }
+    }
+
+    private fun swapActivatorScore(state: LocalSearchState, violated: Boolean) {
+        if (violated) {
+            state.boolBreakCount[activatorVar]--
+            state.boolMakeCount[activatorVar]++
+        } else {
+            state.boolMakeCount[activatorVar]--
+            state.boolBreakCount[activatorVar]++
         }
     }
 
@@ -413,16 +406,7 @@ internal class LinearInvariant(
                     state.boolBreakCount[activatorVar] += delta
                 }
             }
-            Linear.Reification.EQUIVALENT -> {
-                val newViolated = isActive(state) != newHolds
-                if (newViolated) {
-                    state.boolBreakCount[activatorVar]--
-                    state.boolMakeCount[activatorVar]++
-                } else {
-                    state.boolMakeCount[activatorVar]--
-                    state.boolBreakCount[activatorVar]++
-                }
-            }
+            Linear.Reification.EQUIVALENT -> swapActivatorScore(state, isActive(state) != newHolds)
         }
     }
 }

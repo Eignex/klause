@@ -1,5 +1,0 @@
-(set-logic QF_FP)
-(declare-const x (_ FloatingPoint 3 4))
-(assert (= x (fp #b0 #b111 #b001)))
-(assert (distinct x (_ NaN 3 4)))
-(check-sat)

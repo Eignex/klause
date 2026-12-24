@@ -2,9 +2,10 @@ package com.eignex.klause.bench.metric
 
 import com.eignex.klause.bench.catalog.ExternalCollections
 import com.eignex.klause.bench.catalog.Format
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import java.nio.file.Files
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -150,23 +151,18 @@ class InstanceClassifierTest {
     }
 
     @Test
-    fun `minizinc file classification follows local includes and recognizes global variants`() {
-        val dir = Files.createTempDirectory("mzn-classify").toFile()
-        try {
-            dir.resolve("shared.mzn.model").writeText(
-                "var int: total;\nconstraint global_cardinality_closed([total], [1], [0], [1]);\n",
-            )
-            val main = dir.resolve("case.mzn").apply {
-                writeText("include \"shared.mzn.model\";\nconstraint total >= 0;\n")
-            }
-
-            val features = InstanceClassifier.classifyFile(Format.MINIZINC, main)
-
-            assertEquals("global", features.structure)
-            assertEquals(setOf("globals", "open-int"), features.themes)
-        } finally {
-            dir.deleteRecursively()
+    fun `minizinc file classification follows local includes and recognizes global variants`(@TempDir dir: File) {
+        dir.resolve("shared.mzn.model").writeText(
+            "var int: total;\nconstraint global_cardinality_closed([total], [1], [0], [1]);\n",
+        )
+        val main = dir.resolve("case.mzn").apply {
+            writeText("include \"shared.mzn.model\";\nconstraint total >= 0;\n")
         }
+
+        val features = InstanceClassifier.classifyFile(Format.MINIZINC, main)
+
+        assertEquals("global", features.structure)
+        assertEquals(setOf("globals", "open-int"), features.themes)
     }
 
     @Test
@@ -291,9 +287,9 @@ class InstanceClassifierTest {
     }
 
     @Test
-    fun `all 89 SMT-LIB 2025 logics classify into known themes`() {
+    fun `all 31 supported SMT-LIB 2026 logics classify into known themes`() {
         val known = InstanceClassifier.THEMES.toSet()
-        val allCollections = ExternalCollections.smtlibGround.values + ExternalCollections.smtlibQuantified.values +
+        val allCollections = ExternalCollections.smtlibGround.values +
             listOf(
                 ExternalCollections.smtlibQfLia,
                 ExternalCollections.smtlibQfLra,
@@ -302,7 +298,15 @@ class InstanceClassifierTest {
                 ExternalCollections.smtlibQfIdl,
                 ExternalCollections.smtlibQfRdl,
             )
-        assertEquals(89, allCollections.size)
+        assertEquals(31, allCollections.size)
+        assertEquals(
+            setOf("free-functions", "open-int", "linear-real"),
+            InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_uflira")?.themes,
+        )
+        assertEquals(
+            setOf("free-functions", "open-int", "nonlinear-int", "nonlinear-real"),
+            InstanceClassifier.classifyDeclared(Format.SMTLIB, "smtlib-qf_ufnira")?.themes,
+        )
         for (collection in allCollections) {
             val features = InstanceClassifier.classifyDeclared(Format.SMTLIB, collection.id)
             assertTrue(features != null && features.themes.isNotEmpty(), "unclassified ${collection.id}")
@@ -446,32 +450,27 @@ class InstanceClassifierTest {
     }
 
     @Test
-    fun `ampl nl file classification streams only header lines including binary nl`() {
-        val dir = Files.createTempDirectory("nl-classify").toFile()
-        try {
-            val header = """
-                b3 2 1 0 # problem bin
-                 2 1 1 0 0 # vars, constraints, objectives
-                 1 1 # nonlinear constraints, objectives
-                 0 0 # network constraints
-                 2 2 2 # nonlinear vars
-                 0 0 0 1 # linear network vars
-                 1 0 0 0 0 # discrete vars
-                 0 0 # nonzeros
-                 0 0 # max name lengths
-                 0 0 0 0 0 # common exprs
-            """.trimIndent() + "\n"
-            val file = dir.resolve("binary.nl").apply {
-                writeBytes(header.encodeToByteArray() + byteArrayOf(0, -1, 127, -128, 0, 42))
-            }
-
-            val features = InstanceClassifier.classifyFile(Format.AMPL_NL, file)
-
-            assertEquals("nonlinear", features.structure)
-            assertEquals("MINLP", features.logic)
-            assertEquals(setOf("minlp"), features.themes)
-        } finally {
-            dir.deleteRecursively()
+    fun `ampl nl file classification streams only header lines including binary nl`(@TempDir dir: File) {
+        val header = """
+            b3 2 1 0 # problem bin
+             2 1 1 0 0 # vars, constraints, objectives
+             1 1 # nonlinear constraints, objectives
+             0 0 # network constraints
+             2 2 2 # nonlinear vars
+             0 0 0 1 # linear network vars
+             1 0 0 0 0 # discrete vars
+             0 0 # nonzeros
+             0 0 # max name lengths
+             0 0 0 0 0 # common exprs
+        """.trimIndent() + "\n"
+        val file = dir.resolve("binary.nl").apply {
+            writeBytes(header.encodeToByteArray() + byteArrayOf(0, -1, 127, -128, 0, 42))
         }
+
+        val features = InstanceClassifier.classifyFile(Format.AMPL_NL, file)
+
+        assertEquals("nonlinear", features.structure)
+        assertEquals("MINLP", features.logic)
+        assertEquals(setOf("minlp"), features.themes)
     }
 }

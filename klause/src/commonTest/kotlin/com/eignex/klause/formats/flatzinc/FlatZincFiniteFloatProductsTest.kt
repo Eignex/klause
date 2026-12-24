@@ -6,6 +6,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -14,9 +15,10 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.presolve.linear.withFiniteFloatChoices
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.solveSample
+import com.eignex.klause.solver.source
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -85,7 +87,7 @@ class FlatZincFiniteFloatProductsTest {
                 exactFloats = true,
             )
 
-            val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
+            val result = program.sample()
 
             if (valid) assertIs<SolveResult.Sat>(result) else assertIs<SolveResult.Unsat>(result)
         }
@@ -105,7 +107,7 @@ class FlatZincFiniteFloatProductsTest {
             exactFloats = true,
         )
 
-        val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
+        val result = program.sample()
 
         assertIs<SolveResult.Unsat>(result)
     }
@@ -133,10 +135,7 @@ class FlatZincFiniteFloatProductsTest {
             exactFloats = true,
         )
 
-        val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
-
-        val assignment = assertIs<SolveResult.Sat>(result).assignment
-        assertTrue("z = 0.1875;" in writeFlatZincSolution(program, assignment))
+        assertSolution("z = 0.1875;", program)
     }
 
     @Test
@@ -155,9 +154,7 @@ class FlatZincFiniteFloatProductsTest {
             """.trimIndent(),
         )
 
-        assertIs<SolveResult.Unsat>(
-            BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L)),
-        )
+        assertIs<SolveResult.Unsat>(program.sample())
     }
 
     @Test
@@ -170,9 +167,7 @@ class FlatZincFiniteFloatProductsTest {
             )
             for (source in sources) {
                 val program = parseFlatZinc(source, exactFloats = true)
-                val result = assertIs<SolveResult.Sat>(
-                    BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L)),
-                )
+                val result = assertIs<SolveResult.Sat>(program.sample())
                 assertEquals(1.0, result.assignment.approximateRealValue(program.floatVarsByName.getValue("x").varId))
             }
         }
@@ -189,7 +184,7 @@ class FlatZincFiniteFloatProductsTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
+        val result = program.sample()
 
         assertIs<SolveResult.Sat>(result)
     }
@@ -206,9 +201,7 @@ class FlatZincFiniteFloatProductsTest {
             """.trimIndent(),
         )
 
-        assertIs<SolveResult.Unsat>(
-            BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L)),
-        )
+        assertIs<SolveResult.Unsat>(program.sample())
     }
 
     @Test
@@ -229,10 +222,7 @@ class FlatZincFiniteFloatProductsTest {
                 exactFloats = true,
             )
 
-            val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
-
-            val assignment = assertIs<SolveResult.Sat>(result).assignment
-            assertTrue("z = 0.1875;" in writeFlatZincSolution(program, assignment))
+            assertSolution("z = 0.1875;", program)
         }
     }
 
@@ -256,10 +246,7 @@ class FlatZincFiniteFloatProductsTest {
             exactFloats = true,
         )
 
-        val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
-
-        val assignment = assertIs<SolveResult.Sat>(result).assignment
-        assertTrue("z = 0.0234375;" in writeFlatZincSolution(program, assignment))
+        assertSolution("z = 0.0234375;", program)
     }
 
     @Test
@@ -275,10 +262,7 @@ class FlatZincFiniteFloatProductsTest {
                 exactFloats = exact,
             )
 
-            val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
-
-            val assignment = assertIs<SolveResult.Sat>(result).assignment
-            assertTrue("y = 3.0;" in writeFlatZincSolution(program, assignment))
+            assertSolution("y = 3.0;", program)
         }
     }
 
@@ -313,12 +297,7 @@ class FlatZincFiniteFloatProductsTest {
     @Test
     fun `scaled mixed rows under positive tolerance should not substitute integer operands into real products`() {
         for (format in listOf(SourceFormat.MPS, SourceFormat.FLATZINC)) {
-            val semantics = SourceSemantics(
-                format = format,
-                feasibilityTolerance = SourceTolerance(
-                    absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000L)),
-                ),
-            ).resolve()
+            val semantics = tolerantSemantics(format)
             assertTrue(semantics.relaxesFeasibility)
             val problem = Problem(
                 numBoolVars = 0,
@@ -340,12 +319,7 @@ class FlatZincFiniteFloatProductsTest {
 
     @Test
     fun `overlapping numerical finite real domains should remain satisfiable`() {
-        val semantics = SourceSemantics(
-            format = SourceFormat.MPS,
-            feasibilityTolerance = SourceTolerance(
-                absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000L)),
-            ),
-        ).resolve()
+        val semantics = tolerantSemantics(SourceFormat.MPS)
         val problem = Problem(
             numBoolVars = 0,
             numIntVars = 0,
@@ -374,7 +348,7 @@ class FlatZincFiniteFloatProductsTest {
             solve satisfy;
             """.trimIndent(),
         )
-        assertIs<SolveResult.Sat>(BacktrackSolver.source(fzn.problem).solveSample(BacktrackParams(randomSeed = 0L)))
+        assertIs<SolveResult.Sat>(fzn.sample())
     }
 
     @Test
@@ -405,12 +379,7 @@ class FlatZincFiniteFloatProductsTest {
 
     @Test
     fun `numerical real finite domains should not replace product operands with nominal members`() {
-        val semantics = SourceSemantics(
-            format = SourceFormat.MPS,
-            feasibilityTolerance = SourceTolerance(
-                absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000L)),
-            ),
-        ).resolve()
+        val semantics = tolerantSemantics(SourceFormat.MPS)
         val problem = Problem(
             numBoolVars = 0,
             numIntVars = 0,
@@ -446,7 +415,7 @@ class FlatZincFiniteFloatProductsTest {
                 "var float: x; var $bounds: z; $declarations constraint float_times(x, y, z); solve satisfy;",
             )
 
-            val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
+            val result = program.sample()
 
             if (satisfiable) assertIs<SolveResult.Sat>(result, declarations)
             else assertIs<SolveResult.Unsat>(result, declarations)
@@ -455,12 +424,7 @@ class FlatZincFiniteFloatProductsTest {
 
     @Test
     fun `a numerical product should scale the slack of a selected variable entry`() {
-        val semantics = SourceSemantics(
-            format = SourceFormat.FLATZINC,
-            feasibilityTolerance = SourceTolerance(
-                absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000L)),
-            ),
-        ).resolve()
+        val semantics = tolerantSemantics(SourceFormat.FLATZINC)
         val problem = Problem(
             numBoolVars = 0,
             numIntVars = 1,
@@ -475,5 +439,18 @@ class FlatZincFiniteFloatProductsTest {
         val result = BacktrackSolver.source(problem).solveSample(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Sat>(result)
+    }
+
+    private fun tolerantSemantics(format: SourceFormat): EffectiveSourceSemantics = SourceSemantics(
+        format = format,
+        feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(10_000_000L))),
+    ).resolve()
+
+    private fun FlatZincProgram.sample(): SolveResult =
+        BacktrackSolver.source(problem).solveSample(BacktrackParams(randomSeed = 0L))
+
+    private fun assertSolution(expected: String, program: FlatZincProgram) {
+        val assignment = assertIs<SolveResult.Sat>(program.sample()).assignment
+        assertTrue(expected in writeFlatZincSolution(program, assignment))
     }
 }

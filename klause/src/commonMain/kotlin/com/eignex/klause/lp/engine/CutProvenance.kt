@@ -111,9 +111,6 @@ internal class CutAuxiliaryDefinition(
 ) {
     private val roleSnapshot = role.toList()
     private val requiredSnapshot = required.toList()
-    val identityKey: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        "${roleSnapshot.joinToString(",")}|${requiredSnapshot.joinToString(",")}|$presentUpper|$integralExtension"
-    }
     private val hash = listOf(roleSnapshot, requiredSnapshot, presentUpper, integralExtension).hashCode()
     val storageUnits: Long get() = roleSnapshot.size.toLong() + requiredSnapshot.size + 2L
     val role: List<Long> get() = roleSnapshot.toList()

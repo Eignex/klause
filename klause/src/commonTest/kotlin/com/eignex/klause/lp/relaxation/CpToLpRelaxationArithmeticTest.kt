@@ -2,6 +2,7 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -16,16 +17,9 @@ import kotlin.test.assertTrue
 class CpToLpRelaxationArithmeticTest {
     private val eps = 1e-7
 
-    private fun intCol(r: LpRelaxation, v: Int): Int {
-        for (c in r.colVarId.indices) if (!r.colIsBool[c] && r.colVarId[c] == v) return c
-        return -1
-    }
-
-    private fun envelopeProblem(max: Boolean) = Problem(
-        numBoolVars = 0,
-        numIntVars = 4,
-        intDomains = arrayOf(IntDomain(3, 5), IntDomain(1, 4), IntDomain(0, 2), IntDomain(0, 10)),
-        factors = arrayOf<Factor>(ArrayMinMax(result = 3, xs = intArrayOf(0, 1, 2), max = max)),
+    private fun envelopeProblem(max: Boolean) = intProblem(
+        arrayOf(IntDomain(3, 5), IntDomain(1, 4), IntDomain(0, 2), IntDomain(0, 10)),
+        ArrayMinMax(result = 3, xs = intArrayOf(0, 1, 2), max = max),
     )
 
     @Test
@@ -36,7 +30,7 @@ class CpToLpRelaxationArithmeticTest {
         val sol = solveLp(r.model)
 
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
-        assertEquals(3.0, sol.primal(intCol(r, 3)), eps)
+        assertEquals(3.0, sol.primal(r.intColOf[3]), eps)
     }
 
     @Test
@@ -47,7 +41,7 @@ class CpToLpRelaxationArithmeticTest {
         val sol = solveLp(r.model)
 
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
-        assertEquals(2.0, sol.primal(intCol(r, 3)), eps)
+        assertEquals(2.0, sol.primal(r.intColOf[3]), eps)
     }
 
     private fun maxProblem(openHi: BooleanArray? = null): Problem = Problem(
@@ -62,12 +56,7 @@ class CpToLpRelaxationArithmeticTest {
 
     @Test
     fun `tight face should add selector rows and stay exact for a single operand max`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 100), IntDomain(1, 5)),
-            factors = arrayOf<Factor>(ArrayMinMax(result = 0, xs = intArrayOf(1), max = true)),
-        )
+        val p = intProblem(ArrayMinMax(result = 0, xs = intArrayOf(1), max = true), IntDomain(0, 100), IntDomain(1, 5))
         val obj = LinearObjective(intCoefficients = longArrayOf(-1L, 0L))
         val withFace = CpToLpRelaxation(p, obj, linMaxTightFace = true).build(PropagationSession(p))
         val envelope = CpToLpRelaxation(p, obj, linMaxTightFace = false).build(PropagationSession(p))
@@ -122,12 +111,7 @@ class CpToLpRelaxationArithmeticTest {
 
     @Test
     fun `mccormick envelope should stay sound for a square`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(1, 4), IntDomain(-100, 100)),
-            factors = arrayOf<Factor>(Product(a = 0, b = 0, result = 1)),
-        )
+        val p = intProblem(Product(a = 0, b = 0, result = 1), IntDomain(1, 4), IntDomain(-100, 100))
         val sol = solveLp(mcCormick(p, LinearObjective(intCoefficients = longArrayOf(0L, 1L))).model)
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
         assertTrue(sol.objectiveValue <= 1.0 + eps, "UNSOUND: square LP min ${sol.objectiveValue} above a² min 1")
@@ -143,12 +127,7 @@ class CpToLpRelaxationArithmeticTest {
     @Test
     fun `mccormick envelope should decline a constant past the Long range instead of wrapping`() {
         val wide = 4_000_000_000L
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, wide), IntDomain(0, wide), IntDomain(0, 100)),
-            factors = arrayOf<Factor>(Product(a = 0, b = 1, result = 2)),
-        )
+        val p = intProblem(Product(a = 0, b = 1, result = 2), IntDomain(0, wide), IntDomain(0, wide), IntDomain(0, 100))
         val obj = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 1L))
         // RootDomains reads endpoints only, so a span this wide never enters a per-value fixpoint.
         val withMc = CpToLpRelaxation(p, obj, productMcCormick = true).build(RootDomains(p))

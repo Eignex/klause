@@ -3,7 +3,8 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -27,6 +28,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
 import kotlin.test.Test
@@ -40,12 +42,8 @@ class LpBoundingReducedCostFixingTest {
 
     @Test
     fun `integral continuous objective should use a strict integer fixing cutoff`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 10)),
-            emptyArray(),
-            numRealVars = 1,
+        val problem = realProblem(
+            intDomains = arrayOf(IntDomain(0, 10)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(10.0),
         )
@@ -133,7 +131,7 @@ class LpBoundingReducedCostFixingTest {
         val model = assertNotNull(trail.state.toWorkingModel())
         val relaxation = LpRelaxation(model, intArrayOf(0), booleanArrayOf(false), 0L, intArrayOf(0), intArrayOf())
         val sink = SolveStatsSink(backend = "retained-rollback")
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+        boundingEngine(problem, objective, sink).use { engine ->
 
             engine.applySparseReducedCostFixing(relaxation, certificate, session, 8.0, sink)
 
@@ -169,11 +167,9 @@ class LpBoundingReducedCostFixingTest {
     }
 
     // Optimum 5 at (5, 0); x1 has reduced cost 9, so a tight incumbent fixes it.
-    private fun weighted(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 2,
-        intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-        factors = arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5)),
+    private fun weighted(): Problem = intProblem(
+        arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
     )
 
     private val obj = LinearObjective(intCoefficients = longArrayOf(1L, 10L))
@@ -274,11 +270,8 @@ class LpBoundingReducedCostFixingTest {
         )
         val certificate = assertNotNull(FloatDeductionCertificate.of(model, doubleArrayOf()))
         val sink = SolveStatsSink(backend = "held-row-fixing")
-        LpEngine(
-            problem,
-            LinearObjective(boolWeights = longArrayOf(3L), intCoefficients = longArrayOf(1L)),
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            sink,
+        boundingEngine(
+            problem, LinearObjective(boolWeights = longArrayOf(3L), intCoefficients = longArrayOf(1L)), sink,
         ).use { engine ->
             engine.heldObjectiveCutoff = 5.0
 
@@ -321,7 +314,7 @@ class LpBoundingReducedCostFixingTest {
         learn: Boolean = false,
     ) {
         val sink = SolveStatsSink(backend = "fixing")
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use {
+        boundingEngine(problem, objective, sink).use {
             it.applySparseReducedCostFixing(
                 relaxation,
                 cert,
@@ -336,9 +329,7 @@ class LpBoundingReducedCostFixingTest {
 
     @Test
     fun `a fixing reason should keep the bound sides a row-implied open side reads`() {
-        val problem = Problem(
-            0, 4, arrayOf(IntDomain(0, 10), IntDomain(0, 5), IntDomain(0, 100), IntDomain(0, 1)), arrayOf<Factor>(),
-        )
+        val problem = intColumns(IntDomain(0, 10), IntDomain(0, 5), IntDomain(0, 100), IntDomain(0, 1))
         val session = PropagationSession(problem)
         session.implyIntAtLeast(1, 1L)
         session.implyIntAtMost(1, 4L)

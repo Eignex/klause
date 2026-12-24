@@ -1,21 +1,22 @@
 package com.eignex.klause.lp.optimization
 
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceEvidenceVerifier
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourcePremise
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.inequality
+import com.eignex.klause.evidence.premise
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceDerivation
-import com.eignex.klause.solver.evidence.SourceEvidence
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
-import com.eignex.klause.solver.evidence.SourceInequality
-import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourcePremise
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -31,42 +32,31 @@ class LinearApproachTest {
     private val source = SourceProofContext(
         scope,
         setOf(real),
-        mapOf(
-            "positive" to SourcePremise(
-                SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true),
-            ),
-        ),
+        mapOf("positive" to premise(0L, real to -1L, strict = true)),
         mapOf(real to BigFraction.ONE),
     ).withLinearAuthority()
+    private val endpoint =
+        Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0), exactReals = listOf(BigFraction.ZERO))
 
-    @Test
-    fun `strict global bound and feasible segment should certify an unattained infimum`() {
+    // Claims the limit at `endpoint` from the feasible point one.
+    private fun approach(scope: SourceScope): SourceEvidence {
         val base = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
-        val endpoint = Sample(
-            booleanArrayOf(),
-            longArrayOf(),
-            doubleArrayOf(0.0),
-            exactReals = listOf(BigFraction.ZERO),
-        )
-        val evidence = SourceEvidence(
+        return SourceEvidence(
             scope,
             SourceClaim.Limit(base, SourceValue.Rational(BigFraction.ZERO)),
             LinearApproach(endpoint, SourceDerivation.Premise("positive")),
         )
+    }
 
-        val checked = SourceEvidenceVerifier(source).verify(evidence)
+    @Test
+    fun `strict global bound and feasible segment should certify an unattained infimum`() {
+        val checked = SourceEvidenceVerifier(source).verify(approach(scope))
 
         assertEquals(SourceEvidenceCheck.Checked, checked)
     }
 
     @Test
     fun `closure endpoint should not be an attained source optimum`() {
-        val endpoint = Sample(
-            booleanArrayOf(),
-            longArrayOf(),
-            doubleArrayOf(0.0),
-            exactReals = listOf(BigFraction.ZERO),
-        )
         val evidence = SourceEvidence(
             scope,
             SourceClaim.Optimal(endpoint, SourceValue.Rational(BigFraction.ZERO)),
@@ -84,11 +74,7 @@ class LinearApproachTest {
         val integerSource = SourceProofContext(
             scope,
             setOf(integer),
-            mapOf(
-                "positive" to SourcePremise(
-                    SourceInequality(mapOf(integer to BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true),
-                ),
-            ),
+            mapOf("positive" to premise(0L, integer to -1L, strict = true)),
             mapOf(integer to BigFraction.ONE),
         ).withLinearAuthority()
         val evidence = SourceEvidence(
@@ -117,20 +103,8 @@ class LinearApproachTest {
             source.premises,
             source.objective,
         ).withLinearAuthority()
-        val base = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
-        val endpoint = Sample(
-            booleanArrayOf(),
-            longArrayOf(),
-            doubleArrayOf(0.0),
-            exactReals = listOf(BigFraction.ZERO),
-        )
-        val evidence = SourceEvidence(
-            restrictedScope,
-            SourceClaim.Limit(base, SourceValue.Rational(BigFraction.ZERO)),
-            LinearApproach(endpoint, SourceDerivation.Premise("positive")),
-        )
 
-        val checked = SourceEvidenceVerifier(restricted).verify(evidence)
+        val checked = SourceEvidenceVerifier(restricted).verify(approach(restrictedScope))
 
         assertIs<SourceEvidenceCheck.Rejected>(checked)
     }
@@ -138,7 +112,7 @@ class LinearApproachTest {
     @Test
     fun `numeric projection should retain integer premise activation across scopes`() {
         val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val row = SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)
+        val row = inequality(-1L, real to -1L)
         val original = SourceProofContext(scope, setOf(real, integer), mapOf(
             "pinned" to SourcePremise(row, emptyMap(), mapOf(integer to BigFraction.ONE)),
         ), mapOf(real to BigFraction.ONE))
@@ -169,20 +143,7 @@ class LinearApproachTest {
 
     @Test
     fun `cancelled approach check should withhold the limit`() {
-        val base = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
-        val endpoint = Sample(
-            booleanArrayOf(),
-            longArrayOf(),
-            doubleArrayOf(0.0),
-            exactReals = listOf(BigFraction.ZERO),
-        )
-        val evidence = SourceEvidence(
-            scope,
-            SourceClaim.Limit(base, SourceValue.Rational(BigFraction.ZERO)),
-            LinearApproach(endpoint, SourceDerivation.Premise("positive")),
-        )
-
-        val checked = SourceEvidenceVerifier(source).verify(evidence, ExecutionControl { true })
+        val checked = SourceEvidenceVerifier(source).verify(approach(scope), ExecutionControl { true })
 
         assertIs<SourceEvidenceCheck.Unavailable>(checked)
     }

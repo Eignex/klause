@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -17,9 +16,7 @@ class SharingMemoryTest {
     @Test
     fun `scratch exhaustion preserves an active reason through compaction`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(6, 7)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(4, Clause(intArrayOf(6, 7)), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
             session.pinBool(0, false)
 
@@ -39,9 +36,7 @@ class SharingMemoryTest {
         val session = PropagationSession(Problem(1, 1, arrayOf(IntDomain(0, 10)),
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))))
         session.addLearnedClause(Clause(intArrayOf(0, 1)), 4)
-        val row = requireNotNull(IntegerConflictRow.source(
-            LinearPropagator(intArrayOf(), intArrayOf(0), longArrayOf(1), intArrayOf(0), LinearOp.LE, 8),
-            useLo = true))
+        val row = atMostRow(intArrayOf(0), longArrayOf(1), 8)
         session.addLearnedIntegerRow(row, 2)
         session.pinIntAtMost(0, 4)
         val complete = session.sharingMemory()

@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.selector
 
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -22,12 +23,7 @@ class IndomainMiddleTest {
 
     @Test
     fun `the centered walk should terminate near the long range ends`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE + 2)),
-            arrayOf<Factor>(),
-        )
+        val problem = intColumns(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE + 2))
         val session = PropagationSession(problem)
         val values = IndomainMiddle.values(session, VarRef.IntVar(0), rng).take(3).toList()
         assertEquals(listOf(Long.MIN_VALUE + 1, Long.MIN_VALUE + 2, Long.MIN_VALUE), values)

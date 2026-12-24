@@ -6,6 +6,7 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -28,11 +29,6 @@ class CpToLpRelaxationHullTest {
         val objective: LinearObjective,
         val relax: (Problem, LinearObjective, Boolean) -> CpToLpRelaxation,
     )
-
-    private fun intCol(r: LpRelaxation, v: Int): Int {
-        for (c in r.colVarId.indices) if (!r.colIsBool[c] && r.colVarId[c] == v) return c
-        return -1
-    }
 
     private fun tableProblem(d1: IntDomain = IntDomain(0, 5), openIntHi: BooleanArray? = null) = Problem(
         numBoolVars = 0,
@@ -173,7 +169,7 @@ class CpToLpRelaxationHullTest {
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
         assertEquals(4.0, sol.objectiveValue, eps)
         // The optimum is a tie on the (2,2)-(4,0) face, so assert the face rather than a vertex.
-        assertEquals(4.0, sol.primal(intCol(r, 0)) + sol.primal(intCol(r, 1)), eps)
+        assertEquals(4.0, sol.primal(r.intColOf[0]) + sol.primal(r.intColOf[1]), eps)
     }
 
     @Test
@@ -184,8 +180,8 @@ class CpToLpRelaxationHullTest {
         val sol = solveLp(r.model)
 
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
-        assertEquals(4.0, sol.primal(intCol(r, 0)), eps)
-        assertEquals(0.0, sol.primal(intCol(r, 1)), eps)
+        assertEquals(4.0, sol.primal(r.intColOf[0]), eps)
+        assertEquals(0.0, sol.primal(r.intColOf[1]), eps)
     }
 
     private fun solveElement(p: Problem, obj: LinearObjective): Pair<LpSolution, LpRelaxation> {
@@ -199,7 +195,7 @@ class CpToLpRelaxationHullTest {
 
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
         assertEquals(3.0, sol.objectiveValue, eps)
-        assertEquals(3.0, sol.primal(intCol(r, 1)), eps)
+        assertEquals(3.0, sol.primal(r.intColOf[1]), eps)
     }
 
     @Test
@@ -208,7 +204,7 @@ class CpToLpRelaxationHullTest {
         val (sol, r) = solveElement(p, LinearObjective(intCoefficients = longArrayOf(0L, 1L)))
 
         assertEquals(3.0, sol.objectiveValue, eps)
-        assertEquals(2.0, sol.primal(intCol(r, 0)), eps)
+        assertEquals(2.0, sol.primal(r.intColOf[0]), eps)
     }
 
     private val minimizeResult = LinearObjective(intCoefficients = longArrayOf(0L, 1L, 0L, 0L))
@@ -298,13 +294,9 @@ class CpToLpRelaxationHullTest {
 
     @Test
     fun `regular flow hull should admit alphabet symbols from a wide domain`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(-1000000000000L, 1000000000000L)),
-            factors = arrayOf<Factor>(
-                Regular(intArrayOf(0), 1, 2, longArrayOf(1, 1), q0 = 1, accepting = intArrayOf(1)),
-            ),
+        val problem = intProblem(
+            Regular(intArrayOf(0), 1, 2, longArrayOf(1, 1), q0 = 1, accepting = intArrayOf(1)),
+            IntDomain(-1000000000000L, 1000000000000L),
         )
 
         val relaxation = CpToLpRelaxation(

@@ -7,10 +7,15 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.openBounds
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSolveParams
-import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -81,20 +86,17 @@ class OpenTheorySolverHintTest {
             val sat = assertIs<OpenTheoryResult.Sat>(result)
             assertEquals(false, sat.assignment.boolValue(0))
             assertTrue(satisfiesClauses(model, sat.assignment))
-            assertEquals(1L, sat.stats.openHints.usage.noProvider)
-            assertEquals(0L, sat.stats.openHints.usage.componentConsultations)
-            assertEquals(0L, sat.stats.openHints.usage.componentSelections)
+            assertEquals(1L, sat.stats.openHints.noProvider)
+            assertEquals(0L, sat.stats.openHints.componentConsultations)
+            assertEquals(0L, sat.stats.openHints.componentSelections)
         }
     }
 
-    private fun clausedModel(numBoolVars: Int, vararg clauses: Clause): Problem {
-        val open = Bits(2).also { bits -> repeat(2) { bits.set(it) } }
-        return Problem(
-            numBoolVars = numBoolVars,
-            intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open.copy()),
-            factors = arrayOf<Factor>(Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 3), *clauses),
-        )
-    }
+    private fun clausedModel(numBoolVars: Int, vararg clauses: Clause): Problem = Problem(
+        numBoolVars = numBoolVars,
+        intBounds = openBounds(2),
+        factors = arrayOf<Factor>(Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 3), *clauses),
+    )
 
     private fun satisfiesClauses(model: Problem, assignment: OpenTheoryAssignment): Boolean =
         model.factors.filterIsInstance<Clause>().all { clause ->

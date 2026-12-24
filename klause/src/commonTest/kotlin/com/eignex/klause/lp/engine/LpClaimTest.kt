@@ -5,14 +5,13 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.OpenIntBounds
 import com.eignex.klause.lp.openLpInfeasible
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.stats.LpRoute
@@ -52,8 +51,7 @@ class LpClaimTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 3.0, cost = 1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            .ownerWorkingModel())
+        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
         val sink = LpStatsSink(LpRoute.STANDALONE)
 
         LpSolveSession().use { owner ->
@@ -82,14 +80,14 @@ class LpClaimTest {
             { it.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L), strict = true), 1L) },
             {
                 it.append(LpScopedRow(1L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-2L),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))), false)
+                    exactColumn(0L)), false)
             },
         )
         for (edit in edits) {
             val builder = LpBuilder()
             val x = builder.addRealVar(0.0, 3.0, cost = 1.0)
             builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-            val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            val state = builder.build(Sense.MINIMIZE).authorityState()
             LpScopedSolver(state).use { owner ->
                 assertNotNull(owner.solve(claim = LpClaim.BOUND)?.bound)
                 assertTrue(assertNotNull(owner.solve(claim = LpClaim.BOUND)).certificationReused)
@@ -106,7 +104,7 @@ class LpClaimTest {
     @Test
     fun `unchanged immutable authority should reuse a bound beyond the serialized key limit`() {
         val model = LpBuilder().apply { repeat(1024) { addVar(0L, 3L, cost = 1L) } }.build(Sense.MINIMIZE)
-        val state = LpExactState(assertNotNull(model.authoritativeModel()))
+        val state = model.authorityState()
         LpScopedSolver(state).use { owner ->
             val first = assertNotNull(owner.solve(claim = LpClaim.BOUND))
 
@@ -123,7 +121,7 @@ class LpClaimTest {
     @Test
     fun `checked packages should decline oversized retained vectors`() {
         val model = LpBuilder().apply { repeat(1025) { addVar(0L, 3L, cost = 1L) } }.build(Sense.MINIMIZE)
-        val state = LpExactState(assertNotNull(model.authoritativeModel()))
+        val state = model.authorityState()
         LpScopedSolver(state).use { owner ->
             val first = assertNotNull(owner.solve(claim = LpClaim.BOUND))
 
@@ -152,8 +150,7 @@ class LpClaimTest {
     fun `checked packages should remain unavailable under another acceptance policy`() {
         val builder = LpBuilder()
         builder.addVar(0L, 3L, cost = 1L)
-        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            .ownerWorkingModel())
+        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
         val cache = LpCounterResults()
         assertNotNull(solveAndCertify(model, claim = LpClaim.BOUND, counterResults = cache).bound)
         val refused = LpCertificationPolicy { _, _ -> false }
@@ -263,9 +260,7 @@ class LpClaimTest {
     fun `real leaf consumers should request completion or attainment explicitly`() {
         for (objective in listOf(null, LinearObjective(realCoefficients = doubleArrayOf(1.0)))) {
             val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 3L)
-            val problem = Problem(numBoolVars = 0, numIntVars = 0, intDomains = emptyArray(),
-                factors = arrayOf<Factor>(row), numRealVars = 1,
-                realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0))
+            val problem = realProblem(row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0))
             val sink = LpStatsSink(LpRoute.STANDALONE)
             val claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM
 

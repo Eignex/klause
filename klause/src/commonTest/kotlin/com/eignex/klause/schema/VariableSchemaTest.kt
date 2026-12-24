@@ -5,7 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
 import com.eignex.klause.model.SchemaEntry
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.skema.SchemaDef
 import com.eignex.skema.SchemaJson
 import kotlin.test.Test

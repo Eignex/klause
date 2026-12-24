@@ -176,9 +176,6 @@ internal fun PropagationState.nativePbReason(rowId: Int, termIndex: Int, excess:
 internal fun isNativeObjectiveCutoffLazyReason(reason: IntArray?): Boolean =
     isLazyReason(reason) && requireNotNull(reason)[1] == OBJECTIVE_CUTOFF
 
-internal fun nativePbLazyReasonRowId(reason: IntArray?): Int =
-    if (isLazyReason(reason) && requireNotNull(reason)[1] == NATIVE_PB_ROW) reason[LAZY_PAYLOAD] else -1
-
 // A bound the root domain implies needs no premise.
 internal fun PropagationState.premiseLiterals(payload: IntArray, from: Int = 0): IntArray {
     val count = payload[from]
@@ -313,6 +310,18 @@ internal fun PropagationState.exclusionLiteral(
         carvedAt(v, k) >= 0 -> Lit.make(atomVarEq(v, k), true)
         else -> Lit.NONE
     }
+}
+
+// [exclusionLiteral] where the undo log may be off: no position can be looked up then, so any root value is cited.
+internal fun PropagationState.absenceLiteral(
+    v: Int,
+    k: Long,
+    atTrail: Int = undo.size,
+    d: IntDomain = if (undoLogging) domainAt(v, atTrail) else intDomains[v],
+): Int = when {
+    undoLogging -> exclusionLiteral(v, k, atTrail, d)
+    k in rootDomains[v] -> Lit.make(atomVarEq(v, k), true)
+    else -> Lit.NONE
 }
 
 internal fun PropagationState.boolPinnedAt(v: Int, atTrail: Int): Boolean =

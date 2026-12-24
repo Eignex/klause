@@ -1,15 +1,14 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
@@ -19,9 +18,6 @@ import kotlin.test.assertTrue
 
 class ProbingTest {
     private val cap = 1024
-
-    private fun units(problem: Problem): List<Int> =
-        problem.factors.filterIsInstance<Clause>().filter { it.literals.size == 1 }.map { it.literals[0] }
 
     private fun probed(problem: Problem): Problem =
         Presolver.run(problem.bake(), PresolveConfig.parse("off,+probe").withEffort(maxRounds = 1)).problem
@@ -44,75 +40,48 @@ class ProbingTest {
         }
     }
 
-    private fun isFeasible(problem: Problem, ints: LongArray, bools: BooleanArray): Boolean {
-        var a = Assumptions.None
-        for (v in 0 until problem.numIntVars) a = a.withInt(v, ints[v])
-        for (v in 0 until problem.numBoolVars) a = a.withBool(v, bools[v])
-        return problem.propagate(a) !is PropagationResult.Unsat
-    }
-
-    private fun feasibleAssignments(problem: Problem): Set<String> {
-        val n = problem.numIntVars
-        val nb = problem.numBoolVars
-        val found = HashSet<String>()
-        val ints = LongArray(n) { problem.finiteIntDomain(it).min }
-        while (true) {
-            for (mask in 0 until (1 shl nb)) {
-                val bits = BooleanArray(nb) { (mask shr it) and 1 == 1 }
-                if (isFeasible(problem, ints.copyOf(), bits)) found.add(ints.joinToString(",") + "|" + mask)
+    private fun feasibleAssignments(problem: Problem): Set<String> = buildSet {
+        forEachBoxPoint(problem.finiteIntDomains()) { ints ->
+            for (mask in 0 until (1 shl problem.numBoolVars)) {
+                val bools = boolPoint(mask, problem.numBoolVars)
+                if (isFeasible(problem, ints, bools)) add(ints.joinToString(",") + "|" + mask)
             }
-            var i = 0
-            while (i < n) {
-                ints[i]++
-                if (ints[i] <= problem.finiteIntDomain(i).max) break
-                ints[i] = problem.finiteIntDomain(i).min
-                i++
-            }
-            if (i == n) break
         }
-        return found
     }
 
     @Test
     fun `a failed literal should be emitted as a forcing unit`() {
         // b0 = true forces both b1 and !b1.
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-            ),
+        val problem = boolProblem(
+            2,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
         )
         val out = probed(problem)
-        assertTrue(Lit.make(0, false) in units(out))
+        assertTrue(Lit.make(0, false) in unitLiterals(out))
         assertEquals(feasibleAssignments(problem), feasibleAssignments(out))
     }
 
     @Test
     fun `a bound implied under both polarities should be tightened`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 10)),
-            factors = listOf(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(0),
-                    op = LinearOp.GE,
-                    bound = 2,
-                ),
-                Linear.reified(
-                    activatorLit = Lit.make(1, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(0),
-                    op = LinearOp.GE,
-                    bound = 7,
-                ),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 10)),
+            Linear.reified(
+                activatorLit = Lit.make(0, true),
+                coeffs = intArrayOf(1),
+                vars = intArrayOf(0),
+                op = LinearOp.GE,
+                bound = 2,
             ),
+            Linear.reified(
+                activatorLit = Lit.make(1, true),
+                coeffs = intArrayOf(1),
+                vars = intArrayOf(0),
+                op = LinearOp.GE,
+                bound = 7,
+            ),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            numBoolVars = 2,
         )
         val out = probed(problem)
         assertEquals(2L, out.finiteIntDomain(0).min)
@@ -121,16 +90,12 @@ class ProbingTest {
 
     @Test
     fun `unused columns should not consume the candidate cap`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-            ),
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
         )
-        assertTrue(Lit.make(1, false) in units(probed(problem)))
+        assertTrue(Lit.make(1, false) in unitLiterals(probed(problem)))
         val baked = problem.bake()
         val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
         Probing.probeFiniteOnMatrix(matrix, matrix.newCursor(), baked, 1, ExecutionControl.Never)
@@ -140,23 +105,20 @@ class ProbingTest {
     @Test
     fun `a consequence holding under only one polarity should not be applied`() {
         // b0 <-> (x >= 6) bounds x only under b0 = true.
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 10)),
-            factors = listOf(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(0),
-                    op = LinearOp.GE,
-                    bound = 6,
-                ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 10)),
+            Linear.reified(
+                activatorLit = Lit.make(0, true),
+                coeffs = intArrayOf(1),
+                vars = intArrayOf(0),
+                op = LinearOp.GE,
+                bound = 6,
             ),
+            numBoolVars = 1,
         )
         val out = probed(problem)
         assertEquals(0L, out.finiteIntDomain(0).min)
-        assertTrue(units(out).isEmpty())
+        assertTrue(unitLiterals(out).isEmpty())
         assertEquals(feasibleAssignments(problem), feasibleAssignments(out))
     }
 
@@ -237,14 +199,12 @@ class ProbingTest {
 
     @Test
     fun `root fixed columns should not consume the candidate cap or emit redundant units`() {
-        val problem = Problem(
-            4, 0, emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(2, true), Lit.make(3, false))),
-            ),
+        val problem = boolProblem(
+            4,
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, false))),
         ).bake()
         val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
 
@@ -269,13 +229,11 @@ class ProbingTest {
 
     @Test
     fun `the candidate cap should stop before a later live failed literal`() {
-        val problem = Problem(
-            4, 0, emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(2, true), Lit.make(3, false))),
-            ),
+        val problem = boolProblem(
+            4,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, false))),
         ).bake()
         val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
 
@@ -302,12 +260,10 @@ class ProbingTest {
 
     @Test
     fun `source root interruption should retain a proved bound`() {
-        val problem = Problem(
-            0, 2, Array(2) { IntDomain(0, 10) },
-            listOf(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 5),
-            ),
+        val problem = intProblem(
+            Array(2) { IntDomain(0, 10) },
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 5),
         )
         val budget = PresolveBudget(170L)
 
@@ -323,13 +279,11 @@ class ProbingTest {
 
     @Test
     fun `interrupted hypothetical propagation should never publish its assumption`() {
-        val problem = Problem(
-            4, 0, emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
-            ),
+        val problem = boolProblem(
+            4,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
         )
         for (allowance in listOf(451L, 491L, 531L, 581L, 631L, 681L, 701L, 781L, 811L)) {
             val budget = PresolveBudget(allowance)

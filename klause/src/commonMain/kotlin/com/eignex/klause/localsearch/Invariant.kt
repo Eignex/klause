@@ -1,5 +1,7 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.solution.Move
+
 /**
  * The local-search contract of a constraint: graded violation, move deltas, move application and move proposal.
  * Mutable payloads belong to [LocalSearchState]. Every method defaults to a sound no-op, so a propagation-only

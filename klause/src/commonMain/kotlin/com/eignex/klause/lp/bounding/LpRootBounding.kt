@@ -11,17 +11,14 @@ import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.CutRowKey
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseTimer
-import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.ResumableLpSolver
-import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.certifyLpIntegerBoundOnly
@@ -35,6 +32,7 @@ import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.math.abs
@@ -280,31 +278,13 @@ private fun LpEngine.resumableStandaloneRootBound(
         }
         return bound
     }
-    val totalAllowance = rootPrimalWorkBudget()
-    (resumable as? RevisedSimplex)?.enableProgressTrace()
-    val cursor = try {
-        resumable.openSolve(LpFloatAllowance(totalAllowance, 0))
-    } catch (failure: Throwable) {
-        try {
-            resumable.close()
-        } catch (closeFailure: Throwable) {
-            failure.addSuppressed(closeFailure)
-        }
-        throw failure
-    }
-    val pending = PendingRootSolve(
-        relaxation, problem, resumable, cursor, LpSolveMetrics(), invocation, nextPendingRootContinuation(),
-    )
+    val pending = openPendingRootSolve(relaxation, problem, resumable, invocation)
     val step = try {
         pending.advance(quantum.coerceAtLeast(0L), cancellation)
     } catch (failure: Throwable) {
         val delta = resumable.lastMetrics - pending.reported
         if (delta.workOps > 0L || delta.pivots > 0) observeRootWork(delta, finished = false)
-        try {
-            pending.close()
-        } catch (closeFailure: Throwable) {
-            failure.addSuppressed(closeFailure)
-        }
+        failure.suppressing { pending.close() }
         throw failure
     }
     val actual = resumable.lastMetrics
@@ -354,6 +334,7 @@ private fun LpEngine.rowGenerationRootBound(
         newSolver = { model, work, pivots -> dualSimplex(model, cancellation, work, pivots) },
         chargeSolve = { observeRootSolve(it) },
         chargeWork = ::noteRootOverhead,
+        feasibilityTolerance = solveContext.feasibilityTolerance,
     )
     val outcome = generation.solve()
     val result = (outcome as? LpRowGenerationOutcome.Solved)?.result
@@ -412,7 +393,9 @@ private fun LpEngine.retainedRootLowerBound(
     val duals = result?.duals ?: proposal ?: component?.partialBoundDuals(cancellation) ?: return null
     if (duals.size != model.m || cancellation.pollStop()) return null
     if (numericalDeductions) {
-        val cert = FloatDeductionCertificate.of(model, duals, null) ?: return null
+        val cert = FloatDeductionCertificate.of(
+            model, duals, null, feasibilityTolerance = solveContext.feasibilityTolerance,
+        ) ?: return null
         return if (cancellation.pollStop()) null else cert.roundedLowerBound
     }
     val baseLimits = solveContext.reconstructionLimits(model, remaining)
@@ -520,8 +503,11 @@ internal fun LpEngine.harvestRootCuts(
         if (gomory) it.add(CutFamily.GOMORY)
         if (mir) it.add(CutFamily.MIR)
     }
-    fun pool(limit: Int = CUT_POOL_MAX_CUTS) = CutPool(maxCuts = limit,
-        observe = { family, stage, outcome -> sink.lp.cutLifecycle.event(family, stage, outcome) })
+    fun pool(limit: Int = CUT_POOL_MAX_CUTS) = CutPool(
+        maxCuts = limit,
+        observe = { family, stage, outcome -> sink.lp.cutLifecycle.event(family, stage, outcome) },
+        feasibilityTolerance = solveContext.feasibilityTolerance,
+    )
     var pool = pool()
     try {
         var relaxation = sink.lp.cutLifecycle.measureShared("ASSEMBLY") {
@@ -530,8 +516,6 @@ internal fun LpEngine.harvestRootCuts(
         noteRootOverhead(relaxation.model.extent() * LpNodeOverhead.BUILD)
         if (relaxation.model.n == 0) return emptyList()
         if (!cutSeparationSupported(relaxation, cancellation, root = true)) return emptyList()
-        val baseRows = relaxation.model.m
-        val baseColumns = relaxation.model.n
         if (ordinaryCutSeparation) {
             pool = pool(minOf(CUT_POOL_MAX_CUTS, relaxation.model.m))
         }
@@ -553,7 +537,10 @@ internal fun LpEngine.harvestRootCuts(
                 relaxation.sourceMap?.withCpBounds(relaxation.model, session, ::noteSourceWork)?.let(pool::remap)
                 pool.observe(result.primal)
                 resultObserved = true
-                val ctx = CutContext(problem, relaxation, result.primal, session, cancellation, ::noteRootOverhead)
+                val ctx = CutContext(
+                    problem, relaxation, result.primal, session, cancellation, ::noteRootOverhead,
+                    solveContext.feasibilityTolerance,
+                )
                 // Keep only cuts justified beyond the root box; open source sides can have invented endpoints.
                 val structural = rootSeparators.flatMap { constructCuts(it, ctx) }.mapNotNull {
                     when {
@@ -616,15 +603,7 @@ internal fun LpEngine.harvestRootCuts(
         } finally {
             val owned = ownedSimplex
             ownedSimplex = null
-            if (primaryFailure == null) {
-                sink.lp.cutLifecycle.measureShared("RETIREMENT") { owned?.close() }
-            } else {
-                try {
-                    sink.lp.cutLifecycle.measureShared("RETIREMENT") { owned?.close() }
-                } catch (closeFailure: Throwable) {
-                    primaryFailure.addSuppressed(closeFailure)
-                }
-            }
+            primaryFailure.suppressing { sink.lp.cutLifecycle.measureShared("RETIREMENT") { owned?.close() } }
         }
     } catch (_: CheckedLongOverflowException) {
         return pool.cuts()

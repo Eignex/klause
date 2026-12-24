@@ -6,30 +6,39 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomPremise
-import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.explainAtoms
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SharedCpPremisesTest {
+    private class Publication(
+        val trigger: SearchDecision,
+        val bound: SearchDecision,
+        val premise: SearchAtomPremise = SearchAtomPremise.Asserted(trigger),
+    )
+
+    // A peer that publishes each bound under its premise once the search asserts its trigger.
+    private fun publishing(vararg publications: Publication): SearchComponent = object : SearchComponent {
+        override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+            val publication = publications.firstOrNull { it.trigger == decision } ?: return ComponentResult.Consistent
+            return context.publish(publication.bound, publication.premise)
+        }
+    }
+
     @Test
     fun `a deferred bound should explain from its original named decision`() {
         val native = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 10) },
             arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0))), pbLearning = false)
         native.enableIntegerRowLearning()
-        val shared = SearchSession(listOf(CpSearchComponent(native)), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
         val cause = SearchDecision.IntAtLeast(0, 3)
-        assertIs<ComponentResult.Consistent>(shared.push(cause))
+        val shared = startedSession(0, CpSearchComponent(native), decisions = listOf(cause))
         val premise = shared.intLowerBoundPremise(1)
         assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(2, 1)))
         val before = native.work
@@ -44,10 +53,8 @@ class SharedCpPremisesTest {
     fun `a deferred bound should explain after a later assertion at its level`() {
         val native = PropagationSession(Problem(0, 3, Array(3) { IntDomain(0, 10) },
             arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0))), pbLearning = false)
-        val shared = SearchSession(listOf(CpSearchComponent(native)), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
         val cause = SearchDecision.IntAtLeast(0, 3)
-        assertIs<ComponentResult.Consistent>(shared.push(cause))
+        val shared = startedSession(0, CpSearchComponent(native), decisions = listOf(cause))
         val premise = shared.intLowerBoundPremise(1)
         assertIs<PropagationResult.Implied>(native.assertObjectiveBound(2, 4, atMost = true))
 
@@ -60,10 +67,8 @@ class SharedCpPremisesTest {
     fun `a deferred bound should read within an allowance its native walk exceeds`() {
         val native = PropagationSession(Problem(0, 6, Array(6) { IntDomain(0, 10) },
             Array(5) { Linear(intArrayOf(1, -1), intArrayOf(it, it + 1), LinearOp.LE, 0) }), pbLearning = false)
-        val shared = SearchSession(listOf(CpSearchComponent(native)), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
         val cause = SearchDecision.IntAtLeast(0, 3)
-        assertIs<ComponentResult.Consistent>(shared.push(cause))
+        val shared = startedSession(0, CpSearchComponent(native), decisions = listOf(cause))
         val premise = shared.intLowerBoundPremise(5)
 
         val explanation = assertNotNull(shared.explainAtoms(premise, maxNodes = 8))
@@ -84,10 +89,8 @@ class SharedCpPremisesTest {
         }
         val native = PropagationSession(Problem(0, 3 * diamonds + 1, Array(3 * diamonds + 1) { IntDomain(0, 10) },
             factors), pbLearning = false)
-        val shared = SearchSession(listOf(CpSearchComponent(native)), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
         val cause = SearchDecision.IntAtLeast(0, 3)
-        assertIs<ComponentResult.Consistent>(shared.push(cause))
+        val shared = startedSession(0, CpSearchComponent(native), decisions = listOf(cause))
         val premise = shared.intLowerBoundPremise(3 * diamonds)
 
         val explanation = assertNotNull(shared.explainAtoms(premise, maxNodes = 64))
@@ -99,11 +102,10 @@ class SharedCpPremisesTest {
     fun `a bound published beside a peer over source Booleans should build its proof only when read`() {
         val native = PropagationSession(Problem(1, 2, Array(2) { IntDomain(0, 10) },
             arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0))), pbLearning = false)
-        val shared = SearchSession(listOf(object : SearchComponent {}, CpSearchComponent(native)),
-            atoms = SearchAtomRegistry(1))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
         val cause = SearchDecision.IntAtLeast(0, 3)
-        assertIs<ComponentResult.Consistent>(shared.push(cause))
+        val shared = startedSession(
+            1, object : SearchComponent {}, CpSearchComponent(native), decisions = listOf(cause),
+        )
         val premise = shared.intLowerBoundPremise(1)
         val before = native.work
 
@@ -117,16 +119,9 @@ class SharedCpPremisesTest {
     fun `a crossing conflict should explain through a bound published without its proof`() {
         val native = PropagationSession(Problem(1, 2, Array(2) { IntDomain(0, 10) },
             arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0))), pbLearning = false)
-        val peer = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
-                if (decision == SearchDecision.Bool(0)) {
-                    context.publish(SearchDecision.IntAtMost(1, 2), SearchAtomPremise.Asserted(decision))
-                } else ComponentResult.Consistent
-        }
-        val shared = SearchSession(listOf(peer, CpSearchComponent(native)), atoms = SearchAtomRegistry(1))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
+        val peer = publishing(Publication(SearchDecision.Bool(0), SearchDecision.IntAtMost(1, 2)))
         val cause = SearchDecision.IntAtLeast(0, 3)
-        assertIs<ComponentResult.Consistent>(shared.push(cause))
+        val shared = startedSession(1, peer, CpSearchComponent(native), decisions = listOf(cause))
 
         val conflict = assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.Bool(0)))
 
@@ -140,9 +135,7 @@ class SharedCpPremisesTest {
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
             Linear(intArrayOf(1, -1), intArrayOf(2, 1), LinearOp.LE, 0),
         )), pbLearning = false)
-        val shared = SearchSession(listOf(CpSearchComponent(native)), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(0, 3)))
+        val shared = startedSession(0, CpSearchComponent(native), decisions = listOf(SearchDecision.IntAtLeast(0, 3)))
         val held = shared.intLowerBoundPremise(1)
         shared.popTo(0)
         assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(2, 3)))
@@ -163,8 +156,7 @@ class SharedCpPremisesTest {
                     SearchDecision.IntAtLeast(0, 3), inherited)
             }
             val cp = CpSearchComponent(native)
-            val shared = SearchSession(listOf(peer, cp), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(shared.initialize())
+            val shared = startedSession(0, peer, cp)
             val publication = CpPublicationPremises(cp, shared, rootLevel = 0)
 
             val premises = (1..3).map { publication.bound(it, upper = false) }
@@ -179,22 +171,15 @@ class SharedCpPremisesTest {
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
             Linear(intArrayOf(1, -1), intArrayOf(2, 3), LinearOp.LE, 0),
         )), pbLearning = false)
-        val peer = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult = when (decision) {
-                SearchDecision.Bool(0) -> context.publish(
-                    SearchDecision.IntAtLeast(0, 3), SearchAtomPremise.All(listOf(SearchAtomPremise.Unavailable)),
-                )
-                SearchDecision.Bool(2) -> context.publish(
-                    SearchDecision.IntAtLeast(2, 4), SearchAtomPremise.Asserted(decision),
-                )
-                else -> ComponentResult.Consistent
-            }
-        }
+        val peer = publishing(
+            Publication(
+                SearchDecision.Bool(0), SearchDecision.IntAtLeast(0, 3),
+                SearchAtomPremise.All(listOf(SearchAtomPremise.Unavailable)),
+            ),
+            Publication(SearchDecision.Bool(2), SearchDecision.IntAtLeast(2, 4)),
+        )
         val cp = CpSearchComponent(native)
-        val shared = SearchSession(listOf(peer, cp), atoms = SearchAtomRegistry(2))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(0)))
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(2)))
+        val shared = startedSession(2, peer, cp, decisions = listOf(SearchDecision.Bool(0), SearchDecision.Bool(2)))
         val publication = CpPublicationPremises(cp, shared, rootLevel = 0)
 
         val unavailable = publication.bound(1, upper = false)
@@ -213,22 +198,12 @@ class SharedCpPremisesTest {
         val native = PropagationSession(Problem(2, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
         )), pbLearning = false)
-        val peer = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult = when (decision) {
-                SearchDecision.Bool(0) -> context.publish(
-                    SearchDecision.IntAtLeast(0, 3), SearchAtomPremise.Asserted(decision),
-                )
-                SearchDecision.Bool(2) -> context.publish(
-                    SearchDecision.IntAtMost(0, 3), SearchAtomPremise.Asserted(decision),
-                )
-                else -> ComponentResult.Consistent
-            }
-        }
+        val peer = publishing(
+            Publication(SearchDecision.Bool(0), SearchDecision.IntAtLeast(0, 3)),
+            Publication(SearchDecision.Bool(2), SearchDecision.IntAtMost(0, 3)),
+        )
         val cp = CpSearchComponent(native)
-        val shared = SearchSession(listOf(peer, cp), atoms = SearchAtomRegistry(2))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(0)))
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(2)))
+        val shared = startedSession(2, peer, cp, decisions = listOf(SearchDecision.Bool(0), SearchDecision.Bool(2)))
         val publication = CpPublicationPremises(cp, shared, rootLevel = 0)
 
         val equality = SearchAtomPremise.All(listOf(
@@ -239,53 +214,27 @@ class SharedCpPremisesTest {
     }
 
     @Test
-    fun `inactive inherited assertions should not supply publication reasons`() {
-        val native = PropagationSession(Problem(2, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-        )), pbLearning = false)
-        val peer = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
-                if (decision == SearchDecision.Bool(2)) context.publish(
-                    SearchDecision.IntAtLeast(0, 3), SearchAtomPremise.Asserted(SearchDecision.Bool(0)),
-                ) else ComponentResult.Consistent
+    fun `inactive or partly unavailable inherited proofs should not supply publication reasons`() {
+        val asserted = SearchAtomPremise.Asserted(SearchDecision.Bool(0))
+        val cases = listOf(
+            Triple(2, SearchDecision.Bool(2), asserted),
+            Triple(1, SearchDecision.Bool(0), SearchAtomPremise.All(listOf(asserted, SearchAtomPremise.Unavailable))),
+        )
+        for ((booleans, trigger, inherited) in cases) {
+            val native = PropagationSession(Problem(booleans, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            )), pbLearning = false)
+            val peer = publishing(Publication(trigger, SearchDecision.IntAtLeast(0, 3), inherited))
+            val cp = CpSearchComponent(native)
+            val shared = startedSession(booleans, peer, cp, decisions = listOf(trigger))
+            val publication = CpPublicationPremises(cp, shared, rootLevel = 0)
+
+            val first = publication.bound(1, upper = false)
+            val repeated = publication.bound(1, upper = false)
+
+            assertNull(shared.explainAtoms(first), "$inherited")
+            assertNull(shared.explainAtoms(repeated), "$inherited")
         }
-        val cp = CpSearchComponent(native)
-        val shared = SearchSession(listOf(peer, cp), atoms = SearchAtomRegistry(2))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(2)))
-        val publication = CpPublicationPremises(cp, shared, rootLevel = 0)
-
-        val first = publication.bound(1, upper = false)
-        val repeated = publication.bound(1, upper = false)
-
-        assertNull(shared.explainAtoms(first))
-        assertNull(shared.explainAtoms(repeated))
-    }
-
-    @Test
-    fun `branched inherited proofs should retain unavailable siblings`() {
-        val native = PropagationSession(Problem(1, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-        )), pbLearning = false)
-        val peer = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
-                if (decision == SearchDecision.Bool(0)) context.publish(
-                    SearchDecision.IntAtLeast(0, 3), SearchAtomPremise.All(listOf(
-                        SearchAtomPremise.Asserted(decision), SearchAtomPremise.Unavailable,
-                    )),
-                ) else ComponentResult.Consistent
-        }
-        val cp = CpSearchComponent(native)
-        val shared = SearchSession(listOf(peer, cp), atoms = SearchAtomRegistry(1))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(0)))
-        val publication = CpPublicationPremises(cp, shared, rootLevel = 0)
-
-        val first = publication.bound(1, upper = false)
-        val repeated = publication.bound(1, upper = false)
-
-        assertNull(shared.explainAtoms(first))
-        assertNull(shared.explainAtoms(repeated))
     }
 
     @Test
@@ -293,22 +242,12 @@ class SharedCpPremisesTest {
         val native = PropagationSession(Problem(2, 3, Array(3) { IntDomain(0, 10) }, arrayOf(
             Linear(intArrayOf(1, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
         )), pbLearning = false)
-        val peer = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult = when (decision) {
-                SearchDecision.Bool(0) -> context.publish(
-                    SearchDecision.IntAtLeast(0, 2), SearchAtomPremise.Asserted(decision),
-                )
-                SearchDecision.Bool(2) -> context.publish(
-                    SearchDecision.IntAtLeast(1, 3), SearchAtomPremise.Asserted(decision),
-                )
-                else -> ComponentResult.Consistent
-            }
-        }
+        val peer = publishing(
+            Publication(SearchDecision.Bool(0), SearchDecision.IntAtLeast(0, 2)),
+            Publication(SearchDecision.Bool(2), SearchDecision.IntAtLeast(1, 3)),
+        )
         val cp = CpSearchComponent(native)
-        val shared = SearchSession(listOf(peer, cp), atoms = SearchAtomRegistry(2))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(0)))
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(2)))
+        val shared = startedSession(2, peer, cp, decisions = listOf(SearchDecision.Bool(0), SearchDecision.Bool(2)))
         val publication = CpPublicationPremises(cp, shared, rootLevel = 0)
 
         val premise = publication.bound(2, upper = false)

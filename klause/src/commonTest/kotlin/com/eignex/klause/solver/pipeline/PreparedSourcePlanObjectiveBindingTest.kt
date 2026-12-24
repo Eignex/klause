@@ -8,18 +8,26 @@ import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.theory.BuiltInEncoderProvider
-import com.eignex.klause.theory.Encoder
-import com.eignex.klause.theory.EncoderProvider
+import com.eignex.klause.solver.plan.ExecutionClaimAuthority
+import com.eignex.klause.solver.plan.ExecutionDeclineCause
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedExecutionKind
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.plan.prepareTranscendentalExecutionPlan
+import com.eignex.klause.theory.wrappedEncoders
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,30 +40,21 @@ import kotlin.test.assertTrue
 class PreparedSourcePlanObjectiveBindingTest {
     @Test
     fun `objective binding should keep completed polynomial encoders after their construction scope ends`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(2.0, 4.0),
         )
         var installations = 0
         var stopped = false
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                if (!selected.enforcesSource) {
-                    selected
-                } else {
-                    Encoder(selected.support) { view, encoding ->
-                        installations++
-                        selected.install(view, encoding)
-                    }
-                }
-            },
-        )
+        val providers = wrappedEncoders(
+            { _, _, selected -> selected.enforcesSource },
+            support = { it.support },
+        ) { selected, view, encoding ->
+            installations++
+            selected.install(view, encoding)
+        }
         val plan = source.prepareExecutionPlan(providers, cancellation = ExecutionControl { stopped })
         val preparedInstallations = installations
         val objective = LinearObjective(intCoefficients = longArrayOf(1), constant = 7)
@@ -127,7 +126,7 @@ class PreparedSourcePlanObjectiveBindingTest {
             LinearObjective(realCoefficients = doubleArrayOf(0.5)),
             maximize = true,
         )
-        val coefficient = QuadraticCoefficient.of(
+        val coefficient = SemanticRational.of(
             com.eignex.util.numbers.bigIntOf(1),
             com.eignex.util.numbers.bigIntOf(3),
         )
@@ -211,12 +210,9 @@ class PreparedSourcePlanObjectiveBindingTest {
 
     @Test
     fun `final preparation stop should keep completed polynomial coordinates across objective binding`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 2)),
-            arrayOf(Product.mixed(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.mixed(0, 0, 1),
+            intDomains = arrayOf(IntDomain(1, 2)),
             realLower = doubleArrayOf(1.0, 4.0),
             realUpper = doubleArrayOf(4.0, 4.0),
         )

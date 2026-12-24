@@ -5,21 +5,24 @@ import com.eignex.klause.bnb.BnbBranchingMode
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbEngine
 import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.bnb.linear.LinearAuthorityTraversal
+import com.eignex.klause.bnb.linear.linearValue
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceEvidenceVerifier
+import com.eignex.klause.evidence.SourceInequality
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourcePremise
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.premise
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.optimization.withLinearAuthority
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
-import com.eignex.klause.solver.evidence.SourceInequality
-import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourcePremise
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -107,14 +110,9 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
             scope,
             setOf(integer, real),
             mapOf(
-                "mixed" to SourcePremise(
-                    SourceInequality(
-                        mapOf(integer to BigFraction.ofLong(-2), real to BigFraction.MINUS_ONE),
-                        BigFraction.ofLong(-3),
-                    ),
-                ),
-                "integer" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-                "real" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+                "mixed" to premise(-3L, integer to -2L, real to -1L),
+                "integer" to premise(0L, integer to -1L),
+                "real" to premise(0L, real to -1L),
             ),
             mapOf(integer to BigFraction.ONE, real to BigFraction.ONE),
         )

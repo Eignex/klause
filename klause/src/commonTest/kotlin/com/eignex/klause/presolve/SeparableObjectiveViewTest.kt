@@ -2,6 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -13,12 +14,12 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -56,13 +57,11 @@ class SeparableObjectiveViewTest {
 
     @Test
     fun `nested signed definitions should combine costs and offsets on every source point`() {
-        val problem = Problem(
-            0, 4, arrayOf(IntDomain(-1, 1), IntDomain(-1, 3), IntDomain(-1, 5), IntDomain(-2, 8)),
-            listOf(
-                Linear(longArrayOf(1, -1, -1), intArrayOf(3, 1, 2), LinearOp.EQ, 0),
-                Linear(longArrayOf(1, -2), intArrayOf(1, 0), LinearOp.EQ, 1),
-                Linear(longArrayOf(-1, 3), intArrayOf(2, 0), LinearOp.EQ, -2),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(-1, 1), IntDomain(-1, 3), IntDomain(-1, 5), IntDomain(-2, 8)),
+            Linear(longArrayOf(1, -1, -1), intArrayOf(3, 1, 2), LinearOp.EQ, 0),
+            Linear(longArrayOf(1, -2), intArrayOf(1, 0), LinearOp.EQ, 1),
+            Linear(longArrayOf(-1, 3), intArrayOf(2, 0), LinearOp.EQ, -2),
         ).bake()
         for (scale in listOf(-3L, 2L)) {
             val source = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, scale), constant = 7)
@@ -199,13 +198,11 @@ class SeparableObjectiveViewTest {
 
     @Test
     fun `cyclic definitions should decline the complete view`() {
-        val problem = Problem(
-            0, 3, Array(3) { IntDomain(0, 1) },
-            listOf(
-                Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                Linear(longArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 0),
-                Linear(longArrayOf(1, -1), intArrayOf(2, 0), LinearOp.EQ, 0),
-            ),
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 1) },
+            Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Linear(longArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 0),
+            Linear(longArrayOf(1, -1), intArrayOf(2, 0), LinearOp.EQ, 0),
         ).bake()
 
         assertNull(SeparableObjectiveView.create(problem, LinearObjective(intCoefficients = longArrayOf(1))))
@@ -247,7 +244,7 @@ class SeparableObjectiveViewTest {
             .withSourceSemantics(SourceSemantics(SourceFormat.IR,
                 feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ofLong(1)),
             ).resolve()).bake()
-        val open = BakedProblem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(definition),
+        val open = BakedProblem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf(definition),
             openIntHi = booleanArrayOf(false, true))
         for (problem in listOf(approximate, open)) {
             assertNull(SeparableObjectiveView.create(problem, LinearObjective(intCoefficients = longArrayOf(1))))

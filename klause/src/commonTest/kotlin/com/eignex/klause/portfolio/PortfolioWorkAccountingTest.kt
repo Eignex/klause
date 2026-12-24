@@ -4,6 +4,13 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.boolProblem
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.PortfolioEvent
+import com.eignex.klause.engine.ResumableOptimizer
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.SlicePausableSearch
+import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -12,17 +19,12 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.InstructionSlicedSearch
-import com.eignex.klause.solver.ResumableOptimizer
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SlicePausableSearch
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.StatelessSession
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.LocalSearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
@@ -236,17 +238,8 @@ class PortfolioWorkAccountingTest {
             var slices = 0
             val offers = ArrayList<Long>()
             val source = ScriptedSearch({ it == 0 }) { slices++ }
-            val handle = object : ResumableSearch by source {
+            val handle = object : ObservedSearch(source, onOffer = { _, sliceNodes -> offers += sliceNodes }) {
                 override val work: Long get() = slices * 5_000L / divisor
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    offers += sliceNodes
-                    return source.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                }
             }
             val workers = listOf(
                 trackingWorker("restarting", 0, handle).also { it.restartingSearch = true },
@@ -307,11 +300,9 @@ class PortfolioWorkAccountingTest {
 
     @Test
     fun `resumed local search should spend the exact counted instruction allowance`() {
-        val problem = Problem(
+        val problem = boolProblem(
             3,
-            0,
-            emptyArray(),
-            Array<Factor>(8) { mask -> Clause(IntArray(3) { v -> Lit.make(v, mask and (1 shl v) != 0) }) },
+            *Array<Factor>(8) { mask -> Clause(IntArray(3) { v -> Lit.make(v, mask and (1 shl v) != 0) }) },
         )
         for (objective in listOf(null, LinearObjective())) {
             val arms = listOf(
@@ -402,12 +393,7 @@ class PortfolioWorkAccountingTest {
 
     @Test
     fun `every arm should probe at the base allowance however many run before it`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Cardinality.atLeastOne(IntArray(3) { Lit.make(it, true) })),
-        )
+        val problem = boolProblem(3, Cardinality.atLeastOne(IntArray(3) { Lit.make(it, true) }))
         val objective = LinearObjective(boolWeights = longArrayOf(1L, 1L, 1L))
         val allowances = ArrayList<Long>()
         val arms = List(3) { i ->

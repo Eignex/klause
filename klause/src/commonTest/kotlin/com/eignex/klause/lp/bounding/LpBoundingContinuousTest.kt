@@ -2,26 +2,23 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpEngineFactory
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.TableauCutSolver
+import com.eignex.klause.lp.engine.tableauEngineFactory
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.stats.SolveStatsSink
@@ -43,47 +40,13 @@ class LpBoundingContinuousTest {
         for (safe in listOf(false, true)) {
             for (integer in listOf(false, true)) {
                 for ((sign, minimum) in listOf(1L to 3.125, -1L to -4.625)) {
-                    val problem = Problem(
-                        0,
-                        1,
-                        arrayOf(IntDomain(0, 1)),
-                        emptyArray(),
-                        numRealVars = 1,
-                        realLower = doubleArrayOf(0.25),
-                        realUpper = doubleArrayOf(1.25),
-                    )
-                    val objective = LinearObjective(
-                        intCoefficients = longArrayOf(sign),
-                        constant = 3L * sign,
-                        realCoefficients = doubleArrayOf(0.5 * sign),
-                    )
-                    val context = LpSolveContext(
-                        certificationPolicy = LpCertificationPolicy { certifier, successful ->
-                            successful && when (certifier) {
-                                LpCertifier.SAFE_OBJECTIVE -> safe
-                                LpCertifier.INTEGER -> integer
-                                else -> false
-                            }
-                        },
-                    )
+                    val problem = mixedBox()
+                    val objective = signedObjective(sign)
+                    val context = acceptingContext(safe, integer)
                     val sink = SolveStatsSink(backend = "continuous-policy")
                     val session = PropagationSession(problem)
-                    LpEngine(
-                        problem,
-                        objective,
-                        LpParams(lpPlan = LpPlan(bounding = true)),
-                        sink,
-                        context,
-                    ).use { engine ->
-                        val result = engine.sparseSafePrune(
-                            assertNotNull(engine.lpRelaxer),
-                            session,
-                            minimum - 0.125,
-                            sink,
-                            ExecutionControl.Never,
-                            -1,
-                            true,
-                        )
+                    boundingEngine(problem, objective, sink, context).use { engine ->
+                        val result = engine.safePrune(session, minimum - 0.125, sink)
 
                         assertEquals(safe || integer, result.prune, "safe=$safe integer=$integer sign=$sign")
                     }
@@ -97,37 +60,11 @@ class LpBoundingContinuousTest {
         for (safe in listOf(false, true)) {
             for (integer in listOf(false, true)) {
                 for ((sign, minimum) in listOf(1L to 3.125, -1L to -4.625)) {
-                    val problem = Problem(
-                        0,
-                        1,
-                        arrayOf(IntDomain(0, 1)),
-                        emptyArray(),
-                        numRealVars = 1,
-                        realLower = doubleArrayOf(0.25),
-                        realUpper = doubleArrayOf(1.25),
-                    )
-                    val objective = LinearObjective(
-                        intCoefficients = longArrayOf(sign),
-                        constant = 3L * sign,
-                        realCoefficients = doubleArrayOf(0.5 * sign),
-                    )
-                    val context = LpSolveContext(
-                        certificationPolicy = LpCertificationPolicy { certifier, successful ->
-                            successful && when (certifier) {
-                                LpCertifier.SAFE_OBJECTIVE -> safe
-                                LpCertifier.INTEGER -> integer
-                                else -> false
-                            }
-                        },
-                    )
+                    val problem = mixedBox()
+                    val objective = signedObjective(sign)
+                    val context = acceptingContext(safe, integer)
                     val sink = SolveStatsSink(backend = "continuous-recovery")
-                    LpEngine(
-                        problem,
-                        objective,
-                        LpParams(lpPlan = LpPlan(bounding = true)),
-                        sink,
-                        context,
-                    ).use { engine ->
+                    boundingEngine(problem, objective, sink, context).use { engine ->
                         val relaxer = assertNotNull(engine.lpRelaxer)
                         val result = engine.sparseCertifiedPrune(
                             relaxer,
@@ -157,41 +94,21 @@ class LpBoundingContinuousTest {
                 Double.POSITIVE_INFINITY,
                 Double.NaN,
             )) {
-                val problem = Problem(
-                    0,
-                    1,
-                    arrayOf(IntDomain(0, 1)),
-                    emptyArray(),
-                    numRealVars = 1,
-                    realLower = doubleArrayOf(0.25),
-                    realUpper = doubleArrayOf(1.25),
-                )
-                val objective = LinearObjective(
-                    intCoefficients = longArrayOf(sign),
-                    constant = 3L * sign,
-                    realCoefficients = doubleArrayOf(0.5 * sign),
-                )
+                val problem = mixedBox()
+                val objective = signedObjective(sign)
                 val context = LpSolveContext(
                     certificationPolicy = LpCertificationPolicy { certifier, successful ->
                         successful && certifier == LpCertifier.SAFE_OBJECTIVE
                     },
                 )
                 val sink = SolveStatsSink(backend = "continuous-cutoff")
-                LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink, context).use { engine ->
+                boundingEngine(problem, objective, sink, context).use { engine ->
                     val relaxer = assertNotNull(engine.lpRelaxer)
                     val expected = cutoff.isFinite() && cutoff < minimum
 
                     assertEquals(
                         expected,
-                        engine.sparseSafePrune(
-                            relaxer,
-                            PropagationSession(problem),
-                            cutoff,
-                            sink,
-                            ExecutionControl.Never,
-                            -1,
-                            true,
-                        ).prune,
+                        engine.safePrune(PropagationSession(problem), cutoff, sink).prune,
                     )
                     assertEquals(
                         expected,
@@ -212,15 +129,7 @@ class LpBoundingContinuousTest {
     fun `continuous root bounds should preserve fractional source units beside wide constants`() {
         for (constant in listOf(3L, 9007199254740995L, -9007199254740993L, Long.MIN_VALUE, Long.MAX_VALUE)) {
             for (coefficient in listOf(0.125, -0.125)) {
-                val problem = Problem(
-                    0,
-                    1,
-                    arrayOf(IntDomain(0, 1)),
-                    emptyArray(),
-                    numRealVars = 1,
-                    realLower = doubleArrayOf(0.25),
-                    realUpper = doubleArrayOf(1.25),
-                )
+                val problem = mixedBox()
                 val objective = LinearObjective(
                     intCoefficients = longArrayOf(1L),
                     constant = constant,
@@ -229,22 +138,14 @@ class LpBoundingContinuousTest {
                 val sink = SolveStatsSink(backend = "continuous-source")
                 val exact = BigFraction.ofLong(constant) + assertNotNull(BigFraction.ofDouble(coefficient)) *
                     assertNotNull(BigFraction.ofDouble(if (coefficient > 0.0) 0.25 else 1.25))
-                LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+                boundingEngine(problem, objective, sink).use { engine ->
                     val relaxer = assertNotNull(engine.lpRelaxer)
                     val root = engine.rootLpRelaxationBound(relaxer, emptyList())
 
                     assertTrue(assertNotNull(BigFraction.ofDouble(root)) <= exact)
                     assertTrue(assertNotNull(BigFraction.ofDouble(root.nextUp())) > exact)
                     assertFalse(
-                        engine.sparseSafePrune(
-                            relaxer,
-                            PropagationSession(problem),
-                            exact.toDouble(),
-                            sink,
-                            ExecutionControl.Never,
-                            -1,
-                            true,
-                        ).prune,
+                        engine.safePrune(PropagationSession(problem), exact.toDouble(), sink).prune,
                     )
                     assertFalse(
                         engine.sparseCertifiedPrune(
@@ -284,15 +185,7 @@ class LpBoundingContinuousTest {
 
                 assertEquals(minimum, engine.rootLpRelaxationBound(relaxer, emptyList()))
                 assertTrue(
-                    engine.sparseSafePrune(
-                        relaxer,
-                        PropagationSession(compiled.model),
-                        minimum - 0.125,
-                        sink,
-                        ExecutionControl.Never,
-                        -1,
-                        true,
-                    ).prune,
+                    engine.safePrune(PropagationSession(compiled.model), minimum - 0.125, sink).prune,
                 )
                 assertFalse(
                     engine.sparseCertifiedPrune(
@@ -310,48 +203,21 @@ class LpBoundingContinuousTest {
     @Test
     fun `nonfinite dual candidates should not publish a continuous root bound`() {
         for (dual in listOf(Double.NaN, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)) {
-            val problem = Problem(
-                0,
-                0,
-                emptyArray(),
-                arrayOf(
-                    Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.25),
-                ),
-                numRealVars = 1,
+            val problem = realProblem(
+                realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.25),
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(1.25),
             )
-            val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-                override fun newTableauSolver(
-                    model: LpModel,
-                    cancellation: ExecutionControl,
-                    iterationLimit: Int,
-                    workLimit: Long,
-                    trackDegeneracy: Boolean,
-                    pricing: LpPricingOptions,
-                ): TableauCutSolver {
-                    val delegate = ProductionLpEngineFactory.newTableauSolver(
-                        model,
-                        cancellation,
-                        iterationLimit,
-                        workLimit,
-                        trackDegeneracy,
-                        pricing,
-                    )
-                    return object : TableauCutSolver by delegate {
-                        override fun solve(warm: Basis?): FloatLpResult? = delegate.solve(warm)?.also {
-                            it.duals.fill(dual)
-                        }
+            val factory = tableauEngineFactory { delegate, _ ->
+                object : TableauCutSolver by delegate {
+                    override fun solve(warm: Basis?): FloatLpResult? = delegate.solve(warm)?.also {
+                        it.duals.fill(dual)
                     }
                 }
             }
             val sink = SolveStatsSink(backend = "continuous-nonfinite")
-            LpEngine(
-                problem,
-                LinearObjective(realCoefficients = doubleArrayOf(0.5)),
-                LpParams(lpPlan = LpPlan(bounding = true)),
-                sink,
-                LpSolveContext(factory),
+            boundingEngine(
+                problem, LinearObjective(realCoefficients = doubleArrayOf(0.5)), sink, LpSolveContext(factory),
             ).use { engine ->
                 assertTrue(engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList()).isNaN())
             }
@@ -360,15 +226,7 @@ class LpBoundingContinuousTest {
 
     @Test
     fun `cancelled continuous bounding should neither prune nor publish a root bound`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.25),
-            realUpper = doubleArrayOf(1.25),
-        )
+        val problem = mixedBox()
         val objective = LinearObjective(
             intCoefficients = longArrayOf(1L),
             constant = 3L,
@@ -376,19 +234,11 @@ class LpBoundingContinuousTest {
         )
         val sink = SolveStatsSink(backend = "continuous-cancelled")
         val cancelled = ExecutionControl { true }
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+        boundingEngine(problem, objective, sink).use { engine ->
             val relaxer = assertNotNull(engine.lpRelaxer)
 
             assertFalse(
-                engine.sparseSafePrune(
-                    relaxer,
-                    PropagationSession(problem),
-                    3.0,
-                    sink,
-                    cancelled,
-                    -1,
-                    true,
-                ).prune,
+                engine.safePrune(PropagationSession(problem), 3.0, sink, cancellation = cancelled).prune,
             )
             assertTrue(engine.rootLpRelaxationBound(relaxer, emptyList(), cancelled).isNaN())
         }
@@ -397,20 +247,8 @@ class LpBoundingContinuousTest {
     @Test
     fun `finite optimization should publish a continuous source root bound in either direction`() {
         for ((sign, minimum) in listOf(1L to 3.125, -1L to -4.625)) {
-            val problem = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(0, 1)),
-                emptyArray(),
-                numRealVars = 1,
-                realLower = doubleArrayOf(0.25),
-                realUpper = doubleArrayOf(1.25),
-            )
-            val objective = LinearObjective(
-                intCoefficients = longArrayOf(sign),
-                constant = 3L * sign,
-                realCoefficients = doubleArrayOf(0.5 * sign),
-            )
+            val problem = mixedBox()
+            val objective = signedObjective(sign)
             val published = ArrayList<Double>()
 
             val result = BacktrackSolver(problem.bake()).minimize(
@@ -429,50 +267,21 @@ class LpBoundingContinuousTest {
 
     @Test
     fun `a continuous root solver error should close its owner and remain an error`() {
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.25),
-            realUpper = doubleArrayOf(1.25),
-        )
+        val problem = realProblem(realLower = doubleArrayOf(0.25), realUpper = doubleArrayOf(1.25))
         val failure = IllegalStateException("root solve")
         var closes = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newTableauSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): TableauCutSolver {
-                val delegate = ProductionLpEngineFactory.newTableauSolver(
-                    model,
-                    cancellation,
-                    iterationLimit,
-                    workLimit,
-                    trackDegeneracy,
-                    pricing,
-                )
-                return object : TableauCutSolver by delegate {
-                    override fun solve(warm: Basis?): FloatLpResult? = throw failure
-                    override fun close() {
-                        closes++
-                        delegate.close()
-                    }
+        val factory = tableauEngineFactory { delegate, _ ->
+            object : TableauCutSolver by delegate {
+                override fun solve(warm: Basis?): FloatLpResult? = throw failure
+                override fun close() {
+                    closes++
+                    delegate.close()
                 }
             }
         }
         val sink = SolveStatsSink(backend = "continuous-error")
-        LpEngine(
-            problem,
-            LinearObjective(realCoefficients = doubleArrayOf(0.5)),
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            sink,
-            LpSolveContext(factory),
+        boundingEngine(
+            problem, LinearObjective(realCoefficients = doubleArrayOf(0.5)), sink, LpSolveContext(factory),
         ).use { engine ->
             val caught = assertFailsWith<IllegalStateException> {
                 engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
@@ -482,4 +291,26 @@ class LpBoundingContinuousTest {
             assertEquals(1, closes)
         }
     }
+
+    private fun mixedBox() = realProblem(
+        intDomains = arrayOf(IntDomain(0, 1)),
+        realLower = doubleArrayOf(0.25),
+        realUpper = doubleArrayOf(1.25),
+    )
+
+    private fun signedObjective(sign: Long) = LinearObjective(
+        intCoefficients = longArrayOf(sign),
+        constant = 3L * sign,
+        realCoefficients = doubleArrayOf(0.5 * sign),
+    )
+
+    private fun acceptingContext(safe: Boolean, integer: Boolean) = LpSolveContext(
+        certificationPolicy = LpCertificationPolicy { certifier, successful ->
+            successful && when (certifier) {
+                LpCertifier.SAFE_OBJECTIVE -> safe
+                LpCertifier.INTEGER -> integer
+                else -> false
+            }
+        },
+    )
 }

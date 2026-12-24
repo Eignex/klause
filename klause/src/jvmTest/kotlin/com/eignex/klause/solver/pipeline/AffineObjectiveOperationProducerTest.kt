@@ -1,18 +1,22 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.QuadraticEngineSource
+import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.evidence.QuadraticEngineSource
-import com.eignex.klause.solver.evidence.SourceRevision
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.evidence.sourceCondition
 import com.eignex.klause.solver.evidence.sourceResultCapture
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -33,12 +37,10 @@ class AffineObjectiveOperationProducerTest(private val engine: FiniteEngine, pri
             .flatMap { engine -> ObjectiveSense.entries.map { arrayOf<Any>(engine, it) } }
     }
 
-    private val source = Problem(
-        1,
-        1,
-        arrayOf(IntDomain(0, 1)),
-        arrayOf(Product.real(0, 0, 1)),
-        numRealVars = 2,
+    private val source = realProblem(
+        Product.real(0, 0, 1),
+        numBoolVars = 1,
+        intDomains = arrayOf(IntDomain(0, 1)),
         realLower = doubleArrayOf(-1.0, 0.0),
         realUpper = doubleArrayOf(1.0, 1.0),
     )

@@ -22,15 +22,16 @@ import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.model.SchemaEntry
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
-import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.pipelineRoute
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.source
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.BigFraction
 

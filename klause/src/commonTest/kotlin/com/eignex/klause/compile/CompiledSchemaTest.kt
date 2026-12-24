@@ -10,13 +10,14 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.model.FloatSpec
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SchemaEntry
+import com.eignex.klause.realProblem
 import com.eignex.klause.schema.BoolHandle
 import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.IntHandle
 import com.eignex.klause.schema.NominalHandle
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.pipelineRoute
@@ -74,12 +75,8 @@ class CompiledSchemaTest : RuntimeInitializedTest() {
     @Test
     fun `bucketed floats should have no continuous source identity`() {
         val compiled = CompiledSchema(
-            Problem(
-                0,
-                1,
-                arrayOf(IntDomain(0, 2)),
-                emptyArray(),
-                numRealVars = 1,
+            realProblem(
+                intDomains = arrayOf(IntDomain(0, 2)),
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(1.0),
             ),

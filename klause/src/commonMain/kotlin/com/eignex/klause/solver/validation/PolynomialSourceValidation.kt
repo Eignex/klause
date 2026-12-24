@@ -1,10 +1,10 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.arithmetic.polynomial.RationalInterval
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
+import com.eignex.klause.util.RationalInterval
 import com.eignex.klause.util.outwardInterval
 import com.eignex.klause.util.outwardProduct
 import com.eignex.klause.util.outwardSum

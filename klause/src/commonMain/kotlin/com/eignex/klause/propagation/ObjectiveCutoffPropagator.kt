@@ -202,10 +202,10 @@ internal class ObjectiveCutoffPropagator(
     // Everything the row and a live residual retain, beside the arrays every learned row reports.
     fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
         sample.owned(this, ROW_FIELD_BYTES, protected)
-        sample.owned(weights, weights.size.toLong() * Long.SIZE_BYTES, protected)
-        sample.owned(coefficients, coefficients.size.toLong() * Long.SIZE_BYTES, protected)
-        sample.owned(boolSlot, boolSlot.size.toLong() * Int.SIZE_BYTES, protected)
-        sample.owned(intSlot, intSlot.size.toLong() * Int.SIZE_BYTES, protected)
+        sample.ownedArray(weights, protected)
+        sample.ownedArray(coefficients, protected)
+        sample.ownedArray(boolSlot, protected)
+        sample.ownedArray(intSlot, protected)
         bound?.let { sample.owned(it, 32L + (it.magnitudeBitLength().toLong() + 7) / 8, protected) }
         row.sharingMemory(sample, protected)
         residual?.sharingMemory(sample, protected)
@@ -587,26 +587,26 @@ private class CutoffRowTerms(
     // The term arrays, the slot maps a residual shares with its row, the exact operands and the delegate.
     fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
         sample.owned(this, VIEW_FIELD_BYTES, protected)
-        ints(sample, terms.vars, protected)
-        longs(sample, terms.weights, protected)
-        ints(sample, terms.byWeight, protected)
-        ints(sample, intVars, protected)
-        longs(sample, coefficients, protected)
-        boolTerm?.let { ints(sample, it, protected) }
-        intTerm?.let { ints(sample, it, protected) }
-        boolSlot?.let { ints(sample, it, protected) }
-        intSlot?.let { ints(sample, it, protected) }
+        sample.ownedArray(terms.vars, protected)
+        sample.ownedArray(terms.weights, protected)
+        sample.ownedArray(terms.byWeight, protected)
+        sample.ownedArray(intVars, protected)
+        sample.ownedArray(coefficients, protected)
+        boolTerm?.let { sample.ownedArray(it, protected) }
+        intTerm?.let { sample.ownedArray(it, protected) }
+        boolSlot?.let { sample.ownedArray(it, protected) }
+        intSlot?.let { sample.ownedArray(it, protected) }
         exact(sample, fixedActivity, protected)
         exact(sample, bound, protected)
         wide?.let { exacts(sample, it, protected) }
         intActivity?.sharingMemory(sample, protected)
         linear?.let { delegate ->
             sample.owned(delegate, VIEW_FIELD_BYTES, protected)
-            ints(sample, delegate.boolVars, protected)
-            ints(sample, delegate.intVars, protected)
-            ints(sample, delegate.vars, protected)
-            ints(sample, delegate.initialIntEventWatches, protected)
-            if (!delegate.isWide) longs(sample, delegate.coeffs, protected)
+            sample.ownedArray(delegate.boolVars, protected)
+            sample.ownedArray(delegate.intVars, protected)
+            sample.ownedArray(delegate.vars, protected)
+            sample.ownedArray(delegate.initialIntEventWatches, protected)
+            if (!delegate.isWide) sample.ownedArray(delegate.coeffs, protected)
             delegate.wideCoeffsOrNull?.let { exacts(sample, it, protected) }
             exact(sample, delegate.exactBound, protected)
         }
@@ -638,8 +638,8 @@ private class CutoffIntActivity private constructor(
     override fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
         sample.owned(this, ACTIVITY_FIELD_BYTES, protected)
         super.sharingMemory(sample, protected)
-        ints(sample, byWidth, protected)
-        longs(sample, widths, protected)
+        sample.ownedArray(byWidth, protected)
+        sample.ownedArray(widths, protected)
     }
 
     companion object {
@@ -686,12 +686,6 @@ private class CutoffIntActivity private constructor(
 
 // Object header and reference fields of a row view or its delegate, beside the arrays it owns.
 private const val VIEW_FIELD_BYTES = 64L
-
-private fun ints(sample: SharingMemoryObservation, value: IntArray, protected: Boolean) =
-    sample.owned(value, value.size.toLong() * Int.SIZE_BYTES, protected)
-
-private fun longs(sample: SharingMemoryObservation, value: LongArray, protected: Boolean) =
-    sample.owned(value, value.size.toLong() * Long.SIZE_BYTES, protected)
 
 private fun exact(sample: SharingMemoryObservation, value: BigInt, protected: Boolean) =
     sample.owned(value, 32L + (value.magnitudeBitLength().toLong() + 7) / 8, protected)

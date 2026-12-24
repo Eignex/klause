@@ -13,6 +13,7 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.ir.children
 import com.eignex.klause.lowering.FunctionSourceLowering
 import com.eignex.klause.lowering.PolynomialConditional
 import com.eignex.klause.lowering.PolynomialRealLowering
@@ -446,17 +447,9 @@ internal class NlLowerer(
             stack.addLast(expr)
             while (stack.isNotEmpty()) {
                 cancellation.polynomialSourceCheckpoint(1L)
-                when (val node = stack.removeLast()) {
-                    is PolynomialExpression.Constant -> Unit
-                    is PolynomialExpression.Variable -> requireCommon(node.id.index)
-                    is PolynomialExpression.Power -> if (visitedExpressions.add(node.base)) stack.addLast(node.base)
-                    is PolynomialExpression.Product -> node.operands.forEach {
-                        if (visitedExpressions.add(it)) stack.addLast(it)
-                    }
-                    is PolynomialExpression.Sum -> node.operands.forEach {
-                        if (visitedExpressions.add(it)) stack.addLast(it)
-                    }
-                }
+                val node = stack.removeLast()
+                if (node is PolynomialExpression.Variable) requireCommon(node.id.index)
+                node.children().forEach { if (visitedExpressions.add(it)) stack.addLast(it) }
             }
         }
         fun scanFormula(formula: PolynomialRealFormula) {
@@ -474,15 +467,7 @@ internal class NlLowerer(
                         guard = guard.parent
                     }
                 }
-                when (def) {
-                    is NlNumericalDefinition.Domain -> scanFormula(def.condition)
-                    is NlNumericalDefinition.Selection -> scanFormula(def.condition)
-                    is NlNumericalDefinition.Atan2 -> {
-                        def.negativeZeroOrdinate?.let(::scanFormula)
-                        def.negativeZeroAbscissa?.let(::scanFormula)
-                    }
-                    else -> Unit
-                }
+                def.conditions.forEach(::scanFormula)
             }
         }
         for ((index, expr) in document.bodyRecords) {
@@ -630,30 +615,17 @@ internal class NlLowerer(
                     guard = guard.parent
                 }
             }
-            when (definition) {
-                is NlNumericalDefinition.Selection -> work.addAll(numericalLogicalOperands(definition.condition))
-                is NlNumericalDefinition.Domain -> work.addAll(numericalLogicalOperands(definition.condition))
-                is NlNumericalDefinition.Atan2 -> {
-                    definition.negativeZeroOrdinate?.let { work.addAll(numericalLogicalOperands(it)) }
-                    definition.negativeZeroAbscissa?.let { work.addAll(numericalLogicalOperands(it)) }
-                }
-                else -> Unit
-            }
+            definition.conditions.forEach { work.addAll(numericalLogicalOperands(it)) }
         }
         work.addAll(expressions)
         while (work.isNotEmpty()) {
             cancellation.polynomialSourceCheckpoint(1L)
             val node = work.removeLast()
             if (!visited.add(node)) continue
-            when (node) {
-                is PolynomialExpression.Constant -> Unit
-                is PolynomialExpression.Variable -> if (node.id.index >= commonLimit && node.id.index !in defined) {
-                    nlFormatError("conditionals and analytic functions require zero feasibility tolerance")
-                }
-                is PolynomialExpression.Sum -> work.addAll(node.operands)
-                is PolynomialExpression.Product -> work.addAll(node.operands)
-                is PolynomialExpression.Power -> work.addLast(node.base)
+            if (node is PolynomialExpression.Variable && node.id.index >= commonLimit && node.id.index !in defined) {
+                nlFormatError("conditionals and analytic functions require zero feasibility tolerance")
             }
+            work.addAll(node.children())
         }
     }
 

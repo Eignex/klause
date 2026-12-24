@@ -28,7 +28,8 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realRow
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -58,14 +59,14 @@ class CapturedRealToleranceTest {
     )
 
     private fun row(op: LinearOp, bound: Double, strict: Boolean = false, real: Int = 0) =
-        Linear(intArrayOf(), doubleArrayOf(), intArrayOf(real), doubleArrayOf(1.0), op, bound, strict)
+        realRow(intArrayOf(real), doubleArrayOf(1.0), op, bound, strict)
 
     private fun point(vararg reals: Double, ints: LongArray = longArrayOf(), bools: BooleanArray = booleanArrayOf()) =
         Sample(bools, ints, reals)
 
     @Test
     fun `a residual hidden by cancelling large terms should not be accepted`() {
-        val sum = Linear(intArrayOf(), doubleArrayOf(), IntArray(5) { it }, DoubleArray(5) { 1.0 }, LinearOp.EQ, 0.0)
+        val sum = realRow(IntArray(5) { it }, DoubleArray(5) { 1.0 }, LinearOp.EQ, 0.0)
         val open = Problem.of(0, 0, emptyArray(), arrayOf(sum), numRealVars = 5,
             realLower = DoubleArray(5) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(5) { Double.POSITIVE_INFINITY },
@@ -100,7 +101,7 @@ class CapturedRealToleranceTest {
 
     @Test
     fun `a linear row should read the absolute slack on its equilibrated scale`() {
-        val large = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(3e10), LinearOp.GE, 1e10)
+        val large = realRow(intArrayOf(0), doubleArrayOf(3e10), LinearOp.GE, 1e10)
         val tolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10_000_000)))
         val accepts = assertNotNull(
             capturedRealAcceptance(source(large, tolerance = tolerance), ExecutionControl.Never),
@@ -111,7 +112,7 @@ class CapturedRealToleranceTest {
 
     @Test
     fun `repeated Boolean terms should keep their source scale in a mixed model`() {
-        val real = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(4.0), LinearOp.LE, 0.0)
+        val real = realRow(intArrayOf(0), doubleArrayOf(4.0), LinearOp.LE, 0.0)
         val tolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(20)))
         val duplicates = IntArray(8) { Lit.make(0, true) }
         val cardinality = Cardinality.atMostOne(duplicates)
@@ -153,7 +154,7 @@ class CapturedRealToleranceTest {
 
     @Test
     fun `a completion beyond the slack of a real declaration should be refused`() {
-        val wide = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 9.0)
+        val wide = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 9.0)
         val accepts = assertNotNull(capturedRealAcceptance(source(wide), ExecutionControl.Never))
 
         assertFalse(accepts(point(1.5)))
@@ -175,10 +176,8 @@ class CapturedRealToleranceTest {
     @Test
     fun `a strict row should accept a binary64 margin boundary and scale its margin with row equilibration`() {
         val defaultTolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10_000_000)))
-        val diff = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0),
-            LinearOp.LE, 0.0, strict = true)
-        val scaled = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(10.0, -10.0),
-            LinearOp.LE, 0.0, strict = true)
+        val diff = realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0, strict = true)
+        val scaled = realRow(intArrayOf(0, 1), doubleArrayOf(10.0, -10.0), LinearOp.LE, 0.0, strict = true)
         val diffAccepts = assertNotNull(
             capturedRealAcceptance(source(diff, tolerance = defaultTolerance, reals = 2), ExecutionControl.Never),
         )
@@ -383,7 +382,7 @@ class CapturedRealToleranceTest {
 
     @Test
     fun `a component should include every real a chain of relations reaches`() {
-        val link = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 0.0)
+        val link = realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 0.0)
         val accepts = assertNotNull(
             capturedRealAcceptance(
                 source(row(LinearOp.EQ, 0.45), link, unreadRelation(1, 2), row(LinearOp.EQ, 0.25, real = 3), reals = 4),

@@ -1,6 +1,7 @@
 package com.eignex.klause.ir
 
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.IntIntMap
 
 /** Owned renumbering of source variables: `newId = map(oldId)`. */
 class VarRemap private constructor(
@@ -13,6 +14,8 @@ class VarRemap private constructor(
     val intCount: Int,
     private val aliasSource: Int = -1,
     private val aliasTarget: Int = -1,
+    private val sparseBools: IntIntMap? = null,
+    private val sparseInts: IntIntMap? = null,
 ) {
     /** Capture the caller's source renumbering tables. */
     constructor(bools: IntArray, ints: IntArray, reals: IntArray = emptyIntArray()) :
@@ -30,6 +33,9 @@ class VarRemap private constructor(
         internal fun borrowed(bools: IntArray, ints: IntArray): VarRemap =
             VarRemap(bools, ints, emptyIntArray(), bools.size, ints.size)
 
+        internal fun sparse(boolCount: Int, intCount: Int, bools: IntIntMap, ints: IntIntMap): VarRemap =
+            VarRemap(null, null, emptyIntArray(), boolCount, intCount, sparseBools = bools, sparseInts = ints)
+
         internal fun intAlias(boolCount: Int, intCount: Int, source: Int, target: Int): VarRemap {
             require(source in 0 until intCount && target in 0 until intCount)
             return VarRemap(null, null, emptyIntArray(), boolCount, intCount, source, target)
@@ -46,10 +52,19 @@ class VarRemap private constructor(
     fun real(id: SourceRealId): SourceRealId? = real(id.index).takeIf { it >= 0 }?.let(::SourceRealId)
 
     /** The new id of Boolean variable [id]. */
-    fun bool(id: Int): Int = bools?.get(id) ?: identity(id, boolCount)
+    fun bool(id: Int): Int = when {
+        bools != null -> bools[id]
+        sparseBools != null -> sparseBools[checkIndex(id, boolCount)]
+        else -> checkIndex(id, boolCount)
+    }
 
     /** The new id of integer column [id]. */
-    fun int(id: Int): Int = ints?.get(id) ?: if (id == aliasSource) aliasTarget else identity(id, intCount)
+    fun int(id: Int): Int = when {
+        ints != null -> ints[id]
+        sparseInts != null -> sparseInts[checkIndex(id, intCount)]
+        id == aliasSource -> aliasTarget
+        else -> checkIndex(id, intCount)
+    }
 
     /** The new id of real column [id], or [id] when no real map is supplied. */
     fun real(id: Int): Int = if (reals.isEmpty()) id else reals[id]
@@ -69,7 +84,7 @@ class VarRemap private constructor(
     /** The same literal over the renumbered variable. */
     fun lit(literal: Int): Int = Lit.make(bool(Lit.variable(literal)), Lit.isPositive(literal))
 
-    private fun identity(id: Int, count: Int): Int {
+    private fun checkIndex(id: Int, count: Int): Int {
         if (id !in 0 until count) throw IndexOutOfBoundsException("Source index $id out of bounds for size $count")
         return id
     }

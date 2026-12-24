@@ -7,7 +7,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.exactInteger
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
@@ -24,6 +23,7 @@ import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraQuery
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.util.ArithmeticWorkSource
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkCreditPool
 import com.eignex.klause.util.WorkMeter
@@ -124,12 +124,19 @@ internal class TranscendentalTheoryService(
         condition: TranscendentalCondition = TranscendentalCondition(),
         cancellation: ExecutionControl = ExecutionControl.Never,
         maximumProposals: Int = 8,
+        comparisonPrecision: TranscendentalComparisonPrecision? = null,
     ): TranscendentalCheckResult {
         require(maximumProposals >= 0)
         worker = cancellation
         return try {
             transcendental.step()
-            query(condition, maximumProposals)
+            if (comparisonPrecision != null) {
+                arithmetic.withComparisonLimit(comparisonPrecision.limit, comparisonPrecision::recordTruncation) {
+                    query(condition, maximumProposals)
+                }
+            } else {
+                query(condition, maximumProposals)
+            }
         } catch (_: TranscendentalInterrupted) {
             TranscendentalCheckResult.Unknown
         } catch (_: PolynomialInterrupted) {

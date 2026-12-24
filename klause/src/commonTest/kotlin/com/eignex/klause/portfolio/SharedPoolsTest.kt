@@ -1,12 +1,13 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
@@ -14,7 +15,7 @@ import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -72,12 +73,7 @@ class SharedPoolsTest {
 
     @Test
     fun `backtrack incumbents should use the containing runtime admission`() {
-        val problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(Cardinality(intArrayOf(Lit.make(0, true)), min = 1, max = 1)),
-        ).bake()
+        val problem = boolProblem(1, Cardinality(intArrayOf(Lit.make(0, true)), min = 1, max = 1)).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(7))
         val worker = PortfolioBuilder.build(
             problem,

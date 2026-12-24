@@ -8,15 +8,15 @@ import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.PlannedSearch
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
-import com.eignex.klause.solver.pipeline.TheoryParams
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchNodePolicy
@@ -71,7 +71,7 @@ internal object ExactFeasibilityCapture {
         }
         val engine = requireNotNull(factory.invoke(OpenTheoryPipeline, request))
         val params = TheoryParams(timeout = stop, randomSeed = 3)
-        val stateType = Class.forName("com.eignex.klause.solver.pipeline.OpenTheorySolveState")
+        val stateType = Class.forName("com.eignex.klause.solver.open.OpenTheorySolveState")
         val state = stateType.getDeclaredConstructor(TheoryParams::class.java).newInstance(params)
         val begin = engine.javaClass.declaredMethods.single { it.name.startsWith("begin") && it.parameterCount == 3 }
         val begun = requireNotNull(begin.invoke(engine, params, state, SearchNodePolicy.ExpandAll))

@@ -8,13 +8,12 @@ import com.eignex.klause.factor.table.internals.MddTransitionIndex
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.ir.Problem
 
-internal class FactorProjectionPreparation(private val stableSource: Problem?) {
+internal class FactorProjectionPreparation(private val problem: Problem) {
     private val tables = HashMap<TableRelation, TableGroupCache>()
     private val diagrams = HashMap<DiagramRelation, MddTransitionIndex>()
     private var diffnEndIndex: DiffnEndIndex? = null
 
     fun prepareDiffnEndIndex(): Sequence<Unit> = sequence {
-        val problem = stableSource ?: return@sequence
         if (diffnEndIndex != null) return@sequence
         val index = DiffnEndIndex()
         var hasVariableRectangles = false
@@ -37,7 +36,7 @@ internal class FactorProjectionPreparation(private val stableSource: Problem?) {
     }
 
     fun diffnEnds(factor: Diffn): DiffnEnds? {
-        if (stableSource == null || !factor.varSize) return null
+        if (!factor.varSize) return null
         if (diffnEndIndex == null) prepareDiffnEndIndex().forEach { }
         return checkNotNull(diffnEndIndex).links(factor)
     }

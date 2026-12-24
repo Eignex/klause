@@ -122,10 +122,7 @@ class PolynomialObjectiveImageTest {
         val source = SmtLibPolynomial.parse("(declare-const x Real) (check-sat)")
         val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
         var work = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { work += it }
-        }
+        val cancellation = ExecutionControl(accounting = WorkMeter { work += it })
 
         val result = solvePolynomialObjectiveImage(
             source.formula,

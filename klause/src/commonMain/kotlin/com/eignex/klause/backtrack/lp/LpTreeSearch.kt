@@ -20,12 +20,12 @@ import com.eignex.klause.lp.engine.exactPointWitness
 import com.eignex.klause.lp.engine.triangularCrashBasis
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.LeafRealSolver
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.CpBranching
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.SearchComponentSet
@@ -37,6 +37,7 @@ import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 
 // Only a primal candidate: exhausting the probe proves no verdict, bound or unbounded direction.
@@ -276,15 +277,12 @@ internal fun LpEngine.solveRootNode(
                 failure = primary
                 throw primary
             } finally {
-                try {
+                failure.suppressing {
                     sourceMetrics = if (dive.nodeUsesTrail) {
                         dive.propagator.lastMetrics.takeUnless { it === previousMetrics } ?: LpSolveMetrics()
                     } else {
                         dive.nodeSimplex?.lastMetrics ?: LpSolveMetrics()
                     }
-                } catch (measurement: Throwable) {
-                    if (failure == null) throw measurement
-                    failure.addSuppressed(measurement)
                 }
             }
         },

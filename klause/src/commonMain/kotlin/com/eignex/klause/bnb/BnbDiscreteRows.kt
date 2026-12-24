@@ -9,13 +9,16 @@ import com.eignex.klause.lp.ExactColumnValues
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactRowForm
 import com.eignex.klause.lp.exactForm
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 
 // Binary64 rows over discrete columns alone have no propagator, and a rounded or propagated point can lie off the LP
 // point that satisfied them. An integral point is checked against them before it counts.
-internal class BnbDiscreteRows(private val problem: Problem) {
+internal class BnbDiscreteRows(
+    private val problem: Problem,
+    private val rowTolerance: Double = bnbRowTolerance(),
+) {
     private val rows = problem.factors.filterIsInstance<Linear>()
         .filter { it.hasRealStorage && it.realVars.isEmpty() }
         .flatMap { factor ->
@@ -46,6 +49,6 @@ internal class BnbDiscreteRows(private val problem: Problem) {
     private fun ExactComparison.holdsNearly(values: ExactColumnValues): Boolean {
         if (strict || op == LinearOp.NE) return false
         val excess = (activityAt(values) - bound).toDouble()
-        return abs(excess) <= BNB_ROW_TOLERANCE * (1.0 + abs(bound.toDouble()))
+        return abs(excess) <= rowTolerance * (1.0 + abs(bound.toDouble()))
     }
 }

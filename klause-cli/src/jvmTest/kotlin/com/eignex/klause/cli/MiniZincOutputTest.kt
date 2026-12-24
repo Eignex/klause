@@ -1,17 +1,16 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.mode.MiniZincOutput
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.flatzinc.FlatZincProgram
 import com.eignex.klause.formats.flatzinc.OznApplier
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.writeFlatZincSolution
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solution.Sample
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 @RunWith(Parameterized::class)
 class MiniZincOutputTest(
@@ -54,7 +53,6 @@ class MiniZincOutputTest(
         val text = if (ozn) OznApplier("float: x; output [show(x)];").render(program, sample)
         else writeFlatZincSolution(program, sample)
 
-        assertTrue("% klause-exact: x = 1/3;" in text.lines(), text)
-        assertTrue("% klause-exact: _objective = 1/3;" in text.lines(), text)
+        assertPrints(text, "% klause-exact: x = 1/3;", "% klause-exact: _objective = 1/3;")
     }
 }

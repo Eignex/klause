@@ -1,14 +1,15 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.ReclamationStatus
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
@@ -60,12 +61,7 @@ class InprocessingTest {
         }
     }
 
-    private fun problem(): Problem = Problem(
-        numBoolVars = 2,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
-    )
+    private fun problem(): Problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
 
     private fun session(): PropagationSession = PropagationSession(problem().bake())
 
@@ -379,9 +375,7 @@ class InprocessingTest {
     @Test
     fun `deferred implications should resume before the next optional probe interval`() {
         for (native in listOf(false, true)) {
-            val source = Problem(4, 0, emptyArray(), arrayOf<Factor>(
-                Clause(intArrayOf(1, 2)), Clause(intArrayOf(3, 4)),
-            ))
+            val source = boolProblem(4, Clause(intArrayOf(1, 2)), Clause(intArrayOf(3, 4)))
             val session = PropagationSession(source.bake(), nativeSat = native)
             val pass = RootProbingPass()
             val stats = SearchStatsSink()
@@ -405,9 +399,7 @@ class InprocessingTest {
     @Test
     fun `memory pressure should preserve completed root facts awaiting publication`() {
         for (native in listOf(false, true)) {
-            val source = Problem(2, 0, emptyArray(), arrayOf<Factor>(
-                Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 3)),
-            ))
+            val source = boolProblem(2, Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 3)))
             val session = PropagationSession(source, nativeSat = native)
             val loop = Inprocessing(listOf(RootProbingPass()), cadence = 1)
             assertNull(session.boolValue(0))

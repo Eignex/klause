@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -26,9 +27,7 @@ class RootProbingPassTest {
     fun `failed literal probing should assert a consumed unconditional unit`() {
         for ((native, positive) in listOf(false to false, false to true, true to false, true to true)) {
             val literal = Lit.make(0, positive)
-            val session = PropagationSession(
-                rootProblem(intArrayOf(literal, 2), intArrayOf(literal, 3)).bake(), nativeSat = native,
-            )
+            val session = rootSession(native, intArrayOf(literal, 2), intArrayOf(literal, 3))
             val stats = SearchStatsSink()
 
             RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 2), stats)
@@ -48,9 +47,8 @@ class RootProbingPassTest {
             val b = Lit.make(1, positive)
             val c = Lit.make(2, positive)
             val d = Lit.make(3, positive)
-            val session = PropagationSession(rootProblem(intArrayOf(Lit.negate(a), b),
-                intArrayOf(Lit.negate(a), c), intArrayOf(Lit.negate(b), Lit.negate(c), d)).bake(),
-                nativeSat = native)
+            val session = rootSession(native, intArrayOf(Lit.negate(a), b), intArrayOf(Lit.negate(a), c),
+                intArrayOf(Lit.negate(b), Lit.negate(c), d))
 
             RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 2), null)
             session.pinBool(3, !positive)
@@ -63,8 +61,7 @@ class RootProbingPassTest {
     @Test
     fun `disabled implication capture should retain consistent probes without new clauses`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(rootProblem(intArrayOf(1, 2), intArrayOf(1, 4),
-                intArrayOf(3, 5, 6)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(1, 2), intArrayOf(1, 4), intArrayOf(3, 5, 6))
             val stats = SearchStatsSink()
 
             RootProbingPass().run(session, BacktrackParams(
@@ -82,7 +79,7 @@ class RootProbingPassTest {
     @Test
     fun `binary admission should restrict only requested Native probes without propagation opportunities`() {
         for ((native, gate) in listOf(true to true, true to false, false to true)) {
-            val session = PropagationSession(rootProblem(intArrayOf(0, 2, 4)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(0, 2, 4))
             val stats = SearchStatsSink()
 
             RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 1,
@@ -96,8 +93,7 @@ class RootProbingPassTest {
 
     @Test
     fun `an exhausted binary scan should admit a newly learned failed literal without waiting for the interval`() {
-        val session = PropagationSession(rootProblem(intArrayOf(1, 2, 4), intArrayOf(1, 2, 5)).bake(),
-            nativeSat = true)
+        val session = rootSession(true, intArrayOf(1, 2, 4), intArrayOf(1, 2, 5))
         val pass = RootProbingPass()
         val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
             rootProbeBinaryGate = true, inprocessingProbeInterval = 10000L)
@@ -126,7 +122,7 @@ class RootProbingPassTest {
             arrayOf(intArrayOf(0, 2)),
             arrayOf(intArrayOf(1), intArrayOf(0, 2, 4)),
         )) {
-            val session = PropagationSession(rootProblem(*clauses).bake(), nativeSat = true)
+            val session = rootSession(true, *clauses)
             val stats = SearchStatsSink()
 
             RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 1,
@@ -139,7 +135,7 @@ class RootProbingPassTest {
 
     @Test
     fun `buffer release should preserve discovered binary eligibility until scope reset`() {
-        val session = PropagationSession(rootProblem(intArrayOf(0, 2, 4)).bake(), nativeSat = true)
+        val session = rootSession(true, intArrayOf(0, 2, 4))
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
         val pass = RootProbingPass()
         val params = BacktrackParams(
@@ -164,8 +160,7 @@ class RootProbingPassTest {
     @Test
     fun `disabling implication capture should fund cancellation of a pending candidate`() {
         for (native in listOf(false, true)) {
-            val session =
-                PropagationSession(rootProblem(intArrayOf(1, 2), intArrayOf(3, 4)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(1, 2), intArrayOf(3, 4))
             val pass = RootProbingPass()
             val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, inprocessingProbeWork = 256L)
             pass.run(session, params, null, containingWork = 63L)
@@ -201,7 +196,7 @@ class RootProbingPassTest {
     @Test
     fun `direct binary reasons should not be admitted again`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(rootProblem(intArrayOf(1, 2)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(1, 2))
 
             RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 2), null)
 
@@ -212,8 +207,7 @@ class RootProbingPassTest {
     @Test
     fun `a deferred consistent implication should resume without another probe`() {
         for (native in listOf(false, true)) {
-            val session =
-                PropagationSession(rootProblem(intArrayOf(1, 2), intArrayOf(3, 4)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(1, 2), intArrayOf(3, 4))
             val pass = RootProbingPass()
             val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, inprocessingProbeWork = 256L)
             val stats = SearchStatsSink()
@@ -233,8 +227,7 @@ class RootProbingPassTest {
     @Test
     fun `unfundable implication storage should retain failed literal probing`() {
         for (native in listOf(false, true)) {
-            val session =
-                PropagationSession(rootProblem(intArrayOf(0, 2), intArrayOf(0, 3)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(0, 2), intArrayOf(0, 3))
             val pass = RootProbingPass()
             val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 2, learnedMemoryScratchBytes = 0L)
 
@@ -248,8 +241,7 @@ class RootProbingPassTest {
     @Test
     fun `interrupted consistent probes should leave no retained implication`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(rootProblem(intArrayOf(1, 2), intArrayOf(1, 4),
-                intArrayOf(3, 5, 6)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(1, 2), intArrayOf(1, 4), intArrayOf(3, 5, 6))
             val pass = RootProbingPass()
 
             var cancelled = false
@@ -271,8 +263,7 @@ class RootProbingPassTest {
     @Test
     fun `reset should cancel an unadmitted consistent implication`() {
         for (native in listOf(false, true)) {
-            val session =
-                PropagationSession(rootProblem(intArrayOf(1, 2), intArrayOf(3, 4)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(1, 2), intArrayOf(3, 4))
             val pass = RootProbingPass()
             val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, inprocessingProbeWork = 256L)
             pass.run(session, params, null, containingWork = 63L)
@@ -289,8 +280,7 @@ class RootProbingPassTest {
     @Test
     fun `buffer release should retain an unadmitted consistent implication`() {
         for (native in listOf(false, true)) {
-            val session =
-                PropagationSession(rootProblem(intArrayOf(1, 2), intArrayOf(3, 4)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(1, 2), intArrayOf(3, 4))
             val pass = RootProbingPass()
             val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, inprocessingProbeWork = 256L)
             val stats = SearchStatsSink()
@@ -310,9 +300,7 @@ class RootProbingPassTest {
     @Test
     fun `buffer release should preserve progress toward a later failed literal`() {
         for (native in listOf(false, true)) {
-            val source = Problem(8, 0, emptyArray(), arrayOf<Factor>(
-                Clause(intArrayOf(14, 2)), Clause(intArrayOf(14, 3)),
-            ))
+            val source = boolProblem(8, Clause(intArrayOf(14, 2)), Clause(intArrayOf(14, 3)))
             val session = PropagationSession(source.bake(), nativeSat = native)
             val pass = RootProbingPass()
 
@@ -362,9 +350,7 @@ class RootProbingPassTest {
     @Test
     fun `a short learned neighborhood should reach a failed literal within one funded probe`() {
         for (native in listOf(false, true)) {
-            val source = Problem(8, 0, emptyArray(), arrayOf<Factor>(
-                Clause(intArrayOf(14, 2)), Clause(intArrayOf(14, 3)),
-            ))
+            val source = boolProblem(8, Clause(intArrayOf(14, 2)), Clause(intArrayOf(14, 3)))
             val session = PropagationSession(source.bake(), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(14, 12)), 2)
 
@@ -462,8 +448,7 @@ class RootProbingPassTest {
     @Test
     fun `a locally capped probe should restore the complete root for another invocation`() {
         for (native in listOf(false, true)) {
-            val session =
-                PropagationSession(rootProblem(intArrayOf(0, 2), intArrayOf(0, 3)).bake(), nativeSat = native)
+            val session = rootSession(native, intArrayOf(0, 2), intArrayOf(0, 3))
 
             RootProbingPass().run(session, BacktrackParams(
                 randomSeed = 0L,
@@ -493,10 +478,7 @@ class RootProbingPassTest {
     @Test
     fun `logical retirement should preserve probe progress toward a useful learned suffix`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(
-                rootProblem(intArrayOf(6, 0), intArrayOf(6, 1)).bake(), nativeSat = native,
-            )
-            assertEquals(native, session.usesNativeSat)
+            val session = rootSession(native, intArrayOf(6, 0), intArrayOf(6, 1))
             session.addLearnedClause(Clause(intArrayOf(2, 4)), 2)
             session.addLearnedClause(Clause(intArrayOf(6, 2)), 2)
             session.addLearnedClause(Clause(intArrayOf(0, 2, 4)), 3)
@@ -519,10 +501,7 @@ class RootProbingPassTest {
     @Test
     fun `physical compaction should invalidate probe positions before a useful learned survivor`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(
-                rootProblem(intArrayOf(6, 0), intArrayOf(6, 1)).bake(), nativeSat = native,
-            )
-            assertEquals(native, session.usesNativeSat)
+            val session = rootSession(native, intArrayOf(6, 0), intArrayOf(6, 1))
             session.addLearnedClause(Clause(intArrayOf(2, 4)), 2)
             session.addLearnedClause(Clause(intArrayOf(6, 2)), 2)
             session.addLearnedClause(Clause(intArrayOf(0, 2, 4)), 3)

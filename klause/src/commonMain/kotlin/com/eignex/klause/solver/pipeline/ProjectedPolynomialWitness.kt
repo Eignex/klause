@@ -1,34 +1,27 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraQuery
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.prepareSampleCheck
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.util.numbers.BigFraction
-
-internal fun checkProjectedPolynomialWitness(
-    source: PolynomialRealProblem,
-    point: Sample,
-    cancellation: ExecutionControl,
-    limits: PolynomialLimits = PolynomialLimits(),
-): SourceEvidenceCheck = prepareProjectedPolynomialWitness(source, point, cancellation, limits).finish()
 
 internal fun prepareProjectedPolynomialWitness(
     source: PolynomialRealProblem,

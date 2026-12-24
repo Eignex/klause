@@ -2,14 +2,22 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.flatzinc.linearObjective
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider
+import com.eignex.klause.theory.TheoryEncoding
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
@@ -21,30 +29,44 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SourceRoutingPolicyTest {
+    private fun signedPair() = intProblem(
+        arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
+        Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1),
+    )
+
+    private fun boundedPair() = intProblem(
+        arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
+        Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 4),
+    )
+
+    // One coefficient past the integers a binary64 value can hold.
+    private fun wideObjective() = LinearObjective(intCoefficients = longArrayOf((1L shl 53) + 1, 0), constant = 7)
+
+    // The built-in encoders, reporting each installation before it runs.
+    private fun observedEncoders(onInstall: (TheoryEncoding) -> Unit) =
+        FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
+            val selected = BuiltInEncoderProvider.select(factor, target)
+            Encoder(selected.support, selected.requiredIntegers, selected.requiredBooleans) { view, encoding ->
+                onInstall(encoding)
+                selected.install(view, encoding)
+            }
+        })
+
     @Test
     fun `native finite setup should avoid unselected arithmetic installation`() {
-        val source = Problem(0, 2, arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 4)))
+        val source = boundedPair()
         for (engine in FiniteEngine.entries) {
             var charged = 0L
             var installations = 0
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = charged >= 1000
-                override val accounting: WorkMeter get() = WorkMeter { charged += it }
+            val stop = ExecutionControl(Cancellation { charged >= 1000 }, WorkMeter { charged += it })
+            val providers = observedEncoders { encoding ->
+                installations++
+                encoding.cancellation.charge(1000)
             }
-            val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                Encoder(selected.support, selected.requiredIntegers, selected.requiredBooleans) { view, encoding ->
-                    installations++
-                    encoding.cancellation.charge(1000)
-                    selected.install(view, encoding)
-                }
-            })
 
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SourceAttachment(source), ExecutionOperation.SATISFY, engine,
-                providers = providers, cancellation = stop,
-            ))
+            val invocation = prepareSource(
+                SourceAttachment(source), engine = engine, providers = providers, cancellation = stop,
+            )
 
             val route = assertIs<SourceProblemRoute.Finite>(invocation.route)
             assertSame(source, route.preparedPlan.originalSource)
@@ -57,8 +79,7 @@ class SourceRoutingPolicyTest {
 
     @Test
     fun `native finite setup should retain LP observation cancellation`() {
-        val source = Problem(0, 2, arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 4)))
+        val source = boundedPair()
         var stopped = false
         var observations = 0
         val stop = ExecutionControl { stopped }
@@ -80,22 +101,18 @@ class SourceRoutingPolicyTest {
 
     @Test
     fun `an exact objective preference should retain required arithmetic installation`() {
-        val source = Problem(0, 2, arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)))
-        val objective = LinearObjective(intCoefficients = longArrayOf((1L shl 53) + 1, 0), constant = 7)
+        val source = signedPair()
+        val objective = wideObjective()
         var installations = 0
-        val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-            val selected = BuiltInEncoderProvider.select(factor, target)
-            Encoder(selected.support, selected.requiredIntegers, selected.requiredBooleans) { view, encoding ->
-                installations++
-                selected.install(view, encoding)
-            }
-        })
+        val providers = observedEncoders { installations++ }
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-            objective, maximize = true, providers = providers,
-        ))
+        val invocation = prepareSource(
+            SourceAttachment(source),
+            ExecutionOperation.OPTIMIZE,
+            objective = objective,
+            maximize = true,
+            providers = providers,
+        )
 
         val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
         assertEquals(ProblemPipeline.EXACT_LIRA, route.request.route)
@@ -108,15 +125,9 @@ class SourceRoutingPolicyTest {
     fun `native declaration inspection should retain its containing preparation allowance`() {
         val source = Problem(0, 16, Array(16) { IntDomain(0, 1) }, emptyArray())
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged > 0
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged > 0 }, WorkMeter { charged += it })
 
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(source), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-            cancellation = stop,
-        ))
+        val invocation = prepareSource(SourceAttachment(source), cancellation = stop)
 
         val route = assertIs<SourceProblemRoute.UnsupportedOpen>(invocation.route)
         assertTrue(charged > 0)
@@ -126,24 +137,10 @@ class SourceRoutingPolicyTest {
 
     @Test
     fun `pure real setup should select exact arithmetic independently of the requested engine`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-1.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
 
         for (engine in FiniteEngine.entries) {
-            val invocation = SourceSetup.prepare(
-                SourceSetupRequest(
-                    SourceAttachment(source),
-                    ExecutionOperation.SATISFY,
-                    engine,
-                )
-            )
+            val invocation = prepareSource(SourceAttachment(source), engine = engine)
 
             val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
             assertEquals(ProblemPipeline.EXACT_LRA, route.request.route)
@@ -154,23 +151,12 @@ class SourceRoutingPolicyTest {
 
     @Test
     fun `wide integral objective should retain its original direction on exact arithmetic`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)),
-        )
-        val objective = LinearObjective(intCoefficients = longArrayOf((1L shl 53) + 1, 0), constant = 7)
+        val source = signedPair()
+        val objective = wideObjective()
 
         for (maximize in listOf(false, true)) {
-            val invocation = SourceSetup.prepare(
-                SourceSetupRequest(
-                    SourceAttachment(source),
-                    ExecutionOperation.OPTIMIZE,
-                    FiniteEngine.BACKTRACK,
-                    objective,
-                    maximize,
-                )
+            val invocation = prepareSource(
+                SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective, maximize = maximize,
             )
 
             val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
@@ -183,22 +169,10 @@ class SourceRoutingPolicyTest {
 
     @Test
     fun `an integral objective within exact floating range should retain finite execution`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)),
-        )
+        val source = signedPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L shl 53, 0))
 
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.BACKTRACK,
-                objective,
-            )
-        )
+        val invocation = prepareSource(SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective)
 
         assertIs<SourceProblemRoute.Finite>(invocation.route)
         assertSame(invocation.preparedPlan, invocation.finiteShape().preparedPlan)
@@ -207,21 +181,11 @@ class SourceRoutingPolicyTest {
 
     @Test
     fun `a wide constant should select exact arithmetic without overflowing an interval endpoint`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)),
-        )
+        val source = signedPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(-1, 0), constant = Long.MAX_VALUE)
 
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.LOCAL_SEARCH,
-                objective,
-            )
+        val invocation = prepareSource(
+            SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH, objective = objective,
         )
 
         val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
@@ -231,27 +195,13 @@ class SourceRoutingPolicyTest {
 
     @Test
     fun `a stopped objective scan should decline required preparation`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)),
-        )
+        val source = signedPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged > 0
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged > 0 }, WorkMeter { charged += it })
 
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.BACKTRACK,
-                objective,
-                cancellation = stop,
-            )
+        val invocation = prepareSource(
+            SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective, cancellation = stop,
         )
 
         val route = assertIs<SourceProblemRoute.UnsupportedOpen>(invocation.route)

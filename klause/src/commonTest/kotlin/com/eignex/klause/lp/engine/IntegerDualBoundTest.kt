@@ -110,15 +110,17 @@ class IntegerDualBoundTest {
         assertTrue(trail.pop(0))
         val parent = assertNotNull(trail.state.toWorkingModel())
         assertFalse(certificate.belongsTo(parent))
-        assertEquals(3.0, tightObjectiveLowerBound(parent, doubleArrayOf(), certificate))
+        assertEquals(
+            3.0,
+            certifiedTightObjectiveLowerBound(
+                parent, doubleArrayOf(), certificate, null, ProductionLpCertificationPolicy,
+            ),
+        )
     }
 
     @Test
     fun `retained certificates should remove inactive row weight and recover parent support after pop`() {
-        val source = LpBuilder().apply {
-            val x = addVar(0L, 4L, cost = 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
-        }.build(Sense.MINIMIZE)
+        val source = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 4L, cost = 1L) }
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
         assertTrue(trail.push())
         assertTrue(trail.suspend(setOf(0L)))
@@ -126,7 +128,7 @@ class IntegerDualBoundTest {
             1L,
             listOf(0 to ExactLpNumber.of(-1L)),
             ExactLpNumber.of(-2L),
-            ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)))),
+            exactColumn(0L),
         )
         assertTrue(trail.append(row, true))
 
@@ -160,12 +162,8 @@ class IntegerDualBoundTest {
         }.build(Sense.MINIMIZE)
         val continuous = LpBuilder().apply { addRealVar(0.0, 2.0, cost = 1.0) }.build(Sense.MINIMIZE)
 
-        val fractionalModel = assertNotNull(
-            LpExactState(assertNotNull(fractional.authoritativeModel())).toWorkingModel(),
-        )
-        val continuousModel = assertNotNull(
-            LpExactState(assertNotNull(continuous.authoritativeModel())).toWorkingModel(),
-        )
+        val fractionalModel = fractional.authorityWorkingModel()
+        val continuousModel = continuous.authorityWorkingModel()
         assertNull(integerCertify(fractionalModel, doubleArrayOf(0.0)))
         assertNull(integerCertify(continuousModel, doubleArrayOf()))
     }
@@ -173,10 +171,7 @@ class IntegerDualBoundTest {
     @Test
     fun `retained strict Farkas rays should certify a zero margin contradiction`() {
         val source = assertNotNull(
-            LpBuilder().apply {
-                val x = addVar(0L, 2L)
-                addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 0L)
-            }.build(Sense.MINIMIZE).authoritativeModel(),
+            singleRowLp(longArrayOf(1L), Relation.LE, 0L) { addVar(0L, 2L) }.authoritativeModel(),
         )
         val model = assertNotNull(LpExactState(source.copy(rows = listOf(ExactLpRow(strict = true)))).toWorkingModel())
 
@@ -191,7 +186,7 @@ class IntegerDualBoundTest {
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
         assertTrue(trail.push())
         val coefficient = ExactLpNumber.of(BigFraction.ofLong(3L).reciprocal())
-        val logical = ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L))))
+        val logical = exactColumn(0L)
         assertTrue(
             trail.append(
                 emptyList(),

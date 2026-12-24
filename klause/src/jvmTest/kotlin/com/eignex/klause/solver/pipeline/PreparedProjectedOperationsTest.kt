@@ -14,14 +14,15 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.ScoringProjectionProvider
 import com.eignex.klause.lp.RelaxationProjectionProvider
-import com.eignex.klause.propagation.NoPropagator
-import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.AssignmentCheckCapability
+import com.eignex.klause.propagation.inertPropagation
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.PropagationCapability
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
@@ -66,8 +67,7 @@ class PreparedProjectedOperationsTest(
         "no-arithmetic" -> FactorProjectionProviders(relaxation = RelaxationProjectionProvider { null },
             encoder = EncoderProvider { _, _ -> Encoder(EncoderSupport.UNSUPPORTED) })
         "inert-propagation" -> FactorProjectionProviders(propagation = PropagationProjectionProvider {
-            PropagationProjection(PropagationCapability.INERT, AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                "The original relation checks each complete finite point.") { NoPropagator }
+            inertPropagation("The original relation checks each complete finite point.")
         })
         else -> error(mechanisms)
     }

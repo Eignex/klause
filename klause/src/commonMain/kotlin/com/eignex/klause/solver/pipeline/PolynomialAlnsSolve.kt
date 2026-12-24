@@ -1,13 +1,13 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.solver.InstructionSlicedSearch
-import com.eignex.klause.solver.InstructionSlicedSolve
-import com.eignex.klause.solver.ReseedGuard
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.InstructionSlicedSolve
+import com.eignex.klause.engine.ReseedGuard
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 
 // ALNS improves only once it holds a witness, and a satisfaction solve needs nothing better than its first.

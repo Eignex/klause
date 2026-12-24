@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.factor.arithmetic.internals.wideEnforceRow
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -11,15 +12,11 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.floorDiv
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.minOf
-import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
 internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
@@ -72,53 +69,8 @@ internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
         val constants = row.constants as IntegralConstants
         val variables = IntArray(row.size) { Term.intVar(row.ref(it)) }
         val coefficients = Array(variables.size) { constants.exactCoeff(it) }
-        val lower = Array(variables.size) { index ->
-            val domain = state.intDomains[variables[index]]
-            minOf(coefficients[index] * bigIntOf(domain.min), coefficients[index] * bigIntOf(domain.max))
-        }
-        val upper = Array(variables.size) { index ->
-            val domain = state.intDomains[variables[index]]
-            maxOf(coefficients[index] * bigIntOf(domain.min), coefficients[index] * bigIntOf(domain.max))
-        }
-        var totalLower = BIG_ZERO
-        var totalUpper = BIG_ZERO
-        for (index in coefficients.indices) {
-            totalLower += lower[index]
-            totalUpper += upper[index]
-        }
-        val bound = constants.exactBound
-        if (totalLower > bound || (row.relation == LinearOp.EQ && totalUpper < bound)) return false
-        for (index in coefficients.indices) {
-            val coefficient = coefficients[index]
-            val variable = variables[index]
-            val rhsUpper = bound - (totalLower - lower[index])
-            if (coefficient > BIG_ZERO) {
-                if (!tightenUpper(state, variable, floorDiv(rhsUpper, coefficient))) return false
-            } else if (!tightenLower(state, variable, ceilDiv(rhsUpper, coefficient))) return false
-            if (row.relation == LinearOp.EQ) {
-                val rhsLower = bound - (totalUpper - upper[index])
-                if (coefficient > BIG_ZERO) {
-                    if (!tightenLower(state, variable, ceilDiv(rhsLower, coefficient))) return false
-                } else if (!tightenUpper(state, variable, floorDiv(rhsLower, coefficient))) return false
-            }
-        }
-        return true
-    }
-
-    private fun tightenLower(state: PropagationState, variable: Int, value: BigInt): Boolean = when {
-        value > LONG_MAX -> false
-        value <= LONG_MIN -> true
-        else -> state.tightenIntMin(variable, value.toLongExact())
-    }
-
-    private fun tightenUpper(state: PropagationState, variable: Int, value: BigInt): Boolean = when {
-        value < LONG_MIN -> false
-        value >= LONG_MAX -> true
-        else -> state.tightenIntMax(variable, value.toLongExact())
-    }
-
-    private companion object {
-        val LONG_MIN = bigIntOf(Long.MIN_VALUE)
-        val LONG_MAX = bigIntOf(Long.MAX_VALUE)
+        return wideEnforceRow(
+            state, variables, coefficients, row.relation, constants.exactBound, auxLit = null, explained = false,
+        )
     }
 }

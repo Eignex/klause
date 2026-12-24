@@ -4,7 +4,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConflictAnalyzer
 import com.eignex.klause.propagation.CpBranching
@@ -18,10 +17,10 @@ import com.eignex.klause.propagation.VarKind
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.projectSeedCore
 import com.eignex.klause.propagation.projectTreeCore
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.result.UnsatCore
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
-import com.eignex.klause.solver.result.UnsatCore
-import com.eignex.klause.solver.result.projectSeedConflictToAssumptions
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
@@ -56,6 +55,7 @@ import com.eignex.klause.stats.ValueOrderingStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.runAll
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.arrays.emptyIntArray
 
@@ -63,6 +63,53 @@ import com.eignex.util.arrays.emptyIntArray
 internal fun BacktrackSolver.projectTouchedToAssumptions(input: Assumptions, levels: IntArray): Assumptions? {
     if (input.isEmpty || levels.isEmpty()) return null
     return projectSeedConflictToAssumptions(input, levels)
+}
+
+// Seed order is bools first, one level each from 1 in `Assumptions.boolKeys` order, then ints from
+// `numBools + 1`. Levels outside the seed range are dropped so the result stays a subset of the input.
+internal fun projectSeedConflictToAssumptions(input: Assumptions, conflictLevels: IntArray): Assumptions {
+    if (!input.deductions.isEmpty) return input
+    val nb = input.boolKeys.size
+    val ni = input.intKeys.size
+    val boolHit = BooleanArray(nb)
+    val intHit = BooleanArray(ni)
+    for (lvl in conflictLevels) {
+        val idx = lvl - 1
+        if (idx in 0 until nb) {
+            boolHit[idx] = true
+        } else if (idx in nb until nb + ni) {
+            intHit[idx - nb] = true
+        }
+    }
+    var bc = 0
+    for (h in boolHit) if (h) bc++
+    var ic = 0
+    for (h in intHit) if (h) ic++
+    if (bc == 0 && ic == 0) {
+        // No level maps to a seed assumption; the full input is still a sound core.
+        return input
+    }
+    val bk = IntArray(bc)
+    val bv = BooleanArray(bc)
+    var w = 0
+    for (i in 0 until nb) {
+        if (boolHit[i]) {
+            bk[w] = input.boolKeys[i]
+            bv[w] = input.boolValues[i]
+            w++
+        }
+    }
+    val ik = IntArray(ic)
+    val iv = LongArray(ic)
+    w = 0
+    for (i in 0 until ni) {
+        if (intHit[i]) {
+            ik[w] = input.intKeys[i]
+            iv[w] = input.intValues[i]
+            w++
+        }
+    }
+    return Assumptions(bk, bv, ik, iv)
 }
 
 // A seed-only contradiction has no factor core, reported as absent rather than empty.
@@ -142,7 +189,7 @@ internal class CpSatisfactionTraversal(
             onPropagationWork = onPropagationWork,
             retainedRootClauses = retainedRootClauses,
         )).also {
-            if (params.integerRowLearning) it.enableIntegerRowLearning()
+            if (params.effectiveIntegerRowLearning(problem)) it.enableIntegerRowLearning()
             it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
             it.configureIntegerRowAdmission(params.integerRowAdmission, params.integerRowReuse)
             it.configureScheduling(params.costAwarePropagation)
@@ -282,7 +329,7 @@ internal class CpSatisfactionTraversal(
             val session = SearchComponentSet(components, branchers = listOf(traversal.brancher)).session(
                 cancellation = sharedCancellation,
                 learnedDb = params.sharedLearnedDb(),
-                atoms = if (params.integerRowLearning || (rebindable && problem.numIntVars > 0)) {
+                atoms = if (params.effectiveIntegerRowLearning(problem) || (rebindable && problem.numIntVars > 0)) {
                     SearchAtomRegistry(problem.numBoolVars)
                 } else {
                     null
@@ -663,7 +710,7 @@ internal class CpSatisfactionTraversal(
                 val sample = completion.sample(event.model, cp)
                 traversal.brancher.onSolution(sample)
                 onCompletedQuery?.invoke(cp.session, false)
-                if (!rebindable) releaseLpResources(lpResources)
+                if (!rebindable) lpResources.runAll { it.releasePersistentSolvers() }
                 SearchOutcome.Found(sample)
             }
 
@@ -757,19 +804,6 @@ internal class CpSatisfactionTraversal(
     }
 }
 
-@Suppress("TooGenericExceptionCaught") // all owned resources must be attempted even when release fails
-private fun releaseLpResources(resources: List<LpSearchResource>) {
-    var failure: Throwable? = null
-    for (resource in resources) {
-        try {
-            resource.releasePersistentSolvers()
-        } catch (releaseFailure: Throwable) {
-            failure?.addSuppressed(releaseFailure) ?: run { failure = releaseFailure }
-        }
-    }
-    failure?.let { throw it }
-}
-
 private class CpSatisfactionTraversalPolicy(
     private val cp: CpSearchComponent,
     private val params: BacktrackParams,
@@ -787,6 +821,9 @@ private class CpSatisfactionTraversalPolicy(
     var clauseExchangeEnded = false
     private var activeMaxDecisions = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
     private var activeNodeBudget = params.nodeBudget
+
+    // Learned store maintenance reports its sweeps, so it takes the listener of the current query.
+    private var maintenanceParams = params
     private var queryDecisions = 0L
 
     private val session: PropagationSession get() = cp.session
@@ -893,9 +930,10 @@ private class CpSatisfactionTraversalPolicy(
         if (queryParams != null) {
             activeMaxDecisions = minOf(queryParams.maxDecisions, queryParams.maxInstructions ?: Long.MAX_VALUE)
             activeNodeBudget = queryParams.nodeBudget
+            maintenanceParams = params.copy(onEvent = queryParams.onEvent)
             brancher.resetForQuery(querySink, queryParams.onEvent, queryParams.branchObserver)
         }
-        inprocessing?.reset()
+        inprocessing?.reset(sink?.search)
         learnedMemory.reset()
     }
 
@@ -907,7 +945,7 @@ private class CpSatisfactionTraversalPolicy(
         val heap = session.nativeCapContinuationHeap
         val operation = session.nativeCapContinuationOperation
         if (context.decisionLevel == 0 && slice != null && session.nativeCapWindowPending) {
-            forgetIfOverCap(session, params, inprocessing?.retainsPublication == true)
+            forgetIfOverCap(session, maintenanceParams, inprocessing?.retainsPublication == true)
         }
         val simplified = simplify(context, false)
         return if (simplified == SearchRunDisposition.Continue) capContinuation(cursor, heap, operation) else simplified
@@ -929,13 +967,13 @@ private class CpSatisfactionTraversalPolicy(
             seenCursor = session.nativeCapContinuationCursor
             seenHeap = session.nativeCapContinuationHeap
             seenOperation = session.nativeCapContinuationOperation
-            forgetIfOverCap(session, params, inprocessing?.retainsPublication == true)
+            forgetIfOverCap(session, maintenanceParams, inprocessing?.retainsPublication == true)
         }
         return SearchRunDisposition.Continue
     }
 
     private fun simplify(context: SearchContext, restart: Boolean): SearchRunDisposition {
-        learnedMemory.run(session, params, inprocessing, sink?.search, this.restart.conflicts)
+        learnedMemory.run(session, maintenanceParams, inprocessing, sink?.search, this.restart.conflicts)
         if (context.decisionLevel != 0) return SearchRunDisposition.Continue
         val refresh = if (restart) inprocessing?.onRestart(session, params) else inprocessing?.onRoot(session, params)
         if (session.isUnsatAtRoot) return SearchRunDisposition.Exhausted
@@ -985,7 +1023,7 @@ private class CpSatisfactionTraversalPolicy(
         val cursor = session.nativeCapContinuationCursor
         val heap = session.nativeCapContinuationHeap
         val operation = session.nativeCapContinuationOperation
-        forgetIfOverCap(session, params, inprocessing?.retainsPublication == true)
+        forgetIfOverCap(session, maintenanceParams, inprocessing?.retainsPublication == true)
         val simplified = simplify(context, true)
         if (simplified != SearchRunDisposition.Continue) return simplified
         pooledIncumbents?.poll()?.let { brancher.importPooledSolution(it.assignment, replay = true) }

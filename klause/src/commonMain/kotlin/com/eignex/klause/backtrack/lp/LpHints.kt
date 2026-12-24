@@ -5,6 +5,8 @@ import com.eignex.klause.lp.bounding.LpHintSink
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedRows
+import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.SearchDecision
@@ -27,13 +29,19 @@ internal class LpHints(
     private val applyAdvice: Boolean = true,
     numericalCheckedHistory: Boolean = false,
     committed: (CheckedVariableCommit) -> Unit = {},
+    private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ) : LpHintSink {
+    private val integralityTolerance = lpIntegralityTolerance(feasibilityTolerance)
     private val collect = directionalGains && numIntVars.toLong() + numBoolVars <= 8192L
-    private val history = LpDirectionalHistory(observe, charge = charge)
+    private val history = LpDirectionalHistory(
+        observe, charge = charge, integralityTolerance = integralityTolerance,
+    )
     private val checkedHistory = if (numericalCheckedHistory) {
         LpCheckedDirectionalHistory(applyAdvice, observe, charge, committed)
     } else null
-    private val passiveChoice = if (collect) LpPassiveVariableChoice(applyAdvice, observe, charge) else null
+    private val passiveChoice = if (collect) {
+        LpPassiveVariableChoice(applyAdvice, observe, charge, integralityTolerance)
+    } else null
     private val passiveValues = if (collect) LpPassiveValueChoice(applyAdvice, observe, charge) else null
     private val passiveCollection = if (collect) LpPassiveCollection(observe, charge) else null
     private var passivePoint: LpRelaxation? = null
@@ -242,13 +250,7 @@ internal class LpHints(
         beginPassiveSelection()
         if (!hasDirectionalScore()) return baseline.also { selected(null) }
         if (baseline == null) return selectVariable(null, null, cancelled)
-        val point = passivePoint
-        val state = passiveState
-        val stamp = solveStamp
-        val current = {
-            !cancelled() && passivePoint === point && passiveState === state &&
-                stamp == solveStamp && passivePointCurrent()
-        }
+        val current = passivePointHeld(cancelled)
         charge(1L)
         val reference = history.estimate(baseline, value(baseline))
         if (!current()) return baseline.also { selected(null) }
@@ -283,13 +285,8 @@ internal class LpHints(
             selected(null)
             return baseline
         }
-        val point = passivePoint
-        val state = passiveState
         val stamp = solveStamp
-        val current = {
-            !cancelled() && passivePoint === point && passiveState === state &&
-                stamp == solveStamp && passivePointCurrent()
-        }
+        val current = passivePointHeld(cancelled)
         val proposed = LpPassiveVariableChoice.Candidate(proposal, value(proposal))
         val reference = if (proposal == baseline) proposed
         else LpPassiveVariableChoice.Candidate(baseline, value(baseline))
@@ -316,6 +313,17 @@ internal class LpHints(
     private fun passivePointCurrent(): Boolean = freshRecord && objectiveRecorded && passiveState != null &&
         passivePoint?.model?.exactState === passiveState
 
+    // Whether the passive point recorded at the call is still the live one.
+    private fun passivePointHeld(cancelled: () -> Boolean): () -> Boolean {
+        val point = passivePoint
+        val state = passiveState
+        val stamp = solveStamp
+        return {
+            !cancelled() && passivePoint === point && passiveState === state &&
+                stamp == solveStamp && passivePointCurrent()
+        }
+    }
+
     private fun clearPassivePoint() {
         val choice = passiveChoice ?: return
         choice.clear()
@@ -339,13 +347,8 @@ internal class LpHints(
         if (!history.hasObservations || (!valueReady && !collectReady) ||
             cancelled() || !passivePointCurrent()
         ) return alternatives
-        val point = passivePoint
-        val state = passiveState
         val stamp = solveStamp
-        val current = {
-            !cancelled() && passivePoint === point && passiveState === state &&
-                stamp == solveStamp && passivePointCurrent()
-        }
+        val current = passivePointHeld { cancelled() }
         if (valueReady) {
             val advised = values.select(variable, value(variable), alternatives, history, stamp,
                 cutoff = cutoff - scopeConstant.toDouble(), fresh = current)
@@ -482,7 +485,7 @@ internal class LpHints(
         if (hint.isNaN()) return values
         if (varRef is VarRef.IntVar) {
             val fl = floor(hint)
-            val fractional = hint - fl > LP_INTEGRALITY_TOLERANCE && hint - fl < 1.0 - LP_INTEGRALITY_TOLERANCE
+            val fractional = hint - fl > integralityTolerance && hint - fl < 1.0 - integralityTolerance
             val target = if (fractional) fl.toLong() else hint.roundToLong()
             return sequence {
                 yield(target)

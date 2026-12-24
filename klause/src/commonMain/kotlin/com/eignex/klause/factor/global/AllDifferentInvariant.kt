@@ -5,15 +5,16 @@ import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
 import com.eignex.klause.factor.global.internals.proposeRandomSwaps
 import com.eignex.klause.factor.global.internals.reginTryAugment
+import com.eignex.klause.factor.violationChange
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.WIDE_DOMAIN_DRAWS
+import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.LongArrayList
@@ -63,8 +64,7 @@ internal class AllDifferentInvariant(
             val newCount = s.counts.getOrDefault(newValue, 0)
             rawDelta += excessOf(newCount + n) - excessOf(newCount)
         }
-        return compressViolation((s.excess + rawDelta).toLong(), state.violationSoftCap) -
-            compressViolation(s.excess.toLong(), state.violationSoftCap)
+        return state.violationChange(before = s.excess.toLong(), after = (s.excess + rawDelta).toLong())
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
@@ -84,8 +84,7 @@ internal class AllDifferentInvariant(
             s.counts.put(cur, newCount + n)
             s.excess += excessOf(newCount + n) - excessOf(newCount)
         }
-        return compressViolation(s.excess.toLong(), state.violationSoftCap) -
-            compressViolation(before.toLong(), state.violationSoftCap)
+        return state.violationChange(before = before.toLong(), after = s.excess.toLong())
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -106,8 +105,7 @@ internal class AllDifferentInvariant(
         val snapshot = s.counts
         for (k in 0 until touchedVal.size) excessDelta += adjustExcess(snapshot, touchedVal[k], touchedDelta[k])
         for (k in touchedVal.size - 1 downTo 0) adjustExcess(snapshot, touchedVal[k], -touchedDelta[k])
-        return compressViolation((s.excess + excessDelta).toLong(), state.violationSoftCap) -
-            compressViolation(s.excess.toLong(), state.violationSoftCap)
+        return state.violationChange(before = s.excess.toLong(), after = (s.excess + excessDelta).toLong())
     }
 
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -122,8 +120,7 @@ internal class AllDifferentInvariant(
             val delta = if (nowP) +1 else -1
             s.excess += adjustExcess(s.counts, value, delta)
         }
-        return compressViolation(s.excess.toLong(), state.violationSoftCap) -
-            compressViolation(before.toLong(), state.violationSoftCap)
+        return state.violationChange(before = before.toLong(), after = s.excess.toLong())
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true
@@ -296,8 +293,6 @@ internal class AllDifferentInvariant(
             presentInvFn(s, idx)
         }
     }
-
-    internal val swapCoordinateCount: Int get() = vars.size
 
     internal fun proposeOwnedSwaps(state: LocalSearchState, factorId: Int, variable: Int, sink: MoveSink) {
         if (presents.isNotEmpty() || !exceptValues.isEmpty()) return

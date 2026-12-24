@@ -204,9 +204,9 @@ internal class NativeObjectiveCutoff(
 
     fun sharingMemory(sample: SharingMemoryObservation) {
         sample.owned(this, OBJECT_BYTES, true)
-        sample.owned(terms.vars, terms.vars.size.toLong() * Int.SIZE_BYTES, true)
-        sample.owned(terms.weights, terms.weights.size.toLong() * Long.SIZE_BYTES, true)
-        sample.owned(terms.byWeight, terms.byWeight.size.toLong() * Int.SIZE_BYTES, true)
+        sample.ownedArray(terms.vars, true)
+        sample.ownedArray(terms.weights, true)
+        sample.ownedArray(terms.byWeight, true)
     }
 
     private fun stopRequested(cancellation: ExecutionControl, count: Int): Boolean {

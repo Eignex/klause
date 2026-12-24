@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -13,9 +14,12 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.localsearch.assignAndRecompute
+import com.eignex.klause.localsearch.indicatorChannelProblem
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,21 +28,12 @@ import kotlin.test.assertTrue
 
 class ArgminJumpTest {
 
-    private fun eqProblem(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 1,
-        intDomains = arrayOf(IntDomain(0, 5)),
-        factors = arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 3)),
-    )
+    private fun eqProblem(): Problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 3), IntDomain(0, 5))
 
-    private fun coupledProblem(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 2,
-        intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-        factors = arrayOf<Factor>(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 6),
-            Linear(intArrayOf(2, 1), intArrayOf(0, 1), LinearOp.EQ, 8),
-        ),
+    private fun coupledProblem(): Problem = intProblem(
+        arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 6),
+        Linear(intArrayOf(2, 1), intArrayOf(0, 1), LinearOp.EQ, 8),
     )
 
     private fun jumps(state: LocalSearchState, candidateVars: Int): List<Move> {
@@ -74,15 +69,11 @@ class ArgminJumpTest {
 
     @Test
     fun `maintained integer indicators should jump through their source`() {
-        val problem = Problem(
-            1,
-            2,
+        val problem = indicatorChannelProblem(
             arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-            ),
+            source = 0,
+            channel = 1,
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
@@ -104,29 +95,17 @@ class ArgminJumpTest {
 
     @Test
     fun `maintained Boolean predicates should choose the best inverse repair`() {
-        val source = Problem(
-            1,
-            2,
-            arrayOf(IntDomain(0, 3), IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-            ),
-        )
-        val lowered = Problem(
-            1,
-            2,
+        val source = indicatorChannelProblem(arrayOf(IntDomain(0, 3), IntDomain(0, 1)), source = 0, channel = 1)
+        val lowered = intProblem(
             arrayOf(IntDomain(0, 3), IntDomain(0, 0)),
-            arrayOf<Factor>(
-                source.factors[0],
-                Clause(intArrayOf(Lit.make(0, false))),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-            ),
+            source.factors[0],
+            Clause(intArrayOf(Lit.make(0, false))),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+            numBoolVars = 1,
         )
         val state = LocalSearchState(LocalSearchModel.open(lowered), Random(3), Assumptions.None.withInt(1, 0))
         state.invariants = assertNotNull(DefinitionalSweep.infer(source, intArrayOf(1))).network(2, 1)
-        state.assignment.setBool(0, true)
-        state.recompute()
+        state.assignAndRecompute(bools = booleanArrayOf(true))
         state.weights.factorWeights[1] = 5.0
         val before = state.assignment.snapshot()
         val cost = state.cost
@@ -148,15 +127,11 @@ class ArgminJumpTest {
 
     @Test
     fun `integer jumps should account for maintained output penalties`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 4)),
-            arrayOf<Factor>(
-                Product(0, 0, 1),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-            ),
+            Product(0, 0, 1),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem)).network(2, 0)
@@ -171,15 +146,12 @@ class ArgminJumpTest {
 
     @Test
     fun `Boolean jumps should account for maintained channel penalties`() {
-        val problem = Problem(
-            1,
-            1,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Clause(intArrayOf(Lit.make(0, true))),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-            ),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Clause(intArrayOf(Lit.make(0, true))),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+            numBoolVars = 1,
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(0))).network(1, 1)
@@ -195,19 +167,15 @@ class ArgminJumpTest {
     @Test
     fun `integer jumps should grade the emitted channel compound`() {
         for (upper in listOf(2, 32)) {
-            val problem = Problem(
-                1,
-                1,
+            val problem = intProblem(
                 arrayOf(IntDomain(0, upper.toLong())),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    Clause(intArrayOf(Lit.make(0, true))),
-                    Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, upper),
-                ),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+                Clause(intArrayOf(Lit.make(0, true))),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, upper),
+                numBoolVars = 1,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(bools = booleanArrayOf(true))
             state.weights.factorWeights[1] = 100.0
             state.weights.factorWeights[2] = 2.0
 
@@ -219,16 +187,18 @@ class ArgminJumpTest {
     fun `inverse jumps should preserve pinned and implicitly owned coordinates`() {
         for (protection in listOf("source pin", "indicator pin", "Boolean pin", "source owner", "indicator owner")) {
             val ownerVar = if (protection == "indicator owner") 1 else 0
-            val factors = arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-            ) + if (protection.endsWith("owner")) {
+            val owners = if (protection.endsWith("owner")) {
                 arrayOf<Factor>(AllDifferent(intArrayOf(ownerVar, 2), 0, 2))
             } else {
-                emptyArray()
+                emptyArray<Factor>()
             }
-            val problem = Problem(1, 3, Array(3) { IntDomain(0, 1) }, factors)
+            val problem = indicatorChannelProblem(
+                Array(3) { IntDomain(0, 1) },
+                source = 0,
+                channel = 1,
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+                *owners,
+            )
             val assumptions = when (protection) {
                 "source pin" -> Assumptions.None.withInt(0, 0)
                 "indicator pin" -> Assumptions.None.withInt(1, 1)
@@ -238,11 +208,7 @@ class ArgminJumpTest {
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(3, 1)
             if (protection.endsWith("owner")) state.seedImplicitFeasible()
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 1)
-            state.assignment.setInt(2, if (ownerVar == 0) 1L else 0L)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(0, 1, if (ownerVar == 0) 1L else 0L, bools = booleanArrayOf(true))
             val before = state.assignment.snapshot()
 
             assertTrue(jumps(state, candidateVars = 1).isEmpty(), protection)
@@ -252,14 +218,10 @@ class ArgminJumpTest {
 
     @Test
     fun `integer jumps should select the improving Element destination variant`() {
-        val problem = Problem(
-            0,
-            4,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 1), IntDomain(1, 1), IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Element(0, 1, longArrayOf(2, 3), true, 0),
-            ),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Element(0, 1, longArrayOf(2, 3), true, 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.assignment.setInt(1, 1)
@@ -279,15 +241,11 @@ class ArgminJumpTest {
 
     @Test
     fun `inverse integer jumps should stay within sparse source domains`() {
-        val problem = Problem(
-            1,
-            2,
+        val problem = indicatorChannelProblem(
             arrayOf(IntDomain(0, 3).excludeValue(1).excludeValue(2), IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-            ),
+            source = 0,
+            channel = 1,
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
@@ -306,14 +264,10 @@ class ArgminJumpTest {
     fun `Boolean inverse jumps should preserve source restrictions`() {
         for (protection in listOf("source pin", "Boolean pin", "source owner", "fixed source")) {
             val domain = IntDomain(0, if (protection == "fixed source") 0L else 2L)
-            val source = Problem(
-                1,
-                3,
+            val source = indicatorChannelProblem(
                 arrayOf(domain, IntDomain(0, 1), IntDomain(0, 2)),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                ),
+                source = 0,
+                channel = 1,
             )
             val factors = arrayOf<Factor>(source.factors[0], Clause(intArrayOf(Lit.make(0, false)))) +
                 if (protection == "source owner") {
@@ -343,15 +297,12 @@ class ArgminJumpTest {
 
     @Test
     fun `wide integer domains should jump directly to exact linear breakpoints`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1_000_000_000L)),
-            factors = arrayOf<Factor>(Linear(longArrayOf(1L), intArrayOf(0), LinearOp.EQ, 123_456_789L)),
+        val problem = intProblem(
+            Linear(longArrayOf(1L), intArrayOf(0), LinearOp.EQ, 123_456_789L),
+            IntDomain(0, 1_000_000_000L),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
-        state.assignment.setInt(0, 0L)
-        state.recompute()
+        state.assignAndRecompute(0L)
 
         val move = jumps(state, candidateVars = 1).single()
 
@@ -360,14 +311,8 @@ class ArgminJumpTest {
 
     @Test
     fun `continuous variables should jump directly to exact real linear breakpoints`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 35L),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 35L),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(100.0),
         )

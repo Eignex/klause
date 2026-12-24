@@ -1,10 +1,11 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.solver.InstructionSlicedSearch
-import com.eignex.klause.solver.ReseedGuard
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.ReseedGuard
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.neighborhood.COMPANION_SLICE_WORK
 import com.eignex.klause.util.ExecutionControl
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -28,8 +29,6 @@ internal class BoundedCompanionSearch(
     private var terminal: MinimizeResult? = null
     private var retired = false
     override val canReseed: Boolean get() = false
-    override val incumbentTrialPending: Boolean get() =
-        !isDone && (search as? ReseedGuard)?.incumbentTrialPending == true
     override val isDone: Boolean get() = terminal != null
     override val chargedInstructions: Long get() =
         (search as? InstructionSlicedSearch)?.chargedInstructions ?: search.work

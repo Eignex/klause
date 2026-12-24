@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMiddle
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.IndomainRandom
-import com.eignex.klause.backtrack.selector.IndomainSet
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.RandomVariable
 import com.eignex.klause.backtrack.selector.SmallestDomain
@@ -12,6 +11,8 @@ import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.Vsids
+import com.eignex.klause.engine.SearchEvent
+import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
@@ -20,20 +21,19 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.cut.CutExchange
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PROPAGATION_CANCEL_FLOOR
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolverParams
-import com.eignex.klause.solver.forInvocation
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.objective.OptimalityGap
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchComponent
-import com.eignex.klause.solver.withLifetime
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.forInvocation
+import com.eignex.klause.util.withLifetime
 
 /**
  * Per-call params for [BacktrackSolver].
@@ -44,7 +44,7 @@ import com.eignex.klause.util.ExecutionControl
  *  - [variableSelector] — picks the next variable to branch on. Defaults to [Vsids]; alternatives include
  *    [SmallestDomain] (first-fail), [InputOrder], and [RandomVariable].
  *  - [valueSelector] — orders the values of the chosen variable. Defaults to [IndomainRandom]; alternatives
- *    include [IndomainMin] / [IndomainMax] / [IndomainMiddle] / [IndomainSet] for hole domains.
+ *    include [IndomainMin] / [IndomainMax] / [IndomainMiddle].
  *  - [minHammingDistance] / [recentWindow] — opt-in diversity filter for [BacktrackSolver.enumerate] that skips
  *    models within `minHammingDistance` of a recently yielded model. Ignored by `solve` / `samples`.
  */
@@ -280,7 +280,7 @@ data class BacktrackParams(
     /**
      * Gap within which minimization ends: nodes are pruned against its cutoff of the incumbent, and an exhausted
      * search reports the incumbent optimal with the bound it proved
-     * ([com.eignex.klause.solver.result.MinimizeResult.Optimal.gapBound]). `null` closes the bound completely. A
+     * ([com.eignex.klause.result.MinimizeResult.Optimal.gapBound]). `null` closes the bound completely. A
      * repairing search ignores it, and a problem whose source declares an exact tolerance rejects it.
      */
     val optimalityGap: OptimalityGap? = null,
@@ -327,8 +327,12 @@ data class BacktrackParams(
      * mixed models; an integer atom in any reached reason keeps the clause fallback.
      */
     val pbLearning: Boolean? = null,
-    /** Learn exact mandatory integer rows from finite conflicts; disabled by default. */
-    val integerRowLearning: Boolean = false,
+    /**
+     * Whether to learn exact mandatory integer rows from finite conflicts, by combination and rounding with a
+     * clause fallback. `null` (default) enables it on problems with integer variables, leaving pure-Boolean
+     * problems on [pbLearning].
+     */
+    val integerRowLearning: Boolean? = null,
     /**
      * Objective-guided value selection on the minimization path: try each variable's objective-improving value
      * first (the cost-minimizing polarity or domain end), replacing [valueSelector]. Disabled by default because
@@ -416,3 +420,6 @@ internal val BacktrackParams.useCumulativeUnarySubsets: Boolean
         lpConfig.let { config ->
             config == null || (config.emphasis == LpEmphasis.OFF && config.overrides.values.none { it })
         }
+
+internal fun BacktrackParams.effectiveIntegerRowLearning(problem: BakedProblem): Boolean =
+    integerRowLearning ?: (problem.numIntVars > 0)

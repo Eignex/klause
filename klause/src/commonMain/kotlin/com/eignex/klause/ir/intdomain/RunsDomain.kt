@@ -5,6 +5,7 @@ import com.eignex.klause.ir.IntConsumer
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.defaultDomainStorageSettings
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.collections.LongArrayList
 
 // Flattened sorted disjoint present runs [lo0,hi0, lo1,hi1, …]: at least two runs, strict gaps between them,
@@ -63,38 +64,12 @@ internal class RunsDomain(
 
     // Index of the run containing value, or -1. Assumes value in min..max.
     private fun runIndexContaining(value: Long): Int {
-        var lo = 0
-        var hi = (runs.size shr 1) - 1
-        var ans = -1
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            if (runs[mid shl 1] <= value) {
-                ans = mid
-                lo = mid + 1
-            } else {
-                hi = mid - 1
-            }
-        }
-        if (ans < 0) return -1
-        return if (value <= runs[(ans shl 1) + 1]) ans else -1
+        val run = partitionPoint(0, runs.size shr 1) { runs[it shl 1] <= value } - 1
+        return if (run >= 0 && value <= runs[(run shl 1) + 1]) run else -1
     }
 
     // Smallest run index k with runs[2k+1] >= from.
-    private fun runFirstEndGe(from: Long): Int {
-        var lo = 0
-        var hi = (runs.size shr 1) - 1
-        var ans = runs.size shr 1
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            if (runs[(mid shl 1) + 1] >= from) {
-                ans = mid
-                hi = mid - 1
-            } else {
-                lo = mid + 1
-            }
-        }
-        return ans
-    }
+    private fun runFirstEndGe(from: Long): Int = partitionPoint(0, runs.size shr 1) { runs[(it shl 1) + 1] < from }
 
     fun copyRuns(): LongArray = runs.copyOf()
 
@@ -108,38 +83,17 @@ internal class RunsDomain(
         if (cand in this) return cand
         // Last run starting below value; its end is the nearest present value on the left (the run
         // cannot reach cand, or the fast path above would have hit).
-        var lo = 0
-        var hi = (runs.size shr 1) - 1
-        var ans = 0
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            if (runs[mid shl 1] < value) {
-                ans = mid
-                lo = mid + 1
-            } else {
-                hi = mid - 1
-            }
-        }
-        return minOf(runs[(ans shl 1) + 1], cand)
+        val run = (partitionPoint(0, runs.size shr 1) { runs[it shl 1] < value } - 1).coerceAtLeast(0)
+        return minOf(runs[(run shl 1) + 1], cand)
     }
 
     override fun higher(value: Long): Long {
         val cand = value + 1
         if (cand in this) return cand
         // First run starting above value; its start is the nearest present value on the right.
-        var lo = 0
-        var hi = (runs.size shr 1) - 1
-        var ans = hi
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            if (runs[mid shl 1] > value) {
-                ans = mid
-                hi = mid - 1
-            } else {
-                lo = mid + 1
-            }
-        }
-        return runs[ans shl 1]
+        val count = runs.size shr 1
+        val run = partitionPoint(0, count) { runs[it shl 1] <= value }.coerceAtMost(count - 1)
+        return runs[run shl 1]
     }
 
     override fun valueAt(i: Int): Long {
@@ -232,19 +186,6 @@ internal class RunsDomain(
             while (true) {
                 visit(v)
                 if (v == hi) break
-                v++
-            }
-            k += 2
-        }
-    }
-
-    override fun forEachHole(action: IntConsumer) {
-        var k = 0
-        while (k < runs.size - 2) {
-            var v = runs[k + 1] + 1
-            val stop = runs[k + 2]
-            while (v < stop) {
-                action.accept(v)
                 v++
             }
             k += 2

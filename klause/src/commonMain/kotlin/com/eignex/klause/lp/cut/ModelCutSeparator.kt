@@ -13,8 +13,10 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.Relation
+import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.integerTableauCuts
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.collections.IntArrayList
@@ -31,7 +33,6 @@ import kotlin.math.sqrt
 // Every route (finite CP-LP, numerical MIP, and exact linear authority) separates through `lp/cut`
 // using this shared representation.
 internal class ModelCut(
-    val family: CutFamily,
     val columns: IntArray,
     val coefficients: DoubleArray,
     val rhs: Double,
@@ -77,8 +78,11 @@ internal object ModelCutSeparator {
         workLimit: Long = MODEL_CUT_WORK_LIMIT,
         stop: ExecutionControl = ExecutionControl.Never,
         onWork: (Long) -> Unit = {},
+        feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     ): List<ModelCut> {
         if (maxCuts <= 0 || exactModel.n == 0 || exactModel.m == 0 || stop()) return emptyList()
+        val integralityTol = lpIntegralityTolerance(feasibilityTolerance)
+        val efficacyFloor = minCutEfficacy(feasibilityTolerance)
         var spent = 0L
         fun charge(amount: Long): Boolean {
             spent += amount
@@ -103,12 +107,13 @@ internal object ModelCutSeparator {
                         onWork(w)
                     },
                 ),
+                feasibilityTolerance = feasibilityTolerance,
             )
             for (cut in tableau.gomory) {
-                toModelCut(cut, CutFamily.GOMORY, primal, globalBoundsOnly)?.let(candidates::add)
+                toModelCut(cut, primal, globalBoundsOnly, efficacyFloor)?.let(candidates::add)
             }
             for (cut in tableau.mir) {
-                toModelCut(cut, CutFamily.MIR, primal, globalBoundsOnly)?.let(candidates::add)
+                toModelCut(cut, primal, globalBoundsOnly, efficacyFloor)?.let(candidates::add)
             }
         }
 
@@ -116,6 +121,7 @@ internal object ModelCutSeparator {
         if (charge(1L)) {
             separateRowMir(
                 exactModel, primal, numericalMode, globalBoundsOnly, candidates,
+                integralityTol = integralityTol, efficacyFloor = efficacyFloor,
                 charge = ::charge,
             )
         }
@@ -124,6 +130,7 @@ internal object ModelCutSeparator {
         if (candidates.size < MODEL_CUT_MAX_CANDIDATES && charge(1L)) {
             separateZeroHalfPairs(
                 exactModel, primal, numericalMode, globalBoundsOnly, candidates,
+                integralityTol = integralityTol, efficacyFloor = efficacyFloor,
                 charge = ::charge,
             )
         }
@@ -133,7 +140,12 @@ internal object ModelCutSeparator {
         return selectNonparallelCuts(candidates, maxCuts, MODEL_CUT_MAX_COSINE, cosine = ::cutCosine)
     }
 
-    private fun toModelCut(cut: Cut, family: CutFamily, primal: DoubleArray, global: Boolean): ModelCut? {
+    private fun toModelCut(
+        cut: Cut,
+        primal: DoubleArray,
+        global: Boolean,
+        efficacyFloor: Double,
+    ): ModelCut? {
         val terms = cut.terms
         val size = terms.size
         if (size == 0) return null
@@ -155,14 +167,13 @@ internal object ModelCutSeparator {
         val norm = sqrt(normSq)
         if (norm <= 0.0) return null
         val efficacy = (lhs - rhs) / norm
-        if (!efficacy.isFinite() || efficacy <= MIN_CUT_EFFICACY) return null
+        if (!efficacy.isFinite() || efficacy <= efficacyFloor) return null
         val exactCoeffs = List(size) { idx ->
             val v = terms.coefficientAt(idx)
             BigFraction.ofLong(if (flip) -v else v)
         }
         val exactRhs = BigFraction.ofLong(if (flip) -cut.rhs else cut.rhs)
         return ModelCut(
-            family = family,
             columns = cols,
             coefficients = coeffs,
             rhs = rhs,
@@ -191,6 +202,7 @@ internal object ModelCutSeparator {
         model: ExactLpModel,
         primal: DoubleArray,
         numericalMode: Boolean,
+        integralityTol: Double,
         charge: (Long) -> Boolean,
     ): List<RowData> {
         val m = model.m
@@ -244,7 +256,7 @@ internal object ModelCutSeparator {
                 if (model.column(col).integral) {
                     val v = if (col in primal.indices) primal[col] else 0.0
                     val f = v - floor(v)
-                    if (f > CUT_FRACTION_TOLERANCE && f < 1.0 - CUT_FRACTION_TOLERANCE) hasFracInt = true
+                    if (f > integralityTol && f < 1.0 - integralityTol) hasFracInt = true
                 } else {
                     pureInt = false
                 }
@@ -348,20 +360,22 @@ internal object ModelCutSeparator {
     // Given sum a_j x_j <= b, shift each variable to nonnegative z_j = x_j - l_j (or u_j - x_j)
     // choosing the bound closer to primal[j], divide by divisor d = |a_k| for fractional integer k,
     // and apply the MIR function to integer terms and keep only negative continuous terms scaled by 1/(1-f0).
-    @Suppress("CyclomaticComplexMethod", "LongMethod")
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList")
     private fun separateRowMir(
         model: ExactLpModel,
         primal: DoubleArray,
         numericalMode: Boolean,
         globalBoundsOnly: Boolean,
         out: MutableList<ModelCut>,
+        integralityTol: Double,
+        efficacyFloor: Double,
         charge: (Long) -> Boolean,
     ) {
-        val rows = extractRows(model, primal, numericalMode, charge)
+        val rows = extractRows(model, primal, numericalMode, integralityTol, charge)
         if (rows.isEmpty()) return
 
         if (!numericalMode) {
-            separateRowMirExact(model, rows, primal, globalBoundsOnly, out, charge)
+            separateRowMirExact(model, rows, primal, globalBoundsOnly, out, integralityTol, efficacyFloor, charge)
             return
         }
 
@@ -436,7 +450,7 @@ internal object ModelCutSeparator {
                 if (!model.column(pCol).integral) continue
                 val pv = if (pCol in primal.indices) primal[pCol] else 0.0
                 val pf = pv - floor(pv)
-                if (pf <= CUT_FRACTION_TOLERANCE || pf >= 1.0 - CUT_FRACTION_TOLERANCE) continue
+                if (pf <= integralityTol || pf >= 1.0 - integralityTol) continue
                 val d = abs(shiftedCoeff[pivot])
                 if (!d.isFinite() || d <= 1e-9) continue
                 divisorsTried++
@@ -539,14 +553,12 @@ internal object ModelCutSeparator {
                 val norm = sqrt(normSq)
                 if (norm <= 0.0) continue
                 val efficacy = (lhs - unshiftedRhs) / norm
-                if (!efficacy.isFinite() || efficacy <= MIN_CUT_EFFICACY) continue
+                if (!efficacy.isFinite() || efficacy <= efficacyFloor) continue
 
                 val colArr = outCols.toIntArray()
                 val coeffArr = DoubleArray(outCoeffs.size) { outCoeffs[it] }
-                val family = if (row.pureInteger) CutFamily.MIR else CutFamily.SOURCE_MIXED_ROUNDING
                 out.add(
                     ModelCut(
-                        family = family,
                         columns = colArr,
                         coefficients = coeffArr,
                         rhs = unshiftedRhs,
@@ -559,13 +571,15 @@ internal object ModelCutSeparator {
         }
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod")
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList")
     private fun separateRowMirExact(
         model: ExactLpModel,
         rows: List<RowData>,
         primal: DoubleArray,
         globalBoundsOnly: Boolean,
         out: MutableList<ModelCut>,
+        integralityTol: Double,
+        efficacyFloor: Double,
         charge: (Long) -> Boolean,
     ) {
         for (row in rows) {
@@ -631,7 +645,7 @@ internal object ModelCutSeparator {
                 if (!model.column(pCol).integral) continue
                 val pv = if (pCol in primal.indices) primal[pCol] else 0.0
                 val pf = pv - floor(pv)
-                if (pf <= CUT_FRACTION_TOLERANCE || pf >= 1.0 - CUT_FRACTION_TOLERANCE) continue
+                if (pf <= integralityTol || pf >= 1.0 - integralityTol) continue
                 val rawD = shiftedCoeff[pivot]
                 val d = if (rawD.signum() < 0) rawD.negated() else rawD
                 if (d.isZero || !withinBitBudget(d)) continue
@@ -695,14 +709,12 @@ internal object ModelCutSeparator {
                 val norm = sqrt(normSq)
                 if (!rhsD.isFinite() || norm <= 0.0) continue
                 val efficacy = (lhs - rhsD) / norm
-                if (!efficacy.isFinite() || efficacy <= MIN_CUT_EFFICACY) continue
+                if (!efficacy.isFinite() || efficacy <= efficacyFloor) continue
 
                 val colArr = outCols.toIntArray()
                 val coeffArr = DoubleArray(outDoubles.size) { outDoubles[it] }
-                val family = if (row.pureInteger) CutFamily.MIR else CutFamily.SOURCE_MIXED_ROUNDING
                 out.add(
                     ModelCut(
-                        family = family,
                         columns = colArr,
                         coefficients = coeffArr,
                         rhs = rhsD,
@@ -719,15 +731,18 @@ internal object ModelCutSeparator {
 
     private fun withinBitBudget(value: BigFraction): Boolean = value.maxBitLength() <= MODEL_CUT_MAX_EXACT_BITS
 
+    @Suppress("LongParameterList")
     private fun separateZeroHalfPairs(
         model: ExactLpModel,
         primal: DoubleArray,
         numericalMode: Boolean,
         globalBoundsOnly: Boolean,
         out: MutableList<ModelCut>,
+        integralityTol: Double,
+        efficacyFloor: Double,
         charge: (Long) -> Boolean,
     ) {
-        val rows = extractRows(model, primal, numericalMode, charge)
+        val rows = extractRows(model, primal, numericalMode, integralityTol, charge)
             .filter { it.pureInteger && it.exactIntCoeffs != null && it.exactIntRhs != null }
             .take(MODEL_CUT_MAX_PAIR_ROWS)
         if (rows.size < 2) return
@@ -805,7 +820,7 @@ internal object ModelCutSeparator {
                 if (norm <= 0.0) continue
                 val rhsD = rhsX.toDouble()
                 val efficacy = (lhs - rhsD) / norm
-                if (!efficacy.isFinite() || efficacy <= MIN_CUT_EFFICACY) continue
+                if (!efficacy.isFinite() || efficacy <= efficacyFloor) continue
 
                 val colArr = cols.toIntArray()
                 val order = com.eignex.util.arrays.argsortBy(colArr.size) { a, b -> colArr[a].compareTo(colArr[b]) }
@@ -818,11 +833,10 @@ internal object ModelCutSeparator {
                     Relation.LE,
                     rhsX,
                     global = isGlobal,
-                    family = CutFamily.AGGREGATION_MIR,
+                    family = CutFamily.SOURCE_ZERO_HALF,
                 )
                 out.add(
                     ModelCut(
-                        family = CutFamily.AGGREGATION_MIR,
                         columns = sortedCols,
                         coefficients = sortedCoeffs,
                         rhs = rhsD,

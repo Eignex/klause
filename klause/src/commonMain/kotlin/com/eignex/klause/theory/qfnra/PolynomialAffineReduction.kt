@@ -1,11 +1,12 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.awaitResult
 import com.eignex.util.collections.IntArrayList
 
 internal class PolynomialAffineReduction private constructor(
@@ -59,12 +60,7 @@ internal class PolynomialAffineReduction private constructor(
                 val atom = formula.atoms[index]
                 if (truth) atom else atom.complemented()
             }
-            val signChecking = preparePolynomialSignRefutation(current, realCount, arithmetic)
-            var signConflict: Boolean? = null
-            while (signConflict == null) {
-                signConflict = signChecking.next()
-                if (signConflict == null) yield(null)
-            }
+            val signConflict = awaitResult(preparePolynomialSignRefutation(current, realCount, arithmetic))
             if (signConflict) {
                 arithmetic.step()
                 yield(PolynomialAffineReduction(current, emptyList(), true, false))
@@ -78,7 +74,7 @@ internal class PolynomialAffineReduction private constructor(
             var indexed: IndexedAffineAtoms? = null
             while (true) {
                 if (normalizeConjunction) {
-                    val conjunction = awaitReduction(preparePolynomialConjunction(current, arithmetic))
+                    val conjunction = awaitResult(preparePolynomialConjunction(current, arithmetic))
                     inconsistent = conjunction.inconsistent
                     val changed = conjunction.changed
                     predicatesChanged = predicatesChanged || changed
@@ -114,36 +110,19 @@ internal class PolynomialAffineReduction private constructor(
             }
             if (!inconsistent && indexed != null) current = indexed.compact()
             if (!inconsistent) {
-                val deriving = preparePolynomialAffineConsequences(current, arithmetic)
-                var consequences: List<PolynomialAtom>? = null
-                while (consequences == null) {
-                    consequences = deriving.next()
-                    if (consequences == null) yield(null)
-                }
+                val consequences = awaitResult(preparePolynomialAffineConsequences(current, arithmetic))
                 if (consequences.isNotEmpty()) {
-                    val conjunction = awaitReduction(preparePolynomialConjunction(consequences + current, arithmetic))
+                    val conjunction = awaitResult(preparePolynomialConjunction(consequences + current, arithmetic))
                     current = conjunction.atoms
                     inconsistent = conjunction.inconsistent
                     predicatesChanged = true
                 }
             }
             if (!inconsistent) {
-                val quadraticChecking = preparePolynomialQuadraticRefutation(current, arithmetic)
-                var quadraticConflict: Boolean? = null
-                while (quadraticConflict == null) {
-                    quadraticConflict = quadraticChecking.next()
-                    if (quadraticConflict == null) yield(null)
-                }
-                inconsistent = quadraticConflict
+                inconsistent = awaitResult(preparePolynomialQuadraticRefutation(current, arithmetic))
             }
             if (!inconsistent) {
-                val consequenceChecking = preparePolynomialConsequenceRefutation(current, arithmetic)
-                var consequenceConflict: Boolean? = null
-                while (consequenceConflict == null) {
-                    consequenceConflict = consequenceChecking.next()
-                    if (consequenceConflict == null) yield(null)
-                }
-                inconsistent = consequenceConflict
+                inconsistent = awaitResult(preparePolynomialConsequenceRefutation(current, arithmetic))
             }
             while (!inconsistent) {
                 val variable = affineCoordinate(current, realCount, arithmetic)
@@ -177,7 +156,7 @@ internal class PolynomialAffineReduction private constructor(
                 }
                 arithmetic.step()
                 fibres.add(AffineFibre(variable, null, lower.toList(), upper.toList()))
-                val conjunction = awaitReduction(preparePolynomialConjunction(next, arithmetic))
+                val conjunction = awaitResult(preparePolynomialConjunction(next, arithmetic))
                 current = conjunction.atoms
                 inconsistent = conjunction.inconsistent
                 yield(null)
@@ -293,15 +272,6 @@ private class IndexedAffineAtoms(
 }
 
 private enum class SlotSubstitution { SKIPPED, UPDATED, INCONSISTENT }
-
-private suspend fun SequenceScope<PolynomialAffineReduction?>.awaitReduction(
-    cursor: Iterator<PolynomialConjunction?>,
-): PolynomialConjunction {
-    while (true) {
-        cursor.next()?.let { return it }
-        yield(null)
-    }
-}
 
 private suspend fun SequenceScope<PolynomialAffineReduction?>.substituteIndexed(
     table: IndexedAffineAtoms,

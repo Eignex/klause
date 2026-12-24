@@ -1,10 +1,13 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.LpScopedRow
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.ceil
 
@@ -53,6 +56,35 @@ internal data class BnbBranch(
     val column: Int = -1,
 )
 
+// The children `x[column] <= floorValue` and `x[column] >= floorValue + 1`, in that order. A null `floorValue` is a
+// split point outside Long, which only the adapter states can carry. Both children take `fraction` as the distance of
+// the branching value above the floor: `PseudocostStore.observe` derives the up distance itself.
+@Suppress("LongParameterList")
+internal fun integerBranchChildren(
+    column: Int,
+    floorValue: Long?,
+    fraction: Double,
+    preferUpper: Boolean,
+    downState: Any? = null,
+    upState: Any? = null,
+    downEstimate: Double = Double.NaN,
+    upEstimate: Double = Double.NaN,
+    dualBoundCap: Double = Double.POSITIVE_INFINITY,
+): List<BnbBranchChild> {
+    fun child(upper: Boolean) = BnbBranchChild(
+        boundChanges = if (floorValue == null) emptyList()
+        else listOf(BnbBoundChange(column, upper, ExactLpNumber.of(if (upper) floorValue else floorValue + 1L))),
+        adapterState = if (upper) downState else upState,
+        preferred = upper != preferUpper,
+        branchColumn = column,
+        branchUpper = upper,
+        branchFraction = fraction,
+        estimatedBound = if (upper) downEstimate else upEstimate,
+        dualBoundCap = dualBoundCap,
+    )
+    return listOf(child(upper = true), child(upper = false))
+}
+
 // One node in the branch-and-bound tree. Stores only incremental bound changes and local linear rows
 // relative to `parent`, plus `warmBasis` from the parent's optimal LP for warm-starting.
 internal class BnbNode(
@@ -98,6 +130,8 @@ internal sealed interface BnbPropagationOutcome {
 }
 
 internal sealed interface BnbNodeLpResult {
+    val iterations: Int
+
     class Optimal(
         val objective: Double,
         val certifiedBound: Double,
@@ -105,7 +139,7 @@ internal sealed interface BnbNodeLpResult {
         val primal: DoubleArray,
         val duals: DoubleArray,
         val basis: Basis?,
-        val iterations: Int,
+        override val iterations: Int,
         val exactEvidence: Any? = null,
         val isFallback: Boolean = false,
     ) : BnbNodeLpResult
@@ -113,13 +147,13 @@ internal sealed interface BnbNodeLpResult {
     data class Infeasible(
         val exactCertified: Boolean,
         val evidence: Any? = null,
-        val iterations: Int = 0,
+        override val iterations: Int = 0,
     ) : BnbNodeLpResult
 
     class Unbounded(
         val primal: DoubleArray,
         val direction: DoubleArray,
-        val iterations: Int = 0,
+        override val iterations: Int = 0,
     ) : BnbNodeLpResult
 
     data class Indeterminate(
@@ -127,7 +161,7 @@ internal sealed interface BnbNodeLpResult {
         val exactBound: BigFraction? = null,
         val paused: Boolean = false,
         val reason: TerminationReason = TerminationReason.Unsupported,
-        val iterations: Int = 0,
+        override val iterations: Int = 0,
     ) : BnbNodeLpResult
 }
 
@@ -159,19 +193,6 @@ internal sealed interface BnbIncumbentCheck {
     data class Indeterminate(val reason: TerminationReason) : BnbIncumbentCheck
 }
 
-internal data class BnbProbeSide(
-    val objective: Double?,
-    val infeasible: Boolean,
-    val iterations: Int,
-)
-
-internal data class BnbProbeResult(
-    val down: BnbProbeSide,
-    val up: BnbProbeSide,
-) {
-    val totalIterations: Int get() = down.iterations + up.iterations
-}
-
 internal enum class BnbBranchingMode {
     RELIABILITY_PSEUDOCOST,
     FIRST_FRACTIONAL,
@@ -189,8 +210,8 @@ internal data class BnbConfig(
     val restartNodeInterval: Long = 0L,
     val rootCutRounds: Boolean = true,
     val maxOpenNodes: Int = 1_000_000,
-    val integralityTolerance: Double = 1e-6,
-    val boundPruningTolerance: Double = 1e-7,
+    val integralityTolerance: Double = lpIntegralityTolerance(),
+    val boundPruningTolerance: Double = bnbBoundPruningTolerance(),
     val dfsTieBreak: Boolean = false,
     val preemptOnSliceDeadline: Boolean = true,
 )
@@ -217,6 +238,26 @@ internal class BnbStats {
     var maxDepth: Int = 0
     var incumbentsFound: Long = 0L
     var unresolvedLeaves: Long = 0L
+
+    fun telemetry(rootCutRounds: Long, rootCutsAdded: Long): Map<String, Long> = linkedMapOf(
+        "bnbNodes" to nodesProcessed,
+        "bnbNodeLpSolves" to nodeLpSolves,
+        "bnbRootCutRounds" to rootCutRounds,
+        "bnbRootCutsAdded" to rootCutsAdded,
+        "bnbTotalLpIterations" to totalLpIterations,
+        "bnbProbeLpIterations" to probeLpIterations,
+        "bnbProbeCandidates" to probeCandidatesEvaluated,
+        "bnbProbeInfeasibleFixings" to probeInfeasibleFixings,
+        "bnbBranchPseudocost" to pseudocostDecisions,
+        "bnbBranchProbe" to probeDecisions,
+        "bnbBranchFallback" to fallbackDecisions,
+        "bnbBranchAdapter" to adapterDecisions,
+        "bnbPrunedBound" to prunedByBound,
+        "bnbPrunedInfeasible" to prunedByInfeasibility,
+        "bnbPrunedPropagation" to prunedByPropagation,
+        "bnbPrunedCutoff" to prunedByCutoffBeforeSolve,
+        "bnbPeakOpenNodes" to peakOpenNodes,
+    )
 }
 
 internal sealed interface BnbTerminal {
@@ -276,6 +317,14 @@ internal interface BnbNodeAdapter {
 
     // Solve the node LP warm-started from `warm`.
     fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult
+
+    // Solve or resume the node LP, pausing cleanly without discarding simplex state when `shouldPause` fires.
+    fun solveNodeLp(
+        node: BnbNode,
+        warm: Basis?,
+        stop: ExecutionControl,
+        shouldPause: () -> Boolean,
+    ): BnbNodeLpResult = solveNodeLp(node, warm, stop.includingStop(ExecutionControl { shouldPause() }))
 
     // Separate cuts at the root through `lp/cut` and re-solve warm-started.
     fun separateRootCuts(

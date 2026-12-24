@@ -1,0 +1,235 @@
+package com.eignex.klause.factor.arithmetic
+
+import com.eignex.klause.factor.arithmetic.internals.collectLinearLiftedAntecedents
+import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
+import com.eignex.klause.factor.arithmetic.internals.integralQuotientOrNull
+import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
+import com.eignex.klause.factor.arithmetic.internals.linearSumRange
+import com.eignex.klause.factor.arithmetic.internals.predecessorOrNull
+import com.eignex.klause.factor.arithmetic.internals.propagateLinearBounds
+import com.eignex.klause.factor.arithmetic.internals.successorOrNull
+import com.eignex.klause.factor.arithmetic.internals.unreachableEqualityReason
+import com.eignex.klause.factor.arithmetic.internals.wideEnforceRow
+import com.eignex.klause.factor.arithmetic.internals.wideSideReason
+import com.eignex.klause.factor.arithmetic.internals.wideSumRange
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.complemented
+import com.eignex.klause.propagation.IntEvent
+import com.eignex.klause.propagation.PropagationState
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.subExactOrNull
+
+// A row under an indicator literal: `indicatorLit → row`, or `indicatorLit ↔ row` when `equivalent`. Only the
+// equivalence infers the indicator from a row that holds and enforces the complement of the row.
+internal abstract class IndicatedLinearPropagator(
+    private val indicatorLit: Int,
+    private val equivalent: Boolean,
+    boolVars: IntArray,
+    intVars: IntArray,
+    body: LinearRowBody,
+) : LinearRowPropagator(boolVars, intVars, body) {
+
+    private val indicatorVar: Int = Lit.variable(indicatorLit)
+
+    // A single term over its target decides the row by membership, even while its interval straddles the target.
+    private val decidesByTarget: Boolean =
+        vars.size == 1 && (op == LinearOp.EQ || (equivalent && op == LinearOp.NE))
+    private val equalityTarget: Long? = when {
+        vars.size != 1 || (op != LinearOp.EQ && op != LinearOp.NE) -> null
+        compactCoeffs != null -> integralQuotientOrNull(compactBound, compactCoeffs[0])
+        else -> integralQuotientOrNull(checkNotNull(wideBound), checkNotNull(wideCoeffsOrNull)[0])
+    }
+
+    // An interior hole at the target settles the row, so its removal wakes the factor too.
+    override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars).let {
+        if (decidesByTarget && equalityTarget != null) it + IntEvent.pack(vars[0], IntEvent.VALUE_REMOVED) else it
+    }
+
+    // What the indicator demands of the row: that it holds, that it fails, or nothing.
+    private fun demand(state: PropagationState): Boolean? {
+        val value = state.boolValues[indicatorVar] ?: return null
+        return (value == Lit.isPositive(indicatorLit)).takeIf { it || equivalent }
+    }
+
+    // The indicator literal its assignment makes false, which every deduction under a demand cites.
+    private fun indicatorCause(demand: Boolean): Int = if (demand) Lit.negate(indicatorLit) else indicatorLit
+
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
+        val demand = demand(state)
+        val cause = demand?.let { indicatorCause(it) }
+        if (decidesByTarget && targetUnreachable(state)) {
+            return unreachableEqualityReason(state, vars[0], equalityTarget, cause)
+        }
+        val compact = compactCoeffs
+        if (demand != null && compact != null) {
+            val range = linearSumRange(state, compact, vars)
+            compactSide(range, holds = !demand)?.let { useLo ->
+                return collectLinearLiftedAntecedents(
+                    state, compact, vars, useLo, compactSlack(range, useLo, holds = !demand),
+                    extraLit = indicatorCause(demand), includeExtraLit = true,
+                )
+            }
+        } else if (demand != null) {
+            val wide = checkNotNull(wideCoeffsOrNull)
+            val (sumLo, sumHi) = wideSumRange(state, vars, wide)
+            wideSide(sumLo, sumHi, holds = !demand)?.let { return wideSideReason(state, vars, wide, it, -1, cause) }
+        }
+        return collectLinearTightenAntecedents(
+            state, vars, excludeIdx = -1, extraLit = cause ?: 0, includeExtraLit = cause != null,
+        )
+    }
+
+    // The orders compare the least and the greatest value of the sum with the bound.
+    private fun rowTruth(loOrder: Int, hiOrder: Int): Boolean? {
+        val pinned = loOrder == 0 && hiOrder == 0
+        val missed = loOrder > 0 || hiOrder < 0
+        return when (op) {
+            LinearOp.LE -> if (hiOrder <= 0) true else if (loOrder > 0) false else null
+            LinearOp.GE -> if (loOrder >= 0) true else if (hiOrder < 0) false else null
+            LinearOp.EQ -> if (pinned) true else if (missed) false else null
+            LinearOp.NE -> if (missed) true else if (pinned) false else null
+        }
+    }
+
+    // The end of the sum that alone makes the row hold or fail: true for the lower end, false for the upper, null
+    // when it takes both.
+    private fun settlingSide(loOrder: Int, hiOrder: Int, holds: Boolean): Boolean? = when (op) {
+        LinearOp.LE -> if (holds) false.takeIf { hiOrder <= 0 } else true.takeIf { loOrder > 0 }
+        LinearOp.GE -> if (holds) true.takeIf { loOrder >= 0 } else false.takeIf { hiOrder < 0 }
+        LinearOp.EQ, LinearOp.NE -> when {
+            holds == (op == LinearOp.EQ) -> null
+            loOrder > 0 -> true
+            hiOrder < 0 -> false
+            else -> null
+        }
+    }
+
+    private fun compactSide(range: LongArray, holds: Boolean): Boolean? =
+        if (range[0] == Long.MIN_VALUE && range[1] == Long.MAX_VALUE) null // an overflowed range settles nothing
+        else settlingSide(range[0].compareTo(compactBound), range[1].compareTo(compactBound), holds)
+
+    private fun wideSide(sumLo: BigInt, sumHi: BigInt, holds: Boolean): Boolean? {
+        val bound = checkNotNull(wideBound)
+        return settlingSide(sumLo.compareTo(bound), sumHi.compareTo(bound), holds)
+    }
+
+    // How far the settling end may move back and still settle the row; an overflowed gap grants nothing.
+    private fun compactSlack(range: LongArray, useLo: Boolean, holds: Boolean): Long {
+        val gap = (if (useLo) subExactOrNull(range[0], compactBound) else subExactOrNull(compactBound, range[1]))
+            ?: return 0L
+        val reachesBound = holds && (op == LinearOp.LE || op == LinearOp.GE)
+        return if (reachesBound) gap else gap - 1L
+    }
+
+    override fun propagate(state: PropagationState, factorId: Int): Boolean {
+        val value = state.boolValues[indicatorVar]
+        if (!equivalent && value != null && demand(state) == null) return true
+        val compact = compactCoeffs
+        return if (compact != null) propagateCompact(state, factorId, compact) else propagateWide(state)
+    }
+
+    // Records that the row holds or fails on its own; null when an implied row holds, which says nothing.
+    private inline fun settle(state: PropagationState, holds: Boolean, reason: () -> IntArray?): Boolean? {
+        if (!equivalent && holds) return null
+        val indicator = holds == Lit.isPositive(indicatorLit)
+        val current = state.boolValues[indicatorVar]
+        if (!equivalent && current != null) return current == indicator
+        return current == indicator || state.pinBool(indicatorVar, indicator, reason())
+    }
+
+    private fun settleByTarget(state: PropagationState): Boolean? =
+        if (decidesByTarget && targetUnreachable(state)) {
+            settle(state, holds = op == LinearOp.NE) { unreachableEqualityReason(state, vars[0], equalityTarget) }
+        } else {
+            null
+        }
+
+    private fun propagateCompact(state: PropagationState, factorId: Int, compact: LongArray): Boolean {
+        propagateBinaryEquality(state)?.let { return it }
+        val range = linearSumRange(state, compact, vars)
+        rowTruth(range[0].compareTo(compactBound), range[1].compareTo(compactBound))?.let { holds ->
+            settle(state, holds) {
+                compactSide(range, holds)?.let { useLo ->
+                    val slack = compactSlack(range, useLo, holds)
+                    if (state.undoLogging && factorId >= 0 && state.currentLevel > 0) {
+                        linearLazyReason(state, factorId, -1, useLo, slack, 0, false)
+                    } else {
+                        collectLinearLiftedAntecedents(state, compact, vars, useLo, slack)
+                    }
+                } ?: state.composeIntVarAtomAntecedents(vars)
+            }?.let { return it }
+        }
+        settleByTarget(state)?.let { return it }
+        val demand = demand(state) ?: return true
+        val bound = when {
+            demand -> compactBound
+            op == LinearOp.LE -> successorOrNull(compactBound) ?: return false
+            op == LinearOp.GE -> predecessorOrNull(compactBound) ?: return false
+            else -> compactBound
+        }
+        return propagateLinearBounds(
+            state, compact, vars, if (demand) op else op.complemented(), bound,
+            extraLit = indicatorCause(demand), includeExtraLit = true, factorId = factorId,
+        )
+    }
+
+    private fun propagateWide(state: PropagationState): Boolean {
+        val wide = checkNotNull(wideCoeffsOrNull)
+        val exact = checkNotNull(wideBound)
+        val (sumLo, sumHi) = wideSumRange(state, vars, wide)
+        rowTruth(sumLo.compareTo(exact), sumHi.compareTo(exact))?.let { holds ->
+            settle(state, holds) {
+                val side = wideSide(sumLo, sumHi, holds)
+                if (side == null) state.composeIntVarAtomAntecedents(vars)
+                else wideSideReason(state, vars, wide, side, -1, null)
+            }?.let { return it }
+        }
+        settleByTarget(state)?.let { return it }
+        val demand = demand(state) ?: return true
+        val bound = when {
+            demand -> exact
+            op == LinearOp.LE -> exact + BIG_ONE
+            op == LinearOp.GE -> exact - BIG_ONE
+            else -> exact
+        }
+        return wideEnforceRow(
+            state, vars, wide, if (demand) op else op.complemented(), bound, indicatorCause(demand),
+        )
+    }
+
+    private fun propagateBinaryEquality(state: PropagationState): Boolean? {
+        val target = equalityTarget?.takeIf { it in 0L..1L } ?: return null
+        val variable = vars[0]
+        val root = state.rootDomains[variable]
+        if (root.min < 0L || root.max > 1L) return null
+        state.work++
+        val domain = state.intDomains[variable]
+        if (domain.min == domain.max) {
+            val holds = (domain.min == target) == (op == LinearOp.EQ)
+            return settle(state, holds) { state.composeIntVarAtomAntecedents(vars) } ?: true
+        }
+        val demand = demand(state) ?: return true
+        val value = if (demand == (op == LinearOp.EQ)) target else 1L - target
+        val reason = intArrayOf(indicatorCause(demand))
+        return if (value == 1L) state.tightenIntMin(variable, value, reason) else {
+            state.tightenIntMax(variable, value, reason)
+        }
+    }
+
+    private fun targetUnreachable(state: PropagationState): Boolean {
+        val compact = compactCoeffs
+        if (compact != null) {
+            if (compact[0] == 0L) return compactBound != 0L
+        } else if (checkNotNull(wideCoeffsOrNull)[0] == BIG_ZERO) {
+            return checkNotNull(wideBound) != BIG_ZERO
+        }
+        val value = equalityTarget ?: return true
+        return value !in state.intDomains[vars[0]]
+    }
+}

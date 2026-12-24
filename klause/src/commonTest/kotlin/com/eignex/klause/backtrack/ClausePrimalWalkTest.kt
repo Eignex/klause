@@ -2,8 +2,8 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -38,14 +38,7 @@ class ClausePrimalWalkTest {
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
             Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
         )
-        val walk = ClausePrimalWalk(
-            Sample(booleanArrayOf(true, false, false), longArrayOf()),
-            clauses,
-            listOf(0),
-            Assumptions.None,
-            3L,
-            null,
-        )
+        val walk = costedWalk(clauses, 3)
 
         walk.begin(0, ExecutionControl.Never)
         assertEquals(null, walk.advance(ExecutionControl.Never, 0L))
@@ -62,14 +55,7 @@ class ClausePrimalWalkTest {
             Clause(intArrayOf(Lit.make(0, true), Lit.make(0, true), Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(1, true), Lit.make(1, false))),
         )
-        val walk = ClausePrimalWalk(
-            Sample(booleanArrayOf(true, false), longArrayOf()),
-            clauses,
-            listOf(0),
-            Assumptions.None,
-            3L,
-            null,
-        )
+        val walk = costedWalk(clauses, 2)
 
         walk.begin(0, ExecutionControl.Never)
         assertEquals(true, walk.advance(ExecutionControl.Never, -1L))
@@ -87,14 +73,7 @@ class ClausePrimalWalkTest {
     @Test
     fun `a failed repair should restore the feasible assignment and caller pins`() {
         val clauses = listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
-        val walk = ClausePrimalWalk(
-            Sample(booleanArrayOf(true, false), longArrayOf()),
-            clauses,
-            listOf(0),
-            Assumptions(bools = mapOf(1 to false)),
-            3L,
-            null,
-        )
+        val walk = costedWalk(clauses, 2, pins = Assumptions(bools = mapOf(1 to false)))
 
         walk.begin(0, ExecutionControl.Never)
         assertEquals(false, walk.advance(ExecutionControl.Never, -1L))
@@ -110,14 +89,7 @@ class ClausePrimalWalkTest {
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
             Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
         )
-        val walk = ClausePrimalWalk(
-            Sample(booleanArrayOf(true, false, false), longArrayOf()),
-            clauses,
-            listOf(0),
-            Assumptions.None,
-            3L,
-            NodeBudget(1L).apply { spend() },
-        )
+        val walk = costedWalk(clauses, 3, nodeBudget = NodeBudget(1L).apply { spend() })
         walk.begin(0, ExecutionControl.Never)
 
         val outcome = walk.advance(ExecutionControl.Never, -1L)
@@ -132,14 +104,7 @@ class ClausePrimalWalkTest {
             Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
         )
         val budget = NodeBudget(1L)
-        val walk = ClausePrimalWalk(
-            Sample(booleanArrayOf(true, false, false), longArrayOf()),
-            clauses,
-            listOf(0),
-            Assumptions.None,
-            3L,
-            budget,
-        )
+        val walk = costedWalk(clauses, 3, nodeBudget = budget)
         walk.begin(0, ExecutionControl.Never)
 
         val outcome = walk.advance(ExecutionControl.Never, -1L)
@@ -147,4 +112,12 @@ class ClausePrimalWalkTest {
         assertEquals(true, outcome)
         assertEquals(1L, budget.spent)
     }
+
+    private fun costedWalk(
+        clauses: List<Clause>,
+        variables: Int,
+        pins: Assumptions = Assumptions.None,
+        nodeBudget: NodeBudget? = null,
+    ) = ClausePrimalWalk(Sample(BooleanArray(variables) { it == 0 }, longArrayOf()), clauses, listOf(0), pins, 3L,
+        nodeBudget)
 }

@@ -2,14 +2,15 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.propagate
+import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -25,12 +26,7 @@ class LexLessPropagatorTest {
                 intArrayOf() to intArrayOf(0),
                 intArrayOf(0) to intArrayOf(),
             )) {
-                val problem = Problem(
-                    numBoolVars = 0,
-                    numIntVars = 1,
-                    intDomains = arrayOf(IntDomain(0, 1)),
-                    factors = arrayOf<Factor>(LexLess(xs, ys, strict)),
-                )
+                val problem = intProblem(LexLess(xs, ys, strict), IntDomain(0, 1))
                 val state = PropagationState(problem, Assumptions.None)
                 state.currentFactor = 0
                 val expected = xs.size < ys.size || (xs.size == ys.size && !strict)
@@ -43,15 +39,11 @@ class LexLessPropagatorTest {
 
     @Test
     fun `a lex conflict should cite only the prefix and the pair that decides it`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = Array(6) { IntDomain(0, 3) },
-            factors = arrayOf<Factor>(LexLess(intArrayOf(0, 1, 2), intArrayOf(3, 4, 5), strict = true)),
+        val problem = intProblem(
+            LexLess(intArrayOf(0, 1, 2), intArrayOf(3, 4, 5), strict = true),
+            *Array(6) { IntDomain(0, 3) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMin(0, 1) && state.tightenIntMax(0, 1))
         check(state.tightenIntMin(3, 1) && state.tightenIntMax(3, 1))
         check(state.tightenIntMin(1, 2) && state.tightenIntMax(4, 1))
@@ -68,14 +60,11 @@ class LexLessPropagatorTest {
     @Test
     fun `strict lex should tighten the last deciding position strictly`() {
         // A non-strict step would only reach x1 <= y1.max = 2.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0, 0), IntDomain(0, 3), IntDomain(0, 0), IntDomain(0, 2)),
-            factors = arrayOf<Factor>(LexLess(intArrayOf(0, 1), intArrayOf(2, 3), strict = true)),
+        val problem = intProblem(
+            LexLess(intArrayOf(0, 1), intArrayOf(2, 3), strict = true),
+            IntDomain(0, 0), IntDomain(0, 3), IntDomain(0, 0), IntDomain(0, 2),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         state.currentFactor = 0
         assertTrue(problem.propagators[0].propagate(state, 0))
         assertEquals(1, state.intDomains[1].max)
@@ -84,14 +73,11 @@ class LexLessPropagatorTest {
 
     @Test
     fun `lesseq should force a strict head step when the tail is pinned greater`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(2, 2), IntDomain(0, 2), IntDomain(0, 0)),
-            factors = arrayOf<Factor>(LexLess(intArrayOf(0, 1), intArrayOf(2, 3), strict = false)),
+        val problem = intProblem(
+            LexLess(intArrayOf(0, 1), intArrayOf(2, 3), strict = false),
+            IntDomain(0, 2), IntDomain(2, 2), IntDomain(0, 2), IntDomain(0, 0),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         state.currentFactor = 0
         assertTrue(problem.propagators[0].propagate(state, 0))
         assertEquals(1, state.intDomains[0].max)

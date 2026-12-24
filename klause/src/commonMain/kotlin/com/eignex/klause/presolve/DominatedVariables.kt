@@ -34,11 +34,7 @@ internal object DominatedVariables {
         control: ExecutionControl = ExecutionControl.Never,
     ): DualFixResult {
         if (matrix.infeasible) return DualFixResult(changed = false, infeasible = true, interrupted = false)
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingBoolCols(cursor) &&
-            !matrix.changeLog.hasPendingIntCols(cursor)
-        ) {
+        if (matrix.changeLog.unchangedSince(cursor, bools = true, ints = true)) {
             return DualFixResult(changed = false, infeasible = false, interrupted = false)
         }
         if (control()) return DualFixResult(changed = false, infeasible = false, interrupted = true)

@@ -40,16 +40,14 @@ class LpBoundCertificationTest {
     @Test
     fun `dual reconstruction should honor the caller basis envelope`() {
         val zero = ExactLpNumber.of(0L)
-        val source = assertNotNull(LpExactState(ExactLpModel(
-            List(3) { column ->
+        val source = assertNotNull(LpExactState(exactModel(
+            List(3) { exactColumn() } + List(3) { exactColumn(0L) },
+            matrix = List(3) { column ->
                 listOf(column to 2L, (column + 1) % 3 to 1L).sortedBy { it.first }
                     .map { (row, value) -> ExactLpEntry(row, ExactLpNumber.of(value)) }
             },
-            List(3) { zero },
-            List(3) { ExactLpColumn(ExactLpBounds()) } +
-                List(3) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-            List(3) { ExactLpRow() },
-            ExactLpObjective(List(3) { ExactLpNumber.of(-1L) } + List(3) { zero }),
+            rhs = LongArray(3),
+            objective = ExactLpObjective(List(3) { ExactLpNumber.of(-1L) } + List(3) { zero }),
         )).toWorkingModel())
         val basis = Basis(intArrayOf(0, 1, 2),
             Array(6) { if (it < 3) VarStatus.BASIC else VarStatus.AT_LOWER })
@@ -113,17 +111,17 @@ class LpBoundCertificationTest {
                 ExactLpBounds(ExactLpSide(zero))
             val boxed = ExactLpBounds(ExactLpSide(ExactLpNumber.of(if (upper) -1L else 0L)),
                 ExactLpSide(ExactLpNumber.of(if (upper) 0L else 1L)))
-            val source = assertNotNull(LpExactState(ExactLpModel(
-                List(size) { column ->
+            val source = assertNotNull(LpExactState(exactModel(
+                List(size) { ExactLpColumn(if (it < openColumns) bounds else boxed) } +
+                    List(size) { ExactLpColumn(bounds) },
+                matrix = List(size) { column ->
                     listOf(column to 2L, (column + 1) % size to 1L).sortedBy { it.first }
                         .map { (row, coefficient) -> ExactLpEntry(row, ExactLpNumber.of(coefficient)) }
                 },
-                List(size) { zero },
-                List(size) { ExactLpColumn(if (it < openColumns) bounds else boxed) } +
-                    List(size) { ExactLpColumn(bounds) },
-                List(size) { ExactLpRow() },
-                ExactLpObjective(List(size) { ExactLpNumber.of(sign * if (it == 0) 3L else 2L) } +
-                    List(size) { zero }),
+                rhs = LongArray(size),
+                objective = ExactLpObjective(
+                    List(size) { ExactLpNumber.of(sign * if (it == 0) 3L else 2L) } + List(size) { zero },
+                ),
             )).toWorkingModel())
             val basis = Basis(IntArray(size) { it }, Array(size * 2) {
                 if (it < size) VarStatus.BASIC else if (upper) VarStatus.AT_UPPER else VarStatus.AT_LOWER
@@ -149,7 +147,7 @@ class LpBoundCertificationTest {
                     .map { (row, coefficient) -> ExactLpEntry(row, ExactLpNumber.of(coefficient)) }
             },
             List(size) { zero },
-            List(size * 2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
+            List(size * 2) { exactColumn(0L) },
             List(size) { ExactLpRow() },
             ExactLpObjective(List(size) { column ->
                 when (column) {
@@ -175,19 +173,15 @@ class LpBoundCertificationTest {
         val basis = Basis(IntArray(size) { it },
             Array(size * 2) { if (it < size) VarStatus.BASIC else VarStatus.AT_LOWER })
         for (boxed in listOf(true, false)) {
-            val source = assertNotNull(LpExactState(ExactLpModel(
-                List(size) { column ->
+            val source = assertNotNull(LpExactState(exactModel(
+                List(size) { column -> exactColumn(0L, 1L.takeIf { boxed && column > 0 }) } +
+                    List(size) { exactColumn(0L) },
+                matrix = List(size) { column ->
                     listOf(column to 2L, (column + 1) % size to 1L).sortedBy { it.first }
                         .map { (row, coefficient) -> ExactLpEntry(row, ExactLpNumber.of(coefficient)) }
                 },
-                List(size) { zero },
-                List(size) { column ->
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero),
-                        ExactLpSide(ExactLpNumber.of(1L)).takeIf { boxed && column > 0 }))
-                } +
-                    List(size) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-                List(size) { ExactLpRow() },
-                ExactLpObjective(List(size) { ExactLpNumber.of(-3L) } + List(size) { zero }),
+                rhs = LongArray(size),
+                objective = ExactLpObjective(List(size) { ExactLpNumber.of(-3L) } + List(size) { zero }),
             )).toWorkingModel())
 
             val result = certifyLpBoundOnly(source, DoubleArray(size) { -0.99 },
@@ -225,7 +219,7 @@ class LpBoundCertificationTest {
                 ExactLpColumn(ExactLpBounds(ExactLpSide(zero),
                     ExactLpSide(ExactLpNumber.of(1L)).takeIf { column >= 2 }))
             } +
-                List(size) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
+                List(size) { exactColumn(0L) },
             List(size) { ExactLpRow() },
             ExactLpObjective(List(size) { ExactLpNumber.of(if (it == 1) -4L else -3L) } +
                 List(size) { zero }),
@@ -243,17 +237,11 @@ class LpBoundCertificationTest {
 
     @Test
     fun `retained basis should recover coupled dual equations without a primal`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = assertNotNull(LpExactState(ExactLpModel(
-            listOf(
-                listOf(ExactLpEntry(0, ExactLpNumber.of(3L)), ExactLpEntry(1, ExactLpNumber.of(1L))),
-                listOf(ExactLpEntry(0, ExactLpNumber.of(2L)), ExactLpEntry(1, ExactLpNumber.of(4L))),
-            ),
-            listOf(ExactLpNumber.of(5L), ExactLpNumber.of(5L)),
-            List(2) { ExactLpColumn(ExactLpBounds()) } +
-                List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-            List(2) { ExactLpRow() },
-            ExactLpObjective(listOf(ExactLpNumber.of(-1L), ExactLpNumber.of(-1L), zero, zero)),
+        val source = assertNotNull(LpExactState(exactModel(
+            List(2) { exactColumn() } + List(2) { exactColumn(0L) },
+            matrix = listOf(exactEntries(3L, 1L), exactEntries(2L, 4L)),
+            rhs = longArrayOf(5L, 5L),
+            costs = longArrayOf(-1L, -1L, 0L, 0L),
         )).toWorkingModel())
         val basis = Basis(intArrayOf(0, 1), arrayOf(VarStatus.BASIC, VarStatus.BASIC,
             VarStatus.AT_LOWER, VarStatus.AT_LOWER))
@@ -284,17 +272,11 @@ class LpBoundCertificationTest {
 
     @Test
     fun `basis bounds should remain available when unrepaired residuals exceed the scalar limit`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = assertNotNull(LpExactState(ExactLpModel(
-            listOf(
-                listOf(ExactLpEntry(0, ExactLpNumber.of(3L))),
-                listOf(ExactLpEntry(0, ExactLpNumber.of((1L shl 60) + 1L))),
-            ),
-            listOf(ExactLpNumber.of(1L)),
-            listOf(ExactLpColumn(ExactLpBounds())) +
-                List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(ExactLpNumber.of(-1L), zero, zero)),
+        val source = assertNotNull(LpExactState(exactModel(
+            listOf(exactColumn()) + List(2) { exactColumn(0L) },
+            matrix = listOf(exactEntries(3L), listOf(ExactLpEntry(0, ExactLpNumber.of((1L shl 60) + 1L)))),
+            rhs = longArrayOf(1L),
+            costs = longArrayOf(-1L, 0L, 0L),
         )).toWorkingModel())
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER, VarStatus.AT_LOWER))
 
@@ -308,17 +290,15 @@ class LpBoundCertificationTest {
     @Test
     fun `deferred singleton columns should recover after the coupled dual core`() {
         val zero = ExactLpNumber.of(0L)
-        val source = assertNotNull(LpExactState(ExactLpModel(
-            listOf(
-                listOf(ExactLpEntry(0, ExactLpNumber.of(3L)), ExactLpEntry(1, ExactLpNumber.of(1L))),
+        val source = assertNotNull(LpExactState(exactModel(
+            List(3) { exactColumn() } + List(3) { exactColumn(0L) },
+            matrix = listOf(
+                exactEntries(3L, 1L),
                 listOf(ExactLpEntry(1, ExactLpNumber.of(2L)), ExactLpEntry(2, ExactLpNumber.of(1L))),
                 listOf(ExactLpEntry(1, ExactLpNumber.of(1L)), ExactLpEntry(2, ExactLpNumber.of(3L))),
             ),
-            listOf(ExactLpNumber.of(3L), ExactLpNumber.of(4L), ExactLpNumber.of(4L)),
-            List(3) { ExactLpColumn(ExactLpBounds()) } +
-                List(3) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-            List(3) { ExactLpRow() },
-            ExactLpObjective(List(3) { ExactLpNumber.of(-1L) } + List(3) { zero }),
+            rhs = longArrayOf(3L, 4L, 4L),
+            objective = ExactLpObjective(List(3) { ExactLpNumber.of(-1L) } + List(3) { zero }),
         )).toWorkingModel())
         val basis = Basis(intArrayOf(0, 1, 2), Array(6) { if (it < 3) VarStatus.BASIC else VarStatus.AT_LOWER })
 
@@ -334,13 +314,11 @@ class LpBoundCertificationTest {
 
     @Test
     fun `eliminated logical basics should contribute their costs to dual repair`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = assertNotNull(LpExactState(ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)), ExactLpEntry(1, ExactLpNumber.of(3L)))),
-            listOf(ExactLpNumber.of(5L), ExactLpNumber.of(3L)),
-            listOf(ExactLpColumn(ExactLpBounds())) + List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
-            List(2) { ExactLpRow() },
-            ExactLpObjective(listOf(ExactLpNumber.of(-1L), ExactLpNumber.of(2L), zero)),
+        val source = assertNotNull(LpExactState(exactModel(
+            listOf(exactColumn()) + List(2) { exactColumn(0L) },
+            matrix = listOf(exactEntries(1L, 3L)),
+            rhs = longArrayOf(5L, 3L),
+            costs = longArrayOf(-1L, 2L, 0L),
         )).toWorkingModel())
         val basis = Basis(intArrayOf(1, 0), arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.AT_LOWER))
 
@@ -384,14 +362,12 @@ class LpBoundCertificationTest {
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER))
         val certifiers = ArrayList<LpCertifier>()
         var work = 0L
-        val observer = object : LpCertificationObserver {
+        val observer = object : SilentCertificationObserver() {
             override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
                 certifiers += certifier
                 assertTrue(success)
                 work += (cost as LpCertifierCost.Metered).work
             }
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
         }
 
         val result = certifyLpBoundOnly(model(upper = null, coefficient = 3L, rhs = 1L),
@@ -410,11 +386,11 @@ class LpBoundCertificationTest {
         val source = assertNotNull(LpExactState(ExactLpModel(
             coefficients.mapIndexed { row, value -> listOf(ExactLpEntry(row, ExactLpNumber.of(value))) },
             coefficients.map { ExactLpNumber.of(1L) },
-            coefficients.map { ExactLpColumn(ExactLpBounds()) } +
-                coefficients.map { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
+            coefficients.map { exactColumn() } + coefficients.map { exactColumn(0L) },
             coefficients.map { ExactLpRow() },
-            ExactLpObjective(coefficients.indices.map { ExactLpNumber.of(if (it < 4) -1L else 0L) } +
-                coefficients.map { zero }),
+            ExactLpObjective(
+                coefficients.indices.map { ExactLpNumber.of(if (it < 4) -1L else 0L) } + coefficients.map { zero },
+            ),
         )).toWorkingModel())
 
         for (noise in listOf(0.0, -1e-8)) {
@@ -439,7 +415,7 @@ class LpBoundCertificationTest {
         val source = assertNotNull(LpExactState(ExactLpModel(
             listOf(List(3) { ExactLpEntry(it, ExactLpNumber.of(1L)) }),
             listOf(1L, 3L, 5L).map { ExactLpNumber.of(BigFraction.ofLong((1L shl 61) - it).reciprocal()) },
-            List(4) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) },
+            List(4) { exactColumn(0L) },
             List(3) { ExactLpRow() },
             ExactLpObjective(listOf(ExactLpNumber.of(-1L), zero, zero, zero)),
         )).toWorkingModel())
@@ -509,14 +485,12 @@ class LpBoundCertificationTest {
         val certifiers = ArrayList<LpCertifier>()
         var work = 0L
         var phase: LpPhaseMetrics? = null
-        val observer = object : LpCertificationObserver {
+        val observer = object : SilentCertificationObserver() {
             override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
                 certifiers += certifier
                 assertTrue(success)
                 work += (cost as LpCertifierCost.Metered).work
             }
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
             override fun observePhase(metrics: LpPhaseMetrics) {
                 if (metrics.phase == LpSolvePhase.BOUND_CERTIFICATE) phase = metrics
             }
@@ -536,10 +510,7 @@ class LpBoundCertificationTest {
     @Test
     fun `bound input observation should preserve the certificate and containing work`() {
         val phases = ArrayList<LpPhaseMetrics>()
-        val observer = object : LpCertificationObserver {
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
-            override fun observeExactInput(accepted: Boolean) = Unit
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+        val observer = object : SilentCertificationObserver() {
             override fun observePhase(metrics: LpPhaseMetrics) {
                 phases += metrics
             }
@@ -566,10 +537,7 @@ class LpBoundCertificationTest {
         )
         for ((limits, dual, decline) in cases) {
             val phases = ArrayList<LpPhaseMetrics>()
-            val observer = object : LpCertificationObserver {
-                override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) = Unit
-                override fun observeExactInput(accepted: Boolean) = Unit
-                override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+            val observer = object : SilentCertificationObserver() {
                 override fun observePhase(metrics: LpPhaseMetrics) {
                     phases += metrics
                 }
@@ -646,7 +614,7 @@ class LpBoundCertificationTest {
             listOf(ExactLpNumber.of(rhs)),
             listOf(
                 ExactLpColumn(ExactLpBounds(ExactLpSide(zero), upper?.let { ExactLpSide(ExactLpNumber.of(it)) })),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
+                exactColumn(0L),
             ),
             listOf(ExactLpRow()),
             ExactLpObjective(listOf(ExactLpNumber.of(-1L), zero)),

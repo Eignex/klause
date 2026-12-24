@@ -304,26 +304,30 @@ private fun stringifyJsonArray(
     return sb.toString()
 }
 
-private fun quoteJsonString(text: String): String = buildString(text.length + 2) {
-    append('"')
-    for (ch in text) {
-        when (ch) {
-            '"' -> append("\\\"")
-            '\\' -> append("\\\\")
-            '\b' -> append("\\b")
-            '\u000C' -> append("\\f")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            else -> if (ch.code < CONTROL_CHAR_LIMIT) {
-                append("\\u")
-                append(ch.code.toString(HEX_RADIX).padStart(UNICODE_HEX_DIGITS, '0'))
-            } else {
-                append(ch)
+private inline fun quoteString(text: String, appendOther: StringBuilder.(Char) -> Unit): String =
+    buildString(text.length + 2) {
+        append('"')
+        for (ch in text) {
+            when (ch) {
+                '"' -> append("\\\"")
+                '\\' -> append("\\\\")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> appendOther(ch)
             }
         }
+        append('"')
     }
-    append('"')
+
+private fun quoteJsonString(text: String): String = quoteString(text) { ch ->
+    when {
+        ch == '\b' -> append("\\b")
+        ch == '\u000C' -> append("\\f")
+        ch.code < CONTROL_CHAR_LIMIT ->
+            append("\\u").append(ch.code.toString(HEX_RADIX).padStart(UNICODE_HEX_DIGITS, '0'))
+        else -> append(ch)
+    }
 }
 
 private fun stringifyDzn(v: OznValue): String = when (v) {
@@ -367,20 +371,8 @@ private fun render2dGrid(a: OznValue.ArrayV, renderElem: (OznValue) -> String): 
     return sb.toString()
 }
 
-private fun quoteDznString(text: String): String = buildString(text.length + 2) {
-    append('"')
-    for (ch in text) {
-        when (ch) {
-            '"' -> append("\\\"")
-            '\\' -> append("\\\\")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            else -> append(ch)
-        }
-    }
-    append('"')
-}
+// DZN strings leave the other control characters as they are.
+private fun quoteDznString(text: String): String = quoteString(text) { append(it) }
 
 private const val CONTROL_CHAR_LIMIT = 0x20
 private const val HEX_RADIX = 16

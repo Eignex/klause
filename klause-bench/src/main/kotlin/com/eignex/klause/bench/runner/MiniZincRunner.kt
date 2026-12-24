@@ -11,7 +11,6 @@ import com.eignex.klause.bench.source.FlatZincObjective
 import com.eignex.klause.bench.source.updateDigest
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
-import com.eignex.klause.formats.flatzinc.toSearchHints
 import com.eignex.klause.ir.ObjectiveSense
 import java.io.File
 import java.nio.file.Files
@@ -42,7 +41,7 @@ internal class MiniZincRunner(
             optimizes = sense != null,
             maximize = sense == ObjectiveSense.MAXIMIZE,
             deferredSearchParams = lazy {
-                program.searchHints?.toSearchHints()?.toBacktrackParams(
+                program.searchHints?.toBacktrackParams(
                     program.problem.numBoolVars,
                     program.problem.numIntVars,
                 )

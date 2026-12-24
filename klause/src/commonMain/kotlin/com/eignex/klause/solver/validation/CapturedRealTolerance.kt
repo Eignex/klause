@@ -21,7 +21,7 @@ import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.lp.ExactComparison
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl

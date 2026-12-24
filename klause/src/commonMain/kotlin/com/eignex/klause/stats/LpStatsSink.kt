@@ -47,16 +47,16 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     private var templateBoundColumnWork = 0L
     private var templateRowsOmitted = 0L
     private var templateBoundRowsSeen = false
-    val cutLifecycle = LpCutStats { key, delta ->
+    val cutLifecycle = LpCutStats(::recordPhase)
+
+    private fun recordPhase(key: String, delta: LpPhaseStats) {
         phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(delta)
     }
 
     fun observeTemplateFunding(nanos: Long, work: Long, completedUnits: Long, recorded: Boolean) {
-        val key = "TEMPLATE_FUNDING_${probeRoute.name}"
         val outcome = if (recorded) "RECORDED" else "RETAINED"
-        val delta = LpPhaseStats(calls = 1L, nanos = nanos, work = work,
-            outcomes = mapOf(outcome to 1L, "COMPLETED_UNITS_SUM" to completedUnits))
-        phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(delta)
+        recordPhase("TEMPLATE_FUNDING_${probeRoute.name}", LpPhaseStats(calls = 1L, nanos = nanos, work = work,
+            outcomes = mapOf(outcome to 1L, "COMPLETED_UNITS_SUM" to completedUnits)))
     }
 
     fun observeTemplatePreparation(
@@ -174,8 +174,6 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         }
     }
 
-    fun directionalBranchCount(outcome: String): Long = directionalOutcomes[outcome] ?: 0L
-
     internal fun observeCheckedVariableCommit(outcome: CheckedVariableCommit) {
         when (outcome) {
             CheckedVariableCommit.Changed -> changedCommits++
@@ -190,9 +188,8 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
     }
 
     fun observePrimalPhase(stage: String, outcome: String, nanos: Long, work: Long = 0L) {
-        val key = "${stage}_ROOT"
-        val delta = LpPhaseStats(calls = 1L, nanos = nanos, work = work, outcomes = mapOf(outcome to 1L))
-        phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(delta)
+        recordPhase("${stage}_ROOT", LpPhaseStats(calls = 1L, nanos = nanos, work = work,
+            outcomes = mapOf(outcome to 1L)))
     }
 
     @Suppress("LongParameterList") // One observation carries the loop's complete counters.
@@ -205,21 +202,18 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         nanos: Long,
         work: Long,
     ) {
-        val key = "ROW_GENERATION_ROOT"
-        val delta = LpPhaseStats(calls = 1L, nanos = nanos, work = work, steps = solves.toLong(), outcomes = mapOf(
-            outcome to 1L, "SOLVES_SUM" to solves.toLong(), "SCANS_SUM" to scans.toLong(),
-            "INSTALLED_ROWS_SUM" to installedRows.toLong(), "ROWS_SUM" to rows.toLong(),
-        ))
-        phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(delta)
+        recordPhase("ROW_GENERATION_ROOT", LpPhaseStats(calls = 1L, nanos = nanos, work = work,
+            steps = solves.toLong(), outcomes = mapOf(
+                outcome to 1L, "SOLVES_SUM" to solves.toLong(), "SCANS_SUM" to scans.toLong(),
+                "INSTALLED_ROWS_SUM" to installedRows.toLong(), "ROWS_SUM" to rows.toLong(),
+            )))
     }
 
     fun observeComponentAdmission(outcome: String, blocks: Int, modeledBytes: Long, basisEntries: Long = 0L) {
-        val key = "COMPONENT_ADMISSION_${probeRoute.name}"
-        val delta = LpPhaseStats(calls = 1L, outcomes = mapOf(
+        recordPhase("COMPONENT_ADMISSION_${probeRoute.name}", LpPhaseStats(calls = 1L, outcomes = mapOf(
             outcome to 1L, "BLOCKS_SUM" to blocks.toLong(), "MODELED_BYTES_SUM" to modeledBytes,
             "BASIS_ENTRY_LIMIT_SUM" to basisEntries, "BASIS_RESERVED_BYTES_SUM" to 256L * basisEntries,
-        ))
-        phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(delta)
+        )))
     }
 
     fun observeComponentQueryDeferral(afterPreparation: Boolean) {
@@ -316,36 +310,30 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         val basisBuild = LpPhaseStats(work = metrics.basisBuildWork,
             outcomes = mapOf("DECLINED" to metrics.basisBuildDeclines,
                 "UNMEASURED" to metrics.basisBuildUnmeasured, "FACTOR_ENTRIES" to metrics.factorEntriesBuilt))
-        val basisKey = "BASIS_BUILD_${effectiveRoute.name}"
-        phases[basisKey] = (phases[basisKey] ?: LpPhaseStats()).mergedWith(basisBuild)
+        recordPhase("BASIS_BUILD_${effectiveRoute.name}", basisBuild)
         cutLifecycle.shared("BASIS_BUILD", basisBuild)
         if (metrics.componentSolves > 0 || metrics.componentReuses > 0) {
-            val key = "COMPONENT_LIFECYCLE_${effectiveRoute.name}"
-            phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(
-                LpPhaseStats(calls = metrics.componentSolves.toLong() + metrics.componentReuses,
-                    outcomes = mapOf("SOLVED" to metrics.componentSolves.toLong(),
-                        "REUSED" to metrics.componentReuses.toLong())),
-            )
+            recordPhase("COMPONENT_LIFECYCLE_${effectiveRoute.name}", LpPhaseStats(
+                calls = metrics.componentSolves.toLong() + metrics.componentReuses,
+                outcomes = mapOf("SOLVED" to metrics.componentSolves.toLong(),
+                    "REUSED" to metrics.componentReuses.toLong()),
+            ))
         }
         val staged = metrics.componentScalarStages + metrics.componentRowStages + metrics.componentJoinStages
         if (staged > 0L || metrics.componentScalarCopies > 0L || metrics.componentScalarAdoptions > 0L) {
-            val key = "COMPONENT_STAGING_${effectiveRoute.name}"
-            phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(
-                LpPhaseStats(calls = staged,
-                    outcomes = mapOf("SCALAR_ATTEMPT" to metrics.componentScalarStages,
-                        "LOCAL_ROWS_ATTEMPT" to metrics.componentRowStages,
-                        "JOINED_ATTEMPT" to metrics.componentJoinStages,
-                        "SCALAR_COPY" to metrics.componentScalarCopies,
-                        "SCALAR_ADOPTED" to metrics.componentScalarAdoptions)),
-            )
+            recordPhase("COMPONENT_STAGING_${effectiveRoute.name}", LpPhaseStats(calls = staged,
+                outcomes = mapOf("SCALAR_ATTEMPT" to metrics.componentScalarStages,
+                    "LOCAL_ROWS_ATTEMPT" to metrics.componentRowStages,
+                    "JOINED_ATTEMPT" to metrics.componentJoinStages,
+                    "SCALAR_COPY" to metrics.componentScalarCopies,
+                    "SCALAR_ADOPTED" to metrics.componentScalarAdoptions)))
         }
         if (metrics.sourceResidualCalls > 0L) {
-            val key = "SOURCE_RESIDUALS_${effectiveRoute.name}"
-            phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(
-                LpPhaseStats(calls = metrics.sourceResidualCalls, nanos = metrics.sourceResidualNanos,
-                    outcomes = mapOf("SCALED" to metrics.sourceResidualScaledCalls,
-                        "UNSCALED" to metrics.sourceResidualCalls - metrics.sourceResidualScaledCalls)),
-            )
+            recordPhase("SOURCE_RESIDUALS_${effectiveRoute.name}", LpPhaseStats(
+                calls = metrics.sourceResidualCalls, nanos = metrics.sourceResidualNanos,
+                outcomes = mapOf("SCALED" to metrics.sourceResidualScaledCalls,
+                    "UNSCALED" to metrics.sourceResidualCalls - metrics.sourceResidualScaledCalls),
+            ))
         }
         recordSimplexPricing(effectiveRoute, metrics)
         val owner = if (standaloneComponent) standaloneComponents else routeMetrics[effectiveRoute.ordinal]
@@ -357,30 +345,24 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         if (metrics.objectiveTransposeSolves == 0L && metrics.dualEnteringColumnEntries == 0L &&
             metrics.dualTerminalColumnEntries == 0L && metrics.dualPivotRowEntries == 0L
         ) return
-        val key = "SIMPLEX_PRICING_${route.name}"
-        phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(
-            LpPhaseStats(outcomes = mapOf(
-                "OBJECTIVE_TRANSPOSE_SOLVES" to metrics.objectiveTransposeSolves,
-                "DUAL_ENTERING_COLUMN_ENTRIES" to metrics.dualEnteringColumnEntries,
-                "DUAL_TERMINAL_COLUMN_ENTRIES" to metrics.dualTerminalColumnEntries,
-                "DUAL_PIVOT_ROW_ENTRIES" to metrics.dualPivotRowEntries,
-            )),
-        )
+        recordPhase("SIMPLEX_PRICING_${route.name}", LpPhaseStats(outcomes = mapOf(
+            "OBJECTIVE_TRANSPOSE_SOLVES" to metrics.objectiveTransposeSolves,
+            "DUAL_ENTERING_COLUMN_ENTRIES" to metrics.dualEnteringColumnEntries,
+            "DUAL_TERMINAL_COLUMN_ENTRIES" to metrics.dualTerminalColumnEntries,
+            "DUAL_PIVOT_ROW_ENTRIES" to metrics.dualPivotRowEntries,
+        )))
     }
 
     private fun recordDualLeavingPricing(route: LpRoute, metrics: LpSolveMetrics) {
         if (metrics.dualLeavingRowsInspected == 0L && metrics.dualLeavingIndexedSelections == 0L &&
             metrics.pivots == 0 && metrics.warmHits == 0
         ) return
-        val key = "DUAL_LEAVING_${route.name}"
-        phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(
-            LpPhaseStats(outcomes = mapOf(
-                "ROWS_INSPECTED" to metrics.dualLeavingRowsInspected,
-                "INDEXED_SELECTIONS" to metrics.dualLeavingIndexedSelections,
-                "SOLVE_PIVOTS" to metrics.pivots.toLong(),
-                "WARM_STARTS" to metrics.warmHits.toLong(),
-            )),
-        )
+        recordPhase("DUAL_LEAVING_${route.name}", LpPhaseStats(outcomes = mapOf(
+            "ROWS_INSPECTED" to metrics.dualLeavingRowsInspected,
+            "INDEXED_SELECTIONS" to metrics.dualLeavingIndexedSelections,
+            "SOLVE_PIVOTS" to metrics.pivots.toLong(),
+            "WARM_STARTS" to metrics.warmHits.toLong(),
+        )))
     }
 
     private var basisVerification = LpBasisVerificationStats()
@@ -403,11 +385,10 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
                         metrics.steps.toLong(),
                         mapOf(metrics.outcome to 1L),
                     )
-                    phases[key] = (phases[key] ?: LpPhaseStats()).mergedWith(delta)
+                    recordPhase(key, delta)
                     cutLifecycle.shared(metrics.phase.name, delta)
                     if (metrics.phase == LpSolvePhase.NODE_DEDUCTION) {
-                        val detail = "${key}_${metrics.outcome}"
-                        phases[detail] = (phases[detail] ?: LpPhaseStats()).mergedWith(delta)
+                        recordPhase("${key}_${metrics.outcome}", delta)
                     }
                 }
                 override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
@@ -728,39 +709,27 @@ private class LpRouteSolveStatsSink(private val node: Boolean = false) {
             updateLimitRefactorizations + backendRequestedRefactorizations + reconcileRecoveryRefactorizations +
             numericalRecoveryRefactorizations + primalRefactorizations
 
+    // Adds [other] in integer units: merging two snapshots would round each count to a double first.
     fun snapshot(other: LpRouteSolveStatsSink? = null) = LpRouteSolveStats(
-        passes = SumResult((passes + (other?.passes ?: 0L)).toDouble()),
-        pivots = SumResult((pivots + (other?.pivots ?: 0L)).toDouble()),
-        workOps = SumResult((workOps + (other?.workOps ?: 0L)).toDouble()),
-        warmStartAttempts = SumResult((warmAttempts + (other?.warmAttempts ?: 0L)).toDouble()),
-        warmStartHits = SumResult((warmHits + (other?.warmHits ?: 0L)).toDouble()),
-        initialRefactorizations = SumResult(
-            (initialRefactorizations + (other?.initialRefactorizations ?: 0L)).toDouble(),
-        ),
-        warmStartRefactorizations = SumResult(
-            (warmStartRefactorizations + (other?.warmStartRefactorizations ?: 0L)).toDouble(),
-        ),
-        singularRecoveryRefactorizations = SumResult(
-            (singularRecoveryRefactorizations + (other?.singularRecoveryRefactorizations ?: 0L)).toDouble(),
-        ),
-        updateLimitRefactorizations = SumResult(
-            (updateLimitRefactorizations + (other?.updateLimitRefactorizations ?: 0L)).toDouble(),
-        ),
-        backendRequestedRefactorizations = SumResult(
-            (backendRequestedRefactorizations + (other?.backendRequestedRefactorizations ?: 0L)).toDouble(),
-        ),
-        reconcileRecoveryRefactorizations = SumResult(
-            (reconcileRecoveryRefactorizations + (other?.reconcileRecoveryRefactorizations ?: 0L)).toDouble(),
-        ),
-        numericalRecoveryRefactorizations = SumResult(
-            (numericalRecoveryRefactorizations + (other?.numericalRecoveryRefactorizations ?: 0L)).toDouble(),
-        ),
-        primalRefactorizations = SumResult((primalRefactorizations + (other?.primalRefactorizations ?: 0L)).toDouble()),
-        singularRefactorizations = SumResult(
-            (singularRefactorizations + (other?.singularRefactorizations ?: 0L)).toDouble(),
-        ),
-        smallPivotBails = SumResult((smallPivotBails + (other?.smallPivotBails ?: 0L)).toDouble()),
+        passes = total(other) { it.passes },
+        pivots = total(other) { it.pivots },
+        workOps = total(other) { it.workOps },
+        warmStartAttempts = total(other) { it.warmAttempts },
+        warmStartHits = total(other) { it.warmHits },
+        initialRefactorizations = total(other) { it.initialRefactorizations },
+        warmStartRefactorizations = total(other) { it.warmStartRefactorizations },
+        singularRecoveryRefactorizations = total(other) { it.singularRecoveryRefactorizations },
+        updateLimitRefactorizations = total(other) { it.updateLimitRefactorizations },
+        backendRequestedRefactorizations = total(other) { it.backendRequestedRefactorizations },
+        reconcileRecoveryRefactorizations = total(other) { it.reconcileRecoveryRefactorizations },
+        numericalRecoveryRefactorizations = total(other) { it.numericalRecoveryRefactorizations },
+        primalRefactorizations = total(other) { it.primalRefactorizations },
+        singularRefactorizations = total(other) { it.singularRefactorizations },
+        smallPivotBails = total(other) { it.smallPivotBails },
     )
+
+    private inline fun total(other: LpRouteSolveStatsSink?, count: (LpRouteSolveStatsSink) -> Long) =
+        SumResult((count(this) + if (other == null) 0L else count(other)).toDouble())
 }
 
 private class LpCertifierStatsSink {
@@ -772,12 +741,11 @@ private class LpCertifierStatsSink {
     }
 
     fun snapshot(): LpCertifierStats {
-        val successCount = successes.sum()
-        val declineCount = declines.sum()
+        val total = counts(successes.sum(), declines.sum())
         return LpCertifierStats(
-            attempts = SumResult((successCount + declineCount).toDouble()),
-            successes = SumResult(successCount.toDouble()),
-            declines = SumResult(declineCount.toDouble()),
+            attempts = total.attempts,
+            successes = total.successes,
+            declines = total.declines,
             node = snapshot(LpRoute.NODE),
             standalone = snapshot(LpRoute.STANDALONE),
             component = snapshot(LpRoute.COMPONENT),
@@ -785,13 +753,11 @@ private class LpCertifierStatsSink {
         )
     }
 
-    private fun snapshot(route: LpRoute): LpCertifierRouteStats {
-        val successCount = successes[route.ordinal]
-        val declineCount = declines[route.ordinal]
-        return LpCertifierRouteStats(
-            SumResult((successCount + declineCount).toDouble()),
-            SumResult(successCount.toDouble()),
-            SumResult(declineCount.toDouble()),
-        )
-    }
+    private fun snapshot(route: LpRoute) = counts(successes[route.ordinal], declines[route.ordinal])
+
+    private fun counts(success: Long, decline: Long) = LpCertifierRouteStats(
+        attempts = SumResult((success + decline).toDouble()),
+        successes = SumResult(success.toDouble()),
+        declines = SumResult(decline.toDouble()),
+    )
 }

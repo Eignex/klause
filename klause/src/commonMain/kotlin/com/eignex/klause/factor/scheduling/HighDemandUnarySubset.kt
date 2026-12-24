@@ -7,7 +7,6 @@ import com.eignex.util.arrays.emptyIntArray
 internal class HighDemandUnarySubset(
     private val starts: IntArray,
     private val durations: LongArray,
-    val sourceTasks: IntArray,
 ) {
     private val unary = DisjunctivePropagator(
         starts.distinct().toIntArray(), starts, durations, emptyIntArray(), emptyIntArray(), starts.size,
@@ -53,6 +52,6 @@ internal fun Cumulative.highDemandUnarySubset(): HighDemandUnarySubset? {
         tasks.any { resources[it] > capacity || durations[it] > HIGH_DEMAND_WINDOW_LIMIT }
     ) return null
     return HighDemandUnarySubset(
-        tasks.map { starts[it] }.toIntArray(), tasks.map { durations[it] }.toLongArray(), tasks.toIntArray(),
+        tasks.map { starts[it] }.toIntArray(), tasks.map { durations[it] }.toLongArray(),
     )
 }

@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.SharingMemoryStatus
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -9,9 +8,7 @@ import kotlin.test.assertTrue
 
 internal fun nativeMetadataContinuationScenario(permanentCount: Int) {
     val base = Clause(intArrayOf(8, 10))
-    val session = PropagationSession(Problem(6, 0, emptyArray(),
-        arrayOf(base, Clause(intArrayOf(1)))), nativeSat = true)
-    assertTrue(session.usesNativeSat)
+    val session = clauseSession(6, base, Clause(intArrayOf(1)), nativeSat = true)
     repeat(permanentCount) { session.addLearnedClause(base, 2, permanent = true) }
     session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
     val reason = assertNotNull(session.boolReasonClause(1)).toList()

@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
@@ -13,15 +14,14 @@ import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.asSampleLift
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.presolve.isFeasible
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.PresolveLane
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
@@ -43,11 +43,10 @@ class SingletonInequalityProjectionTest {
                     return row.linearForm
                 }
             }
-            val problem = BakedProblem(0, 2, Array(2) { IntDomain(0, 10) }, List(4096) { factor }, alreadyFolded = true)
-            val token = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = rows >= 8
-                override val accounting: WorkMeter get() = WorkMeter { work += it }
-            }
+            val problem = BakedProblem(
+                0, 2, Array(2) { IntDomain(0, 10) }, Array(4096) { factor }, alreadyFolded = true,
+            )
+            val token = ExecutionControl(Cancellation { rows >= 8 }, WorkMeter { work += it })
             val config = PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1)
             rows = 0
 
@@ -76,7 +75,7 @@ class SingletonInequalityProjectionTest {
             val factor = object : Factor by linear, Propagator by linear.propagatorProjection() {
                 override val linearForm = LinearForm.Conjunction(listOf(row))
             }
-            val problem = BakedProblem(0, 4096, Array(4096) { IntDomain(0, 10) }, listOf(factor), alreadyFolded = true)
+            val problem = BakedProblem(0, 4096, Array(4096) { IntDomain(0, 10) }, arrayOf(factor), alreadyFolded = true)
             val config = PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1)
             val token = ExecutionControl { refs >= 32 }
             refs = 0
@@ -95,7 +94,7 @@ class SingletonInequalityProjectionTest {
     fun `cancellation before publication should retain only completed rows and their reconstruction`() {
         for (lane in PresolveLane.entries) {
             for (openBelow in listOf(false, true)) {
-                val factors = List(2) { index ->
+                val factors = Array<Factor>(2) { index ->
                     Linear(longArrayOf(1, 1), intArrayOf(index, 2), LinearOp.LE, 10)
                 }
                 val problem = BakedProblem(
@@ -185,7 +184,7 @@ class SingletonInequalityProjectionTest {
     fun `a declared singleton inequality should reconstruct its projected variable`() {
         val source = Linear(longArrayOf(2, 1), intArrayOf(0, 1), LinearOp.LE, 10)
         val factor = object : Factor by source, Propagator by source.propagatorProjection() {}
-        val model = problem(arrayOf(IntDomain(0, 5), IntDomain(0, 20)), factor)
+        val model = intProblem(arrayOf(IntDomain(0, 5), IntDomain(0, 20)), factor).bake()
 
         val res = Presolver.run(
             model,
@@ -199,32 +198,23 @@ class SingletonInequalityProjectionTest {
         assertTrue(isFeasible(model, sample))
     }
 
-    private fun problem(domains: Array<IntDomain>, vararg factors: Factor) =
-        Problem(numBoolVars = 0, numIntVars = domains.size, intDomains = domains, factors = factors.toList()).bake()
-
-    private fun isFeasible(p: Problem, s: Sample): Boolean {
-        var a = Assumptions.None
-        for (v in 0 until p.numIntVars) a = a.withInt(v, s.ints[v])
-        return p.propagate(a) !is PropagationResult.Unsat
-    }
-
     @Test
     fun `projection should leave objective variables in place`() {
-        val p = problem(
+        val p = intProblem(
             arrayOf(IntDomain(0, 5), IntDomain(0, 20)),
             Linear(longArrayOf(2, 1), intArrayOf(0, 1), LinearOp.LE, 10),
-        )
+        ).bake()
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(p, foldSingleVar = false))
         assertFalse(SingletonInequalityProjection.projectOnMatrix(matrix, matrix.newCursor(), setOf(0, 1)).changed)
     }
 
     @Test
     fun `a variable used by another constraint should not be projected`() {
-        val p = problem(
+        val p = intProblem(
             arrayOf(IntDomain(0, 5), IntDomain(0, 20), IntDomain(0, 20)),
             Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
             Linear(longArrayOf(1, 1), intArrayOf(0, 2), LinearOp.LE, 10),
-        )
+        ).bake()
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(p, foldSingleVar = false))
         val res = SingletonInequalityProjection.projectOnMatrix(matrix, matrix.newCursor(), emptySet())
         assertTrue(res.changed)
@@ -237,11 +227,11 @@ class SingletonInequalityProjectionTest {
 
     @Test
     fun `a column should become projectable after its other reader is removed`() {
-        val model = problem(
+        val model = intProblem(
             arrayOf(IntDomain(0, 5), IntDomain(0, 20)),
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
-        )
+        ).bake()
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(model, foldSingleVar = false))
         val cursor = matrix.newCursor()
         assertEquals(2, matrix.occurrences.intDegree(0))

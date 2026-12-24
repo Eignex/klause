@@ -1,6 +1,8 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -79,11 +81,7 @@ class AffineLineEvaluationTest {
         val source = polynomial.power(polynomial.add(Polynomial.variable(0), Polynomial.variable(1)), 8)
         var spent = 0L
         var limit = Long.MAX_VALUE
-        val meter = WorkMeter { spent += it }
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= limit
-            override val accounting: WorkMeter get() = meter
-        }
+        val cancellation = ExecutionControl(Cancellation { spent >= limit }, WorkMeter { spent += it })
         val counted = AlgebraicArithmetic(PolynomialArithmetic(cancellation))
         val line = AffineLineEvaluation(
             listOf(BigFraction.ONE, BigFraction.MINUS_ONE),

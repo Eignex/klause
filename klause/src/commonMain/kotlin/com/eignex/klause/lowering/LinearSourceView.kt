@@ -22,6 +22,7 @@ import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.Bits
+import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -45,7 +46,11 @@ internal class LinearSourceView(
     val circularCoordinates: List<QuadraticSourceDefinition.Circular> = emptyList(),
     val atan2Coordinates: List<QuadraticSourceDefinition.Atan2> = emptyList(),
     val elementaryCoordinates: List<QuadraticSourceDefinition.Elementary> = emptyList(),
-)
+    val sourceRowByFactor: IntArray = emptyIntArray(),
+) {
+    fun sourceRowIndex(factorIndex: Int): Int =
+        if (factorIndex in sourceRowByFactor.indices) sourceRowByFactor[factorIndex] else -1
+}
 
 // `negativeZeroBound` reports whether a zero bound of source column `index` was written as binary64 -0.0; its
 // sign is applied before the model takes ownership of the bound arrays.
@@ -58,6 +63,7 @@ internal fun lowerLinearSource(
     projectedRealBounds: Map<Int, FloatInterval> = emptyMap(),
     hardExtensions: List<LinearSourceExtension> = emptyList(),
     allowBooleanIndicators: Boolean = true,
+    sourceRowCount: Int = source.rowValues.size,
     negativeZeroBound: ((index: Int, upper: Boolean) -> Boolean)? = null,
 ): LinearSourceView? {
     if (stop()) return null
@@ -246,9 +252,11 @@ internal fun lowerLinearSource(
             }
         }
     }
-    for (original in source.rowValues) {
+    val sourceRowMap = MutableIntIntMap()
+    for ((rowId, original) in source.rowValues.withIndex()) {
         stop.charge(original.termValues.size.toLong() + 1L)
         if (stop()) return null
+        val factorStart = factors.size
         fun add(bound: BigFraction, relation: LinearOp) {
             val guard = original.indicator
             if (guard == null) {
@@ -293,6 +301,9 @@ internal fun lowerLinearSource(
         } else {
             original.lower?.let { add(it.fraction(), LinearOp.GE) }
             original.upper?.let { add(it.fraction(), LinearOp.LE) }
+        }
+        if (rowId < sourceRowCount) {
+            for (f in factorStart until factors.size) sourceRowMap.put(f, rowId)
         }
     }
     for ((index, extension) in extensions.withIndex()) {
@@ -395,9 +406,10 @@ internal fun lowerLinearSource(
         realLower = modelLower,
         realUpper = modelUpper,
     )
+    val sourceRowByFactor = IntArray(constraintFactorCount) { sourceRowMap.getOrDefault(it, -1) }
     return LinearSourceView(
         source, model, objective, columns, sourceIntegers, sourceReals, exact, constraintsExact, objectiveScale,
-        constraintFactorCount,
+        constraintFactorCount, sourceRowByFactor = sourceRowByFactor,
     ).takeUnless { stop() }
 }
 
@@ -426,5 +438,3 @@ private fun LinearSourceProblem.canProjectToDouble(stop: ExecutionControl): Bool
             supported(objective.constant) && objective.termValues.all { supported(it.coefficient) }
         } != false)
 }
-
-private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

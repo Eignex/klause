@@ -3,12 +3,12 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.factor.ConflictReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.factor.citedAtoms
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -18,10 +18,13 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.setIntAsDecision
 import com.eignex.klause.propagation.setIntMaxAsDecision
 import com.eignex.klause.propagation.setIntMinAsDecision
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
@@ -36,14 +39,12 @@ class GlobalCardinalityPropagatorTest {
 
     @Test
     fun `interrupted choice repair should filter the pending domains after resuming`() {
-        val problem = Problem(
-            0, 3, arrayOf(IntDomain(1, 3), IntDomain(2, 3), IntDomain(1, 3)),
-            arrayOf<Factor>(
-                GlobalCardinality(
-                    intArrayOf(0, 1, 2), longArrayOf(1, 2, 3),
-                    countLow = IntArray(3), countHigh = IntArray(3) { 1 }, closed = true,
-                ),
+        val problem = intProblem(
+            GlobalCardinality(
+                intArrayOf(0, 1, 2), longArrayOf(1, 2, 3),
+                countLow = IntArray(3), countHigh = IntArray(3) { 1 }, closed = true,
             ),
+            IntDomain(1, 3), IntDomain(2, 3), IntDomain(1, 3),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.beginRootFixpoint().forEach { }
@@ -157,12 +158,7 @@ class GlobalCardinalityPropagatorTest {
             countVars = intArrayOf(2, 3, 4),
             closed = true,
         )
-        val problem = Problem(
-            0,
-            5,
-            arrayOf(xsDomain, xsDomain, countsDomain, countsDomain, countsDomain),
-            arrayOf(factor),
-        )
+        val problem = intProblem(factor, xsDomain, xsDomain, countsDomain, countsDomain, countsDomain)
         val session = PropagationSession(problem)
 
         assertIs<PropagationResult.Implied>(session.pinIntAtLeast(4, 2))
@@ -177,13 +173,9 @@ class GlobalCardinalityPropagatorTest {
 
     @Test
     fun `a raised count minimum and a sibling upper bound should explain opposite flow prunes`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(1, 2), IntDomain(1, 2), IntDomain(0, 2), IntDomain(0, 2)),
-            factors = arrayOf<Factor>(
-                GlobalCardinality(intArrayOf(0, 1), longArrayOf(1, 2), countVars = intArrayOf(2, 3), closed = true),
-            ),
+        val problem = intProblem(
+            GlobalCardinality(intArrayOf(0, 1), longArrayOf(1, 2), countVars = intArrayOf(2, 3), closed = true),
+            IntDomain(1, 2), IntDomain(1, 2), IntDomain(0, 2), IntDomain(0, 2),
         )
         val state = PropagationState(problem, Assumptions.None)
         check(state.runToFixpoint(allFactors = true) == null)
@@ -209,13 +201,9 @@ class GlobalCardinalityPropagatorTest {
 
     @Test
     fun `excess total demand should explain conflict using only count minima`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(1, 2), IntDomain(1, 2), IntDomain(0, 2), IntDomain(0, 2)),
-            factors = arrayOf<Factor>(
-                GlobalCardinality(intArrayOf(0, 1), longArrayOf(1, 2), countVars = intArrayOf(2, 3), closed = true),
-            ),
+        val problem = intProblem(
+            GlobalCardinality(intArrayOf(0, 1), longArrayOf(1, 2), countVars = intArrayOf(2, 3), closed = true),
+            IntDomain(1, 2), IntDomain(1, 2), IntDomain(0, 2), IntDomain(0, 2),
         )
         val state = PropagationState(problem, Assumptions.None)
         check(state.runToFixpoint(allFactors = true) == null)
@@ -233,22 +221,18 @@ class GlobalCardinalityPropagatorTest {
 
     @Test
     fun `a flow conflict after tightening capacity should leave the restored sibling feasible`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 8,
-            intDomains = Array(8) { i ->
+        val problem = intProblem(
+            GlobalCardinality(
+                intArrayOf(0, 1, 2, 3), longArrayOf(1, 2, 3, 4),
+                countVars = intArrayOf(4, 5, 6, 7), closed = true,
+            ),
+            *Array(8) { i ->
                 when (i) {
                     in 0..2 -> IntDomain(1, 2)
                     3 -> IntDomain(3, 4)
                     else -> IntDomain(0, 3)
                 }
             },
-            factors = arrayOf<Factor>(
-                GlobalCardinality(
-                    intArrayOf(0, 1, 2, 3), longArrayOf(1, 2, 3, 4),
-                    countVars = intArrayOf(4, 5, 6, 7), closed = true,
-                ),
-            ),
         )
         val state = PropagationState(problem, Assumptions.None)
         check(state.runToFixpoint(allFactors = true) == null)
@@ -270,16 +254,12 @@ class GlobalCardinalityPropagatorTest {
 
     @Test
     fun `incompatible bounds shared through count aliases should conflict`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = Array(6) { if (it < 2) IntDomain(1, 3) else IntDomain(0, 2) },
-            factors = arrayOf<Factor>(
-                GlobalCardinality(
-                    intArrayOf(0, 1), longArrayOf(1, 1, 2, 2, 3, 3),
-                    countVars = intArrayOf(2, 3, 2, 4, 3, 5), closed = true,
-                ),
+        val problem = intProblem(
+            GlobalCardinality(
+                intArrayOf(0, 1), longArrayOf(1, 1, 2, 2, 3, 3),
+                countVars = intArrayOf(2, 3, 2, 4, 3, 5), closed = true,
             ),
+            *Array(6) { if (it < 2) IntDomain(1, 3) else IntDomain(0, 2) },
         )
         val state = PropagationState(problem, Assumptions.None)
         check(state.runToFixpoint(allFactors = true) == null)
@@ -404,9 +384,7 @@ class GlobalCardinalityPropagatorTest {
     fun `an empty closed cover intersection should cite presence and only missing cover values`() {
         for (max in listOf(40L, 10000L)) {
             val problem = optionalClosedCover(longArrayOf(10, 20), max)
-            val state = PropagationState(problem, Assumptions.None)
-            state.undoLogging = true
-            state.currentLevel = 1
+            val state = recordingState(problem, level = 1)
             check(state.excludeIntValue(0, 10L) && state.excludeIntValue(0, 20L))
             state.currentLevel = 2
             check(state.pinBool(0, true))
@@ -423,14 +401,11 @@ class GlobalCardinalityPropagatorTest {
         }
     }
 
-    private fun optionalClosedCover(cover: LongArray, max: Long = 10000L): Problem = Problem(
+    private fun optionalClosedCover(cover: LongArray, max: Long = 10000L): Problem = intProblem(
+        arrayOf(IntDomain(0, max)),
+        GlobalCardinality(xs = intArrayOf(0), cover = cover, countLow = IntArray(cover.size),
+            countHigh = IntArray(cover.size) { 1 }, closed = true, presents = intArrayOf(Lit.make(0, true))),
         numBoolVars = 1,
-        numIntVars = 1,
-        intDomains = arrayOf(IntDomain(0, max)),
-        factors = arrayOf<Factor>(
-            GlobalCardinality(xs = intArrayOf(0), cover = cover, countLow = IntArray(cover.size),
-                countHigh = IntArray(cover.size) { 1 }, closed = true, presents = intArrayOf(Lit.make(0, true))),
-        ),
     )
 
     @Test
@@ -438,19 +413,15 @@ class GlobalCardinalityPropagatorTest {
         val rng = Random(0x6CC0)
         repeat(2) { iter ->
             val n = 5
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = n,
-                intDomains = Array(n) { IntDomain(0, 3) },
-                factors = arrayOf<Factor>(
-                    GlobalCardinality(
-                        xs = IntArray(n) { it },
-                        cover = longArrayOf(0, 1, 2, 3),
-                        countLow = intArrayOf(0, 1, 0, 1),
-                        countHigh = intArrayOf(2, 2, 2, 2),
-                        closed = rng.nextBoolean(),
-                    ),
+            val problem = intProblem(
+                GlobalCardinality(
+                    xs = IntArray(n) { it },
+                    cover = longArrayOf(0, 1, 2, 3),
+                    countLow = intArrayOf(0, 1, 0, 1),
+                    countHigh = intArrayOf(2, 2, 2, 2),
+                    closed = rng.nextBoolean(),
                 ),
+                *Array(n) { IntDomain(0, 3) },
             )
             val value = rng.nextInt(4).toLong()
             val members = (0 until n).shuffled(rng).take(if (iter % 2 == 0) 2 else 3)
@@ -465,17 +436,11 @@ class GlobalCardinalityPropagatorTest {
     // The count bounds are not residual-reachable from the flow cut, yet the conflict depends on them.
     @Test
     fun `flow deficiency conflict should cite the count var demand bounds`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
-            factors = arrayOf<Factor>(
-                GlobalCardinality(xs = intArrayOf(0, 1), cover = longArrayOf(1, 2), countVars = intArrayOf(2, 3)),
-            ),
+        val problem = intProblem(
+            GlobalCardinality(xs = intArrayOf(0, 1), cover = longArrayOf(1, 2), countVars = intArrayOf(2, 3)),
+            IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMin(2, 1)) { "count-1 demand failed" }
         state.currentLevel = 2
         check(state.tightenIntMin(3, 1)) { "count-2 demand failed" }
@@ -496,31 +461,22 @@ class GlobalCardinalityPropagatorTest {
 
     @Test
     fun `a flow prune should cite only the variables of the hall set it leaves`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 5,
-            intDomains = Array(5) { IntDomain(0, 4) },
-            factors = arrayOf<Factor>(
-                GlobalCardinality(
-                    xs = IntArray(5) { it },
-                    cover = longArrayOf(0, 1, 2, 3, 4),
-                    countLow = IntArray(5) { 0 },
-                    countHigh = IntArray(5) { 1 },
-                ),
+        val problem = intProblem(
+            GlobalCardinality(
+                xs = IntArray(5) { it },
+                cover = longArrayOf(0, 1, 2, 3, 4),
+                countLow = IntArray(5) { 0 },
+                countHigh = IntArray(5) { 1 },
             ),
+            *Array(5) { IntDomain(0, 4) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1) && state.excludeIntValue(4, 3))
         state.currentFactor = 0
 
         check(state.factorAt(0).propagate(state, 0))
 
-        val cited = state.reasonOf(state.intMinAntecedents[2])!!.map { lit ->
-            val atom = Lit.variable(lit) - problem.numBoolVars
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }
+        val cited = state.citedAtoms(state.intMinAntecedents[2])
         assertEquals(
             setOf(Triple(0, AtomKind.LE, 1L), Triple(1, AtomKind.LE, 1L), Triple(2, AtomKind.GE, 1L)),
             cited.toSet(),
@@ -553,13 +509,9 @@ class GlobalCardinalityPropagatorTest {
         val wide = IntDomain(1, 1_000_000_000_000L)
         val optional = IntDomain(0, 1)
         val session = PropagationSession(
-            Problem(
-                numBoolVars = 0,
-                numIntVars = 3,
-                intDomains = arrayOf(wide, optional, optional),
-                factors = arrayOf<Factor>(
-                    GlobalCardinality(xs = intArrayOf(0), cover = longArrayOf(1, 3), countVars = intArrayOf(1, 2)),
-                ),
+            intProblem(
+                GlobalCardinality(xs = intArrayOf(0), cover = longArrayOf(1, 3), countVars = intArrayOf(1, 2)),
+                wide, optional, optional,
             ),
         )
 
@@ -584,17 +536,13 @@ class GlobalCardinalityPropagatorTest {
     @Test
     fun `a dirty variable should update every counted occurrence in each sibling`() {
         val session = PropagationSession(
-            Problem(
-                numBoolVars = 0,
-                numIntVars = 4,
-                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 3), IntDomain(0, 3)),
-                factors = arrayOf<Factor>(
-                    GlobalCardinality(
-                        xs = intArrayOf(0, 1, 1),
-                        cover = longArrayOf(1, 2),
-                        countVars = intArrayOf(2, 3),
-                    ),
+            intProblem(
+                GlobalCardinality(
+                    xs = intArrayOf(0, 1, 1),
+                    cover = longArrayOf(1, 2),
+                    countVars = intArrayOf(2, 3),
                 ),
+                IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 3), IntDomain(0, 3),
             ),
         )
 
@@ -608,16 +556,11 @@ class GlobalCardinalityPropagatorTest {
 
     @Test
     fun `a root fire should initialize counts after undoing the first branch fire`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
-            factors = arrayOf<Factor>(
-                GlobalCardinality(xs = intArrayOf(0), cover = longArrayOf(1, 2), countVars = intArrayOf(1, 2)),
-            ),
+        val problem = intProblem(
+            GlobalCardinality(xs = intArrayOf(0), cover = longArrayOf(1, 2), countVars = intArrayOf(1, 2)),
+            IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         val root = state.mark()
         state.currentLevel = 1
         check(state.setIntAsDecision(0, 1))
@@ -631,19 +574,15 @@ class GlobalCardinalityPropagatorTest {
 
     @Test
     fun `an open flow conflict should explain the restrictions that a sibling can undo`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(1, 3) },
-            factors = arrayOf<Factor>(
-                GlobalCardinality(
-                    xs = intArrayOf(0, 1, 2),
-                    cover = longArrayOf(1, 2),
-                    countLow = intArrayOf(0, 0),
-                    countHigh = intArrayOf(1, 1),
-                    closed = false,
-                ),
+        val problem = intProblem(
+            GlobalCardinality(
+                xs = intArrayOf(0, 1, 2),
+                cover = longArrayOf(1, 2),
+                countLow = intArrayOf(0, 0),
+                countHigh = intArrayOf(1, 1),
+                closed = false,
             ),
+            *Array(3) { IntDomain(1, 3) },
         )
         val state = PropagationState(problem, Assumptions.None)
         check(state.runToFixpoint(allFactors = true) == null)
@@ -662,23 +601,17 @@ class GlobalCardinalityPropagatorTest {
 
     @Test
     fun `an open flow prune should explain the last outside hole in a mixed scope`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(
-                IntDomain(1, 3),
-                IntDomain(1, 3).excludeValue(2),
-                IntDomain(1, 4).excludeValue(2),
+        val problem = intProblem(
+            GlobalCardinality(
+                xs = intArrayOf(0, 1, 2),
+                cover = longArrayOf(1, 3, 4),
+                countLow = intArrayOf(0, 0, 0),
+                countHigh = intArrayOf(1, 1, 1),
+                closed = false,
             ),
-            factors = arrayOf<Factor>(
-                GlobalCardinality(
-                    xs = intArrayOf(0, 1, 2),
-                    cover = longArrayOf(1, 3, 4),
-                    countLow = intArrayOf(0, 0, 0),
-                    countHigh = intArrayOf(1, 1, 1),
-                    closed = false,
-                ),
-            ),
+            IntDomain(1, 3),
+            IntDomain(1, 3).excludeValue(2),
+            IntDomain(1, 4).excludeValue(2),
         )
 
         val outcome = PropagationReasonOracle.assertReasonsImply(problem, "open flow prune") { state ->
@@ -696,26 +629,23 @@ class GlobalCardinalityPropagatorTest {
         val closedPresence = Lit.make(1, true)
         val cover = longArrayOf(low, high, high + 1)
         val session = PropagationSession(
-            Problem(
-                numBoolVars = 2,
-                numIntVars = 3,
-                intDomains = arrayOf(
+            intProblem(
+                arrayOf(
                     IntDomain(low, high),
                     intDomainFromSurvivors(longArrayOf(low, high)),
                     intDomainFromSurvivors(cover),
                 ),
-                factors = arrayOf<Factor>(
-                    GlobalCardinality(
-                        xs = intArrayOf(0, 1, 2), cover = cover,
-                        countLow = IntArray(3), countHigh = IntArray(3) { 1 },
-                        presents = IntArray(3) { openPresence },
-                    ),
-                    GlobalCardinality(
-                        xs = intArrayOf(0), cover = longArrayOf(low, 0, high),
-                        countLow = IntArray(3), countHigh = IntArray(3) { 1 },
-                        closed = true, presents = intArrayOf(closedPresence),
-                    ),
+                GlobalCardinality(
+                    xs = intArrayOf(0, 1, 2), cover = cover,
+                    countLow = IntArray(3), countHigh = IntArray(3) { 1 },
+                    presents = IntArray(3) { openPresence },
                 ),
+                GlobalCardinality(
+                    xs = intArrayOf(0), cover = longArrayOf(low, 0, high),
+                    countLow = IntArray(3), countHigh = IntArray(3) { 1 },
+                    closed = true, presents = intArrayOf(closedPresence),
+                ),
+                numBoolVars = 2,
             ),
         )
         val state = session.explanationState
@@ -745,24 +675,21 @@ class GlobalCardinalityPropagatorTest {
         val survivors = longArrayOf(low, high)
         val cover = longArrayOf(low, high, high + 1)
         val session = PropagationSession(
-            Problem(
+            intProblem(
+                arrayOf(IntDomain(low, high), intDomainFromSurvivors(survivors), intDomainFromSurvivors(cover)),
+                GlobalCardinality(
+                    xs = intArrayOf(0, 1, 2), cover = cover, countLow = IntArray(3),
+                    countHigh = IntArray(3) { 1 }, presents = IntArray(3) { Lit.make(0, true) },
+                ),
                 numBoolVars = 1,
-                numIntVars = 3,
-                intDomains = arrayOf(
-                    IntDomain(low, high), intDomainFromSurvivors(survivors), intDomainFromSurvivors(cover),
-                ),
-                factors = arrayOf<Factor>(
-                    GlobalCardinality(
-                        xs = intArrayOf(0, 1, 2), cover = cover, countLow = IntArray(3),
-                        countHigh = IntArray(3) { 1 }, presents = IntArray(3) { Lit.make(0, true) },
-                    ),
-                ),
             ),
         )
         val seed = PropagationResult.Implied(
             boolKeys = intArrayOf(0), boolValues = booleanArrayOf(true), intKeys = intArrayOf(),
-            intValues = longArrayOf(), intSetKeys = intArrayOf(0), intSetOffsets = intArrayOf(0, 2),
-            intSetValues = survivors,
+            intValues = longArrayOf(),
+            deductions = DeducedRestrictions(
+                intSetKeys = intArrayOf(0), intSetOffsets = intArrayOf(0, 2), intSetValues = survivors,
+            ),
         ).toAssumptions()
 
         assertIs<PropagationResult.Implied>(session.seed(seed))

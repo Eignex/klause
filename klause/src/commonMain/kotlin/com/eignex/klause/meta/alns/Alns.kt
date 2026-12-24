@@ -2,41 +2,41 @@ package com.eignex.klause.meta.alns
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.engine.IncumbentBootstrapSearch
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.Optimizer
+import com.eignex.klause.engine.RepairSearch
+import com.eignex.klause.engine.ResumableOptimizer
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.ResumableSolver
+import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSession
-import com.eignex.klause.localsearch.RepairEndpoint
-import com.eignex.klause.localsearch.RepairTrace
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.IncumbentBootstrapSearch
-import com.eignex.klause.solver.InstructionSlicedSearch
-import com.eignex.klause.solver.Optimizer
-import com.eignex.klause.solver.RepairSearch
-import com.eignex.klause.solver.ResumableOptimizer
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.ResumableSolver
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SearchInitializationCancelled
-import com.eignex.klause.solver.SliceWorkAccounting
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.withSourceSemantics
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.lifetimeCancellation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.checkPointRestrictions
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
-import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.stats.AlnsStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
+import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.runAll
+import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.kumulant.bandit.univariate.RouletteWheelBandit
@@ -120,22 +120,7 @@ internal class Alns(
     override fun samples(params: LocalSearchParams) = inner.samples(params)
     override fun enumerate(params: LocalSearchParams) = inner.enumerate(params)
 
-    private val _iterationLog: MutableList<IterationRecord> = mutableListOf()
-
-    // For tests and debugging; not part of the Optimizer contract.
-    val iterationLog: List<IterationRecord> get() = _iterationLog
-
-    data class IterationRecord(
-        val destroyIdx: Int,
-        val repairIdx: Int,
-        val freedCount: Int,
-        val incumbentObjective: Double,
-        val newObjective: Double,
-        val newBest: Boolean,
-    )
-
     internal var incumbentToleranceCheck: ((Sample) -> Boolean)? = backtrackParams?.toleranceCheck
-    internal var repairTrace: RepairTrace? = null
 
     private var activeSearch = false
 
@@ -160,8 +145,9 @@ internal class Alns(
             val fresh = exchange?.current()
             if (fresh != null && fresh.version > seenVersion) {
                 // Pooled incumbents are engine results; only this worker's own pins are a new obligation.
-                val point = fresh.assignment
-                if (point !== current && point.numBoolVars == problem.numBoolVars &&
+                val raw = fresh.assignment
+                val point = if (weighted != null) weighted.projectPooled(raw, cancellation) else raw
+                if (point != null && point !== current && point.numBoolVars == problem.numBoolVars &&
                     point.numIntVars == problem.numIntVars && fresh.objective.isFinite() &&
                     improves(point, best, cancellation) &&
                     checkPointRestrictions(point, assumptions, cancellation) == null
@@ -194,9 +180,15 @@ internal class Alns(
             return scoreOf(objective, sample) < (current?.let { scoreOf(objective, it) } ?: ObjectiveScore.NONE)
         }
 
-        fun publish(sample: Sample, value: Double) {
+        fun publish(sample: Sample, value: Double, cancellation: ExecutionControl) {
             val target = exchange ?: return
-            if (target.current()?.assignment !== sample) target.offer(sample, value)
+            if (weighted != null) {
+                if (target.current()?.let { value >= it.objective } == true) return
+                val extended = weighted.extendPooled(sample, cancellation) ?: return
+                target.offer(extended, value)
+            } else if (target.current()?.assignment !== sample) {
+                target.offer(sample, value)
+            }
         }
     }
 
@@ -212,7 +204,6 @@ internal class Alns(
     @Suppress("TooGenericExceptionCaught", "ThrowingExceptionFromFinally")
     private fun minimizeRun(objective: Objective, params: LocalSearchParams): MinimizeResult {
         check(!activeSearch) { "an ALNS handle is active" }
-        _iterationLog.clear()
         scored?.beginRun()
         val telemetry = AlnsStatsSink()
         val seeds = IncumbentSeeds(objective, params)
@@ -233,18 +224,13 @@ internal class Alns(
             primaryFailure = failure
             throw failure
         } finally {
-            try {
-                search.close()
-            } catch (closeFailure: Throwable) {
-                primaryFailure?.addSuppressed(closeFailure) ?: throw closeFailure
-            }
+            primaryFailure.suppressing { search.close() }
         }
     }
 
     override fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch {
         val searched = searchedObjective(objective)
         check(!activeSearch) { "an ALNS handle is active" }
-        _iterationLog.clear()
         scored?.beginRun()
         activeSearch = true
         return RetainedSearch(searched, params)
@@ -269,6 +255,7 @@ internal class Alns(
         private val telemetry: AlnsStatsSink,
         private val pooled: IncumbentSeeds,
         initialCost: BigFraction?,
+        initialCancellation: ExecutionControl = params.cancellation,
     ) : AutoCloseable {
         var bestSample = initialSample
             private set
@@ -282,7 +269,6 @@ internal class Alns(
             val linear = objective as? LinearObjective ?: return@let null
             ConnectedDiffnRepair(solver, linear, params, lp)
         }
-        private var tracedRepair: RepairTrace.Attempt? = null
         private var repairOpened = false
         private var closed = false
         private var currentCancellation = params.cancellation
@@ -294,7 +280,7 @@ internal class Alns(
         private var iter = 0
 
         init {
-            pooled.publish(bestSample, bestObj)
+            pooled.publish(bestSample, bestObj, initialCancellation)
         }
 
         fun adopt(
@@ -306,7 +292,7 @@ internal class Alns(
             if (!improves(sample, exact)) return false
             bestSample = sample
             bestScore = exact?.let(ObjectiveScore::exact) ?: scoreOf(objective, sample)
-            if (publish) pooled.publish(sample, bestObj)
+            if (publish) pooled.publish(sample, bestObj, cancellation)
             return true
         }
 
@@ -400,30 +386,18 @@ internal class Alns(
                 } else {
                     minDestroyFraction
                 }
-                val destroyed = destroyOperators[destroyIdx]
-                    .destroy(rng, inner.problem, bestSample, objective, destroyFraction,
-                        params.assumptions, params.cancellation)
+                val destroyed = destroyOperators[destroyIdx].destroy(
+                    DestroyRequest(rng, inner.problem, bestSample, objective, destroyFraction, params.assumptions,
+                        params.cancellation),
+                )
                 val freed = if (params.cancellation()) null else {
                     RepairScope.effective(destroyed, params.assumptions, literalSweep, params.cancellation)
                 }
-                val attempt = repairTrace?.begin(
-                    "alns:$destroyIdx:$repairIdx", params.randomSeed, bestSample, bestSample,
-                    destroyed.bools, destroyed.ints, freed?.bools ?: intArrayOf(), freed?.ints ?: intArrayOf(),
-                )
-                tracedRepair = attempt
-                if (attempt != null) {
-                    attempt.scopeComplete = freed != null
-                    val exact = bestScore.exact ?: (objective as? LinearObjective)?.takeIf { problem.numRealVars == 0 }
-                        ?.evaluateExact(bestSample)
-                    repairTrace?.recordBest(attempt, bestObj, bestSample, exact)
-                }
                 if (freed == null || params.cancellation()) {
-                    repairTrace?.finish(attempt, RepairEndpoint.Censored)
                     iter++
                     break
                 }
                 if (freed.isEmpty) {
-                    repairTrace?.finish(attempt, RepairEndpoint.Unresolved)
                     destroyBandit.update(destroyIdx, rejectedReward)
                     repairBandit.update(repairIdx, rejectedReward)
                     iter++
@@ -432,7 +406,6 @@ internal class Alns(
 
                 val pinAssumptions = RepairScope.pins(inner.problem, bestSample, freed).mergedWith(params.assumptions)
                 if (params.cancellation()) {
-                    repairTrace?.finish(attempt, RepairEndpoint.Censored)
                     iter++
                     break
                 }
@@ -444,12 +417,7 @@ internal class Alns(
                         telemetry.repairCpNodes += nodes
                         telemetry.repairLsMoves += moves
                     },
-                    recordRepairResult = if (scored == null && attempt == null) null else {
-                        { result ->
-                            scored?.hold(result)
-                            attempt?.let { repairTrace?.recordResult(it, result) }
-                        }
-                    },
+                    recordRepairResult = scored?.let { score -> { result: MinimizeResult -> score.hold(result) } },
                     weightedObjective = weighted?.objective,
                     incumbentScore = scored?.let { bestObj },
                 )
@@ -457,7 +425,6 @@ internal class Alns(
                 val repaired = repairOperators[repairIdx].repair(context)
                 telemetry.repairNanos += repairStarted.elapsedNow().inWholeNanoseconds
                 if (repaired == null) {
-                    repairTrace?.finish(attempt, RepairEndpoint.Unresolved)
                     destroyBandit.update(destroyIdx, rejectedReward)
                     repairBandit.update(repairIdx, rejectedReward)
                     iter++
@@ -467,28 +434,16 @@ internal class Alns(
                     it.objective.evaluateExact(repaired, params.cancellation) ?: break
                 }
                 val repairedScore = repairedExact?.let(ObjectiveScore::exact) ?: scoreOf(objective, repaired)
-                repairTrace?.record(attempt, "repaired", repaired)
-                repairTrace?.finish(attempt, RepairEndpoint.Repaired)
 
                 val isNewBest = improves(repaired, repairedExact)
                 val reward = if (isNewBest) newBestReward else rejectedReward
                 destroyBandit.update(destroyIdx, reward)
                 repairBandit.update(repairIdx, reward)
-                _iterationLog.add(
-                    IterationRecord(
-                        destroyIdx,
-                        repairIdx,
-                        freed.bools.size + freed.ints.size,
-                        bestObj,
-                        repairedScore.value,
-                        isNewBest,
-                    ),
-                )
 
                 if (isNewBest) {
                     bestSample = repaired
                     bestScore = repairedScore
-                    pooled.publish(repaired, repairedScore.value)
+                    pooled.publish(repaired, repairedScore.value, params.cancellation)
                     onIncumbent?.invoke(result())
                     useReservation()
                 }
@@ -563,8 +518,6 @@ internal class Alns(
         override fun close() {
             if (closed) return
             closed = true
-            repairTrace?.finish(tracedRepair, RepairEndpoint.Censored)
-            tracedRepair = null
             closeSearches(listOf(repairSearch, connected))
         }
     }
@@ -712,11 +665,7 @@ internal class Alns(
                 )
                 return if (search.finished(params)) finish(search.result()) else null
             } catch (failure: Throwable) {
-                try {
-                    close()
-                } catch (closeFailure: Throwable) {
-                    failure.addSuppressed(closeFailure)
-                }
+                failure.suppressing { close() }
                 throw failure
             } finally {
                 if (sliceInstructions == Long.MAX_VALUE) {
@@ -829,7 +778,7 @@ internal class Alns(
             val search = neighborhood
             if (search == null) {
                 val exact = weighted?.let { it.objective.evaluateExact(sample, cancellation) ?: return }
-                neighborhood = NeighborhoodSearch(objective, params, sample, telemetry, seeds, exact)
+                neighborhood = NeighborhoodSearch(objective, params, sample, telemetry, seeds, exact, cancellation)
                 onIncumbent(checkNotNull(neighborhood).result().copy(stats = stats))
             } else if (search.adopt(sample, cancellation = cancellation)) {
                 onIncumbent(search.result().copy(stats = stats))
@@ -890,25 +839,8 @@ internal class Alns(
         }
     }
 
-    @Suppress("TooGenericExceptionCaught") // keep the primary error while releasing every retained search
-    private fun closeSearches(searches: List<AutoCloseable?>, afterClose: () -> Unit = {}) {
-        var failure: Throwable? = null
-        for (search in searches) {
-            try {
-                search?.close()
-            } catch (closeFailure: Throwable) {
-                val primary = failure
-                if (primary == null) failure = closeFailure else primary.addSuppressed(closeFailure)
-            }
-        }
-        try {
-            afterClose()
-        } catch (observationFailure: Throwable) {
-            val primary = failure
-            if (primary == null) failure = observationFailure else primary.addSuppressed(observationFailure)
-        }
-        failure?.let { throw it }
-    }
+    private fun closeSearches(searches: List<AutoCloseable?>, afterClose: () -> Unit = {}) =
+        runAll({ searches.runAll { it?.close() } }, afterClose)
 
     private fun withTelemetry(result: MinimizeResult, telemetry: AlnsStats): MinimizeResult {
         val stats = result.stats.copy(alns = result.stats.alns.mergedWith(telemetry))

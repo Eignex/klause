@@ -5,8 +5,10 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.openBounds
+import com.eignex.klause.realProblem
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -23,13 +25,10 @@ class ExactLpInputAdapterTest {
     @Test
     fun `theory adapter should retain wide rows and IEEE source bounds`() {
         val wide = BIG_ONE shl 80
-        val model = Problem(
-            numBoolVars = 0,
+        val model = realProblem(
+            Linear(intArrayOf(0), arrayOf(wide), LinearOp.LE, wide + BIG_ONE),
             intBounds = openBounds(1),
-            factors = arrayOf(Linear(intArrayOf(0), arrayOf(wide), LinearOp.LE, wide + BIG_ONE)),
-            numRealVars = 1,
             realLower = doubleArrayOf(-0.0),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
 
         val exact = QfLraSystem(model).build { null }.toExactLpModel()
@@ -44,24 +43,8 @@ class ExactLpInputAdapterTest {
 
     @Test
     fun `strict activated theory rows should retain their source premise`() {
-        val row = Linear.reified(
-            activatorLit = Lit.make(0, true),
-            intVars = intArrayOf(),
-            intCoeffs = doubleArrayOf(),
-            realVars = intArrayOf(0),
-            realCoeffs = doubleArrayOf(1.0),
-            op = LinearOp.LE,
-            bound = 0.5,
-            strict = true,
-        )
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = openBounds(0),
-            factors = arrayOf(row),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val row = reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.5, strict = true)
+        val model = realProblem(row, numBoolVars = 1, intBounds = openBounds(0))
 
         val exact = QfLraSystem(model).build { true }.toExactLpModel()
 
@@ -107,10 +90,5 @@ class ExactLpInputAdapterTest {
 
         assertFalse(integer.rowGlobal.single())
         assertEquals(listOf(Lit.make(0, true)), assertNotNull(integer.rowPremises.single()).boolLits.toList())
-    }
-
-    private fun openBounds(size: Int): IntBounds {
-        val open = Bits(size).also { bits -> for (i in 0 until size) bits.set(i) }
-        return IntBounds.fromModelBounds(LongArray(size), LongArray(size), open, open.copy())
     }
 }

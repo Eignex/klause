@@ -21,10 +21,13 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -38,15 +41,10 @@ import kotlin.test.assertTrue
 class AbsRealCompletionTest {
     @Test
     fun `real absolute value completion should share conditioned mixed product encodings`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(-1, 1)),
-            arrayOf(
-                Product.mixed(0, 0, 2),
-                Abs.real(0, 1),
-            ),
-            numRealVars = 3,
+        val source = realProblem(
+            Product.mixed(0, 0, 2),
+            Abs.real(0, 1),
+            intDomains = arrayOf(IntDomain(-1, 1)),
             realLower = doubleArrayOf(-2.0, 1.0, -1.0),
             realUpper = doubleArrayOf(2.0, 1.0, -1.0),
         )
@@ -63,15 +61,10 @@ class AbsRealCompletionTest {
 
     @Test
     fun `local search real absolute value completion should refute only the proposed discrete point`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(-1, 1)),
-            arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
-                Abs.real(0, 1),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
+            Abs.real(0, 1),
+            intDomains = arrayOf(IntDomain(-1, 1)),
             realLower = doubleArrayOf(-2.0, 1.0),
             realUpper = doubleArrayOf(2.0, 1.0),
         )
@@ -89,16 +82,11 @@ class AbsRealCompletionTest {
     @Test
     fun `finite real completion should enforce the complete magnitude under fixed integer coordinates`() {
         for (integer in listOf(-1L, 0L, 1L)) {
-            val source = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(integer, integer)),
-                arrayOf(
-                    Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
-                    Abs.real(0, 1),
-                    Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
-                ),
-                numRealVars = 2,
+            val source = realProblem(
+                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
+                Abs.real(0, 1),
+                realRow(intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
+                intDomains = arrayOf(IntDomain(integer, integer)),
                 realLower = doubleArrayOf(-2.0, 0.0),
                 realUpper = doubleArrayOf(2.0, 2.0),
             )
@@ -118,12 +106,8 @@ class AbsRealCompletionTest {
 
     @Test
     fun `finite real completion should search private signs instead of accepting an arbitrary relaxation point`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Abs.real(0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Abs.real(0, 1),
             realLower = doubleArrayOf(-2.0, 1.0),
             realUpper = doubleArrayOf(2.0, 1.0),
         )
@@ -138,21 +122,14 @@ class AbsRealCompletionTest {
 
     @Test
     fun `real absolute value completion should retain the caller allowance and discard interrupted scopes`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Abs.real(0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Abs.real(0, 1),
             realLower = doubleArrayOf(-2.0, 1.0),
             realUpper = doubleArrayOf(2.0, 1.0),
         )
         val completion = AbsRealCompletion(source)
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 7L
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 7L }, WorkMeter { charged += it })
 
         val interrupted = completion.complete(Sample(BooleanArray(0), LongArray(0)), stop)
         val sibling = completion.complete(Sample(BooleanArray(0), LongArray(0)), ExecutionControl.Never)
@@ -180,10 +157,10 @@ class AbsRealCompletionTest {
     )
 
     private fun row(real: Int, op: LinearOp, bound: Double, strict: Boolean = false) =
-        Linear(intArrayOf(), doubleArrayOf(), intArrayOf(real), doubleArrayOf(1.0), op, bound, strict)
+        realRow(intArrayOf(real), doubleArrayOf(1.0), op, bound, strict)
 
     private val unitSum =
-        Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 1.0)
+        realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 1.0)
 
     // Each relation with its result off the exact value by less than the tolerance.
     private fun slackOnlyRelations(): Map<String, Problem> = mapOf(

@@ -8,6 +8,7 @@ import java.io.File
 import java.io.InputStream
 import java.io.InterruptedIOException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 
 internal object CorpusFiles {
@@ -28,6 +29,18 @@ internal object CorpusFiles {
 
     // Outside every collection directory, so discovery never walks into it.
     val stagingRoot: File get() = File(CorpusFetcher.cacheRoot, ".plain")
+
+    // Readers of `target` never see a torn file.
+    fun replace(target: File, prefix: String, suffix: String = ".tmp", write: (Path) -> Unit) {
+        target.parentFile.mkdirs()
+        val pending = Files.createTempFile(target.parentFile.toPath(), prefix, suffix)
+        try {
+            write(pending)
+            Files.move(pending, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(pending)
+        }
+    }
 
     fun isCompressed(file: File): Boolean = file.name.endsWith(SUFFIX)
 

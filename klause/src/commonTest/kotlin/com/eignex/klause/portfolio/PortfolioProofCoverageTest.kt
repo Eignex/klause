@@ -1,10 +1,10 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
@@ -67,18 +67,10 @@ class PortfolioProofCoverageTest {
             elapsed += 100L
             clock += 100.milliseconds
         }
-        val proof = object : ResumableSearch by proofBase {
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                proofBase.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                return if (visits[1] == 6) {
-                    MinimizeResult.Optimal(Sample(BooleanArray(0), LongArray(0)), 999.0)
-                } else null
-            }
+        val proof = ObservedSearch(proofBase) {
+            if (visits[1] == 6) {
+                MinimizeResult.Optimal(Sample(BooleanArray(0), LongArray(0)), 999.0)
+            } else null
         }
         val workers = listOf(
             trackingWorker("finder", 0, finder).also { it.restartingSearch = true },

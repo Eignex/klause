@@ -1,6 +1,20 @@
 package com.eignex.klause.bench.profile
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceEvidenceVerifier
+import com.eignex.klause.evidence.SourceInequality
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourcePremise
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.opb.Opb
 import com.eignex.klause.formats.opb.OpbDocument
 import com.eignex.klause.formats.opb.OpbStatement
@@ -11,22 +25,8 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceEvidence
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
-import com.eignex.klause.solver.evidence.SourceInequality
-import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourcePremise
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
-import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.pipeline.LinearAuthorityInvocation
-import com.eignex.klause.solver.pipeline.TheoryParams
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -43,9 +43,9 @@ import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.HexFormat
 
-/** Measures point separation or frontier traversal over the same exact binary source. */
+/** Measures the root bound with source cuts, or a frontier traversal, over the same exact binary source. */
 object IntegerAuthorityCutsProfile {
-    /** Verify the planned OPB bytes and measure one use of the point-selection policy. */
+    /** Verify the planned OPB bytes and measure one root bound or one traversal. */
     @JvmStatic
     fun main(args: Array<String>) {
         val bytes = Files.readAllBytes(Path.of(args[2]))

@@ -1,7 +1,8 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.DeducedRestrictions
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.DeducedRestrictions
+import com.eignex.klause.solution.pinMap
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.arrays.emptyBooleanArray
@@ -33,25 +34,8 @@ sealed interface PropagationResult {
         val intKeys: IntArray,
         /** Forced values aligned with [intKeys]. */
         val intValues: LongArray,
-        /** Int var ids whose lower bound was tightened short of a singleton, ascending; disjoint from [intKeys]. */
-        val intMinKeys: IntArray = emptyIntArray(),
-        /** Lower-bound values aligned with [intMinKeys]. */
-        val intMinValues: LongArray = emptyLongArray(),
-        /** Int var ids whose upper bound was tightened, ascending. */
-        val intMaxKeys: IntArray = emptyIntArray(),
-        /** Upper-bound values aligned with [intMaxKeys]. */
-        val intMaxValues: LongArray = emptyLongArray(),
-        /** Interior holes: parallel `(varId, value)` rows in lex order. Each row
-         *  encodes `v ≠ value`, with `value` strictly between v's current min and max. */
-        val intHoleVarIds: IntArray = emptyIntArray(),
-        /** Forbidden values aligned with [intHoleVarIds]. */
-        val intHoleValues: LongArray = emptyLongArray(),
-        /** Variables reduced to a sparse survivor set, ascending, instead of O(span) holes; disjoint from [intKeys]. */
-        val intSetKeys: IntArray = emptyIntArray(),
-        /** CSR row offsets into [intSetValues]; size `intSetKeys.size + 1`, or empty when there are none. */
-        val intSetOffsets: IntArray = emptyIntArray(),
-        /** Concatenated ascending survivor values, sliced per variable by [intSetOffsets]. */
-        val intSetValues: LongArray = emptyLongArray(),
+        /** Bound tightenings, interior holes and survivor sets of the int vars left open; disjoint from [intKeys]. */
+        val deductions: DeducedRestrictions = DeducedRestrictions.None,
     ) : PropagationResult {
 
         /** True iff nothing was forced. */
@@ -75,33 +59,6 @@ sealed interface PropagationResult {
             return if (idx >= 0) intValues[idx] else null
         }
 
-        /** Tightened lower bound for int [id], or null if none. */
-        fun intMinOrNullCompat(id: Int): Long? {
-            val idx = intMinKeys.binarySearchInt(id)
-            return if (idx >= 0) intMinValues[idx] else null
-        }
-
-        /** Tightened upper bound for int [id], or null if none. */
-        fun intMaxOrNullCompat(id: Int): Long? {
-            val idx = intMaxKeys.binarySearchInt(id)
-            return if (idx >= 0) intMaxValues[idx] else null
-        }
-
-        /** Invoke [action] for each lower-bound tightening `(id, value)`. */
-        inline fun forEachIntMin(action: (id: Int, value: Long) -> Unit) {
-            for (i in intMinKeys.indices) action(intMinKeys[i], intMinValues[i])
-        }
-
-        /** Invoke [action] for each upper-bound tightening `(id, value)`. */
-        inline fun forEachIntMax(action: (id: Int, value: Long) -> Unit) {
-            for (i in intMaxKeys.indices) action(intMaxKeys[i], intMaxValues[i])
-        }
-
-        /** Invoke [action] for each interior hole `(id, forbiddenValue)`. */
-        inline fun forEachIntHole(action: (id: Int, value: Long) -> Unit) {
-            for (i in intHoleVarIds.indices) action(intHoleVarIds[i], intHoleValues[i])
-        }
-
         /** Invoke [action] for each forced Boolean `(id, value)`. */
         inline fun forEachBool(action: (id: Int, value: Boolean) -> Unit) {
             for (i in boolKeys.indices) action(boolKeys[i], boolValues[i])
@@ -112,21 +69,8 @@ sealed interface PropagationResult {
             for (i in intKeys.indices) action(intKeys[i], intValues[i])
         }
 
-        /** Invoke [action] for each survivor-set restriction `(id, ascending survivors)`. */
-        inline fun forEachIntSet(action: (id: Int, survivors: LongArray) -> Unit) {
-            for (i in intSetKeys.indices) {
-                action(intSetKeys[i], intSetValues.copyOfRange(intSetOffsets[i], intSetOffsets[i + 1]))
-            }
-        }
-
         /** This implied set as [Assumptions]; the layouts match, so each array is copied without rebuilding. */
-        fun toAssumptions(): Assumptions = Assumptions(
-            boolKeys, boolValues, intKeys, intValues,
-            DeducedRestrictions(
-                intMinKeys, intMinValues, intMaxKeys, intMaxValues, intHoleVarIds, intHoleValues,
-                intSetKeys, intSetOffsets, intSetValues,
-            ),
-        ).snapshot()
+        fun toAssumptions(): Assumptions = Assumptions(boolKeys, boolValues, intKeys, intValues, deductions).snapshot()
 
         /** Map view. Allocates a `LinkedHashMap` per access; hot paths should use
          *  [forEachBool] / [boolValueOrNull] instead. */
@@ -163,42 +107,16 @@ sealed interface PropagationResult {
         fun merge(other: Implied): PropagationResult = ImpliedMerger(this, other).merge()
 
         /** This implied set with int [v]'s lower bound raised to at least [newMin]. */
-        fun withMin(v: Int, newMin: Long): Implied = edited { mins, _, _ ->
-            mins.put(v, maxOf(mins.getOrDefault(v, Long.MIN_VALUE), newMin))
-        }
+        fun withMin(v: Int, newMin: Long): Implied = withDeductions(deductions.withTightenedMin(v, newMin))
 
         /** This implied set with int [v]'s upper bound lowered to at most [newMax]. */
-        fun withMax(v: Int, newMax: Long): Implied = edited { _, maxes, _ ->
-            maxes.put(v, minOf(maxes.getOrDefault(v, Long.MAX_VALUE), newMax))
-        }
+        fun withMax(v: Int, newMax: Long): Implied = withDeductions(deductions.withTightenedMax(v, newMax))
 
         /** This implied set with interior [value] excluded from int [v]'s domain (`v ≠ value`). */
-        fun withHole(v: Int, value: Long): Implied = edited { _, _, holes ->
-            holes.getOrPut(v) { LongHashSet() }.add(value)
-        }
+        fun withHole(v: Int, value: Long): Implied = withDeductions(deductions.withIntHole(v, value))
 
-        private inline fun edited(
-            edit: (
-                mins: MutableIntLongMap,
-                maxes: MutableIntLongMap,
-                holes: MutableIntObjectMap<LongHashSet>,
-            ) -> Unit,
-        ): Implied {
-            val bools = MutableIntObjectMap<Boolean>()
-            forEachBool { k, v -> bools.put(k, v) }
-            val ints = MutableIntLongMap()
-            forEachInt { k, v -> ints.put(k, v) }
-            val mins = MutableIntLongMap()
-            forEachIntMin { k, v -> mins.put(k, v) }
-            val maxes = MutableIntLongMap()
-            forEachIntMax { k, v -> maxes.put(k, v) }
-            val holes = MutableIntObjectMap<LongHashSet>()
-            forEachIntHole { id, v -> holes.getOrPut(id) { LongHashSet() }.add(v) }
-            val sets = MutableIntObjectMap<LongArray>()
-            forEachIntSet { id, survivors -> sets.put(id, survivors) }
-            edit(mins, maxes, holes)
-            return build(bools, ints, mins, maxes, holes, sets)
-        }
+        private fun withDeductions(deductions: DeducedRestrictions): Implied =
+            Implied(boolKeys, boolValues, intKeys, intValues, deductions)
 
         /** Shared [PropagationResult] instances. */
         companion object {
@@ -219,50 +137,25 @@ sealed interface PropagationResult {
                     boolValues = BooleanArray(bKeys.size) { bools.getValue(bKeys[it]) },
                     intKeys = iKeys,
                     intValues = LongArray(iKeys.size) { ints.getOrDefault(iKeys[it], 0L) },
-                    intMinKeys = deduced.intMinKeys,
-                    intMinValues = deduced.intMinValues,
-                    intMaxKeys = deduced.intMaxKeys,
-                    intMaxValues = deduced.intMaxValues,
-                    intHoleVarIds = deduced.intHoleVarIds,
-                    intHoleValues = deduced.intHoleValues,
-                    intSetKeys = deduced.intSetKeys,
-                    intSetOffsets = deduced.intSetOffsets,
-                    intSetValues = deduced.intSetValues,
+                    deductions = deduced,
                 )
             }
 
             /** The empty implied set (nothing forced). */
             val EMPTY: Implied = Implied(emptyIntArray(), emptyBooleanArray(), emptyIntArray(), emptyLongArray())
 
-            /** Map-based factory; the bound-tightening args carry non-singleton deductions. */
+            /** Map-based factory; [deductions] carries the non-singleton restrictions. */
             operator fun invoke(
                 bools: Map<Int, Boolean> = emptyMap(),
                 ints: Map<Int, Long> = emptyMap(),
-                intMinKeys: IntArray = emptyIntArray(),
-                intMinValues: LongArray = emptyLongArray(),
-                intMaxKeys: IntArray = emptyIntArray(),
-                intMaxValues: LongArray = emptyLongArray(),
-                intHoleVarIds: IntArray = emptyIntArray(),
-                intHoleValues: LongArray = emptyLongArray(),
-                intSetKeys: IntArray = emptyIntArray(),
-                intSetOffsets: IntArray = emptyIntArray(),
-                intSetValues: LongArray = emptyLongArray(),
+                deductions: DeducedRestrictions = DeducedRestrictions.None,
             ): Implied {
-                if (bools.isEmpty() && ints.isEmpty() &&
-                    intMinKeys.isEmpty() && intMaxKeys.isEmpty() && intHoleVarIds.isEmpty() && intSetKeys.isEmpty()
-                ) {
-                    return EMPTY
-                }
+                if (bools.isEmpty() && ints.isEmpty() && deductions.isEmpty) return EMPTY
                 val bKeys = bools.keys.toIntArray().also { it.sort() }
                 val bVals = BooleanArray(bKeys.size) { bools.getValue(bKeys[it]) }
                 val iKeys = ints.keys.toIntArray().also { it.sort() }
                 val iVals = LongArray(iKeys.size) { ints.getValue(iKeys[it]) }
-                return Implied(
-                    bKeys, bVals, iKeys, iVals,
-                    intMinKeys, intMinValues, intMaxKeys, intMaxValues,
-                    intHoleVarIds, intHoleValues,
-                    intSetKeys, intSetOffsets, intSetValues,
-                )
+                return Implied(bKeys, bVals, iKeys, iVals, deductions)
             }
         }
     }
@@ -314,12 +207,12 @@ private class ImpliedMerger(
     }
 
     private fun applyBoundsAndHoles(): Boolean {
-        left.forEachIntMin { k, v -> mins.put(k, v) }
-        right.forEachIntMin { k, v -> mins.put(k, maxOf(mins.getOrDefault(k, Long.MIN_VALUE), v)) }
-        left.forEachIntMax { k, v -> maxes.put(k, v) }
-        right.forEachIntMax { k, v -> maxes.put(k, minOf(maxes.getOrDefault(k, Long.MAX_VALUE), v)) }
-        left.forEachIntHole { id, v -> holes.getOrPut(id) { LongHashSet() }.add(v) }
-        right.forEachIntHole { id, v -> holes.getOrPut(id) { LongHashSet() }.add(v) }
+        left.deductions.forEachIntMin { k, v -> mins.put(k, v) }
+        right.deductions.forEachIntMin { k, v -> mins.put(k, maxOf(mins.getOrDefault(k, Long.MIN_VALUE), v)) }
+        left.deductions.forEachIntMax { k, v -> maxes.put(k, v) }
+        right.deductions.forEachIntMax { k, v -> maxes.put(k, minOf(maxes.getOrDefault(k, Long.MAX_VALUE), v)) }
+        left.deductions.forEachIntHole { id, v -> holes.getOrPut(id) { LongHashSet() }.add(v) }
+        right.deductions.forEachIntHole { id, v -> holes.getOrPut(id) { LongHashSet() }.add(v) }
         return validateAndStripPinnedInts() &&
             narrowSurvivorSets() &&
             snapLowerBoundsPastHoles() &&
@@ -348,11 +241,11 @@ private class ImpliedMerger(
     }
 
     private fun mergeSets(): Boolean {
-        left.forEachIntSet { id, s ->
+        left.deductions.forEachIntSet { id, s ->
             if (s.isEmpty()) return false
             sets.put(id, s)
         }
-        right.forEachIntSet { id, t ->
+        right.deductions.forEachIntSet { id, t ->
             val existing = sets[id]
             val merged = if (existing == null) t else intersectSorted(existing, t)
             if (merged.isEmpty()) return false

@@ -7,9 +7,10 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.solveSample
+import com.eignex.klause.solver.source
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

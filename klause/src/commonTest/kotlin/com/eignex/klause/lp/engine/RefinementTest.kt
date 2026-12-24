@@ -1,6 +1,6 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.lp.engine.authoritativeModel
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -19,10 +19,7 @@ class RefinementTest {
     @Test
     fun `accounting should retain bounded refinement cancellation polling`() {
         var cancelled = false
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = cancelled
-            override val accounting: WorkMeter get() = WorkMeter { }
-        }
+        val token = ExecutionControl(Cancellation { cancelled }, WorkMeter { })
         val meter = RefinementMeter(LpRefinementLimits(), LpRefinementCache(), token)
         meter.charge()
         cancelled = true
@@ -128,7 +125,7 @@ class RefinementTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 2.0, cost = 1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.EQ, 1.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         val third = BigFraction.of(BIG_ONE, bigIntOf(3))
         LpScopedSolver(state).use { owner ->
             val result = refineLp(
@@ -152,7 +149,7 @@ class RefinementTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 2.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.EQ, 1.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         val opening = Basis(
             intArrayOf(3), arrayOf(VarStatus.AT_LOWER, VarStatus.FIXED, VarStatus.AT_UPPER, VarStatus.BASIC),
         )
@@ -208,7 +205,7 @@ class RefinementTest {
     fun `an unchanged exhausted attempt should not buy another child`() {
         val builder = LpBuilder()
         builder.addVar(0, 2, cost = 1)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         LpScopedSolver(state).use { owner ->
             val request = LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits(maxWork = 1L))
             val first = refineLp(assertNotNull(state.toWorkingModel()), request, doubleArrayOf(1.0), doubleArrayOf())
@@ -226,19 +223,12 @@ class RefinementTest {
     fun `large precision inputs should decline before creating a numerical child`() {
         val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 160, BIG_ONE))
         val state = LpExactState(
-            ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
-                listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(huge)), integral = false)),
-                emptyList(),
-                ExactLpObjective(listOf(ExactLpNumber.of(1L))),
+            exactModel(
+                listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(huge)), integral = false)), costs = longArrayOf(1L),
             ),
         )
         LpScopedSolver(state).use { owner ->
-            val result = refineLp(
-                assertNotNull(state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits(maxBits = 64)),
-            )
+            val result = owner.refine(state, LpRefinementLimits(maxBits = 64))
 
             assertEquals(LpRefinementDecline.BITS, result.metrics.decline)
             assertNull(result.witness)
@@ -246,19 +236,14 @@ class RefinementTest {
         }
     }
 
-    private fun oneThirdState(): LpExactState {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        return LpExactState(
-            ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(3L)))),
-                listOf(one),
-                List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false) },
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(zero, one)),
-            ),
-        )
-    }
+    private fun oneThirdState() = LpExactState(
+        exactModel(
+            List(2) { exactColumn(0L, 1L, integral = false) },
+            matrix = listOf(exactEntries(3L)),
+            rhs = longArrayOf(1L),
+            costs = longArrayOf(0L, 1L),
+        ),
+    )
 
     private fun persistentDecorator(wrap: (PersistentLpSolver) -> PersistentLpSolver) =
         persistentEngineFactory { wrap(it.production()) }

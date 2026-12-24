@@ -1,7 +1,10 @@
 package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.ArithmeticBudget
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalInterval
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -141,11 +144,7 @@ class RationalPolynomialTest {
     fun `caller work exhaustion should withhold rational polynomial images`() {
         val polynomial = RationalPolynomial.of(-1, 0, 0, 0, 1)
         var spent = 0L
-        val meter = WorkMeter { spent += it }
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= 3
-            override val accounting: WorkMeter get() = meter
-        }
+        val cancellation = ExecutionControl(Cancellation { spent >= 3 }, WorkMeter { spent += it })
         val caller = RationalPolynomialArithmetic(PolynomialArithmetic(cancellation))
 
         assertFailsWith<PolynomialInterrupted> {

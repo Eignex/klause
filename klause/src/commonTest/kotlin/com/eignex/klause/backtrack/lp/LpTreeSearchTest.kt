@@ -3,25 +3,23 @@ package com.eignex.klause.backtrack.lp
 import com.eignex.klause.backtrack.UnresolvedRealLeafFixture
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.boundingEngine
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpEngineFactory
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
+import com.eignex.klause.lp.engine.generalEngineFactory
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.relaxation.LeafRealResult
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -36,19 +34,13 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.TimeSource
 
 class LpTreeSearchTest {
-    private fun engine(p: Problem, obj: LinearObjective) =
-        LpEngine(p, obj, LpParams(lpPlan = LpPlan(bounding = true)), SolveStatsSink(backend = "lbtree"))
+    private fun engine(p: Problem, obj: LinearObjective) = boundingEngine(p, obj, SolveStatsSink(backend = "lbtree"))
 
     @Test
     fun `an unbounded leaf should supply a feasible point without a terminal claim`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val p = realProblem(
+            Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.LE, 1L),
             intDomains = arrayOf(IntDomain(0, 3)),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.LE, 1L),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -67,22 +59,13 @@ class LpTreeSearchTest {
             deadlines += request.cancellation.deadline()
             request.production()
         }
-        val factory = object : LpEngineFactory by persistent {
-            override fun newGeneralSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                workLimit: Long,
-                pricing: LpPricingOptions,
-            ): LpSolver {
-                deadlines += cancellation.deadline()
-                return ProductionLpEngineFactory.newGeneralSolver(model, cancellation, workLimit, pricing)
-            }
+        val factory = generalEngineFactory(persistent) { cancellation, production ->
+            deadlines += cancellation.deadline()
+            production()
         }
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            arrayOf<Factor>(Linear(intArrayOf(2, 3), intArrayOf(0, 1), LinearOp.GE, 5)),
+        val problem = intProblem(
+            Linear(intArrayOf(2, 3), intArrayOf(0, 1), LinearOp.GE, 5),
+            IntDomain(0, 3), IntDomain(0, 3),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1L, 1L))
         val run = ExecutionControl.until(TimeSource.Monotonic.markNow() + 1.hours)
@@ -121,20 +104,16 @@ class LpTreeSearchTest {
 
     @Test
     fun `the subsolver should dive to an optimal incumbent on a small problem`() {
-        val p = Problem(
-            0,
-            4,
+        val p = intProblem(
             arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            ),
+            Linear(intArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
         val sink = SolveStatsSink(backend = "lbtree")
-        val lp = LpEngine(p, obj, LpParams(lpPlan = LpPlan(bounding = true)), sink)
+        val lp = boundingEngine(p, obj, sink)
         val sample = lp.lbTreeSearch(obj, ExecutionControl.Never)?.sample
         assertTrue(sample != null)
         assertEquals(2.0, obj.evaluate(sample))
@@ -143,21 +122,16 @@ class LpTreeSearchTest {
 
     @Test
     fun `the shared primal search should certify real values in source units`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1)),
-            factors = arrayOf<Factor>(
-                Linear(
-                    intVars = intArrayOf(0),
-                    intCoeffs = doubleArrayOf(1.0),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.GE,
-                    bound = 1.5,
-                ),
+        val problem = realProblem(
+            Linear(
+                intVars = intArrayOf(0),
+                intCoeffs = doubleArrayOf(1.0),
+                realVars = intArrayOf(0),
+                realCoeffs = doubleArrayOf(1.0),
+                op = LinearOp.GE,
+                bound = 1.5,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -184,12 +158,8 @@ class LpTreeSearchTest {
 
     @Test
     fun `a cancelled mixed completion should not seed an incumbent`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            emptyArray(),
-            numRealVars = 1,
+        val problem = realProblem(
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -212,12 +182,9 @@ class LpTreeSearchTest {
 
     @Test
     fun `a nonlinear real leaf should decline numerical completion`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(Product.real(0, 1, 2)),
-            numRealVars = 3,
+        val problem = realProblem(
+            Product.real(0, 1, 2),
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0, 0.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0, 1.0),
         )
@@ -230,16 +197,11 @@ class LpTreeSearchTest {
 
     @Test
     fun `fractional alternatives should retain a completed mixed cover under source assumptions`() {
-        val problem = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(0, 1) },
-            arrayOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+            intDomains = Array(3) { IntDomain(0, 1) },
             realLower = doubleArrayOf(0.5),
             realUpper = doubleArrayOf(1.5),
         )
@@ -265,14 +227,9 @@ class LpTreeSearchTest {
 
     @Test
     fun `uncertified numerical targets should order mixed choices without accepting a leaf`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 3)),
-            arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.5),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.5),
+            intDomains = arrayOf(IntDomain(0, 3)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -284,10 +241,9 @@ class LpTreeSearchTest {
             if (certifier == LpCertifier.EXACT_POINT) pointDeclines++
             successful && certifier != LpCertifier.EXACT_POINT
         }
-        val parent = LpEngine(
+        val parent = boundingEngine(
             problem,
             objective,
-            LpParams(lpPlan = LpPlan(bounding = true)),
             SolveStatsSink(backend = "mixed-ordering"),
             LpSolveContext(certificationPolicy = policy),
         )
@@ -310,12 +266,8 @@ class LpTreeSearchTest {
     fun `a failed mixed completion should release every private numerical owner`() {
         val fixture = UnresolvedRealLeafFixture(true)
         fixture.acceptProof = { _, _ -> true }
-        val parent = LpEngine(
-            fixture.problem,
-            fixture.objective,
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink(backend = "mixed-cleanup"),
-            fixture.context,
+        val parent = boundingEngine(
+            fixture.problem, fixture.objective, SolveStatsSink(backend = "mixed-cleanup"), fixture.context,
         )
 
         assertFailsWith<IllegalStateException> {
@@ -334,14 +286,9 @@ class LpTreeSearchTest {
 
     @Test
     fun `mixed fractional descent should try the nearer integer side before completing a point`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.75),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.75),
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )

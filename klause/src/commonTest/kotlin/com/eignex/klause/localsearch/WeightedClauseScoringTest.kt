@@ -3,7 +3,8 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.solver.Assignment
+import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.util.ExecutionControl

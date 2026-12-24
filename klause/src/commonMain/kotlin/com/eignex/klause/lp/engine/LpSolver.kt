@@ -353,6 +353,11 @@ internal interface ResumableLpSolver : RetainedLpSolver {
         allowance: LpFloatAllowance? = null,
         retainFundingStop: Boolean = false,
     ): LpSolveCursor<FloatLpResult?>
+    fun openSolve(
+        allowance: LpFloatAllowance? = null,
+        retainFundingStop: Boolean = false,
+        warm: Basis? = null,
+    ): LpSolveCursor<FloatLpResult?> = openSolve(allowance, retainFundingStop)
     fun promoteSolve(allowance: LpFloatAllowance): Boolean = false
 }
 
@@ -395,6 +400,7 @@ internal fun newLpSolver(
     pricing: LpPricingOptions = LpPricingOptions(),
     workLimit: Long = 0L,
     numericalDeductions: Boolean = false,
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ): LpSolver {
     if (componentSplit) {
         componentLpSolverOrNull(
@@ -403,15 +409,15 @@ internal fun newLpSolver(
             null,
             { part, token, rowOnlyRows ->
                 factory.newGeneralSolver(
-                    part, token, workLimit, pricing.componentShare(part.n, model.n, rowOnlyRows),
+                    part, token, workLimit, pricing.componentShare(part.n, model.n, rowOnlyRows), feasibilityTolerance,
                 )
             },
             { parent, parts, solvers, isolated ->
-                factory.newComponentSolver(parent, parts, solvers, isolated, numericalDeductions)
+                factory.newComponentSolver(parent, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
             },
         )?.let { return it }
     }
-    return factory.newGeneralSolver(model, cancellation, workLimit, pricing)
+    return factory.newGeneralSolver(model, cancellation, workLimit, pricing, feasibilityTolerance)
 }
 
 // Never decomposes. `iterationLimit` and `workLimit` bound the dual solve, 0 leaving it to the engine; a truncated
@@ -424,7 +430,10 @@ internal fun newTableauCutSolver(
     trackDegeneracy: Boolean = false,
     factory: LpEngineFactory = ProductionLpEngineFactory,
     pricing: LpPricingOptions = LpPricingOptions(),
-): TableauCutSolver = factory.newTableauSolver(model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing)
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+): TableauCutSolver = factory.newTableauSolver(
+    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
+)
 
 internal fun newComponentTableauCutSolver(
     model: LpModel,
@@ -435,20 +444,23 @@ internal fun newComponentTableauCutSolver(
     factory: LpEngineFactory = ProductionLpEngineFactory,
     pricing: LpPricingOptions = LpPricingOptions(),
     numericalDeductions: Boolean = false,
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ): TableauCutSolver = componentLpSolverOrNull(
     model, cancellation, null,
     { part, token, rowOnlyRows ->
         factory.newTableauSolver(
             part, token, iterationLimit, workLimit, trackDegeneracy,
-            pricing.componentShare(part.n, model.n, rowOnlyRows),
+            pricing.componentShare(part.n, model.n, rowOnlyRows), feasibilityTolerance,
         )
     },
     { parent, parts, children, isolated ->
-        ComponentLpSolver(parent, parts, children, isolated, numericalDeductions).apply {
+        ComponentLpSolver(parent, parts, children, isolated, numericalDeductions, feasibilityTolerance).apply {
             queryAllowance = LpFloatAllowance(workLimit, iterationLimit)
         }
     },
-) ?: newTableauCutSolver(model, cancellation, iterationLimit, workLimit, trackDegeneracy, factory, pricing)
+) ?: newTableauCutSolver(
+    model, cancellation, iterationLimit, workLimit, trackDegeneracy, factory, pricing, feasibilityTolerance,
+)
 
 internal fun LpPricingOptions.componentShare(columns: Int, totalColumns: Int, rowOnlyRows: Int = 0): LpPricingOptions {
     val limit = basisEntryLimit
@@ -474,6 +486,7 @@ internal fun newPersistentLpSolver(
     trackDegeneracy: Boolean = false,
     factory: LpEngineFactory = ProductionLpEngineFactory,
     pricing: LpPricingOptions = LpPricingOptions(),
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ): PersistentLpSolver = factory.newPersistentSolver(
     model,
     cancellation,
@@ -482,6 +495,7 @@ internal fun newPersistentLpSolver(
     workLimit,
     trackDegeneracy,
     pricing,
+    feasibilityTolerance,
 )
 
 internal fun newRetainedLpSolver(
@@ -492,6 +506,7 @@ internal fun newRetainedLpSolver(
     pricing: LpPricingOptions = LpPricingOptions(),
     workLimit: Long = 0L,
     numericalDeductions: Boolean = false,
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ): RetainedLpSolver {
     require(model.exactState != null)
     if (componentSplit) {
@@ -506,12 +521,18 @@ internal fun newRetainedLpSolver(
                     factory = factory,
                     pricing = pricing.componentShare(part.n, model.n, rowOnlyRows),
                     workLimit = workLimit,
+                    feasibilityTolerance = feasibilityTolerance,
                 )
             },
             { parent, parts, solvers, isolated ->
-                factory.newRetainedComponentSolver(parent, parts, solvers, isolated, numericalDeductions)
+                factory.newRetainedComponentSolver(
+                    parent, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
+                )
             },
         )?.let { return it }
     }
-    return newPersistentLpSolver(model, cancellation, factory = factory, pricing = pricing, workLimit = workLimit)
+    return newPersistentLpSolver(
+        model, cancellation, factory = factory, pricing = pricing, workLimit = workLimit,
+        feasibilityTolerance = feasibilityTolerance,
+    )
 }

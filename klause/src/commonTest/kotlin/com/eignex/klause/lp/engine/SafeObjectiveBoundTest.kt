@@ -7,7 +7,6 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.exactVariableBound
 import com.eignex.klause.lp.engine.safeObjectiveLowerBound
 import com.eignex.klause.lp.engine.safeVariableBound
-import com.eignex.klause.lp.engine.tightVariableBound
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,13 +27,11 @@ class SafeObjectiveBoundTest {
 
         model.cost[0] = 0L
         val current = doubleArrayOf(0.0, -1.0)
-        val bound = assertNotNull(tightObjectiveLowerBound(model, current, certificate))
-
-        assertTrue(bound <= 4.0 && bound > 3.0)
-        assertEquals(
-            bound,
+        val bound = assertNotNull(
             certifiedTightObjectiveLowerBound(model, current, certificate, null, ProductionLpCertificationPolicy),
         )
+
+        assertTrue(bound <= 4.0 && bound > 3.0)
     }
 
     @Test
@@ -55,7 +52,6 @@ class SafeObjectiveBoundTest {
 
                 assertEquals(expected, model.safeVariableBound(result, maximize))
                 assertEquals(expected, model.exactVariableBound(result, maximize))
-                assertEquals(expected, model.tightVariableBound(result, maximize))
             }
         }
     }
@@ -99,12 +95,9 @@ class SafeObjectiveBoundTest {
 
         val exact = model.exactVariableBound(result, maximize = true)
         val safe = assertNotNull(model.safeVariableBound(result, maximize = true))
-        val tight = assertNotNull(model.tightVariableBound(result, maximize = true))
 
         assertEquals(5L, exact)
-        assertEquals(5L, tight)
         assertTrue(safe >= 5L)
-        assertTrue(tight <= safe)
     }
 
     @Test
@@ -117,7 +110,6 @@ class SafeObjectiveBoundTest {
 
         assertEquals(null, model.exactObjectiveLowerBoundCeil(duals))
         assertEquals(null, rationalizedDualLowerBoundCeil(model, duals))
-        assertEquals(0.5, tightObjectiveLowerBound(model, duals))
         assertEquals(0.5, certifiedTightObjectiveLowerBound(model, duals, null, ProductionLpCertificationPolicy))
     }
 
@@ -183,12 +175,10 @@ class SafeObjectiveBoundTest {
             0.5,
             certifiedTightObjectiveLowerBound(model, duals, certificate, null, ProductionLpCertificationPolicy),
         )
-        assertEquals(0.5, tightObjectiveLowerBound(model, duals, certificate))
         model.colContinuous[0] = false
         assertEquals(
             1.0,
             certifiedTightObjectiveLowerBound(model, duals, certificate, null, ProductionLpCertificationPolicy),
         )
-        assertEquals(1.0, tightObjectiveLowerBound(model, duals, certificate))
     }
 }

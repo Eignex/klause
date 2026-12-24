@@ -1,10 +1,8 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.RuntimeInitializedTest
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -28,9 +26,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (distinct a b c))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val assignment = parsed.satisfyingAssignment()
         val model = parsed.reconstructModel(assignment)
         assertEquals(setOf(SmtSort.Uninterpreted("U")), model.values.map { it.first.result }.toSet())
     }
@@ -46,9 +42,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (= a b))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
     }
 
     @Test
@@ -72,9 +66,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (= x x))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
     }
 
     @Test
@@ -86,9 +78,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (not (|let| true)))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
     }
 
     @Test
@@ -105,9 +95,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert flag)
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
     }
 
     @Test
@@ -125,9 +113,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
 
         for (text in cases) {
             val parsed = admitSmt(text)
-            val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-            assertIs<OpenTheoryResult.Unsat>(result, text)
+            assertIs<OpenTheoryResult.Unsat>(parsed.solveSource(), text)
         }
     }
 
@@ -146,9 +132,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (distinct (f (f x)) x))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
     }
 
     @Test
@@ -170,9 +154,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (distinct (f x) (f y)))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
     }
 
     @Test
@@ -227,9 +209,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (= (f x) 2000000000000000000000000000000))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val assignment = parsed.satisfyingAssignment()
         val model = parsed.reconstructModel(assignment::boolValue, assignment::intValue, assignment::realValue)
         val function = assertIs<SmtValue.Function>(model.values.single { it.first.name == "f" }.second)
         assertEquals(SmtValue.Integer("2000000000000000000000000000000"), function.entries.single().second)
@@ -244,8 +224,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (f n))
         """.trimIndent())
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
         val values = parsed.reconstructModel(assignment).values.associate { it.first.name to it.second }
 
         val function = assertIs<SmtValue.Function>(values.getValue("f"))
@@ -261,9 +240,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (distinct (f 0.5 (+ 1 1) (not false)) (f (/ 1 2) 2 true)))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
     }
 
     @Test
@@ -278,9 +255,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (= (f b) a))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val assignment = parsed.satisfyingAssignment()
         val model = parsed.reconstructModel(assignment::boolValue, assignment::intValue, assignment::realValue)
         val values = model.values.associate { it.first.name to it.second }
         val function = assertIs<SmtValue.Function>(values.getValue("f"))
@@ -303,9 +278,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
     fun `unused functions have source typed defaults`() {
         val parsed = admitSmt("(declare-sort U 0) (declare-fun f (Int) U)")
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val assignment = parsed.satisfyingAssignment()
         val model = parsed.reconstructModel(assignment::boolValue, assignment::intValue, assignment::realValue)
         val function = assertIs<SmtValue.Function>(model.values.single().second)
         assertEquals(emptyList(), function.entries)
@@ -323,8 +296,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (not (g true)))
         """.trimIndent())
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
         val interpretations = parsed.reconstructModel(assignment).values.associate { it.first.name to it.second }
         val model = parsed.reconstructSessionModel(assignment)
 
@@ -350,9 +322,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (let ((a b) (b a)) (distinct (g a) (f b))))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
     }
 
     @Test
@@ -364,9 +334,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (distinct (f a) (f (as a U))))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
     }
 
     @Test
@@ -384,9 +352,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
         val parsed = lowerSmtReduction(reduced, Long.MIN_VALUE, Long.MAX_VALUE, ProblemSettings(),
             ExecutionControl.Never, smtLibSemantics.resolve())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val assignment = parsed.satisfyingAssignment()
         val model = parsed.reconstructModel(assignment::boolValue, assignment::intValue, assignment::realValue)
         assertEquals(SmtValue.Integer("1"), model.values.single { it.first.name == "n" }.second)
     }
@@ -400,9 +366,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (distinct (f |0|) (f 0)))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
     }
 
     @Test
@@ -418,9 +382,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (= (f a) 1000000))
         """.trimIndent(), unboundedIntLo = 100, unboundedIntHi = 101)
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val assignment = parsed.satisfyingAssignment()
         val model = parsed.reconstructModel(assignment)
         val function = assertIs<SmtValue.Function>(model.values.single { it.first.name == "f" }.second)
         assertEquals(SmtValue.Integer("1000000"), function.entries.single().second)
@@ -451,9 +413,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (distinct (f a) (f 7)))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
     }
 
     @Test
@@ -464,9 +424,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (= n 1000000000000000000000000000000))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val assignment = parsed.satisfyingAssignment()
         assertEquals("1000000000000000000000000000000", assignment.intValue(parsed.intVarNames.getValue("n")))
     }
 
@@ -486,9 +444,7 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (distinct ((as f U) a) (f a)))
         """.trimIndent())
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
     }
 
     @Test

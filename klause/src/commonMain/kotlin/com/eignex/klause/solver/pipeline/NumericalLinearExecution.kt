@@ -1,13 +1,32 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
+import com.eignex.klause.bnb.linear.NumericalLinearModel
+import com.eignex.klause.bnb.linear.NumericalLinearSearch
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.exactly
+import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.SourceIncumbentPublication
+import com.eignex.klause.solver.open.SourcePublicationObserver
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.incompleteOpenExecution
+import com.eignex.klause.solver.open.withSourceSemantics
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.IndependentSourceProjection
+import com.eignex.klause.solver.plan.independentLayout
+import com.eignex.klause.solver.plan.objective
+import com.eignex.klause.solver.plan.projectBlocks
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
@@ -15,8 +34,6 @@ import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
-import kotlin.math.nextDown
-import kotlin.math.nextUp
 
 internal fun executeNumericalOpenLinear(
     invocation: PreparedSourceInvocation,
@@ -30,9 +47,11 @@ internal fun executeNumericalOpenLinear(
     val stop = retained.cancellation.includingStop(retained.timeout)
     val selection = request.componentPlan.factorProjections.forEngineView(model)
     val layout = selection.independentLayout(stop, request.presolveBudget)
-    // Auxiliary columns and widened source rows require the source owner's original coordinate checks.
-    if (layout.groups.size > 1 && model === request.model && linear?.workingToleranceDeclarations == null &&
-        linear?.quadratic == null && (linear == null || model.numIntVars == 0) &&
+    // Auxiliary columns and extension rows require the source owner's coordinate checks and ranged-indicator capture.
+    if (layout.groups.size > 1 && model === request.model &&
+        linear?.quadratic == null &&
+        linear?.view?.source?.extensions.isNullOrEmpty() &&
+        (linear == null || model.numIntVars == 0) &&
         invocation.request.engine != FiniteEngine.LOCAL_SEARCH && invocation.request.engine != FiniteEngine.ALNS
     ) {
         val blocks = selection.projectBlocks(layout.groups, stop)
@@ -69,7 +88,6 @@ private fun numericalLinearSearch(
     funding.grant(funding.remainingWork)
     val linear = invocation.linearSource.takeIf { block == null }
     val objective = request.minimizedObjective?.let { block?.objective(it) ?: it }
-    val projected = linear?.takeIf { it.workingToleranceDeclarations != null }
     val problem = block?.selection?.problem ?: linear?.view?.model ?: request.preparedPlan.sourceModel ?: request.model
     fun incomplete(reason: TerminationReason) =
         incompleteOpenExecution(request.objective, reason).withSourceSemantics(semantics)
@@ -78,7 +96,7 @@ private fun numericalLinearSearch(
     }
     val source = NumericalLinearModel.capture(
         problem, objective, funding, stop,
-        rangedIndicators = projected != null,
+        rangedIndicators = linear?.view?.source?.extensions?.isNotEmpty() == true,
     ) ?: return incomplete(when {
         timeout() -> TerminationReason.Timeout
         stop() -> TerminationReason.Cancelled
@@ -91,13 +109,6 @@ private fun numericalLinearSearch(
     } else {
         source.checksDiscreteRows(sample, checking) &&
             verifyCapturedRealTolerance(problem, sample, policy, checking, integerRows = false) is Verification.Accepted
-    }
-    fun sourceScore(sample: Sample, checking: ExecutionControl): BigFraction? {
-        val plan = checkNotNull(projected)
-        val witness = (plan.check(sample, checking) as? LinearSourceCheck.Accepted)?.witness ?: return null
-        if (request.objective == null) return BigFraction.ZERO
-        val original = witness.objective ?: return null
-        return (if (request.maximize) original.negated() else original) * plan.view.objectiveScale
     }
     fun originalDirection(direction: List<BigFraction>): List<BigFraction> =
         checkNotNull(linear).view.columns.map { reference ->
@@ -123,18 +134,20 @@ private fun numericalLinearSearch(
     val publication = SourcePublicationObserver(onAccepted)
     fun originalSample(sample: Sample): Sample =
         (linear?.originalNumericalSample(sample) ?: sample).withSourceSemantics(semantics)
+    val numericalContext = LpSolveContext.finite(
+        numerical = true,
+        feasibilityTolerance = policy.simplexFeasibilityTolerance(),
+    )
     return publication.execute {
         LinearAuthorityInvocation(source.context, params, funding = funding,
-            gapTolerance = tolerance, useSourceGap = false, numerical = { budget, publish ->
-                NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish,
-                    inwardPoint = projected?.let { it::inwardDeclarationPoint },
-                    checkedValue = if (projected == null) null else ::sourceScore,
-                    recoverBoundary = projected?.recoverNumericalBoundary == true)
+            gapTolerance = tolerance, useSourceGap = false, solveContext = { numericalContext },
+            numerical = { budget, publish ->
+                NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish)
             }).use { search ->
             val result = search.run { sample, workingValue ->
                 if (request.objective != null) {
                     val value = if (request.maximize) workingValue.negated() else workingValue
-                    val original = projected?.let { value * it.view.objectiveScale.reciprocal() } ?: value
+                    val original = linear?.let { value * it.view.objectiveScale.reciprocal() } ?: value
                     publication.accepted(originalSample(sample), SourceValue.Rational(original))
                 }
             }
@@ -180,45 +193,6 @@ private fun numericalLinearSearch(
                 }
             }
         }
-    }
-}
-
-internal fun PreparedLinearSource.inwardDeclarationPoint(sample: Sample, stop: ExecutionControl): Sample? {
-    val declarations = checkNotNull(workingToleranceDeclarations)
-    val located = if (sample.exactReals == null) sample.exactly() ?: return null else sample
-    val approximations = located.reals
-    val coordinates = checkNotNull(located.exactReals).toMutableList()
-    var changed = false
-    for ((index, reference) in view.columns.withIndex()) {
-        stop.charge(1L)
-        if (stop()) return null
-        if (!Term.isReal(reference)) continue
-        val id = Term.realVar(reference)
-        val variable = declarations[index]
-        val lower = variable.lower?.let { BigFraction.of(it.numerator, it.denominator) }
-        val upper = variable.upper?.let { BigFraction.of(it.numerator, it.denominator) }
-        val value = coordinates[id]
-        val inward = when {
-            lower != null && value < lower -> lower.inwardDouble(upper = false)
-            upper != null && value > upper -> upper.inwardDouble(upper = true)
-            else -> continue
-        } ?: return null
-        val dyadic = BigFraction.ofDouble(inward) ?: return null
-        if ((lower != null && dyadic < lower) || (upper != null && dyadic > upper)) return null
-        approximations[id] = dyadic.toDouble()
-        coordinates[id] = dyadic
-        changed = true
-    }
-    return if (changed) located.copy(reals = approximations, exactReals = coordinates) else null
-}
-
-private fun BigFraction.inwardDouble(upper: Boolean): Double? {
-    val value = toDouble()
-    val rounded = BigFraction.ofDouble(value) ?: return null
-    return when {
-        upper && rounded > this -> value.nextDown()
-        !upper && rounded < this -> value.nextUp()
-        else -> value
     }
 }
 

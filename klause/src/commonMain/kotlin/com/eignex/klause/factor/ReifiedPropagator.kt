@@ -34,7 +34,6 @@ internal class ReifiedPropagator(
     private val auxBoolVar: Int,
     private val body: Factor,
     val boolVars: IntArray,
-    val intVars: IntArray,
 ) : InterruptiblePropagator {
 
     private val bodyBools: IntArray = body.boolVars

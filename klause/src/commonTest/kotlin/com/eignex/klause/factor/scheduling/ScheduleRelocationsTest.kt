@@ -10,9 +10,10 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
-import com.eignex.klause.localsearch.Move.IntSet
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.localsearch.assignAndRecompute
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Move.IntSet
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random
 import kotlin.test.Test
@@ -31,7 +32,7 @@ class ScheduleRelocationsTest {
         )
         val domains = arrayOf(IntDomain(0, 10), IntDomain(2, 2), IntDomain(0, 0))
         val state = LocalSearchState(LocalSearchModel.open(Problem(0, 3, domains, factors)), Random(5))
-        state.assign(8, 2, 0)
+        state.assignAndRecompute(8, 2, 0)
         val sink = state.moveSink
 
         repeat(8) { state.factors[0].proposeStructuredMoves(state, 0, sink) }
@@ -49,7 +50,7 @@ class ScheduleRelocationsTest {
         )
         val domains = arrayOf(IntDomain(0, 0), IntDomain(0, 10), IntDomain(0, 10), IntDomain(4, 4))
         val state = LocalSearchState(LocalSearchModel.open(Problem(0, 4, domains, factors)), Random(17))
-        state.assign(0, 4, 8, 4)
+        state.assignAndRecompute(0, 4, 8, 4)
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
 
@@ -111,7 +112,7 @@ class ScheduleRelocationsTest {
             )
             val domains = arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 8))
             val state = LocalSearchState(LocalSearchModel.open(Problem(0, 3, domains, factors)), Random(11))
-            state.assign(0, 3, if (blocked) 0 else 8)
+            state.assignAndRecompute(0, 3, if (blocked) 0 else 8)
             val timelines = (0..1).map { (state.refPayload[it] as CumulativeLsState).usage.copyOf() }
 
             repeat(16) { state.factors[0].proposeStructuredMoves(state, 0, state.moveSink) }
@@ -140,7 +141,7 @@ class ScheduleRelocationsTest {
         val domains = arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 20))
         val problem = Problem(0, 3, domains, factors)
         val state = LocalSearchState(LocalSearchModel.open(problem, domains), Random(13))
-        state.assign(5, 0, 7)
+        state.assignAndRecompute(5, 0, 7)
 
         repeat(8) { state.factors[0].proposeStructuredMoves(state, 0, state.moveSink) }
 
@@ -152,11 +153,6 @@ class ScheduleRelocationsTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 1))
         assertEquals(-2.0, state.objectiveDelta(objective, move))
         assertEquals(0L, state.netDelta(move))
-    }
-
-    private fun LocalSearchState.assign(vararg values: Long) {
-        for ((variable, value) in values.withIndex()) assignment.setInt(variable, value)
-        recompute()
     }
 
     // Task A (start 3) runs on machine 0 or 1 through `ρm = [choice = m]`, beside fixed tasks on each machine
@@ -189,7 +185,7 @@ class ScheduleRelocationsTest {
     private fun LocalSearchState.assignMachines(choice: Long, start: Long) {
         assignment.setBool(0, choice == 0L)
         assignment.setBool(1, choice == 1L)
-        assign(choice, if (choice == 0L) 1 else 0, if (choice == 1L) 1 else 0, start, 0, 0, 1, 3)
+        assignAndRecompute(choice, if (choice == 0L) 1 else 0, if (choice == 1L) 1 else 0, start, 0, 0, 1, 3)
     }
 
     private companion object {

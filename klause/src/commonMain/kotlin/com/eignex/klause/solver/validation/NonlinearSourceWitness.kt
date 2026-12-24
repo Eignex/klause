@@ -1,11 +1,7 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
-import com.eignex.klause.arithmetic.real.RealDomainInvalid
-import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
+import com.eignex.klause.arithmetic.real.certifiedOr
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceTerm
@@ -13,6 +9,8 @@ import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceElementaryFunction
+import com.eignex.klause.ir.holds
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -20,7 +18,7 @@ internal fun compareSourceWitnessObjectives(
     point: LinearSourceWitness,
     old: LinearSourceWitness,
     stop: ExecutionControl,
-): Int? = try {
+): Int? = certifiedOr(null) {
     val first = point.objective
     val second = old.objective
     if (first != null && second != null) first.compareTo(second) else {
@@ -31,36 +29,14 @@ internal fun compareSourceWitnessObjectives(
             ?: second?.let(arithmetic::rational)
         if (a == null || b == null) null else arithmetic.compare(a, b)
     }
-} catch (_: PolynomialInterrupted) {
-    null
-} catch (_: PolynomialResourceLimit) {
-    null
-} catch (_: TranscendentalInterrupted) {
-    null
-} catch (_: TranscendentalResourceLimit) {
-    null
-} catch (_: RealCertificationUnavailable) {
-    null
 }
 
 internal fun checkNonlinearSourceWitness(
     source: QuadraticSourceProblem,
     originals: List<BigFraction>,
     stop: ExecutionControl,
-): LinearSourceCheck = try {
+): LinearSourceCheck = certifiedOr(LinearSourceCheck.Declined, invalid = LinearSourceCheck.Rejected) {
     NonlinearSourcePoint(source, originals, stop).check()
-} catch (_: PolynomialInterrupted) {
-    LinearSourceCheck.Declined
-} catch (_: PolynomialResourceLimit) {
-    LinearSourceCheck.Declined
-} catch (_: TranscendentalInterrupted) {
-    LinearSourceCheck.Declined
-} catch (_: TranscendentalResourceLimit) {
-    LinearSourceCheck.Declined
-} catch (_: RealCertificationUnavailable) {
-    LinearSourceCheck.Declined
-} catch (_: RealDomainInvalid) {
-    LinearSourceCheck.Rejected
 }
 
 // Numerical search supplies the original coordinates. This evaluator only checks that point against its source.
@@ -366,5 +342,3 @@ private class NonlinearSourcePoint(
         return arithmetic.rational(maximum(BigFraction.ZERO, maximum(bounds.lower, bounds.upper.negated())))
     }
 }
-
-private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

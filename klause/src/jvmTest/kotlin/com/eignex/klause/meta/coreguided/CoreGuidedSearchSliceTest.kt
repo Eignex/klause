@@ -1,13 +1,14 @@
 package com.eignex.klause.meta.coreguided
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
@@ -26,15 +27,11 @@ class CoreGuidedSearchSliceTest(
 ) {
     @Test
     fun `sliced weight splitting should preserve the exact optimum and cumulative work`() {
-        val problem = Problem(
+        val problem = boolProblem(
             3,
-            0,
-            emptyArray(),
-            arrayOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
         ).bake()
         val objective = LinearObjective(longArrayOf(-7, -2, -1), constant = 10)
         val params = BacktrackParams(nativeSat = nativeSat, randomSeed = 3L)
@@ -60,10 +57,7 @@ class CoreGuidedSearchSliceTest(
 
     @Test
     fun `sliced stratification should retain scans with costs beyond scalar precision`() {
-        val problem = Problem(
-            3, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
-        ).bake()
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake()
         val objective = LinearObjective(longArrayOf(9_007_199_254_740_993L, Long.MAX_VALUE, Long.MIN_VALUE))
         val params = BacktrackParams(nativeSat = nativeSat, randomSeed = 3L)
         val fresh = CoreGuidedSearch(problem, objective, params,

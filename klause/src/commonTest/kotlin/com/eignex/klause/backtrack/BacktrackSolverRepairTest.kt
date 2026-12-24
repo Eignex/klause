@@ -1,12 +1,14 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.IndomainMax
+import com.eignex.klause.engine.RepairSearch
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -16,11 +18,12 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.LpQueryRoute
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomPremise
@@ -127,9 +130,7 @@ class BacktrackSolverRepairTest {
             assertTrue(repair.prepare(ExecutionControl.Never, 10_000L))
             assertFalse(repair.beginExact(pins, 100L, cutoff, ExecutionControl.Never, work = 1L))
             var bindingPolls = 0
-            val interrupted = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = ++bindingPolls >= 3
-            }
+            val interrupted = ExecutionControl { ++bindingPolls >= 3 }
             assertFalse(repair.beginExact(pins, 100L, cutoff, interrupted, work = 10_000L))
             assertTrue(bindingPolls >= 3)
             val committed = (0 until 16).any {
@@ -171,14 +172,10 @@ class BacktrackSolverRepairTest {
 
     @Test
     fun `repair should rebind and learn integer rows when integer row learning is requested`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)),
-            listOf(
-                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            ),
+            Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+            Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(-1L, 0L, 0L))
         val params = BacktrackParams(randomSeed = 0L, integerRowLearning = true, valueSelector = IndomainMax)
@@ -198,56 +195,20 @@ class BacktrackSolverRepairTest {
         val problem = Problem(1, 1, arrayOf(IntDomain(0, 3)), emptyList()).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(-1L))
         var initializations = 0
-        fun peerComponent(): SearchComponent = object : SearchComponent {
-            override fun initialize(context: SearchContext): ComponentResult {
-                initializations++
-                return ComponentResult.Consistent
-            }
-
-            override fun propagate(context: SearchContext): ComponentResult {
-                if (context.boolValue(0) == true &&
-                    context.intLowerBound(0) == 3L &&
-                    context.intUpperBound(0) == 3L
-                ) {
-                    val premise = SearchAtomPremise.All(
-                        listOf(
-                            SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                            context.intLowerBoundPremise(0),
-                            context.intUpperBoundPremise(0),
-                        ),
-                    )
-                    return ComponentResult.Conflict(context.explainAtoms(premise))
-                }
-                return ComponentResult.Consistent
-            }
-
-            override fun check(context: SearchContext): ComponentCheck =
-                if (context.boolValue(0) == true && context.intLowerBound(0) == 0L && context.intUpperBound(0) == 0L) {
-                    ComponentCheck.Feasible
-                } else {
-                    ComponentCheck.Infeasible()
-                }
-        }
-        val params = BacktrackParams(
-            randomSeed = 0L,
-            valueSelector = IndomainMax, componentFactory = { listOf(peerComponent()) },
-        )
+        val params = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMax, componentFactory = {
+            listOf(RejectsTrueUnderPin(onInitialize = { initializations++ }) { context ->
+                if (context.intLowerBound(0) == 3L && context.intUpperBound(0) == 3L) {
+                    listOf(context.intLowerBoundPremise(0), context.intUpperBoundPremise(0))
+                } else null
+            })
+        })
         val solver = BacktrackSolver(problem)
 
-        val fresh = solver.openRepair(objective, params).use { repair ->
-            repair.repair(Assumptions.None.withInt(0, 0L), 1_000L, Double.POSITIVE_INFINITY, ExecutionControl.Never)
-        }
+        val fresh = solver.openRepair(objective, params).use { it.repairPinnedTo(0L) }
         initializations = 0
         val rebound = solver.openRepair(objective, params).use { repair ->
-            assertNull(
-                repair.repair(
-                    Assumptions.None.withInt(0, 3L),
-                    1_000L,
-                    Double.POSITIVE_INFINITY,
-                    ExecutionControl.Never,
-                ),
-            )
-            repair.repair(Assumptions.None.withInt(0, 0L), 1_000L, Double.POSITIVE_INFINITY, ExecutionControl.Never)
+            assertNull(repair.repairPinnedTo(3L))
+            repair.repairPinnedTo(0L)
         }
 
         assertNotNull(fresh)
@@ -259,69 +220,26 @@ class BacktrackSolverRepairTest {
 
     @Test
     fun `repair should name propagated integer pin consequences in explanations`() {
-        val problem = Problem(
-            1,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            listOf(Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.GE, 0)),
+            Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.GE, 0),
+            numBoolVars = 1,
         ).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(-1L))
-        var rejectedTrueOnThree = 0
-        fun peerComponent(): SearchComponent = object : SearchComponent {
-            override fun propagate(context: SearchContext): ComponentResult {
-                if (context.boolValue(0) == true && context.intLowerBound(1)?.let { it >= 3L } == true) {
-                    rejectedTrueOnThree++
-                    val premise = SearchAtomPremise.All(
-                        listOf(
-                            SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                            context.intLowerBoundPremise(1),
-                        ),
-                    )
-                    return ComponentResult.Conflict(context.explainAtoms(premise))
-                }
-                return ComponentResult.Consistent
-            }
-
-            override fun check(context: SearchContext): ComponentCheck =
-                if (context.boolValue(0) == true && context.intLowerBound(0) == 0L && context.intUpperBound(0) == 0L) {
-                    ComponentCheck.Feasible
-                } else {
-                    ComponentCheck.Infeasible()
-                }
-        }
-        val params = BacktrackParams(
-            randomSeed = 0L,
-            valueSelector = IndomainMax, componentFactory = { listOf(peerComponent()) },
-        )
+        val params = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMax, componentFactory = {
+            listOf(RejectsTrueUnderPin { context ->
+                if (context.intLowerBound(1)?.let { it >= 3L } == true) {
+                    listOf(context.intLowerBoundPremise(1))
+                } else null
+            })
+        })
         val solver = BacktrackSolver(problem)
 
-        val fresh = solver.openRepair(objective, params).use { repair ->
-            repair.repair(Assumptions.None.withInt(0, 0L), 1_000L, Double.POSITIVE_INFINITY, ExecutionControl.Never)
-        }
-        rejectedTrueOnThree = 0
+        val fresh = solver.openRepair(objective, params).use { it.repairPinnedTo(0L) }
         val rebound = solver.openRepair(objective, params).use { repair ->
-            assertNull(
-                repair.repair(
-                    Assumptions.None.withInt(0, 3L),
-                    1_000L,
-                    Double.POSITIVE_INFINITY,
-                    ExecutionControl.Never,
-                ),
-            )
-            val point = repair.repair(
-                Assumptions.None.withInt(0, 0L),
-                1_000L,
-                Double.POSITIVE_INFINITY,
-                ExecutionControl.Never,
-            )
-            assertNull(
-                repair.repair(
-                    Assumptions.None.withInt(0, 3L),
-                    1_000L,
-                    Double.POSITIVE_INFINITY,
-                    ExecutionControl.Never,
-                ),
-            )
+            assertNull(repair.repairPinnedTo(3L))
+            val point = repair.repairPinnedTo(0L)
+            assertNull(repair.repairPinnedTo(3L))
             point
         }
 
@@ -403,8 +321,10 @@ class BacktrackSolverRepairTest {
 
     @Test
     fun `repair should leave an unconsumed improving ray unavailable`() {
-        val model = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY)).bake()
+        val model = realProblem(
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        ).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
         BacktrackSolver(model).openRepair(objective, BacktrackParams(randomSeed = 0L)).use { repair ->
             val step = repair.repairStep(Assumptions.None, 100L, -1.0, ExecutionControl.Never)
@@ -552,5 +472,32 @@ class BacktrackSolverRepairTest {
         assertEquals(3.0, objective.evaluate(b))
 
         handle.close()
+    }
+
+    private fun RepairSearch.repairPinnedTo(value: Long) =
+        repair(Assumptions.None.withInt(0, value), 1_000L, Double.POSITIVE_INFINITY, ExecutionControl.Never)
+
+    private class RejectsTrueUnderPin(
+        private val onInitialize: () -> Unit = {},
+        private val pinPremises: (SearchContext) -> List<SearchAtomPremise>?,
+    ) : SearchComponent {
+        override fun initialize(context: SearchContext): ComponentResult {
+            onInitialize()
+            return ComponentResult.Consistent
+        }
+
+        override fun propagate(context: SearchContext): ComponentResult {
+            if (context.boolValue(0) != true) return ComponentResult.Consistent
+            val pins = pinPremises(context) ?: return ComponentResult.Consistent
+            val asserted = SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true)))
+            return ComponentResult.Conflict(context.explainAtoms(SearchAtomPremise.All(listOf(asserted) + pins)))
+        }
+
+        override fun check(context: SearchContext): ComponentCheck =
+            if (context.boolValue(0) == true && context.intLowerBound(0) == 0L && context.intUpperBound(0) == 0L) {
+                ComponentCheck.Feasible
+            } else {
+                ComponentCheck.Infeasible()
+            }
     }
 }

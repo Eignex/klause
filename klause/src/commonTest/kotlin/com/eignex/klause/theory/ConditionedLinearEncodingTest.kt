@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
@@ -16,12 +17,9 @@ class ConditionedLinearEncodingTest {
     @Test
     fun `a late encoder decline should discard the complete finite cover`() {
         val product = Product.mixed(0, 0, 1)
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(product),
-            numRealVars = 2,
+        val source = realProblem(
+            product,
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -59,12 +57,9 @@ class ConditionedLinearEncodingTest {
     @Test
     fun `a stop after the final case should prevent publishing the finite cover`() {
         val product = Product.mixed(0, 0, 1)
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(product),
-            numRealVars = 2,
+        val source = realProblem(
+            product,
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -116,12 +111,9 @@ class ConditionedLinearEncodingTest {
 
     @Test
     fun `an oversized finite condition should withhold complete linear coverage`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 4096)),
-            arrayOf(Product.mixed(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.mixed(0, 0, 1),
+            intDomains = arrayOf(IntDomain(0, 4096)),
             realLower = doubleArrayOf(1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 4096.0),
         )

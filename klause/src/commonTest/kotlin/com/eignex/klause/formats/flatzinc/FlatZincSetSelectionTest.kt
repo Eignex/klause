@@ -1,10 +1,7 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -25,10 +22,7 @@ class FlatZincSetSelectionTest {
                 """.trimIndent(),
             )
 
-        val sample = assertIs<SolveResult.Sat>(
-            BacktrackSolver(program.problem.bake())
-                .solve(BacktrackParams(randomSeed = 0)),
-        ).assignment
+        val sample = assertIs<SolveResult.Sat>(program.solve()).assignment
 
         val result = program.setVarsByName.getValue("r")
         assertEquals(listOf(false, false, true), result.indicatorBoolIds.map(sample::boolValue))
@@ -44,18 +38,15 @@ class FlatZincSetSelectionTest {
                 "var set of 1..2: a = {1}; var set of 1..2: b = {2}; " +
                     "array[1..2] of var set of 1..2: choices = [a,b];"
             }
-            val program =
-                parseFlatZinc(
-                    """
+            val result = solveFlatZinc(
+                """
                 $arrays
                 var 2..2: i;
                 var set of {1}: r;
                 constraint $operation(i, choices, r);
                 solve satisfy;
-                    """.trimIndent(),
-                )
-
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+                """.trimIndent(),
+            )
 
             assertIs<SolveResult.Unsat>(result)
         }
@@ -74,7 +65,7 @@ class FlatZincSetSelectionTest {
                 """.trimIndent(),
             )
 
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+        val result = program.solve()
 
         assertEquals(1, program.problem.factors.filterIsInstance<Element>().size)
         assertIs<SolveResult.Unsat>(result)
@@ -83,17 +74,14 @@ class FlatZincSetSelectionTest {
     @Test
     fun `empty set selection arrays should be unsatisfiable`() {
         for (operation in listOf("array_set_element", "array_var_set_element")) {
-            val program =
-                parseFlatZinc(
-                    """
+            val result = solveFlatZinc(
+                """
                 var 1..1: i;
                 var set of 1..2: r;
                 constraint $operation(i, [], r);
                 solve satisfy;
-                    """.trimIndent(),
-                )
-
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+                """.trimIndent(),
+            )
 
             assertIs<SolveResult.Unsat>(result)
         }

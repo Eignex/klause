@@ -27,7 +27,7 @@ class WeightSchedule(
     val relaxProbability: Double = 1.0,
     /** Whether the relax pass runs before the bump or after it. */
     val relaxBeforeBump: Boolean = true,
-) : AdaptivePolicy {
+) {
     init {
         require(bumpAfter >= 1) { "bumpAfter must be ≥ 1, got $bumpAfter" }
         require(increment > 0.0) { "increment must be positive, got $increment" }
@@ -52,8 +52,6 @@ class WeightSchedule(
             progress.restartAt(step)
         }
     }
-
-    override fun observe(round: RoundLog) = observeStep(round.step, round.incumbentCost.toLong())
 
     /** Apply an armed bump and its relax pass; [violated] holds the violated factor ids, [base] the seeds. */
     fun applyTo(weights: DoubleArray, base: DoubleArray, violated: IntArray, rng: Random) {
@@ -99,11 +97,6 @@ class WeightSchedule(
             val target = relaxTargetScale * base[i]
             weights[i] = target + (weights[i] - target) * relaxKeep
         }
-    }
-
-    override fun reset() {
-        progress.reset()
-        pendingBump = false
     }
 
     /** Factories for the two known weight regimes. */

@@ -491,7 +491,14 @@ private class LifecycleFactory(
         cancellation: ExecutionControl,
         workLimit: Long,
         pricing: LpPricingOptions,
-    ): LpSolver = observe(RevisedSimplex(model, cancellation, workLimit = workLimit, pricing = pricing), false)
+        feasibilityTolerance: Double,
+    ): LpSolver = observe(
+        RevisedSimplex(
+            model, cancellation, workLimit = workLimit, pricing = pricing,
+            feasibilityTolerance = feasibilityTolerance,
+        ),
+        false,
+    )
 
     override fun newTableauSolver(
         model: LpModel,
@@ -500,8 +507,14 @@ private class LifecycleFactory(
         workLimit: Long,
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
-    ): TableauCutSolver = observe(RevisedSimplex(model, cancellation, iterationLimit = iterationLimit,
-        workLimit = workLimit, trackDegeneracy = trackDegeneracy, pricing = pricing), true)
+        feasibilityTolerance: Double,
+    ): TableauCutSolver = observe(
+        RevisedSimplex(
+            model, cancellation, iterationLimit = iterationLimit, workLimit = workLimit,
+            trackDegeneracy = trackDegeneracy, pricing = pricing, feasibilityTolerance = feasibilityTolerance,
+        ),
+        true,
+    )
 
     override fun newPersistentSolver(
         model: LpModel,
@@ -511,9 +524,15 @@ private class LifecycleFactory(
         workLimit: Long,
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
-    ): PersistentLpSolver = observe(RevisedSimplex(model, cancellation, refactorUpdateLimit = refactorUpdateLimit,
-        iterationLimit = iterationLimit, workLimit = workLimit, trackDegeneracy = trackDegeneracy,
-        pricing = pricing), true)
+        feasibilityTolerance: Double,
+    ): PersistentLpSolver = observe(
+        RevisedSimplex(
+            model, cancellation, refactorUpdateLimit = refactorUpdateLimit, iterationLimit = iterationLimit,
+            workLimit = workLimit, trackDegeneracy = trackDegeneracy, pricing = pricing,
+            feasibilityTolerance = feasibilityTolerance,
+        ),
+        true,
+    )
 
     private fun observe(solver: RevisedSimplex, primary: Boolean): RevisedSimplex {
         if (primary && !queryActive) lastEngine = solver

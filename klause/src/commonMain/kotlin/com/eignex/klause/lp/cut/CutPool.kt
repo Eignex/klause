@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.CutRowKey
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutVector
 import com.eignex.klause.lp.engine.Relation
+import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.relaxation.CutColumnBinding
 import com.eignex.klause.lp.relaxation.CutColumnLayout
 import com.eignex.klause.lp.relaxation.CutSourceMap
@@ -30,6 +31,7 @@ internal class CutPool(
     private val cancellation: ExecutionControl = ExecutionControl.Never,
     private val onPreparationWork: (Long) -> Unit = {},
     private val observe: (CutFamily, String, String) -> Unit = { _, _, _ -> },
+    private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ) {
     private val sourceIntervals = IntervalIndex<ScopedVector>()
     private val activeSourceIntervals = IntervalIndex<ScopedVector>()
@@ -328,7 +330,7 @@ internal class CutPool(
     fun observe(primal: DoubleArray) {
         for (entry in entries) {
             val cut = entry.cut ?: continue
-            val active = slack(cut, primal) <= CUT_ACTIVE_TOLERANCE
+            val active = slack(cut, primal) <= cutActiveTolerance(feasibilityTolerance)
             observe(cut.family, "AGING", if (active) "TIGHT" else "SLACK")
             entry.activity *= CUT_ACTIVITY_DECAY
             if (active) {
@@ -393,7 +395,7 @@ internal class CutPool(
         primal: DoubleArray,
         objective: DoubleArray,
         max: Int,
-        minEfficacy: Double = MIN_CUT_EFFICACY,
+        minEfficacy: Double = minCutEfficacy(feasibilityTolerance),
         minOrthogonality: Double = CUT_POOL_MIN_ORTHOGONALITY,
     ): List<Cut> {
         if (max <= 0) return emptyList()

@@ -9,6 +9,8 @@ import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.PooledGuidanceObserver
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.bnb.FiniteBnbSearch
+import com.eignex.klause.engine.SearchEvent
+import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -23,11 +25,11 @@ import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
+import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.StatelessSession
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -35,7 +37,6 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
@@ -56,45 +57,39 @@ internal class BacktrackWorkerConfig(
     private val numericalLp: Boolean = false,
     private val optimalityGap: OptimalityGap? = null,
     private val onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
-    private val scopeFirstIntegerRow: Boolean = false,
 ) : WorkerConfig {
 
     fun withToleranceCheck(check: (Sample) -> Boolean): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, check, coreRefinement, onLpQuery, onGuidance, numericalLp,
-            optimalityGap, onRootPoint, scopeFirstIntegerRow)
+            optimalityGap, onRootPoint)
 
     override fun withNumericalLp(): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery, onGuidance, true,
-            optimalityGap, onRootPoint, scopeFirstIntegerRow)
+            optimalityGap, onRootPoint)
 
     fun withOptimalityGap(gap: OptimalityGap): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery, onGuidance,
-            numericalLp, gap, onRootPoint, scopeFirstIntegerRow)
+            numericalLp, gap, onRootPoint)
 
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig =
         BacktrackWorkerConfig(recipe.spending(budget), zeroObjectivePricing, toleranceCheck, coreRefinement,
-            onLpQuery, onGuidance, numericalLp, optimalityGap, onRootPoint, scopeFirstIntegerRow)
+            onLpQuery, onGuidance, numericalLp, optimalityGap, onRootPoint)
 
     override fun withCoreRefinement(mode: CoreRefinementMode): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, mode, onLpQuery, onGuidance, numericalLp,
-            optimalityGap, onRootPoint, scopeFirstIntegerRow)
-
-    fun withIntegerRowLearning(scopeFirstRow: Boolean): BacktrackWorkerConfig =
-        BacktrackWorkerConfig(recipe.editing { it.copy(integerRowLearning = true) }, zeroObjectivePricing,
-            toleranceCheck, coreRefinement, onLpQuery, onGuidance, numericalLp, optimalityGap, onRootPoint,
-            scopeFirstRow)
+            optimalityGap, onRootPoint)
 
     fun withLpQueryObserver(observer: (String, Double?, LpQueryObservation) -> Unit): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, observer, onGuidance,
-            numericalLp, optimalityGap, onRootPoint, scopeFirstIntegerRow)
+            numericalLp, optimalityGap, onRootPoint)
 
     fun withGuidanceObserver(observer: (String, PooledGuidanceObservation) -> Unit): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery, observer,
-            numericalLp, optimalityGap, onRootPoint, scopeFirstIntegerRow)
+            numericalLp, optimalityGap, onRootPoint)
 
     fun withRootPointObserver(observer: (String, LpRootPointObservation) -> Unit): BacktrackWorkerConfig =
         BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery, onGuidance,
-            numericalLp, optimalityGap, observer, scopeFirstIntegerRow)
+            numericalLp, optimalityGap, observer)
 
     fun withSessionObserver(observer: (String, PropagationSession) -> Unit): BacktrackWorkerConfig {
         fun observing(delegate: VariableSelector): VariableSelector = object : VariableSelector by delegate {
@@ -108,7 +103,7 @@ internal class BacktrackWorkerConfig(
             recipe.build(seed, events).let { it.copy(variableSelector = observing(it.variableSelector)) }
         }
         return BacktrackWorkerConfig(observed, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery,
-            onGuidance, numericalLp, optimalityGap, onRootPoint, scopeFirstIntegerRow)
+            onGuidance, numericalLp, optimalityGap, onRootPoint)
     }
 
     val arm: BacktrackArm? get() = recipe.arm
@@ -260,7 +255,7 @@ internal class BacktrackWorkerConfig(
                     { supplier().also { observedCutoff = it } }
                 })
             } else null
-        val finite = LpSolveContext.finite(numericalLp)
+        val finite = LpSolveContext.forProblem(problem, numericalLp)
         val context = onLpQuery?.let { observer ->
             finite.copy(onQuery = { observer(workerLabel, observedCutoff, it) })
         } ?: finite
@@ -306,7 +301,7 @@ internal class BacktrackWorkerConfig(
                             readBound().also { observedCutoff = it }
                         },
                     ).use { search ->
-                        val emitted = ArrayList<com.eignex.klause.solver.result.MinimizeResult>()
+                        val emitted = ArrayList<com.eignex.klause.result.MinimizeResult>()
                         val terminal = search.runSlice(cancel, Long.MAX_VALUE, -1L) { inc -> emitted.add(inc) }
                         for (inc in emitted) yield(inc)
                         terminal?.let { yield(it) }
@@ -324,9 +319,7 @@ internal class BacktrackWorkerConfig(
             }
             return worker.also { it.backtrackArm = recipe.arm }
         }
-        val solver = BacktrackSolver(
-            problem, context, matchedPools?.nativeProjection, scopeFirstIntegerRow,
-        )
+        val solver = BacktrackSolver(problem, context, matchedPools?.nativeProjection)
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(
             workerLabel,
@@ -393,7 +386,7 @@ internal class BacktrackWorkerConfig(
                 solutionPhasing = true,
             )
         }
-        val solver = BacktrackSolver(problem, LpSolveContext.finite(numericalLp), pools?.nativeProjection)
+        val solver = BacktrackSolver(problem, LpSolveContext.forProblem(problem, numericalLp), pools?.nativeProjection)
         solver.sharedPropagationIndexes = pools?.propagationIndexes
         worker = PortfolioWorker.of(
             workerLabel,

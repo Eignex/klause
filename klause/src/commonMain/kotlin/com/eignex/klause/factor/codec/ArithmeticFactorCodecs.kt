@@ -3,7 +3,6 @@ package com.eignex.klause.factor.codec
 import com.eignex.klause.arithmetic.json.BigIntSerializer
 import com.eignex.klause.arithmetic.json.ExactRealBinarySerializer
 import com.eignex.klause.arithmetic.json.ExactRealValueSerializer
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.DivMod
@@ -16,6 +15,7 @@ import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.util.numbers.BigInt
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

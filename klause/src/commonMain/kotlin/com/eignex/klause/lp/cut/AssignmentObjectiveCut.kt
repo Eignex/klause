@@ -39,7 +39,7 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
                 coeffs.add(c)
                 lpLhs += c.toDouble() * ctx.primalOf(col)
             }
-            if (lpLhs < assignmentMin - CUT_VIOLATION_TOLERANCE) {
+            if (lpLhs < assignmentMin - cutViolationTolerance(ctx.feasibilityTolerance)) {
                 // The assignment enumerated the live value sets hole-aware, so globality needs full
                 // domain equality with the declared sets, not just matching intervals.
                 val global = liveDomainsAreDeclared(ctx, vars)

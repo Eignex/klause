@@ -9,7 +9,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.FactorWeightBook
 import com.eignex.klause.localsearch.IMPLIED_FACTOR_INITIAL_WEIGHT
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
@@ -30,12 +30,10 @@ class FlatZincCompilerTest {
             "array[1..1] of var 0.0..1.0: ys = [x];",
         )
         for (alias in aliases) {
-            val program = parseFlatZinc(
+            val result = solveFlatZinc(
                 "var 0.0..3.0: x; $alias constraint float_eq(x, 2.0); solve satisfy;",
                 exactFloats = true,
             )
-
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
             assertIs<SolveResult.Unsat>(result, alias)
         }
@@ -43,9 +41,7 @@ class FlatZincCompilerTest {
 
     @Test
     fun `a disjoint float alias should be unsatisfiable`() {
-        val program = parseFlatZinc("var 0.0..1.0: x; var 2.0..3.0: y = x; solve satisfy;", exactFloats = true)
-
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val result = solveFlatZinc("var 0.0..1.0: x; var 2.0..3.0: y = x; solve satisfy;", exactFloats = true)
 
         assertIs<SolveResult.Unsat>(result)
     }
@@ -68,9 +64,7 @@ class FlatZincCompilerTest {
     @Test
     fun `integer set aliases should reject excluded pinned values`() {
         for (declaration in listOf("var {1, 3}: y = x;", "var {1, 2}: y = x; var {1, 3}: z = y;")) {
-            val program = parseFlatZinc("var 1..3: x; $declaration constraint int_eq(x, 2); solve satisfy;")
-
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            val result = solveFlatZinc("var 1..3: x; $declaration constraint int_eq(x, 2); solve satisfy;")
 
             assertIs<SolveResult.Unsat>(result)
         }
@@ -78,9 +72,7 @@ class FlatZincCompilerTest {
 
     @Test
     fun `disjoint integer alias domains should be unsatisfiable`() {
-        val program = parseFlatZinc("var {1, 3}: x; var {2, 4}: y = x; solve satisfy;")
-
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val result = solveFlatZinc("var {1, 3}: x; var {2, 4}: y = x; solve satisfy;")
 
         assertIs<SolveResult.Unsat>(result)
     }
@@ -98,9 +90,7 @@ class FlatZincCompilerTest {
             "var {0, 5}: x; var 2..3: y = x; solve satisfy;",
         )
         for (source in cases) {
-            val program = parseFlatZinc(source)
-
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            val result = solveFlatZinc(source)
 
             assertIs<SolveResult.Unsat>(result, source)
         }
@@ -112,9 +102,7 @@ class FlatZincCompilerTest {
             "var 0..2: x; int: k = 1; array [1..2] of var 0..1: a = [x, k]; constraint int_eq(x, 1); solve satisfy;",
         )
 
-        val sat = assertIs<SolveResult.Sat>(
-            BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        )
+        val sat = assertIs<SolveResult.Sat>(program.solve())
 
         assertEquals(1L, sat.assignment.intValue(program.intVarsByName.getValue("x")))
     }
@@ -131,9 +119,7 @@ class FlatZincCompilerTest {
             "var set of 1..3: s; var set of 1..2: t = s; constraint set_in(3, s); solve satisfy;",
         )
         for (source in cases) {
-            val program = parseFlatZinc(source)
-
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            val result = solveFlatZinc(source)
 
             assertIs<SolveResult.Unsat>(result, source)
         }
@@ -146,9 +132,7 @@ class FlatZincCompilerTest {
                 "constraint set_in(2, s); solve satisfy;",
         )
 
-        val sat = assertIs<SolveResult.Sat>(
-            BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        )
+        val sat = assertIs<SolveResult.Sat>(program.solve())
         val layout = program.setVarsByName.getValue("s")
 
         assertTrue(sat.assignment.boolValue(layout.indicatorBoolIds[1]))
@@ -168,10 +152,7 @@ class FlatZincCompilerTest {
         for (source in sources) {
             val program = parseFlatZinc(source)
 
-            val sat = assertIs<SolveResult.Sat>(
-                BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-                source,
-            )
+            val sat = assertIs<SolveResult.Sat>(program.solve(), source)
 
             program.setVarsByName["s"]?.let { layout ->
                 assertTrue(sat.assignment.boolValue(layout.indicatorBoolIds[2]), source)
@@ -319,7 +300,7 @@ class FlatZincCompilerTest {
                 exactFloats = exact,
             )
 
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            val result = program.solve()
 
             val assignment = assertIs<SolveResult.Sat>(result, initializer).assignment
             val output = writeFlatZincSolution(program, assignment)
@@ -449,21 +430,16 @@ class FlatZincCompilerTest {
     }
 
     @Test
-    fun `annotation wrappers should retain source contradictions under either search hint`() {
+    fun `annotation wrappers should retain source contradictions`() {
         for (name in listOf(
             "redundant_constraint", "fzn_redundant_constraint",
             "symmetry_breaking_constraint", "fzn_symmetry_breaking_constraint",
         )) {
-            for (forLocalSearch in listOf(false, true)) {
-                val program = parseFlatZinc(
-                    "var bool: x = false; constraint $name(x); solve satisfy;",
-                    forLocalSearch = forLocalSearch,
-                )
+            val program = parseFlatZinc("var bool: x = false; constraint $name(x); solve satisfy;")
 
-                val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
-                assertIs<SolveResult.Unsat>(result)
-            }
+            assertIs<SolveResult.Unsat>(result)
         }
     }
 
@@ -473,43 +449,31 @@ class FlatZincCompilerTest {
             "redundant_constraint", "fzn_redundant_constraint",
             "symmetry_breaking_constraint", "fzn_symmetry_breaking_constraint",
         )) {
-            for (forLocalSearch in listOf(false, true)) {
-                val program = parseFlatZinc(
-                    "var bool: x; constraint $name(x); solve satisfy;",
-                    forLocalSearch = forLocalSearch,
-                )
+            val program = parseFlatZinc("var bool: x; constraint $name(x); solve satisfy;")
 
-                val weights = FactorWeightBook(program.problem).factorWeights
+            val weights = FactorWeightBook(program.problem).factorWeights
 
-                assertEquals(listOf(IMPLIED_FACTOR_INITIAL_WEIGHT), weights.toList())
-            }
+            assertEquals(listOf(IMPLIED_FACTOR_INITIAL_WEIGHT), weights.toList())
         }
     }
 
     @Test
     fun `symmetry wrappers should retain their source symmetry flag`() {
         for (name in listOf("symmetry_breaking_constraint", "fzn_symmetry_breaking_constraint")) {
-            for (forLocalSearch in listOf(false, true)) {
-                val program = parseFlatZinc(
-                    "var bool: x; constraint $name(x); solve satisfy;",
-                    forLocalSearch = forLocalSearch,
-                )
+            val program = parseFlatZinc("var bool: x; constraint $name(x); solve satisfy;")
 
-                assertTrue(program.problem.hasSymmetryBreaking)
-            }
+            assertTrue(program.problem.hasSymmetryBreaking)
         }
     }
 
     @Test
-    fun `annotation wrapper arity should be validated under either search hint`() {
+    fun `annotation wrapper arity should be validated`() {
         for (name in listOf(
             "redundant_constraint", "fzn_redundant_constraint",
             "symmetry_breaking_constraint", "fzn_symmetry_breaking_constraint",
         )) {
-            for (forLocalSearch in listOf(false, true)) {
-                assertFailsWith<FlatZincParseException> {
-                    parseFlatZinc("constraint $name(); solve satisfy;", forLocalSearch = forLocalSearch)
-                }
+            assertFailsWith<FlatZincParseException> {
+                parseFlatZinc("constraint $name(); solve satisfy;")
             }
         }
     }
@@ -525,7 +489,7 @@ class FlatZincCompilerTest {
         for ((source, expected) in cases) {
             val program = parseFlatZinc(source)
 
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            val result = program.solve()
 
             val assignment = assertIs<SolveResult.Sat>(result, source).assignment
             assertTrue(writeFlatZincSolution(program, assignment).startsWith(expected), source)
@@ -544,7 +508,7 @@ class FlatZincCompilerTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val result = program.solve()
 
         val output = writeFlatZincSolution(program, assertIs<SolveResult.Sat>(result).assignment)
         assertTrue("__set_s_1 = false;" in output)

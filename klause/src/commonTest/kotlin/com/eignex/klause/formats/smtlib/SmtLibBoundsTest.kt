@@ -1,9 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.pipelineRoute
 import com.eignex.klause.util.ExecutionControl
@@ -31,8 +29,7 @@ class SmtLibBoundsTest {
         val source = lowerSmtReduction(original.copy(commands = commands), 0, 2, ProblemSettings(),
             ExecutionControl.Never, resolveSmtLibSemantics(0, 2))
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = source.satisfyingAssignment()
 
         assertEquals("15", assignment.intValue(source.encodingIntVarNames.getValue("quotient")))
         assertEquals(setOf("x"), source.intVarNames.keys)
@@ -42,17 +39,12 @@ class SmtLibBoundsTest {
     fun `source integer endpoint overrides should remain premises during inference`() {
         val source = admitSmt("(declare-const x Int) (assert (= x 3))", unboundedIntLo = 0, unboundedIntHi = 2)
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(source.solveSource())
     }
 
     @Test
     fun `preparation should close products and powers through affine operands`() {
-        val source = admitSmt(
-            "(declare-const x Int) (declare-const y Int) " +
-                "(assert (<= 1 x 3)) (assert (= y (+ x 1))) (assert (>= (^ (+ (* y x) 1) 2) 1))",
-        )
+        val source = admitAssertions("(<= 1 x 3)", "(= y (+ x 1))", "(>= (^ (+ (* y x) 1) 2) 1)", ints = "x y")
         val y = source.intVarNames.getValue("y")
 
         val route = assertIs<SourceProblemRoute.Finite>(source.model.pipelineRoute())
@@ -74,10 +66,7 @@ class SmtLibBoundsTest {
         for ((label, smt) in cases) {
             val source = admitSmt(smt)
 
-            val assignment = assertIs<OpenTheoryResult.Sat>(
-                BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L)),
-                label,
-            ).assignment
+            val assignment = source.satisfyingAssignment(label)
 
             assertEquals("2", assignment.intValue(source.intVarNames.getValue("x")), label)
         }
@@ -105,10 +94,7 @@ class SmtLibBoundsTest {
         for ((label, smt, expected) in cases) {
             val source = admitSmt(smt)
 
-            val assignment = assertIs<OpenTheoryResult.Sat>(
-                BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L)),
-                label,
-            ).assignment
+            val assignment = source.satisfyingAssignment(label)
 
             assertTrue(assignment.intValue(source.intVarNames.getValue("x")) in expected, label)
         }

@@ -1,11 +1,8 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.arithmetic.real.ExactRealValue
-import com.eignex.klause.lowering.FloatingPointBits
-import com.eignex.klause.lowering.FloatingPointFormat
-import com.eignex.klause.lowering.RoundingModeValue
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.pipeline.SourceWitnessValidator
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -29,21 +26,6 @@ sealed interface SmtSort {
             require(width > 0)
         }
     }
-
-    /** IEEE 754 floating-point values with [exponentBits] exponent bits and [significandBits] significand bits. */
-    data class FloatingPoint(
-        /** Exponent bit width (strictly greater than 1). */
-        val exponentBits: kotlin.Int,
-        /** Significand bit width including the hidden bit (strictly greater than 1). */
-        val significandBits: kotlin.Int,
-    ) : SmtSort {
-        init {
-            require(exponentBits > 1 && significandBits > 1)
-        }
-    }
-
-    /** IEEE 754 rounding mode sort. */
-    data object RoundingMode : SmtSort
 
     /** Extensional arrays. */
     data class Array(
@@ -108,31 +90,6 @@ sealed interface SmtValue {
     ) : SmtValue {
         init {
             require(bits.isNotEmpty() && bits.all { it == '0' || it == '1' })
-        }
-    }
-
-    /** An IEEE 754 floating-point value in `(fp sign exp sig)` form (MSB-first bit strings). */
-    data class FloatingPoint(
-        /** Sign bit (`true` for negative). */
-        val sign: kotlin.Boolean,
-        /** Exponent bits in most-significant-bit order (length `eb > 1`). */
-        val exponentBits: String,
-        /** Stored trailing significand bits in most-significant-bit order (length `sb - 1 >= 1`). */
-        val significandBits: String,
-    ) : SmtValue {
-        init {
-            require(exponentBits.length > 1 && exponentBits.all { it == '0' || it == '1' })
-            require(significandBits.isNotEmpty() && significandBits.all { it == '0' || it == '1' })
-        }
-    }
-
-    /** An IEEE 754 rounding mode constant (`RNE`, `RNA`, `RTP`, `RTN`, or `RTZ`). */
-    data class RoundingMode(
-        /** Short SMT-LIB rounding mode symbol. */
-        val mode: String,
-    ) : SmtValue {
-        init {
-            require(RoundingModeValue.fromName(mode) != null)
         }
     }
 
@@ -288,41 +245,6 @@ fun interface SmtReconstruction {
         override fun reconstruct(values: SmtModelValues): SmtValue = SmtValue.BitVector(
             names.asReversed().joinToString("") { if (values.boolean(it)) "1" else "0" },
         )
-    }
-
-    /** Packed IEEE 754 floating-point Boolean coordinates in least-significant-bit order. */
-    data class FloatingPoint(
-        /** Exponent bit width (`eb > 1`). */
-        val exponentBits: Int,
-        /** Significand bit width including the hidden bit (`sb > 1`). */
-        val significandBits: Int,
-        /** Retained Boolean names in least-significant-bit order (`eb + sb` bits). */
-        val names: List<String>,
-    ) : SmtReconstruction {
-        init {
-            require(exponentBits > 1 && significandBits > 1)
-            require(names.size == exponentBits + significandBits)
-        }
-        override fun reconstruct(values: SmtModelValues): SmtValue {
-            val bits = FloatingPointBits.fromLsbBooleanList(
-                FloatingPointFormat(exponentBits, significandBits),
-                names.map { values.boolean(it) },
-            )
-            val (_, expStr, sigStr) = bits.toMsbBitStrings()
-            return SmtValue.FloatingPoint(bits.sign, expStr, sigStr)
-        }
-    }
-
-    /** Three-bit rounding mode Boolean coordinates in least-significant-bit order. */
-    data class RoundingMode(
-        /** Three retained Boolean names in least-significant-bit order. */
-        val names: List<String>,
-    ) : SmtReconstruction {
-        init {
-            require(names.size == 3)
-        }
-        override fun reconstruct(values: SmtModelValues): SmtValue =
-            SmtValue.RoundingMode(RoundingModeValue.fromLsbBits(names.map { values.boolean(it) }).shortName)
     }
 }
 
@@ -516,8 +438,6 @@ fun SmtSort.toSmtLib(): String {
                 SmtSort.Int -> append("Int")
                 SmtSort.Real -> append("Real")
                 is SmtSort.BitVector -> append("(_ BitVec ${item.width})")
-                is SmtSort.FloatingPoint -> append("(_ FloatingPoint ${item.exponentBits} ${item.significandBits})")
-                SmtSort.RoundingMode -> append("RoundingMode")
                 is SmtSort.Array -> {
                     append("(Array ")
                     work.addLast(")")
@@ -554,11 +474,6 @@ fun SmtValue.toSmtLib(): String {
                     append(if (item.value.startsWith('-')) "(- ${item.value.drop(1)})" else item.value)
                 is SmtValue.Real -> append(item.term)
                 is SmtValue.BitVector -> append("#b${item.bits}")
-                is SmtValue.FloatingPoint -> {
-                    val signBit = if (item.sign) "1" else "0"
-                    append("(fp #b$signBit #b${item.exponentBits} #b${item.significandBits})")
-                }
-                is SmtValue.RoundingMode -> append(item.mode)
                 is SmtValue.Uninterpreted -> append("(as ${item.identity} ${item.sort.toSmtLib()})")
                 is SmtValue.Application -> if (item.arguments.isEmpty()) append(item.constructor) else {
                     append('(').append(item.constructor)
@@ -601,24 +516,11 @@ fun SmtSourceModel.toSmtLib(): String = buildString {
                 for (argument in arguments) pending.addLast(argument)
             }
         } else {
-            val expressions = ArrayDeque<SExpr>()
-            for (expression in SExprReader(value.toSmtLib()).readAll()) expressions.addLast(expression)
-            while (expressions.isNotEmpty()) {
-                when (val expression = expressions.removeLast()) {
-                    is SExpr.Atom -> usedNames += polynomialSymbol(expression.text)
-                    is SExpr.SList -> for (item in expression.items) expressions.addLast(item)
-                }
-            }
+            SExprReader(value.toSmtLib()).readAll().forEachAtom({}) { usedNames += polynomialSymbol(it.text) }
         }
     }
     var nextFormal = 0
-    fun formal(): String {
-        var name: String
-        do {
-            name = ".klause.argument.${nextFormal++}"
-        } while (!usedNames.add(name))
-        return name
-    }
+    fun formal() = generateSequence { ".klause.argument.${nextFormal++}" }.first(usedNames::add)
     append("(\n")
     for ((declaration, value) in values) {
         val formals = declaration.parameters.map { formal() }

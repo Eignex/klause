@@ -11,13 +11,11 @@ class ExactDualsTest {
     private fun squareBasis(matrix: List<DoubleArray>): Pair<LpModel, Basis> {
         val m = matrix.size
         val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            List(m) { j -> List(m) { i -> ExactLpEntry(i, ExactLpNumber.ofIeee(matrix[i][j])) } },
-            List(m) { ExactLpNumber.of(1L) },
-            List(m) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) } +
-                List(m) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero))) },
-            List(m) { ExactLpRow() },
-            ExactLpObjective(List(m) { ExactLpNumber.of(1L) } + List(m) { zero }),
+        val source = exactModel(
+            List(m) { exactColumn(0L) } + List(m) { exactColumn(0L, 0L) },
+            matrix = List(m) { j -> List(m) { i -> ExactLpEntry(i, ExactLpNumber.ofIeee(matrix[i][j])) } },
+            rhs = LongArray(m) { 1L },
+            objective = ExactLpObjective(List(m) { ExactLpNumber.of(1L) } + List(m) { zero }),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val status = Array(2 * m) { if (it < m) VarStatus.BASIC else VarStatus.AT_LOWER }

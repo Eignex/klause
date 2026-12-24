@@ -1,23 +1,16 @@
 package com.eignex.klause.cli
-import java.io.File
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class DimacsModeTest {
 
-    private fun cnf(text: String): String = File.createTempFile("dimacs", ".cnf").apply {
-        writeText(text)
-        deleteOnExit()
-    }.absolutePath
+    private fun cnf(text: String): String = sourceFile(".cnf", text).absolutePath
 
     @Test
     fun `debug should print runtime counters with a terminal admission result`() {
-        val out = captureStdout { assertEquals(0, runCli(arrayOf("--debug", cnf("p cnf 1 2\n1 0\n-1 0\n")))) }
+        val out = acceptedCli("--debug", cnf("p cnf 1 2\n1 0\n-1 0\n"))
 
-        assertTrue("s UNSATISFIABLE" in out, out)
-        assertTrue("c runtimeDebug=true" in out, out)
-        assertTrue("c jvmCompilationSupported=" in out, out)
+        assertMentions(out, "s UNSATISFIABLE", "c runtimeDebug=true", "c jvmCompilationSupported=")
     }
 
     @Test
@@ -42,9 +35,7 @@ class DimacsModeTest {
             "p cnf 1 2\n1 0\n-1 0\n",
             "p cnf 2 4\n1 2 0\n1 -2 0\n-1 2 0\n-1 -2 0\n",
         )) {
-            val out = captureStdout {
-                assertEquals(0, runCli(arrayOf("--presolve", "off,+bve", cnf(text))))
-            }
+            val out = acceptedCli("--presolve", "off,+bve", cnf(text))
 
             assertTrue("s UNSATISFIABLE" in out.lines(), out)
             assertTrue(out.lines().none { it.startsWith("v ") }, out)

@@ -1,26 +1,26 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
-import com.eignex.klause.arithmetic.polynomial.RationalInterval
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.pipeline.FiniteEngine
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.pipelineRequest
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.validation.decimalValue
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalInterval
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -266,7 +266,7 @@ class FlatZincSolutionWriterTest {
             solve satisfy;
         """.trimIndent()
         val program = parseFlatZinc(src)
-        val r = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val r = program.solve()
         val sat = assertIs<SolveResult.Sat>(r)
         val output = writeFlatZincSolution(program, sat.assignment)
         assertTrue(output.contains("s = {1, 3};"), "got: $output")

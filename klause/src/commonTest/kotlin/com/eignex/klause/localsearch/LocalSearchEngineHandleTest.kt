@@ -1,13 +1,14 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -21,21 +22,8 @@ import kotlin.test.assertTrue
 class LocalSearchEngineHandleTest {
     @Test
     fun `early root and unsupported verdicts should release handle ownership`() {
-        val refuted = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(0, false))),
-            ),
-        )
-        val unsupported = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE)),
-            emptyArray(),
-        )
+        val refuted = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false))))
+        val unsupported = intColumns(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE))
         for (problem in listOf(refuted, unsupported)) {
             val solver = LocalSearchSolver(problem.bake())
             val params = LocalSearchParams(randomSeed = 0L, maxFlips = 1)

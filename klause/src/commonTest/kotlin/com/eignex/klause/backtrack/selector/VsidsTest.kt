@@ -2,16 +2,16 @@ package com.eignex.klause.backtrack.selector
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult.Unsat
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.VarRef
 import kotlin.random.Random
 import kotlin.test.Test
@@ -48,15 +48,11 @@ class VsidsTest {
                     return selected?.also(picks::add)
                 }
             }
-            val problem = Problem(
+            val problem = boolProblem(
                 5,
-                0,
-                emptyArray(),
-                arrayOf(
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
-                    Clause(intArrayOf(Lit.make(1, false), Lit.make(4, true))),
-                    Clause(intArrayOf(Lit.make(3, false), Lit.make(4, false), Lit.make(1, false))),
-                ),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(4, true))),
+                Clause(intArrayOf(Lit.make(3, false), Lit.make(4, false), Lit.make(1, false))),
             )
 
             val result = BacktrackSolver(problem.bake()).solve(
@@ -74,21 +70,11 @@ class VsidsTest {
     @Test
     fun `vsids should resize activity arrays across problems`() {
         val vsids = Vsids()
-        val p1 = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))),
-        )
+        val p1 = boolProblem(3, Clause(intArrayOf(Lit.make(0, true))))
         val r1 = BacktrackSolver(p1.bake()).solve(BacktrackParams(randomSeed = 0L, variableSelector = vsids))
         assertIs<SolveResult.Sat>(r1)
 
-        val p2 = Problem(
-            numBoolVars = 7,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(6, true)))),
-        )
+        val p2 = boolProblem(7, Clause(intArrayOf(Lit.make(6, true))))
         val r2 = BacktrackSolver(p2.bake()).solve(BacktrackParams(randomSeed = 0L, variableSelector = vsids))
         assertIs<SolveResult.Sat>(r2)
         assertEquals(true, r2.assignment.bools[6])

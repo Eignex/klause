@@ -15,9 +15,7 @@ import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchDescriptor
 import com.eignex.lab.bench.BenchRequest
 import com.eignex.lab.bench.BenchResult
-import com.eignex.lab.bench.BenchStatus
 import com.eignex.lab.bench.BenchSuite
-import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.nio.file.Files
 import java.time.Instant
@@ -86,12 +84,8 @@ internal object RootMultiplierAdapter : BenchSuite {
             "com.eignex.klause.bench.profile.RootMultiplierProfile",
         )
         val invocation = invoke(input, budget, case, report.toFile(), environment, baseCommand, settings)
-        val controls = KlauseLabSuite.comparisonControls(case) + mapOf(
-            "series" to "root-multipliers-v1",
-            "runtimeFingerprint" to ComparisonProvenance.runtimeFingerprint(provenance),
-            "harnessFingerprint" to identities.harnessFingerprint,
-            "libraryFingerprint" to identities.libraryFingerprint,
-        ) + settings.filterKeys { it != "producer" }
+        val controls = KlauseLabSuite.comparisonControls(case) + ("series" to "root-multipliers-v1") +
+            identities.controls(provenance) + settings.filterKeys { it != "producer" }
         val reportedHash = invocation.stats["sourceSha256"]
         val resources = LabRuntime.resourceMetrics(report)
         val measured = resources.associate { it.name to it.value.toString() }
@@ -115,10 +109,7 @@ internal object RootMultiplierAdapter : BenchSuite {
             invocation.stats["undercutsCheckedRoot"] == "true" -> "Source point is better than the checked bound"
             else -> null
         }
-        return BenchResult(case.id, if (failure == null) BenchStatus.SUCCESS else BenchStatus.FAILED,
-            metrics = KlauseLabSuite.metrics(record) + resources, artifacts = context.artifacts(),
-            details = Reports.json.encodeToJsonElement(SolveRecord.serializer(), record) as JsonObject,
-            message = failure)
+        return KlauseLabSuite.result(case, record, failure, resources, context.artifacts())
     }
 
     private fun integerParameter(case: BenchCase, name: String, default: Long, minimum: Long): String =

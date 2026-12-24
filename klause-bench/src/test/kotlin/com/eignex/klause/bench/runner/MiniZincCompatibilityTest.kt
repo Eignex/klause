@@ -9,12 +9,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
-import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -135,19 +135,14 @@ class MiniZincCompatibilityTest {
     }
 
     @Test
-    fun `library identity should change when an included source changes`() {
-        val root = Files.createTempDirectory("mznlibrary").toFile()
-        try {
-            File(root, "nested").mkdirs()
-            val source = File(root, "nested/predicate.mzn").apply { writeText("predicate p() = true;") }
-            val original = MiniZincCompatibility.treeHash(root)
+    fun `library identity should change when an included source changes`(@TempDir root: File) {
+        File(root, "nested").mkdirs()
+        val source = File(root, "nested/predicate.mzn").apply { writeText("predicate p() = true;") }
+        val original = MiniZincCompatibility.treeHash(root)
 
-            source.writeText("predicate p() = false;")
+        source.writeText("predicate p() = false;")
 
-            assertNotEquals(original, MiniZincCompatibility.treeHash(root))
-        } finally {
-            root.deleteRecursively()
-        }
+        assertNotEquals(original, MiniZincCompatibility.treeHash(root))
     }
 
     @Test

@@ -1,10 +1,12 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.LinearPropagator
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -156,8 +158,7 @@ class IntegerConflictRowTest {
     fun `an exhausted allocation grant should decline before word arithmetic`() {
         val row = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
             arrayOf(bigIntOf(Long.MAX_VALUE), bigIntOf(1)), bigIntOf(0), useLo = true))
-        val state = PropagationState(Problem(0, 2,
-            arrayOf(IntDomain(2, 2), IntDomain(3, 3)), emptyArray()), Assumptions.None)
+        val state = PropagationState(intColumns(IntDomain(2, 2), IntDomain(3, 3)), Assumptions.None)
         val budget = ArithmeticLearningBudget(state, ArithmeticLearningLimits(allocationBytes = 0))
 
         val decline = assertFailsWith<ArithmeticLearningDeclined> { row.minimum(state, budget = budget) }
@@ -194,8 +195,7 @@ class IntegerConflictRowTest {
         val large = bigIntOf(Long.MAX_VALUE)
         val row = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1, 2),
             arrayOf(bigIntOf(1), large, bigIntOf(1)), large * bigIntOf(2) + bigIntOf(3), useLo = true))
-        val state = PropagationState(Problem(0, 3,
-            arrayOf(IntDomain(0, 10), IntDomain(2, 2), IntDomain(1, 1)), emptyArray()), Assumptions.None)
+        val state = PropagationState(intColumns(IntDomain(0, 10), IntDomain(2, 2), IntDomain(1, 1)), Assumptions.None)
 
         val endpoint = row.boundFor(state, 0, 0)
 
@@ -221,8 +221,7 @@ class IntegerConflictRowTest {
     fun `conflict resolution should preserve violation across negative bound rounding`() {
         val left = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
             arrayOf(bigIntOf(1), bigIntOf(2)), bigIntOf(-1), useLo = true))
-        val state = PropagationState(Problem(0, 3,
-            arrayOf(IntDomain(0, 1), IntDomain(-2, -2), IntDomain(0, 0)), emptyArray()), Assumptions.None)
+        val state = PropagationState(intColumns(IntDomain(0, 1), IntDomain(-2, -2), IntDomain(0, 0)), Assumptions.None)
         val cases = listOf(-4L to true, -3L to false)
 
         for ((bound, violated) in cases) {
@@ -301,15 +300,12 @@ class IntegerConflictRowTest {
 
     @Test
     fun `exact resolution should retain growth through eighty eliminations`() {
-        var row = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
-            longArrayOf(Long.MAX_VALUE, 1), intArrayOf(0, 1), LinearOp.LE, 0), useLo = true))
+        var row = atMostRow(intArrayOf(0, 1), longArrayOf(Long.MAX_VALUE, 1), 0)
         var expected = bigIntOf(1)
         var pivot = 0
         repeat(80) { step ->
             val next = step + 2
-            val reason =
-                requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(pivot, next),
-                    longArrayOf(-2, 1), intArrayOf(pivot, next), LinearOp.LE, 0), useLo = true))
+            val reason = atMostRow(intArrayOf(pivot, next), longArrayOf(-2, 1), 0)
             row = requireNotNull(row.resolve(reason, pivot))
             expected *= bigIntOf(2)
             pivot = next
@@ -323,8 +319,7 @@ class IntegerConflictRowTest {
     fun `normalization should retain a row with hundreds of distinct terms`() {
         val width = 256
         val variables = IntArray(width) { it }
-        val row = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), variables,
-            LongArray(width) { 2 }, variables, LinearOp.LE, 511), useLo = true))
+        val row = atMostRow(variables, LongArray(width) { 2 }, 511)
         val state =
             PropagationState(Problem(0, width, Array(width) { IntDomain(0, 1) }, emptyArray()), Assumptions.None)
 
@@ -339,12 +334,8 @@ class IntegerConflictRowTest {
         for (guard in guards) {
             for (otherGuard in guards) {
                 for (bound in listOf(3L, 5L, 7L)) {
-                    val retained =
-                        requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0),
-                            longArrayOf(2), intArrayOf(0), LinearOp.LE, 10), useLo = true, guard = guard))
-                    val candidate =
-                        requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0),
-                            longArrayOf(1), intArrayOf(0), LinearOp.LE, bound), useLo = true, guard = otherGuard))
+                    val retained = atMostRow(intArrayOf(0), longArrayOf(2), 10, guard = guard)
+                    val candidate = atMostRow(intArrayOf(0), longArrayOf(1), bound, guard = otherGuard)
 
                     assertEquals(bound >= 5 && (guard == Lit.NONE || guard == otherGuard), retained.subsumes(candidate),
                         "guard=$guard otherGuard=$otherGuard bound=$bound")
@@ -355,11 +346,9 @@ class IntegerConflictRowTest {
 
     @Test
     fun `subsumption should keep different numerical directions`() {
-        val retained = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
-            longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0), useLo = true))
+        val retained = atMostRow(intArrayOf(0, 1), longArrayOf(1, -1), 0)
         for (coefficients in listOf(longArrayOf(1, 1), longArrayOf(-1, 1), longArrayOf(2, -1))) {
-            val candidate = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
-                coefficients, intArrayOf(0, 1), LinearOp.LE, 1), useLo = true))
+            val candidate = atMostRow(intArrayOf(0, 1), coefficients, 1)
 
             assertFalse(retained.subsumes(candidate))
         }
@@ -367,21 +356,16 @@ class IntegerConflictRowTest {
 
     @Test
     fun `a later term should assert when an earlier raw target is a hole`() {
-        val row = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
-            longArrayOf(2, -3), intArrayOf(0, 1), LinearOp.LE, -1), useLo = true))
-        val state = PropagationState(Problem(0, 2,
-            arrayOf(IntDomain(0, 10).excludeValue(5), IntDomain(0, 4)), emptyArray()), Assumptions.None)
+        val row = atMostRow(intArrayOf(0, 1), longArrayOf(2, -3), -1)
+        val state = PropagationState(intColumns(IntDomain(0, 10).excludeValue(5), IntDomain(0, 4)), Assumptions.None)
 
         assertTrue(row.assertsAt(state, 0))
     }
 
     @Test
     fun `an assertion whose raw target is a historical hole should decline`() {
-        val row = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0),
-            longArrayOf(1), intArrayOf(0), LinearOp.LE, 3), useLo = true))
-        val state = PropagationState(Problem(0, 1, arrayOf(IntDomain(0, 6).excludeValue(3)), emptyArray()),
-            Assumptions.None)
-        state.undoLogging = true
+        val row = atMostRow(intArrayOf(0), longArrayOf(1), 3)
+        val state = recordingState(Problem(0, 1, arrayOf(IntDomain(0, 6).excludeValue(3)), emptyArray()))
         assertTrue(state.tightenIntMax(0, 2))
 
         assertFalse(row.assertsAt(state, 0))
@@ -389,10 +373,8 @@ class IntegerConflictRowTest {
 
     @Test
     fun `a later interior carve should not remove an earlier raw assertion target`() {
-        val row = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0),
-            longArrayOf(1), intArrayOf(0), LinearOp.LE, 3), useLo = true))
-        val state = PropagationState(Problem(0, 1, arrayOf(IntDomain(0, 6)), emptyArray()), Assumptions.None)
-        state.undoLogging = true
+        val row = atMostRow(intArrayOf(0), longArrayOf(1), 3)
+        val state = recordingState(Problem(0, 1, arrayOf(IntDomain(0, 6)), emptyArray()))
         assertTrue(state.tightenIntMin(0, 1))
         val trail = state.undo.size
         assertTrue(state.excludeIntValue(0, 3))
@@ -403,10 +385,8 @@ class IntegerConflictRowTest {
 
     @Test
     fun `a nonnegative combination should preserve coefficients beyond signed long`() {
-        val left = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
-            longArrayOf(Long.MAX_VALUE, 1), intArrayOf(0, 1), LinearOp.LE, Long.MAX_VALUE), useLo = true))
-        val right = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 2),
-            longArrayOf(-2, 1), intArrayOf(0, 2), LinearOp.LE, 0), useLo = true))
+        val left = atMostRow(intArrayOf(0, 1), longArrayOf(Long.MAX_VALUE, 1), Long.MAX_VALUE)
+        val right = atMostRow(intArrayOf(0, 2), longArrayOf(-2, 1), 0)
 
         val combined = requireNotNull(left.resolve(right, 0))
         assertEquals(bigIntOf(Long.MAX_VALUE), combined.coefficient(2))
@@ -415,8 +395,7 @@ class IntegerConflictRowTest {
 
     @Test
     fun `an activity beyond signed long should remain exact`() {
-        val row = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
-            longArrayOf(Long.MAX_VALUE, 1), intArrayOf(0, 1), LinearOp.LE, Long.MAX_VALUE), useLo = true))
+        val row = atMostRow(intArrayOf(0, 1), longArrayOf(Long.MAX_VALUE, 1), Long.MAX_VALUE)
         val state = PropagationState(Problem(0, 2, Array(2) { IntDomain(1, 1) }, emptyArray()), Assumptions.None)
 
         assertEquals(bigIntOf(Long.MAX_VALUE) + bigIntOf(1), row.minimum(state))
@@ -453,10 +432,8 @@ class IntegerConflictRowTest {
 
     @Test
     fun `a row combination should preserve every feasible source assignment`() {
-        val left = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1, 2),
-            longArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0), useLo = true))
-        val right = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
-            longArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0), useLo = true))
+        val left = atMostRow(intArrayOf(0, 1, 2), longArrayOf(2, 1, -1), 0)
+        val right = atMostRow(intArrayOf(0, 1), longArrayOf(2, -1), 0)
 
         val row = requireNotNull(left.resolve(right, 1))
 

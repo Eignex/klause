@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticSourceDefinition
@@ -9,8 +10,8 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceFunctionResult
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerQuadraticSource
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -30,8 +31,8 @@ internal fun prepareNumericalQuadraticSource(
     if (quadratic.isAffineMipSource) {
         return prepareLinearSource(request, source, stop, onLpStats, quadratic)
     }
-    val bands = quadratic.working.numericalSourceBands(source, stop) ?: return interrupted()
-    val lowered = lowerQuadraticSource(quadratic, bands, request.source.settings, stop) ?: return interrupted()
+    val lowered = lowerQuadraticSource(quadratic, quadratic.working, request.source.settings, stop)
+        ?: return interrupted()
     val functionResults = quadratic.functionResults + quadratic.functions.map { function ->
         SourceFunctionResult(function.result, function.expected)
     }
@@ -54,11 +55,7 @@ internal fun prepareNumericalQuadraticSource(
             extension is LinearSourceExtension.Logical &&
                 extension.hasRealComparison { !source.variableValues[it].integer }
         }
-    val prepared = PreparedLinearSource(view, objective, quadratic = quadratic, functionReals = functionReals,
-        workingToleranceDeclarations = bands.variableValues.takeIf {
-            quadratic.hasSourceRoot || hasSpatialFunctions || hasConstantExponential ||
-                quadratic.functionResults.isNotEmpty() || hasRealLogic
-        })
+    val prepared = PreparedLinearSource(view, objective, quadratic = quadratic, functionReals = functionReals)
     fun unsupportedRows() = SourceRouteSelection(
         request, SourceProblemRoute.NativeFormula(null, TerminationReason.Unsupported), stop, prepared,
     )

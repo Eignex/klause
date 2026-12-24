@@ -5,20 +5,21 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.formats.json.ProblemJson
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.pipeline.ExecutionOperation
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.ExecutionOptions
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.prepareSource
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -35,9 +36,7 @@ class FlatZincFloatSelectionTest {
             solve satisfy;
             """.trimIndent(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(program.sourceAttachment(), ExecutionOperation.ENUMERATE, FiniteEngine.FIXED),
-        )
+        val invocation = prepareSource(program.sourceAttachment(), ExecutionOperation.ENUMERATE, FiniteEngine.FIXED)
         val values = mutableListOf<Long>()
 
         SourceSetup.execute(
@@ -79,7 +78,7 @@ class FlatZincFloatSelectionTest {
                 exactFloats = true,
             )
 
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+        val result = program.solve()
 
         assertEquals(3L, assertIs<SolveResult.Sat>(result).assignment.intValue(program.intVarsByName.getValue("n")))
     }
@@ -97,7 +96,7 @@ class FlatZincFloatSelectionTest {
                 exactFloats = true,
             )
 
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+        val result = program.solve()
 
         val value = program.floatVarsByName.getValue("x")
         assertEquals(0.375, assertIs<SolveResult.Sat>(result).assignment.reals[value.varId])

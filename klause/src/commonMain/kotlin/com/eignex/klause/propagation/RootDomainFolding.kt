@@ -9,15 +9,15 @@ internal fun BakedProblem.foldRootDeductionsIntoDomains(result: PropagationResul
     if (result !is PropagationResult.Implied) return
     val domains = foldedIntDomains
     result.forEachInt { v, value -> domains[v] = domains[v].withMinAtLeast(value).withMaxAtMost(value) }
-    result.forEachIntMin { v, lo -> domains[v] = domains[v].withMinAtLeast(lo) }
-    result.forEachIntMax { v, hi -> domains[v] = domains[v].withMaxAtMost(hi) }
+    result.deductions.forEachIntMin { v, lo -> domains[v] = domains[v].withMinAtLeast(lo) }
+    result.deductions.forEachIntMax { v, hi -> domains[v] = domains[v].withMaxAtMost(hi) }
     val holesByVar = MutableIntObjectMap<LongArrayList>()
-    result.forEachIntHole { v, value -> holesByVar.getOrPut(v) { LongArrayList() }.add(value) }
+    result.deductions.forEachIntHole { v, value -> holesByVar.getOrPut(v) { LongArrayList() }.add(value) }
     holesByVar.forEach { v, holes ->
         val sorted = holes.toSortedLongArray()
         domains[v] = requireNotNull(domains[v].excludeValues(sorted)) {
             "baked holes emptied domain $v despite an Implied bake"
         }
     }
-    result.forEachIntSet { v, survivors -> domains[v] = intDomainFromSurvivors(survivors, settings.storage) }
+    result.deductions.forEachIntSet { v, survivors -> domains[v] = intDomainFromSurvivors(survivors, settings.storage) }
 }

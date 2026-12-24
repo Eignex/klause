@@ -5,15 +5,18 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.source
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -26,13 +29,9 @@ import kotlin.test.assertNull
 class AllDifferentEncoderTest {
     @Test
     fun `cancelled all different installation should publish no enforcing fragment`() {
-        val source = Problem(0, 3, Array(3) { IntDomain(0, 2) },
-            arrayOf(AllDifferent(intArrayOf(0, 1, 2))))
+        val source = intProblem(Array(3) { IntDomain(0, 2) }, AllDifferent(intArrayOf(0, 1, 2)))
         var charged = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged > 1
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val cancellation = ExecutionControl(Cancellation { charged > 1 }, WorkMeter { charged += it })
         val declines = mutableListOf<EncoderDecline>()
 
         val installed = FactorProjectionProviders.Default.prepare(source).installLinearFactor(0,

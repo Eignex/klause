@@ -1,9 +1,8 @@
 package com.eignex.klause.theory.qfnia
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
+import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
-import com.eignex.klause.solver.evidence.SourceDerivation
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
@@ -21,6 +20,7 @@ import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraAssignment
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

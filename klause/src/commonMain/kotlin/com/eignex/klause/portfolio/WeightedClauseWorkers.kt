@@ -1,25 +1,26 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
+import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.Mutex
 
 internal class WeightedClauseWorkers(
     private val source: WeightedClauseSource,
     private val hard: BakedProblem,
-    scenario: PortfolioScenario,
+    private val scenario: PortfolioScenario,
+    private val hasCompletePeers: Boolean,
     private val cancellation: ExecutionControl,
     completePools: (WeightedClauseRelaxation) -> SharedPools?,
 ) {
@@ -49,8 +50,12 @@ internal class WeightedClauseWorkers(
     ): PortfolioWorker {
         if (config is LocalSearchWorkerConfig && config.recipe.feasibleDescent != FeasibleDescent.RatchetAsConstraint) {
             val occurrences = scorer ?: return cancelled(config, armId)
+            val share = scenario.engine != EngineMix.LOCAL_SEARCH && hasCompletePeers
+            val relaxation = if (share) complete ?: return cancelled(config, armId) else null
+            val pools = if (share) privatePools else null
             return config.materializeWeighted(
-                hard, objective, occurrences, localProjection, index, armId, seed, lsLambda, onEvent, identity,
+                hard, objective, occurrences, localProjection, relaxation, pools, index, armId, seed, lsLambda, onEvent,
+                identity,
             )
         }
         val relaxation = complete ?: return cancelled(config, armId)

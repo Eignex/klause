@@ -1,26 +1,28 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.evidence.SourceAffineImage
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourceResultEvidence
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceTransformation
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.evidence.SourceAffineImage
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceDerivation
-import com.eignex.klause.solver.evidence.SourceEvidence
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceObjective
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.SourceResultCapture
-import com.eignex.klause.solver.evidence.SourceResultEvidence
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
-import com.eignex.klause.solver.evidence.SourceTransformation
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.evidence.sourceResultCapture
 import com.eignex.klause.solver.incumbent.CompletedEngineResult
@@ -28,8 +30,7 @@ import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.EvidenceKind
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,11 +45,9 @@ class SourceMappingResultCaptureTest {
 
     @Test
     fun `a reconstructed witness should retain its original check and reduced payload`() {
-        val source = Problem(
-            0,
-            2,
+        val source = intProblem(
             Array(2) { IntDomain(0, 5) },
-            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
         )
         val target = source.withFactors(emptyArray())
         val capture = assertNotNull(source.prepareExecutionPlan().sourceResultCapture(revision))
@@ -160,12 +159,7 @@ class SourceMappingResultCaptureTest {
 
     @Test
     fun `identity recapture should retain a later imported refutation`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2)),
-        )
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2), IntDomain(0, 1))
         val capture = assertNotNull(source.prepareExecutionPlan().sourceResultCapture(revision))
         val scope = capture.context.scope
         val proof = SourceDerivation.Combination(
@@ -206,12 +200,7 @@ class SourceMappingResultCaptureTest {
 
     @Test
     fun `a mapped refutation should use justified original premises for terminal admission`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2)),
-        )
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2), IntDomain(0, 1))
         val target = source.withFactors(emptyArray())
         val capture = assertNotNull(source.prepareExecutionPlan().sourceResultCapture(revision))
         val targetScope = SourceScope(

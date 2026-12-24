@@ -1,21 +1,24 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.open.withNearestReals
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.bigIntOf
 import kotlin.math.sqrt
 import kotlin.test.Test
@@ -65,8 +68,8 @@ class NearestRealsTest {
         )
         val i = QuadraticVariable.Int(SourceIntId(0))
         val objective = QuadraticObjectiveSpec(listOf(
-            QuadraticObjectiveTerm(QuadraticCoefficient.ONE, i, i),
-            QuadraticObjectiveTerm(QuadraticCoefficient.ONE, QuadraticVariable.Real(SourceRealId(0))),
+            QuadraticObjectiveTerm(SemanticRational.ONE, i, i),
+            QuadraticObjectiveTerm(SemanticRational.ONE, QuadraticVariable.Real(SourceRealId(0))),
         ))
 
         val solved = OpenTheoryPipeline.minimize(source.pipelineRequest(), objective, engine = FiniteEngine.BACKTRACK)

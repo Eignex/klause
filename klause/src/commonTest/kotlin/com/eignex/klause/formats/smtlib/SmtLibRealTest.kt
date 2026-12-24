@@ -1,12 +1,10 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.TheoryCompletion
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -20,15 +18,7 @@ import kotlin.test.assertIs
 class SmtLibRealTest {
     @Test
     fun `identical folded real comparisons should share one predicate literal`() {
-        val source = admitSmt(
-            """
-                (declare-const x Real)
-                (declare-const a Bool)
-                (declare-const b Bool)
-                (assert (= a (<= x 1.0)))
-                (assert (= b (<= (+ x 0.0) 1.0)))
-            """.trimIndent(),
-        )
+        val source = admitPredicates("(= a (<= x 1.0))", "(= b (<= (+ x 0.0) 1.0))")
 
         val predicates = source.model.factors.filterIsInstance<Linear>()
             .filter { it.activator != LinearRow.ALWAYS }
@@ -39,64 +29,26 @@ class SmtLibRealTest {
     @Test
     fun `repeated real predicates should agree in either Boolean polarity`() {
         for (truth in listOf(false, true)) {
-            val source = admitSmt(
-                """
-                    (declare-const x Real)
-                    (declare-const a Bool)
-                    (declare-const b Bool)
-                    (assert (= a (> x 0.0)))
-                    (assert (= b (> x 0.0)))
-                    (assert (= a $truth))
-                    (assert (= b ${!truth}))
-                """.trimIndent(),
-            )
+            val source = admitPredicates("(= a (> x 0.0))", "(= b (> x 0.0))", "(= a $truth)", "(= b ${!truth})")
 
-            val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-            assertIs<OpenTheoryResult.Unsat>(result)
+            assertIs<OpenTheoryResult.Unsat>(source.solveSource())
         }
     }
 
     @Test
     fun `strict and closed real predicates should retain different boundary truth`() {
         for ((closed, strict) in listOf("<=" to "<", ">=" to ">")) {
-            val source = admitSmt(
-                """
-                    (declare-const x Real)
-                    (declare-const a Bool)
-                    (declare-const b Bool)
-                    (assert (= x 0.0))
-                    (assert (= a ($closed x 0.0)))
-                    (assert (= b ($strict x 0.0)))
-                    (assert a)
-                    (assert (not b))
-                """.trimIndent(),
-            )
+            val source = admitPredicates("(= x 0.0)", "(= a ($closed x 0.0))", "(= b ($strict x 0.0))", "a", "(not b)")
 
-            val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-            assertIs<OpenTheoryResult.Sat>(result)
+            assertIs<OpenTheoryResult.Sat>(source.solveSource())
         }
     }
 
     @Test
     fun `opposite real comparison directions should retain different truth`() {
-        val source = admitSmt(
-            """
-                (declare-const x Real)
-                (declare-const a Bool)
-                (declare-const b Bool)
-                (assert (= x 1.0))
-                (assert (= a (< x 0.0)))
-                (assert (= b (> x 0.0)))
-                (assert (not a))
-                (assert b)
-            """.trimIndent(),
-        )
+        val source = admitPredicates("(= x 1.0)", "(= a (< x 0.0))", "(= b (> x 0.0))", "(not a)", "b")
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
 
     @Test
@@ -116,29 +68,17 @@ class SmtLibRealTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
 
     @Test
     fun `nearby wide rational predicates should retain exact truth`() {
-        val source = admitSmt(
-            """
-                (declare-const x Real)
-                (declare-const a Bool)
-                (declare-const b Bool)
-                (assert (= x 1.0))
-                (assert (= a (< x (/ 1152921504606846977.0 1152921504606846976.0))))
-                (assert (= b (< x 1.0)))
-                (assert a)
-                (assert (not b))
-            """.trimIndent(),
+        val source = admitPredicates(
+            "(= x 1.0)", "(= a (< x (/ 1152921504606846977.0 1152921504606846976.0)))", "(= b (< x 1.0))", "a",
+            "(not b)",
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
 
     @Test
@@ -159,9 +99,7 @@ class SmtLibRealTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
 
     @Test
@@ -177,9 +115,7 @@ class SmtLibRealTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
 
     @Test
@@ -187,9 +123,7 @@ class SmtLibRealTest {
         val coefficient = "100000000000000000000000000000000000000000000000001"
         val source = admitSmt("(declare-const x Real) (assert (= (* $coefficient x) 1))")
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val point = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val point = source.satisfyingAssignment()
         assertEquals(
             BigFraction.of(BIG_ONE, parseBigInt(coefficient)),
             TheoryCompletion.parseRational(point.realValue(0)),
@@ -201,14 +135,9 @@ class SmtLibRealTest {
     @Test
     fun `wide integer bindings should retain exact coefficients in real comparisons`() {
         val coefficient = "100000000000000000000000000000000000000000000000001"
-        val source = admitSmt(
-            "(declare-const n Int) (declare-const x Real) (assert (= n 1)) " +
-                "(assert (let ((wide (* $coefficient n))) (= wide x)))",
-        )
+        val source = admitAssertions("(= n 1)", "(let ((wide (* $coefficient n))) (= wide x))", ints = "n", reals = "x")
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val point = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val point = source.satisfyingAssignment()
         assertEquals(BigFraction.of(parseBigInt(coefficient), BIG_ONE),
             TheoryCompletion.parseRational(point.realValue(source.realVarNames.getValue("x"))))
         assertEquals(1, source.model.numRealVars)
@@ -217,14 +146,11 @@ class SmtLibRealTest {
     @Test
     fun `wide reified strict comparisons should preserve an excluded boundary`() {
         val coefficient = "100000000000000000000000000000000000000000000000001"
-        val source = admitSmt(
-            "(declare-const x Real) (assert (= (* $coefficient x) 1)) " +
-                "(assert (or (< (* $coefficient x) 0) (> (* $coefficient x) 1)))",
+        val source = admitAssertions(
+            "(= (* $coefficient x) 1)", "(or (< (* $coefficient x) 0) (> (* $coefficient x) 1))", reals = "x",
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        assertIs<OpenTheoryResult.Unsat>(result)
+        assertIs<OpenTheoryResult.Unsat>(source.solveSource())
         assertEquals(1, source.model.numRealVars)
     }
 
@@ -237,9 +163,7 @@ class SmtLibRealTest {
                 "(assert (= b (< (/ (* $numerator (to_real n)) $denominator) 1))) (assert (not b))",
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val point = assertIs<OpenTheoryResult.Sat>(result).assignment
+        val point = source.satisfyingAssignment()
         assertEquals("1", point.intValue(source.intVarNames.getValue("n")))
         assertEquals(false, point.boolValue(source.boolVarNames.getValue("b")))
         assertEquals(0, source.model.numRealVars)
@@ -271,4 +195,9 @@ class SmtLibRealTest {
 
         assertEquals(0, definitions)
     }
+
+    private fun admitPredicates(vararg assertions: String): SmtLibProblem = admitSmt(
+        "(declare-const x Real) (declare-const a Bool) (declare-const b Bool)" +
+            assertions.joinToString("") { " (assert $it)" },
+    )
 }

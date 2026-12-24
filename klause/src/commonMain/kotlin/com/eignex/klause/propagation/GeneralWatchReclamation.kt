@@ -4,7 +4,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 
 internal fun PropagationState.sweepRetiredGeneralWatches(budget: ReclamationPreparation) {
-    if (incremental || nativeEngine != null || learned.retiredCount == 0) return
+    if (nativeEngine != null || learned.retiredCount == 0) return
     if (learned.sweepingRetirements < 0) {
         if (learned.sweptRetirements == learned.retiredCount &&
             (learned.deferredWatchTrimWork == 0L ||

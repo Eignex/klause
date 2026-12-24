@@ -3,6 +3,7 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.engine.singleRowLp
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -36,10 +37,7 @@ class LpProofRowsTest {
 
     @Test
     fun `support changes after accepted preflight should decline instead of selecting fallback`() {
-        val builder = LpBuilder()
-        builder.addVar(0, 10)
-        builder.addRow(intArrayOf(0), longArrayOf(1), Relation.LE, 5)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1), Relation.LE, 5) { addVar(0, 10) }
         val shape = LpProofRowShape(0, 1, 44)
 
         for (change in listOf("pointer", "row")) {
@@ -99,10 +97,7 @@ class LpProofRowsTest {
 
     @Test
     fun `unsupported support should select the scanner without indexing it`() {
-        val builder = LpBuilder()
-        builder.addVar(0, 10)
-        builder.addRow(intArrayOf(0), longArrayOf(1), Relation.LE, 5)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1), Relation.LE, 5) { addVar(0, 10) }
 
         for (pointer in listOf(-1, 2)) {
             model.csc.colPtr[1] = pointer
@@ -117,10 +112,7 @@ class LpProofRowsTest {
 
     @Test
     fun `mutations during consumption should invalidate the whole batch`() {
-        val builder = LpBuilder()
-        builder.addVar(0, 10)
-        builder.addRow(intArrayOf(0), longArrayOf(2), Relation.LE, 5)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(2), Relation.LE, 5) { addVar(0, 10) }
 
         for (change in listOf("value", "support", "pointer")) {
             val rows = LpProofRows.create(model, model, ExecutionControl.Never)
@@ -150,10 +142,7 @@ class LpProofRowsTest {
 
     @Test
     fun `cancellation should interrupt each construction boundary without retaining a partial index`() {
-        val builder = LpBuilder()
-        builder.addVar(0, 10)
-        builder.addRow(intArrayOf(0), longArrayOf(1), Relation.LE, 5)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1), Relation.LE, 5) { addVar(0, 10) }
         var calls = 0
         LpProofRows.create(
             model,

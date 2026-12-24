@@ -1,11 +1,14 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.coroutines.cancellation.CancellationException
@@ -82,15 +85,8 @@ class BakedProblemTest {
 
     @Test
     fun `baking a column with an open side should be refused rather than boxed`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(0),
-                null,
-                Bits(1).also { it.set(0) },
-            ),
-            factors = emptyArray(),
+        val problem = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, Bits(1).also { it.set(0) }),
         )
 
         assertFailsWith<IllegalArgumentException> { problem.bake() }
@@ -99,7 +95,7 @@ class BakedProblemTest {
     @Test
     fun `baked problem should copy the domains it is given`() {
         val handed = arrayOf(IntDomain(0, 5))
-        val baked = BakedProblem(numBoolVars = 0, numIntVars = 1, intDomains = handed, factors = emptyList())
+        val baked = BakedProblem(numBoolVars = 0, numIntVars = 1, intDomains = handed, factors = emptyArray())
 
         handed[0] = IntDomain(9, 9)
 
@@ -134,7 +130,7 @@ class BakedProblemTest {
                 numBoolVars = 0,
                 numIntVars = 1,
                 intDomains = arrayOf(IntDomain(0, 10)),
-                factors = listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3)),
+                factors = arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3)),
                 seedDeductions = seed,
             )
 

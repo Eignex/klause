@@ -1,11 +1,10 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.util.collections.IntHashSet
 
 internal fun PropagationState.retiredLearnedFactor(factor: Int): Boolean =
-    learned.retiredCount > 0 && !incremental && nativeEngine == null && factor >= baseFactorCount &&
+    learned.retiredCount > 0 && nativeEngine == null && factor >= baseFactorCount &&
         learned.retiredBit(factor - baseFactorCount)
 
 internal fun PropagationState.maintainGeneralCapWindow(
@@ -19,7 +18,7 @@ internal fun PropagationState.maintainGeneralCapWindow(
     retiredPerMille: Int = 0,
 ): Int {
     learned.capCalls++
-    if (incremental || nativeEngine != null || pendingFiniteMutation != null || rootFixpointPending || runCancelled) {
+    if (nativeEngine != null || pendingFiniteMutation != null || rootFixpointPending || runCancelled) {
         learned.capBoundaryDefers++
         return 0
     }
@@ -122,17 +121,7 @@ private fun PropagationState.generalCapPolicy(
         }
         budget.visit(if (prop is LearnedIntegerPropagator) 40L else 32L)
         budget.visit(0L)
-        val kind = learnedKind(index)
-        learned.retire(index, kind)
-        if (prop is ClausePropagator) forgetDeferredClause(prop.literals)
-        if (prop is WatchedPseudoBooleanPropagator) generalPbRows?.retireFactor(baseFactorCount + index)
-        if (prop is LearnedIntegerPropagator) {
-            val rows = checkNotNull(learned.integerRows)
-            rows.unlink(prop)
-            if (rows.isEmpty()) learned.integerRows = null
-        }
-        learned.store[index] = RetiredLearnedPropagator
-        learned.store.setPayload(index, null)
+        retireLearnedRow(index)
         return true
     }
 }

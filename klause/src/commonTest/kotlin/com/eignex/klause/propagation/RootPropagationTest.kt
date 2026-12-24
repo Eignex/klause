@@ -1,8 +1,9 @@
 package com.eignex.klause.propagation
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -11,6 +12,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,7 +29,7 @@ class RootPropagationTest {
 
             val result = implied(problem.propagate(assumptions))
 
-            assertEquals(emptyList(), result.intSetKeys.toList())
+            assertEquals(emptyList(), result.deductions.intSetKeys.toList())
         }
     }
 
@@ -44,9 +46,9 @@ class RootPropagationTest {
 
             val result = implied(problem.propagate())
 
-            assertEquals(listOf(0), result.intSetKeys.toList())
-            assertEquals(values.toList(), result.intSetValues.toList())
-            assertEquals(0, result.intHoleValues.size)
+            assertEquals(listOf(0), result.deductions.intSetKeys.toList())
+            assertEquals(values.toList(), result.deductions.intSetValues.toList())
+            assertEquals(0, result.deductions.intHoleValues.size)
         }
     }
 
@@ -60,7 +62,7 @@ class RootPropagationTest {
             numBoolVars = 0,
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE)),
-            factors = emptyList(),
+            factors = emptyArray(),
             seedDeductions = captured,
         )
 
@@ -80,13 +82,6 @@ class RootPropagationTest {
         assertEquals(problem.rootIntDomain(0), session.intDomain(0))
     }
 
-    private fun boolProblem(numBoolVars: Int, vararg clauses: IntArray): Problem = Problem(
-        numBoolVars = numBoolVars,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = clauses.map { Clause(it) },
-    )
-
     private fun lit(v: Int, pos: Boolean) = Lit.make(v, pos)
 
     private fun implied(r: PropagationResult): PropagationResult.Implied =
@@ -94,28 +89,25 @@ class RootPropagationTest {
 
     @Test
     fun `a model stating bounds alone should propagate over the range they close`() {
-        val p = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(10, 10), null, null),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3L),
-            ),
+        val p = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(10, 10), null, null),
+            Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3L),
         )
 
         val r = implied(p.propagate())
 
-        assertEquals(3L, r.intMaxOrNullCompat(0))
-        assertEquals(3L, r.intMaxOrNullCompat(1))
+        assertEquals(3L, r.deductions.intMaxOrNull(0))
+        assertEquals(3L, r.deductions.intMaxOrNull(1))
     }
 
     @Test
     fun `a clause conflict should report the factors that forced its false literals`() {
         val p = boolProblem(
             3,
-            intArrayOf(lit(0, true)),
-            intArrayOf(lit(0, false), lit(1, true)),
-            intArrayOf(lit(1, false)),
-            intArrayOf(lit(2, true)),
+            Clause(intArrayOf(lit(0, true))),
+            Clause(intArrayOf(lit(0, false), lit(1, true))),
+            Clause(intArrayOf(lit(1, false))),
+            Clause(intArrayOf(lit(2, true))),
         )
 
         val result = assertIs<PropagationResult.Unsat>(p.propagate())
@@ -126,15 +118,11 @@ class RootPropagationTest {
     @Test
     fun `a cardinality conflict should report its transitive forcing factors`() {
         val implied = 2_047
-        val problem = Problem(
-            numBoolVars = implied + 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(lit(0, true))),
-                Cardinality.exactlyOne(intArrayOf(lit(0, false), lit(implied, true))),
-                Clause(intArrayOf(lit(implied, false))),
-            ),
+        val problem = boolProblem(
+            implied + 1,
+            Clause(intArrayOf(lit(0, true))),
+            Cardinality.exactlyOne(intArrayOf(lit(0, false), lit(implied, true))),
+            Clause(intArrayOf(lit(implied, false))),
         )
 
         val result = assertIs<PropagationResult.Unsat>(problem.propagate())
@@ -144,14 +132,10 @@ class RootPropagationTest {
 
     @Test
     fun `exactlyOne and a clause should cascade pins together`() {
-        val p = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Cardinality(intArrayOf(lit(0, true), lit(1, true)), 1, 1),
-                Clause(intArrayOf(lit(0, false), lit(2, true))),
-            ),
+        val p = boolProblem(
+            3,
+            Cardinality(intArrayOf(lit(0, true), lit(1, true)), 1, 1),
+            Clause(intArrayOf(lit(0, false), lit(2, true))),
         )
         val r = implied(p.propagate(Assumptions(bools = mapOf(1 to false))))
         assertEquals(mapOf(0 to true, 2 to true), r.bools)
@@ -163,14 +147,14 @@ class RootPropagationTest {
             numBoolVars = 1,
             numIntVars = 0,
             intDomains = emptyArray(),
-            factors = listOf(Clause(intArrayOf(lit(0, false)))),
+            factors = arrayOf(Clause(intArrayOf(lit(0, false)))),
             seedDeductions = PropagationResult.Implied(bools = mapOf(0 to true)),
         )
         val intConflict = BakedProblem(
             numBoolVars = 0,
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 10)),
-            factors = listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2)),
+            factors = arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2)),
             seedDeductions = PropagationResult.Implied(ints = mapOf(0 to 5)),
         )
 
@@ -186,14 +170,14 @@ class RootPropagationTest {
             numBoolVars = 2,
             numIntVars = 0,
             intDomains = emptyArray(),
-            factors = listOf(Clause(intArrayOf(lit(0, false), lit(1, true)))),
+            factors = arrayOf(Clause(intArrayOf(lit(0, false), lit(1, true)))),
             seedDeductions = PropagationResult.Implied(bools = mapOf(0 to true)),
         )
         val intJoint = BakedProblem(
             numBoolVars = 0,
             numIntVars = 2,
             intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-            factors = listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 6)),
+            factors = arrayOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 6)),
             seedDeductions = PropagationResult.Implied.EMPTY.withMin(0, 4),
         )
 

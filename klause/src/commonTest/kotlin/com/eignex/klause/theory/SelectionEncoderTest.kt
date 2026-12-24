@@ -6,34 +6,33 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
-import com.eignex.klause.propagation.NoPropagator
-import com.eignex.klause.propagation.PropagationProjection
+import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.PropagationProjectionProvider
-import com.eignex.klause.solver.AssignmentCheckCapability
+import com.eignex.klause.propagation.inertPropagation
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.PropagationCapability
-import com.eignex.klause.solver.pipeline.ExactNeighborhoodCondition
-import com.eignex.klause.solver.pipeline.ExactNeighborhoodResult
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.OpenExactNeighborhood
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.TheoryParams
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.klause.solver.pipeline.search
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchResult
+import com.eignex.klause.solver.source
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.toLongExact
 import kotlin.test.Test
@@ -47,12 +46,9 @@ import kotlin.test.assertSame
 class SelectionEncoderTest {
     @Test
     fun `real extrema and a polynomial product should require one shared continuous point`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Product.real(0, 0, 1), ArrayMinMax.real(2, intArrayOf(0, 1), max = false)),
-            numRealVars = 3,
+        val source = realProblem(
+            Product.real(0, 0, 1),
+            ArrayMinMax.real(2, intArrayOf(0, 1), max = false),
             realLower = doubleArrayOf(1.0, 2.0, 2.0),
             realUpper = doubleArrayOf(2.0, 2.0, 2.0),
         )
@@ -65,12 +61,10 @@ class SelectionEncoderTest {
 
     @Test
     fun `real selection and a polynomial product should share one continuous point`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 1)),
-            arrayOf<Factor>(Product.real(0, 0, 1), Element.real(0, 2, intArrayOf(0, 1))),
-            numRealVars = 3,
+        val source = realProblem(
+            Product.real(0, 0, 1),
+            Element.real(0, 2, intArrayOf(0, 1)),
+            intDomains = arrayOf(IntDomain(1, 1)),
             realLower = doubleArrayOf(1.0, 2.0, 2.0),
             realUpper = doubleArrayOf(2.0, 2.0, 2.0),
         )
@@ -84,20 +78,14 @@ class SelectionEncoderTest {
 
     @Test
     fun `interrupted real selection installation should expose no partial relation`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 4)),
-            arrayOf<Factor>(Element.real(0, 0, doubleArrayOf(0.0, 1.0, 2.0, 3.0))),
-            numRealVars = 1,
+        val source = realProblem(
+            Element.real(0, 0, doubleArrayOf(0.0, 1.0, 2.0, 3.0)),
+            intDomains = arrayOf(IntDomain(1, 4)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(3.0),
         )
         var work = 0L
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = work >= 2
-            override val accounting: WorkMeter get() = WorkMeter { work += it }
-        }
+        val cancellation = ExecutionControl(Cancellation { work >= 2 }, WorkMeter { work += it })
         val declines = mutableListOf<EncoderDecline>()
 
         val installed = FactorProjectionProviders.Default.prepare(source).installLinearFactor(
@@ -114,13 +102,9 @@ class SelectionEncoderTest {
     @Test
     fun `binary constant selection should preserve full width endpoint values`() {
         for ((position, expected) in listOf(0 to Long.MIN_VALUE, 1 to Long.MAX_VALUE)) {
-            val open = Bits(2).also {
-                it.set(0)
-                it.set(1)
-            }
             val source = Problem(
                 0,
-                IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
+                openBounds(2),
                 arrayOf<Factor>(
                     Element(
                         0,
@@ -145,13 +129,9 @@ class SelectionEncoderTest {
 
     @Test
     fun `binary constant selection should reject a value between its endpoints`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             0,
-            IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
+            openBounds(2),
             arrayOf<Factor>(
                 Element(0, 1, longArrayOf(Long.MIN_VALUE, Long.MAX_VALUE), arrIsVars = false),
                 Linear(longArrayOf(1), intArrayOf(0), LinearOp.EQ, 2),
@@ -166,19 +146,10 @@ class SelectionEncoderTest {
 
     @Test
     fun `native and encoded extrema should agree when the result aliases an operand`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(2, 2)),
-            arrayOf<Factor>(ArrayMinMax(0, intArrayOf(0, 1, 0), max = true)),
-        )
+        val source = intProblem(ArrayMinMax(0, intArrayOf(0, 1, 0), max = true), IntDomain(0, 2), IntDomain(2, 2))
         val encoded = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
-                PropagationProjection(
-                    PropagationCapability.INERT,
-                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "The complete arithmetic peer enforces the source relation.",
-                ) { NoPropagator }
+                inertPropagation("The complete arithmetic peer enforces the source relation.")
             },
         )
         for (providers in listOf(FactorProjectionProviders.Default, encoded)) {
@@ -197,11 +168,10 @@ class SelectionEncoderTest {
     @Test
     fun `exact extrema should reject values beyond every operand`() {
         for (max in listOf(false, true)) {
-            val open = Bits(3).also { for (id in 0..2) it.set(id) }
             val relation = ArrayMinMax(2, intArrayOf(0, 1, 0), max)
             val source = Problem(
                 0,
-                IntBounds.fromModelBounds(LongArray(3), LongArray(3), open, open),
+                openBounds(3),
                 arrayOf<Factor>(
                     relation,
                     Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
@@ -212,13 +182,7 @@ class SelectionEncoderTest {
             val prepared = source.prepareExecutionPlan()
             val plan = assertNotNull(prepared.componentPlan)
 
-            val result = plan.search(source, emptyMap()).use {
-                if (it.session.initialize() is ComponentResult.Conflict) {
-                    SearchResult.Exhausted
-                } else {
-                    it.session.solve(0)
-                }
-            }
+            val result = plan.solveSource(source)
 
             assertIs<SearchResult.Exhausted>(result)
             assertSame(relation, source.factors[0])
@@ -233,13 +197,9 @@ class SelectionEncoderTest {
     @Test
     fun `exact element should exclude indexes outside its offset range`() {
         for (index in listOf(-3, 0)) {
-            val open = Bits(2).also {
-                it.set(0)
-                it.set(1)
-            }
             val source = Problem(
                 0,
-                IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
+                openBounds(2),
                 arrayOf<Factor>(
                     Element(0, 1, longArrayOf(4, 9), arrIsVars = false, indexOffset = -2),
                     Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, index),
@@ -247,13 +207,7 @@ class SelectionEncoderTest {
             )
             val plan = assertNotNull(source.prepareExecutionPlan().componentPlan)
 
-            val result = plan.search(source, emptyMap()).use {
-                if (it.session.initialize() is ComponentResult.Conflict) {
-                    SearchResult.Exhausted
-                } else {
-                    it.session.solve(0)
-                }
-            }
+            val result = plan.solveSource(source)
 
             assertIs<SearchResult.Exhausted>(result)
         }
@@ -261,13 +215,9 @@ class SelectionEncoderTest {
 
     @Test
     fun `element branch conditions should retract before a sibling query`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             1,
-            IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
+            openBounds(2),
             arrayOf<Factor>(
                 Element(0, 1, longArrayOf(4, 9), arrIsVars = false, indexOffset = -2),
                 Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, -2),
@@ -277,14 +227,8 @@ class SelectionEncoderTest {
         val prepared = source.prepareExecutionPlan()
 
         OpenExactNeighborhood(source, TheoryParams(), preparedSource = prepared).use {
-            val refuted = it.check(
-                ExactNeighborhoodCondition(mapOf(0 to true), emptyMap(), emptyMap()),
-                ExecutionControl.Never,
-            )
-            val sibling = it.check(
-                ExactNeighborhoodCondition(mapOf(0 to false), emptyMap(), emptyMap()),
-                ExecutionControl.Never,
-            )
+            val refuted = it.checkAt(mapOf(0 to true))
+            val sibling = it.checkAt(mapOf(0 to false))
 
             assertIs<ExactNeighborhoodResult.Refuted>(refuted)
             val sample = assertIs<ExactNeighborhoodResult.Witness>(sibling).sample
@@ -296,16 +240,11 @@ class SelectionEncoderTest {
 
     @Test
     fun `variable element and extrema should share one polynomial point`() {
-        val source = Problem(
-            0,
-            4,
-            arrayOf(IntDomain(1, 1), IntDomain(0, 0), IntDomain(2, 2), IntDomain(0, 3)),
-            arrayOf<Factor>(
-                Element(0, 3, longArrayOf(1, 2, 1), arrIsVars = true),
-                ArrayMinMax(3, intArrayOf(1, 2, 1), max = true),
-                Product.mixed(3, 0, 1),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            Element(0, 3, longArrayOf(1, 2, 1), arrIsVars = true),
+            ArrayMinMax(3, intArrayOf(1, 2, 1), max = true),
+            Product.mixed(3, 0, 1),
+            intDomains = arrayOf(IntDomain(1, 1), IntDomain(0, 0), IntDomain(2, 2), IntDomain(0, 3)),
             realLower = doubleArrayOf(1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 3.0),
         )

@@ -1,20 +1,20 @@
 package com.eignex.klause.lp.optimization
 
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.LinearSourceSemanticsChecker
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceDerivation
-import com.eignex.klause.solver.evidence.SourceEvidence
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
-import com.eignex.klause.solver.evidence.SourceInequality
-import com.eignex.klause.solver.evidence.SourceIntegerAggregateSemantics
-import com.eignex.klause.solver.evidence.SourcePremise
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceScope
-import com.eignex.klause.solver.evidence.SourceSemanticsChecker
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.evidence.LinearSourceSemanticsChecker
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceEvidenceVerifier
+import com.eignex.klause.evidence.SourceInequality
+import com.eignex.klause.evidence.SourceIntegerAggregateSemantics
+import com.eignex.klause.evidence.SourcePremise
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceSemanticsChecker
+import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 

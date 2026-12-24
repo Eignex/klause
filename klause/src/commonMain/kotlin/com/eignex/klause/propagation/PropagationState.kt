@@ -15,12 +15,11 @@ import com.eignex.klause.factor.scheduling.internals.SchedulingSortScratch
 import com.eignex.klause.factor.table.SparseRegularPropagator
 import com.eignex.klause.factor.table.TablePropagator
 import com.eignex.klause.factor.table.internals.RegularExplainer
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ContiguousColumnPromotion
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
@@ -50,9 +49,6 @@ class PropagationState private constructor(
     /** Propagation-engine projection of the problem being propagated. */
     val projection: PropagationProblem,
     assumptions: Assumptions,
-    // Supports mid-life factors appended and tombstoned between presolve rounds, with the int-event machinery
-    // forced live. A search state never adds presolve factors.
-    internal val incremental: Boolean = false,
     // Runs propagation through `NativeSatState` when the problem is eligible, leaving the general watch indices
     // unregistered.
     internal val nativeSat: Boolean = false,
@@ -66,17 +62,15 @@ class PropagationState private constructor(
     constructor(
         projection: PropagationProblem,
         assumptions: Assumptions,
-        incremental: Boolean = false,
         nativeSat: Boolean = false,
         pbLearning: Boolean = false,
-    ) : this(projection, assumptions, incremental, nativeSat, pbLearning, null)
+    ) : this(projection, assumptions, nativeSat, pbLearning, null)
     constructor(
         problem: Problem,
         assumptions: Assumptions,
-        incremental: Boolean = false,
         nativeSat: Boolean = false,
         pbLearning: Boolean = false,
-    ) : this(PropagationProblem(problem), assumptions, incremental, nativeSat, pbLearning)
+    ) : this(PropagationProblem(problem), assumptions, nativeSat, pbLearning)
 
     /** Immutable model data addressed by this state. */
     val problem: Problem get() = projection.problem
@@ -164,13 +158,13 @@ class PropagationState private constructor(
     val intDomains: Array<IntDomain> = prepared?.intDomains ?: (Array(problem.numIntVars) { rootDomains[it] })
 
     // Primitive ring buffers avoid autoboxing on every push and poll.
-    private val growBoolBuffers = compactRootBools || usesNativeSat || projection.clausalPresolve
+    private val growBoolBuffers = compactRootBools || usesNativeSat
     internal val dirtyBools: IntArrayDeque =
         prepared?.dirtyBools ?: propagationDeque(problem.numBoolVars, growBoolBuffers)
     internal val dirtyInts: IntArrayDeque =
         prepared?.dirtyInts ?: propagationDeque(problem.numIntVars)
 
-    internal val intEvents: IntEventMachinery = prepared?.intEvents ?: (IntEventMachinery(projection, incremental))
+    internal val intEvents: IntEventMachinery = prepared?.intEvents ?: IntEventMachinery.create(projection)
 
     // Learned rows with Boolean terms subscribe by falsified literal so [advise] updates activity without queuing.
     internal var boolRowAdvisors: IntEventOverflow? = null
@@ -340,8 +334,6 @@ class PropagationState private constructor(
     internal var integerRowDividedReasons = 0L
     internal var integerRowPostInitialFires = 0L
     internal var integerRowPostInitialUsefulFires = 0L
-    internal var integerRowFirstSubtreeExits = 0L
-    internal var integerRowFirstSiblingWakeSkips = 0L
     internal val integerRowDeclines = LongArray(IntegerLearningDecline.entries.size)
     internal val integerEndpointDeclines = LongArray(IntegerEndpointDecline.entries.size)
     internal val integerEndpointPresent = LongArray(IntegerEndpointDecline.entries.size)
@@ -378,11 +370,9 @@ class PropagationState private constructor(
 
     // Learned index of the session's objective cutoff row, or -1. Every index up to it survives compaction.
     internal var objectiveCutoffIndex = -1
-    internal var subtreeIntegerRowIndex = -1
-    internal var expiredSubtreeIntegerRowIndex = -1
     internal var arithmeticLearningLimits = ArithmeticLearningLimits()
     internal var arithmeticLearningTrace: ArithmeticLearningTrace? = null
-        get() = field?.takeIf { it.accepting || it.collectDeclines }
+        get() = field?.takeIf { it.accepting }
     internal var integerLearningTrailAtLevel: ((Int) -> Int?)? = null
 
     // -1 between factor invocations, so decisions and seed pins record reason -1.
@@ -469,12 +459,11 @@ class PropagationState private constructor(
     internal val pbAntecedentSeen: IntHashSet = IntHashSet()
     internal val pbAntecedentBuf: IntArrayList = IntArrayList()
 
-    // Failure clauses or premise variables are private to the state and independent of incremental payloads.
+    // Failure clauses or premise variables are private to the state.
     private val propagatorFailureStore = lazy(LazyThreadSafetyMode.NONE) { mutableMapOf<Propagator, IntArray?>() }
     internal val propagatorFailures: MutableMap<Propagator, IntArray?> by propagatorFailureStore
 
     // Retained DivMod cells have a state-wide allowance; replaced payloads reuse their reservation.
-    // Tombstoning may leave unused reservation, which only weakens subsequent cache admission.
     internal var divModSupportCells: Int = 0
 
     internal var mddPathWeightCells: Int = 0
@@ -506,10 +495,10 @@ class PropagationState private constructor(
     val refPayload: MutableList<Any?> by lazy(LazyThreadSafetyMode.NONE) {
         object : AbstractMutableList<Any?>() {
             override val size: Int
-                get() = if (!incremental && nativeEngine == null) baseFactorCount + learned.size
+                get() = if (nativeEngine == null) baseFactorCount + learned.size
                 else refPayloadStore.size
             override fun get(index: Int): Any? =
-                if (!incremental && index >= baseFactorCount && nativeEngine == null) {
+                if (index >= baseFactorCount && nativeEngine == null) {
                     learned.store.payload(index - baseFactorCount)
                 } else refPayloadStore[index]
             override fun add(index: Int, element: Any?) {
@@ -525,7 +514,7 @@ class PropagationState private constructor(
                 } else {
                     snapshottableIndices.remove(index)
                 }
-                return if (!incremental && index >= baseFactorCount && nativeEngine == null) {
+                return if (index >= baseFactorCount && nativeEngine == null) {
                     learned.store.setPayload(index - baseFactorCount, element)
                 } else refPayloadStore.set(index, element)
             }
@@ -534,7 +523,7 @@ class PropagationState private constructor(
 
     internal val learned: LearnedClauseDb = LearnedClauseDb(
         binaryClauseCount = baseBinaryClauseCount,
-        initializeRows = !usesNativeSat && !incremental,
+        initializeRows = !usesNativeSat,
         rowOwner = this,
     )
     internal val selectedRetirements = LearnedRetirementRequests()
@@ -548,9 +537,8 @@ class PropagationState private constructor(
 
     // Whether the PB resolvent can load some factor as a row ([PbConflictResolvent.loadsAsRow]); without one,
     // cutting-planes resolution only rebuilds a clause. A native base, and a natively watched base clause, is only
-    // a clause; the rest of a general base is scanned once, on the first conflict that asks. Rows admitted later,
-    // learned or mid-life, count from their admission and stay counted after retirement, so the answer only turns
-    // true within a session.
+    // a clause; the rest of a general base is scanned once, on the first conflict that asks. Learned rows
+    // count from their admission and stay counted after retirement, so the answer only turns true within a session.
     private val basePbRowSource: Boolean by lazy(LazyThreadSafetyMode.NONE) {
         !usesNativeSat && (0 until baseFactorCount).any {
             !nativeBaseClauseAt(it) && PbConflictResolvent.loadsAsRow(problem, problem.factors[it], factorAt(it))
@@ -584,16 +572,13 @@ class PropagationState private constructor(
     /** True iff any binary clause is known — the gate for binary-resolution minimization. */
     val hasBinaryClauses: Boolean get() = learned.binaryClauseCount > 0
 
-    internal val midlife: MidlifeFactors = MidlifeFactors()
-
-    /** Base, learned and mid-life factor count; size per-factor engine scratch by it, not `problem.numFactors`. */
-    val totalFactorCount: Int get() = problem.numFactors + learned.size + midlife.store.size
+    /** Base and learned factor count; size per-factor engine scratch by it, not `problem.numFactors`. */
+    val totalFactorCount: Int get() = problem.numFactors + learned.size
 
     private val watchIndex = lazy(LazyThreadSafetyMode.NONE) {
         prepared?.watches ?: BoolWatcherIndex(
             problem.numBoolVars, baseFactorCount = baseFactorCount,
-            compactRoot = oneShotRoot || projection.clausalPresolve,
-            presolveSeed = if (projection.clausalPresolve) PresolveClauseWatchSeed.create(problem) else null,
+            compactRoot = oneShotRoot,
         )
     }
     internal val watches: BoolWatcherIndex get() = watchIndex.value
@@ -767,8 +752,6 @@ class PropagationState private constructor(
     private var objBoolBaseConst: Long = 0L
     private var objBoolPenalty: RevLong? = null
 
-    internal val objectiveBoolBoundInstalled: Boolean get() = objBoolWeights != null
-
     // A no-op unless no decisions are retained and it is not yet installed; the baseline sums contributions that
     // cannot be undone. Returns false when it declined (not at root, or overflow), so the caller rescans.
     internal fun installObjectiveBoolBound(weights: LongArray): Boolean {
@@ -862,25 +845,14 @@ class PropagationState private constructor(
         attachedParities = list
     }
 
-    internal fun clearAttachedParities() {
-        attachedParities = null
-    }
-
     init {
         // The native lane owns its watches and skips general base-factor registration.
         if (prepared == null && nativeEngine == null) {
-            val seedWork = if (projection.clausalPresolve) watches.presolveSeedWork else null
-            if (seedWork != null) {
-                preparationIndexWork += seedWork
-            } else {
-                for (fid in 0 until problem.numFactors) {
-                    val propagator = if (projection.clausalPresolve) IndexedPresolveClausePropagator
-                    else projection.enginePropagators[fid]
-                    registerFactor(fid, propagator, preparation = true)
-                }
-                val reserveForAppends = !oneShotRoot && (reserveEmptyWatchPositions || baseFactorCount > 0)
-                if (reserveForAppends || initializedWatches != null) reserveWatchPositions()
+            for (fid in 0 until problem.numFactors) {
+                registerFactor(fid, projection.enginePropagators[fid])
             }
+            val reserveForAppends = !oneShotRoot && (reserveEmptyWatchPositions || baseFactorCount > 0)
+            if (reserveForAppends || initializedWatches != null) reserveWatchPositions()
         }
     }
 
@@ -909,12 +881,8 @@ class PropagationState private constructor(
             mixedClauses: MixedClausePreparation? = null,
             nativeWatchProjection: PropagationProblem? = null,
         ): Iterator<PropagationState?> = sequence {
-            var buffers: PropagationBuffers? = null
-            for (next in PropagationBuffers.preparation(projection)) {
-                if (next != null) buffers = next
-                yield(null)
-            }
-            val state = PropagationState(projection, Assumptions.None, false, false, pbLearning, checkNotNull(buffers))
+            val buffers = prepared(PropagationBuffers.preparation(projection))
+            val state = PropagationState(projection, Assumptions.None, false, pbLearning, buffers)
             yield(null)
             if (projection.mixedClauseWatches) {
                 val visits = checkNotNull(mixedClauses)
@@ -923,25 +891,16 @@ class PropagationState private constructor(
                     visits.visit()
                     it.readyNativeWatchSeed(problem)
                 }
-                var seed = borrowed
-                if (seed == null) {
-                    for (next in NativeWatchSeed.prepareMixed(problem.factors, 2 * problem.numBoolVars, visits)) {
-                        if (next != null) seed = next
-                        yield(null)
-                    }
-                }
-                var positions: NativeBaseWatchPositions? = null
-                for (next in NativeBaseWatchPositions.prepareMixed(problem.factors, visits)) {
-                    if (next != null) positions = next
-                    yield(null)
-                }
-                state.nativeBaseClauses = NativeSatState(state, checkNotNull(positions), checkNotNull(seed))
+                val seed = borrowed
+                    ?: prepared(NativeWatchSeed.prepareMixed(problem.factors, 2 * problem.numBoolVars, visits))
+                val positions = prepared(NativeBaseWatchPositions.prepareMixed(problem.factors, visits))
+                state.nativeBaseClauses = NativeSatState(state, positions, seed)
                 state.borrowedNativeWatchSeed = borrowed != null
                 yield(null)
             }
             var visits = 0
             for (fid in projection.enginePropagators.indices) {
-                state.registerFactor(fid, projection.enginePropagators[fid], preparation = true) {
+                state.registerFactor(fid, projection.enginePropagators[fid]) {
                     if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
                 }
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
@@ -957,100 +916,25 @@ class PropagationState private constructor(
         if (problem.numBoolVars > 0) preparationIndexWork += watches.pos.reserve(baseFactorCount, 8)
     }
 
-    // Shared by construction and by an incremental session registering a factor mid-run.
-    private inline fun registerFactor(
-        fid: Int,
-        propagator: Propagator,
-        preparation: Boolean = false,
-        visit: () -> Unit = {},
-    ) {
+    // The int-event subscriptions are prebuilt into the CSR at `IntEventMachinery` construction.
+    private inline fun registerFactor(fid: Int, propagator: Propagator, visit: () -> Unit = {}) {
         if (propagator === IndexedPresolveClausePropagator) {
             val literals = IndexedPresolveClausePropagator.literalsAt(this, fid)
-            installLitWatch(literals[0], fid, if (literals.size == 1) NO_BLOCKER else literals[1], preparation)
-            if (literals.size > 1) installLitWatch(literals[1], fid, literals[0], preparation)
+            installLitWatch(literals[0], fid, if (literals.size == 1) NO_BLOCKER else literals[1], preparation = true)
+            if (literals.size > 1) installLitWatch(literals[1], fid, literals[0], preparation = true)
             return
         }
         val watchers = propagator.initialBoolWatchers
         if (watchers != null) {
             val blockers = propagator.initialBoolWatcherBlockers
             for (i in watchers.indices) {
-                installLitWatch(watchers[i], fid, blockers?.getOrNull(i) ?: NO_BLOCKER, preparation)
+                installLitWatch(watchers[i], fid, blockers?.getOrNull(i) ?: NO_BLOCKER, preparation = true)
                 visit()
-            }
-        }
-        // Base factors' int-event subscriptions are prebuilt into the CSR at `IntEventMachinery`
-        // construction; only mid-life factors (fid past the base count) subscribe here, into the overflow.
-        if (intEvents.on && fid >= baseFactorCount) {
-            propagator.initialIntEventWatches?.let { events ->
-                for (packed in events) work += intEvents.subscribeMidlife(packed, fid)
             }
         }
         if (intEvents.deltaOn && propagator.consumesIntEventDelta) {
             intEvents.dirtyVars[fid] = IntArrayList()
             intEvents.dirtyMark[fid] = IntHashSet()
-        }
-    }
-
-    internal fun factorAliveAt(fid: Int): Boolean = fid !in midlife.tombstoned
-
-    // Incremental mode only. Does not fire the factor; the session drives a `runToFixpoint` afterwards.
-    internal fun addMidlifeFactor(factor: Factor): Int {
-        require(incremental) { "mid-life factors require an incremental PropagationState" }
-        val provider = projection.selection?.providers?.propagation ?: BuiltInPropagationProjectionProvider
-        val prop = if (
-            projection.mutablePresolve && factor is Clause && provider === BuiltInPropagationProjectionProvider &&
-            factor.boolVars.all { it in 0 until problem.numBoolVars }
-        ) {
-            IndexedPresolveClausePropagator
-        } else {
-            factor.propagatorProjection(provider = provider)
-        }
-        val fid = totalFactorCount
-        midlife.store.add(prop)
-        if (PbConflictResolvent.loadsAsRow(problem, factor, prop)) admittedPbRows++
-        midlife.factors.add(factor)
-        refPayloadStore.add(null)
-        // Grown in lockstep so a mid-life consumer's slot exists before `registerFactor` populates it.
-        if (intEvents.deltaOn) {
-            intEvents.dirtyVars.add(null)
-            intEvents.dirtyMark.add(null)
-        }
-        if ((prop is ClausePropagator && prop.literals.size == 2) ||
-            (prop === IndexedPresolveClausePropagator &&
-                IndexedPresolveClausePropagator.literalsAt(this, fid).size == 2)
-        ) learned.binaryClauseCount++
-        registerFactor(fid, prop)
-        registerMidlifeOccurrences(fid, factor, prop)
-        return fid
-    }
-
-    // The id is retired, never reused: a later add must not inherit a stale payload. The factor's watcher and
-    // occurrence entries linger and wake a no-op `NoPropagator`.
-    internal fun tombstoneFactor(fid: Int) {
-        require(incremental) { "tombstoning requires an incremental PropagationState" }
-        if (!midlife.tombstoned.add(fid)) return
-        refPayloadStore[fid] = null
-    }
-
-    // A factor with per-literal bool watchers is excluded from every bool overlay; on the int side a var is
-    // excluded only when the factor subscribes to a typed event on it.
-    private fun registerMidlifeOccurrences(fid: Int, factor: Factor, prop: Propagator) {
-        if (prop === NoPropagator || prop === IndexedPresolveClausePropagator) return
-        if (prop.initialBoolWatchers == null) {
-            val occ = midlife.boolOccurrences ?: Array(
-                problem.numBoolVars,
-            ) { IntArrayList() }.also { midlife.boolOccurrences = it }
-            for (v in factor.boolVars) occ[v].add(fid)
-        }
-        val intVars = factor.intVars
-        if (intVars.isNotEmpty()) {
-            val watched: IntHashSet? = prop.initialIntEventWatches?.let { ws ->
-                IntHashSet(ws.size).apply { for (w in ws) add(IntEvent.intVarOf(w)) }
-            }
-            val occ = midlife.intOccurrences ?: Array(
-                problem.numIntVars,
-            ) { IntArrayList() }.also { midlife.intOccurrences = it }
-            for (v in intVars) if (watched?.contains(v) != true) occ[v].add(fid)
         }
     }
 
@@ -1164,7 +1048,6 @@ class PropagationState private constructor(
     internal fun runToFixpoint(
         allFactors: Boolean,
         initialFactor: Int = -1,
-        initialFactors: IntArray = emptyIntArray(),
         cancellation: ExecutionControl = ExecutionControl.Never,
         skipExpensiveBake: Boolean = false,
     ): IntArray? {
@@ -1172,7 +1055,7 @@ class PropagationState private constructor(
         val start = monotonicNanos()
         finiteWork.cancellation = cancellation
         try {
-            return drainFixpoint(allFactors, initialFactor, initialFactors, cancellation, skipExpensiveBake)
+            return drainFixpoint(allFactors, initialFactor, cancellation, skipExpensiveBake)
         } finally {
             rootWakeScan?.close()
             rootWakeScan = null
@@ -1189,7 +1072,7 @@ class PropagationState private constructor(
         finiteWork.cancellation = cancellation
         try {
             if (initialFactor >= 0 || nativeEngine != null) {
-                return drainFixpoint(false, initialFactor, emptyIntArray(), cancellation, false)
+                return drainFixpoint(false, initialFactor, cancellation, false)
             }
             return fireSharedFixpoint(cancellation !== ExecutionControl.Never, 0, cancellation, false)
         } finally {
@@ -1221,7 +1104,6 @@ class PropagationState private constructor(
 
     private fun prepareDirtyWakes(includeLearned: Boolean, resetQueue: Boolean): Iterator<Unit> = sequence {
         check(nativeEngine == null)
-        check(!incremental)
         if (resetQueue) {
             conflictSeedFactors.clear()
             flushPendingChanneling()
@@ -1235,7 +1117,8 @@ class PropagationState private constructor(
     }.iterator()
 
     internal val rootFixpointPending: Boolean
-        get() = factorQueue.pending || pendingFiniteMutation != null || mixedRootWakesPending
+        get() = factorQueue.pending || pendingFiniteMutation != null || mixedRootWakesPending ||
+            generalPbRows?.let { it.hasPending || it.bcpHead < boolPinOrder.size } == true
 
     private val mixedRootWakesPending: Boolean get() = nativeBaseClauses?.let {
         it.bcpHead < boolPinOrder.size || mixedBaseWakes != null || dirtyBools.isNotEmpty()
@@ -1253,6 +1136,13 @@ class PropagationState private constructor(
             if (native != null && mixedRootWakesPending) {
                 val conflict = advanceMixedRootWakes(native, cancellation)
                 if (conflict != null || mixedRootWakesPending) return conflict
+            }
+            val pbRows = generalPbRows
+            if (pbRows != null && (pbRows.hasPending || pbRows.bcpHead < boolPinOrder.size) && !runCancelled) {
+                val conflict = pbRows.propagate(cancellation, 0)
+                if (conflict != null) return conflict
+                if (runCancelled) return null
+                drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
             }
             return fireQueue(
                 cancellation !== ExecutionControl.Never, 0, cancellation, false,
@@ -1292,7 +1182,6 @@ class PropagationState private constructor(
     private fun drainFixpoint(
         allFactors: Boolean,
         initialFactor: Int,
-        initialFactors: IntArray,
         cancellation: ExecutionControl,
         skipExpensiveBake: Boolean,
     ): IntArray? {
@@ -1311,7 +1200,7 @@ class PropagationState private constructor(
         // the fire floor, so a small fixpoint and resumable slicing are never cut mid-propagation.
         val floor = if (allFactors) 0 else cancelFloor
         if (rootBoolWakeOccurrences != null) rootWakeThrough = if (allFactors) -1 else Int.MAX_VALUE
-        seedQueue(allFactors, factorCount, initialFactor, initialFactors)
+        seedQueue(allFactors, factorCount, initialFactor)
         enqueueLearnedAttachments()
         return fireSharedFixpoint(pollable, floor, cancellation, skipExpensiveBake)
     }
@@ -1322,7 +1211,7 @@ class PropagationState private constructor(
         cancelFloor = 0
         finiteWork.cancellation = cancellation
         try {
-            return drainFixpoint(false, -1, emptyIntArray(), cancellation, false)
+            return drainFixpoint(false, -1, cancellation, false)
         } finally {
             cancelFloor = previousFloor
             propagationNanos += monotonicNanos() - start
@@ -1409,7 +1298,7 @@ class PropagationState private constructor(
         }
     }
 
-    private fun seedQueue(allFactors: Boolean, factorCount: Int, initialFactor: Int, initialFactors: IntArray) {
+    private fun seedQueue(allFactors: Boolean, factorCount: Int, initialFactor: Int) {
         if (allFactors) {
             val queue = factorQueue
             for (fid in queue.seedPrefix(baseFactorCount) until factorCount) enqueue(queue, fid)
@@ -1419,9 +1308,6 @@ class PropagationState private constructor(
         drainDirtyIntoQueue(atomFactorCap = factorCount)
         // A freshly added clause's watches have not been triggered, so without this seed it would sit dormant.
         if (initialFactor in 0 until factorCount) propEnq(initialFactor)
-        // Seed a batch of freshly-added mid-life factors so each fires once on the next cycle;
-        // like `initialFactor`, their watches haven't been triggered yet so they'd sit dormant.
-        for (fid in initialFactors) if (fid in 0 until factorCount) propEnq(fid)
     }
 
     // The fire loop is its own method so the on-stack compile a long fixpoint triggers covers it alone, not the
@@ -1468,13 +1354,6 @@ class PropagationState private constructor(
             // Cheap bake: defer an expensive factor's first fire (heavy state build + sweep) to the
             // first search fire. It re-enqueues if a cheap factor later wakes it, and is skipped again.
             if (skipExpensiveBake && f.expensiveBake) continue
-            if (expiredSubtreeIntegerRowIndex >= 0 && fid == baseFactorCount + expiredSubtreeIntegerRowIndex) {
-                work++
-                integerRowFirstSiblingWakeSkips++
-                schedule?.observe(f.propagationFamily(), 1L)
-                drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
-                continue
-            }
             val before = work
             work++
             currentLevel = effectiveLevelFor(f, fid)
@@ -1547,14 +1426,13 @@ class PropagationState private constructor(
             levelToDecisionVar.size
 
         // A learned non-clause constraint lives in the learned store; read its footprint off the propagator.
-        fid >= baseFactorCount && !incremental && f is LearnedPropagator -> maxLevelForVars(f.boolVars, f.intVars)
+        fid >= baseFactorCount && f is LearnedPropagator -> maxLevelForVars(f.boolVars, f.intVars)
 
-        fid < baseFactorCount && !incremental && f is CrossFactorPropagator ->
+        fid < baseFactorCount && f is CrossFactorPropagator ->
             maxLevelForVars(problem.factors[fid].boolVars, f.premiseIntVars)
 
         else -> {
-            // A mid-life presolve factor reads its vars from `MidlifeFactors.factors`.
-            val factor = if (fid < baseFactorCount) problem.factors[fid] else midlife.factors[fid - baseFactorCount]
+            val factor = problem.factors[fid]
             maxLevelForVars(factor.boolVars, factor.intVars)
         }
     }
@@ -1575,11 +1453,6 @@ class PropagationState private constructor(
                 visit()
             }
         } else if (!enqueueRootOccurrences(queue, v)) return false
-        midlife.boolOccurrences?.let {
-            val list = it[v]
-            work += list.size
-            for (i in 0 until list.size) enqueue(queue, list[i])
-        }
         val falseLit = Lit.make(v, !pins.valueAt(v))
         boolRowAdvisors?.let { advisors ->
             val posting = advisors[falseLit]
@@ -1642,11 +1515,6 @@ class PropagationState private constructor(
             if (staged) work++
             enqueue(queue, fid)
             visit()
-        }
-        midlife.intOccurrences?.let {
-            val list = it[v]
-            work += list.size
-            for (i in 0 until list.size) enqueue(queue, list[i])
         }
         val events = intEvents
         if (events.dirtyKinds.isEmpty()) return

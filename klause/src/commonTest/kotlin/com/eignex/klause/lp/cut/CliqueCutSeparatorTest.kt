@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -29,18 +30,14 @@ class CliqueCutSeparatorTest {
 
     @Test
     fun `separator should extend a base at-most-one into a full clique cut`() {
-        val p = Problem(
-            numBoolVars = 4,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true)), min = 0, max = 1),
-                excl(0, 2),
-                excl(1, 2),
-                excl(0, 3),
-                excl(1, 3),
-                excl(2, 3),
-            ),
+        val p = boolProblem(
+            4,
+            Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true)), min = 0, max = 1),
+            excl(0, 2),
+            excl(1, 2),
+            excl(0, 3),
+            excl(1, 3),
+            excl(2, 3),
         )
         val r = CpToLpRelaxation(
             p,
@@ -87,12 +84,7 @@ class CliqueCutSeparatorTest {
 
     @Test
     fun `separator should find both overlapping cliques without joining nonadjacent literals`() {
-        val p = Problem(
-            numBoolVars = 4,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(excl(0, 1), excl(0, 2), excl(1, 2), excl(0, 3), excl(1, 3)),
-        )
+        val p = boolProblem(4, excl(0, 1), excl(0, 2), excl(1, 2), excl(0, 3), excl(1, 3))
         val session = PropagationSession(p)
         val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(4))).build(session)
 
@@ -104,15 +96,11 @@ class CliqueCutSeparatorTest {
 
     @Test
     fun `separator should find a violated clique across maximal at-most-one rows`() {
-        val p = Problem(
-            numBoolVars = 6,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Cardinality(intArrayOf(0, 1, 3).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 1),
-                Cardinality(intArrayOf(0, 2, 4).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 1),
-                Cardinality(intArrayOf(1, 2, 5).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 1),
-            ),
+        val p = boolProblem(
+            6,
+            Cardinality(intArrayOf(0, 1, 3).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 1),
+            Cardinality(intArrayOf(0, 2, 4).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 1),
+            Cardinality(intArrayOf(1, 2, 5).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 1),
         )
         val session = PropagationSession(p)
         val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(6))).build(session)
@@ -125,12 +113,7 @@ class CliqueCutSeparatorTest {
 
     @Test
     fun `separator should keep a violated subset within the portable proof allowance`() {
-        val p = Problem(
-            numBoolVars = 4,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(excl(0, 1), excl(0, 2), excl(0, 3), excl(1, 2), excl(1, 3), excl(2, 3)),
-        )
+        val p = boolProblem(4, excl(0, 1), excl(0, 2), excl(0, 3), excl(1, 2), excl(1, 3), excl(2, 3))
         val session = PropagationSession(p)
         val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(4))).build(session)
         val limits = CutMappingLimits(terms = 16)
@@ -143,17 +126,14 @@ class CliqueCutSeparatorTest {
 
     @Test
     fun `separator should stop when charged work exhausts the containing allowance`() {
-        val p = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(excl(0, 1), excl(0, 2), excl(1, 2)),
-        )
+        val p = boolProblem(3, excl(0, 1), excl(0, 2), excl(1, 2))
         val session = PropagationSession(p)
         val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(3))).build(session)
         var charged = 0L
-        val context = CutContext(p, r, DoubleArray(r.model.n) { 0.5 }, session,
-            ExecutionControl { charged > 0L }) { charged += it }
+        val context = CutContext(
+            p, r, DoubleArray(r.model.n) { 0.5 }, session,
+            ExecutionControl { charged > 0L }, onWork = { charged += it },
+        )
 
         val cuts = CliqueCutSeparator().separate(context)
 
@@ -166,15 +146,11 @@ class CliqueCutSeparatorTest {
         val x = Lit.make(0, true)
         val y = Lit.make(1, true)
         val z = Lit.make(2, true)
-        val p = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                PseudoBoolean(longArrayOf(-1, 1), intArrayOf(x, y), PbOp.GE, 0),
-                PseudoBoolean(longArrayOf(-1, -1), intArrayOf(x, z), PbOp.GE, -1),
-                PseudoBoolean(longArrayOf(1, -1), intArrayOf(y, z), PbOp.GE, 0),
-            ),
+        val p = boolProblem(
+            3,
+            PseudoBoolean(longArrayOf(-1, 1), intArrayOf(x, y), PbOp.GE, 0),
+            PseudoBoolean(longArrayOf(-1, -1), intArrayOf(x, z), PbOp.GE, -1),
+            PseudoBoolean(longArrayOf(1, -1), intArrayOf(y, z), PbOp.GE, 0),
         )
         val session = PropagationSession(p)
         val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(3))).build(session)

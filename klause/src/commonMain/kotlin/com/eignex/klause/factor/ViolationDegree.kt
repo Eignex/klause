@@ -1,5 +1,8 @@
 package com.eignex.klause.factor
 
+import com.eignex.klause.localsearch.Invariant
+import com.eignex.klause.localsearch.LocalSearchState
+
 internal const val DEFAULT_VIOLATION_SOFT_CAP: Int = 16
 
 // Exact up to softCap, then a log tail so a few large violations cannot drown out many small ones.
@@ -10,4 +13,16 @@ internal fun compressViolation(raw: Long, softCap: Int): Int {
     val extra = raw - cap // ≥ 1
     val bits = Long.SIZE_BITS - extra.countLeadingZeroBits() // bit length of extra = ⌊log2(extra)⌋ + 1
     return (cap + bits).toInt()
+}
+
+// The degree change when a factor's raw violation moves from [before] to [after].
+internal fun LocalSearchState.violationChange(before: Long, after: Long): Int =
+    compressViolation(after, violationSoftCap) - compressViolation(before, violationSoftCap)
+
+// Keeps its raw violation in the factor's integer payload.
+internal abstract class CountedInvariant : Invariant {
+    final override fun isViolated(state: LocalSearchState, factorId: Int): Boolean = state.intPayload[factorId] > 0
+
+    final override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
+        compressViolation(state.intPayload[factorId].toLong(), state.violationSoftCap)
 }

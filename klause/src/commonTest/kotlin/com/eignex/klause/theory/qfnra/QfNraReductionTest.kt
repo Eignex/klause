@@ -2,9 +2,9 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -61,10 +61,10 @@ class QfNraReductionTest {
                 "$declarations (assert (= (+ (* x0 x0) (* x1 x1)) 1)) (assert $lower) (assert $upper)",
             )
 
-            val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-                QfNraParams(maximumWork = 500_000, polynomialLimits = PolynomialLimits(maxMatrixCells = 9)))
+            val witness = source.satisfyingAssignment(
+                QfNraParams(maximumWork = 500_000, polynomialLimits = PolynomialLimits(maxMatrixCells = 9)),
+            )
 
-            val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
             assertTrue(algebraic.compare(witness.realValue(0),
                 algebraic.rational(BigFraction.ofLong(4).reciprocal())) > 0)
             assertTrue(algebraic.compare(witness.realValue(0),
@@ -88,9 +88,8 @@ class QfNraReductionTest {
                 "$declarations (assert (= (* x0 x0) 1)) (assert $predicate)",
             )
 
-            val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+            val point = source.satisfyingAssignment()
 
-            val point = assertIs<QfNraResult.Satisfiable>(result, result.toString()).assignment
             assertEquals(0, algebraic.sign(point.realValue(1)))
             assertEquals(0, algebraic.sign(point.realValue(2)))
         }
@@ -103,9 +102,8 @@ class QfNraReductionTest {
             "$declarations (assert (= (* x0 x0) 1)) (assert (= (+ (* x1 x1 x1) (* x0 x0)) 0))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val point = source.satisfyingAssignment()
 
-        val point = assertIs<QfNraResult.Satisfiable>(result, result.toString()).assignment
         assertEquals(0, algebraic.compare(point.realValue(1), algebraic.rational(BigFraction.MINUS_ONE)))
     }
 
@@ -117,10 +115,8 @@ class QfNraReductionTest {
         }
         val source = SmtLibPolynomial.parse("$declarations $constraints")
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 2_000_000))
+        val point = source.satisfyingAssignment(QfNraParams(maximumWork = 2_000_000))
 
-        val point = assertIs<QfNraResult.Satisfiable>(result, result.toString()).assignment
         for (index in 0 until 8) {
             val norm = algebraic.add(algebraic.power(point.realValue(2 * index), 2),
                 algebraic.power(point.realValue(2 * index + 1), 2))
@@ -136,9 +132,8 @@ class QfNraReductionTest {
         )
         val params = QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 4))
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount, params)
+        val point = source.satisfyingAssignment(params)
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(0, algebraic.compare(point.realValue(0), algebraic.rational(BigFraction.ONE)))
         assertEquals(0, algebraic.compare(point.realValue(1), algebraic.rational(BigFraction.ZERO)))
     }
@@ -150,9 +145,8 @@ class QfNraReductionTest {
             "$declarations (assert (= (* x0 x0) 1)) (assert (not (= (* x1 x1) 0)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val point = source.satisfyingAssignment()
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(0, algebraic.compare(algebraic.power(point.realValue(0), 2),
             algebraic.rational(BigFraction.ONE)))
         assertTrue(algebraic.sign(algebraic.power(point.realValue(1), 2)) > 0)
@@ -166,9 +160,8 @@ class QfNraReductionTest {
         )
         val params = QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 4))
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount, params)
+        val point = source.satisfyingAssignment(params)
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(0, algebraic.compare(point.realValue(0), algebraic.rational(BigFraction.MINUS_ONE)))
         assertEquals(0, algebraic.compare(point.realValue(1), algebraic.rational(BigFraction.ZERO)))
     }
@@ -180,9 +173,8 @@ class QfNraReductionTest {
             "$declarations (assert (= (* x0 x0) 2)) (assert (= (* x0 x1) 1))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val point = source.satisfyingAssignment()
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(0, algebraic.compare(algebraic.power(point.realValue(0), 2),
             algebraic.rational(BigFraction.ofLong(2))))
         assertEquals(0, algebraic.compare(algebraic.multiply(point.realValue(0), point.realValue(1)),
@@ -197,7 +189,7 @@ class QfNraReductionTest {
                 "(assert (= (* x1 x1) 1))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -211,9 +203,8 @@ class QfNraReductionTest {
         )
         val params = QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 36))
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount, params)
+        val point = source.satisfyingAssignment(params)
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         val norm = algebraic.add(algebraic.power(point.realValue(0), 2), algebraic.power(point.realValue(1), 2))
         assertEquals(0, algebraic.compare(norm, algebraic.rational(BigFraction.ONE)))
         assertTrue(algebraic.sign(algebraic.add(algebraic.power(point.realValue(0), 4),
@@ -245,10 +236,8 @@ class QfNraReductionTest {
                 "(>= x3 x1) (<= x3 (+ x1 1))))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         val square = algebraic.power(witness.realValue(1), 2)
         assertEquals(0, algebraic.compare(witness.realValue(0),
             algebraic.add(square, algebraic.rational(BigFraction.ONE))))
@@ -266,7 +255,7 @@ class QfNraReductionTest {
         for ((relation, feasible) in listOf(">=" to true, ">" to false)) {
             val source = SmtLibPolynomial.parse("$declarations (assert ($relation x0 1)) (assert (<= x0 1))")
 
-            val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+            val result = source.solve()
 
             if (feasible) {
                 val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
@@ -286,9 +275,8 @@ class QfNraReductionTest {
                 "$declarations (assert ($relation x0 $boundary)) (assert (> x1 0))",
             )
 
-            val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+            val witness = source.satisfyingAssignment()
 
-            val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
             val square = algebraic.power(witness.realValue(1), 2)
             val bound = if (direction > 0) square else algebraic.negate(square)
             assertTrue(algebraic.compare(witness.realValue(0), bound) * direction > 0)
@@ -304,8 +292,7 @@ class QfNraReductionTest {
             "$declarations (assert (and (> x0 x1) (> x1 x2) (>= x2 x0)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -317,9 +304,8 @@ class QfNraReductionTest {
             "$declarations (assert (and (= x0 0) (= x1 1) (>= (* x0 x1) 0) (> x2 x1)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val witness = source.satisfyingAssignment()
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(0, algebraic.sign(witness.realValue(0)))
         assertEquals(0, algebraic.compare(witness.realValue(1), algebraic.rational(BigFraction.ONE)))
         assertTrue(algebraic.compare(witness.realValue(2), witness.realValue(1)) > 0)
@@ -333,9 +319,8 @@ class QfNraReductionTest {
             "$declarations (assert (and (not (= x0 0)) (> x1 x0)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val witness = source.satisfyingAssignment()
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertTrue(algebraic.sign(witness.realValue(0)) != 0)
         assertTrue(algebraic.compare(witness.realValue(1), witness.realValue(0)) > 0)
         assertEquals(33, witness.realCount)
@@ -348,9 +333,8 @@ class QfNraReductionTest {
             "$declarations (assert (and (= (* x1 x1) 2) (> x1 0) (>= x0 x1) (<= x0 x1)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val witness = source.satisfyingAssignment()
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(0, algebraic.signAt(RationalPolynomial.of(-2, 0, 1), witness.realValue(0)))
         assertEquals(0, algebraic.compare(witness.realValue(0), witness.realValue(1)))
         assertTrue(algebraic.sign(witness.realValue(0)) > 0)
@@ -365,9 +349,8 @@ class QfNraReductionTest {
                 "(> x0 x1) (< x0 x2)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val witness = source.satisfyingAssignment()
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertTrue(algebraic.compare(witness.realValue(0), witness.realValue(1)) > 0)
         assertTrue(algebraic.compare(witness.realValue(0), witness.realValue(2)) < 0)
         assertEquals(33, witness.realCount)
@@ -381,10 +364,8 @@ class QfNraReductionTest {
                 "(assert (or (and b (not (<= x0 x1))) (and (not b) (<= x0 x1))))",
         )
         for (truth in listOf(true, false, true)) {
-            val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-                condition = PolynomialCondition(bools = mapOf(0 to truth)))
+            val witness = source.satisfyingAssignment(condition = PolynomialCondition(bools = mapOf(0 to truth)))
 
-            val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
             assertEquals(truth, witness.boolValue(0))
             assertEquals(truth, algebraic.compare(witness.realValue(0), witness.realValue(1)) > 0)
             assertEquals(33, witness.realCount)
@@ -400,8 +381,7 @@ class QfNraReductionTest {
                     "(>= (* x0 x0 x1 x1 (+ x0 x1)) 0) (<= (* x0 x0 x1 x1 (- x0 x1)) 0)))",
             )
 
-            val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-                QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+            val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
             val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
             assertEquals(0, algebraic.sign(witness.realValue(fixed)))
@@ -418,8 +398,7 @@ class QfNraReductionTest {
                 "(>= (* x0 x0 x0 x1 (+ x0 x1)) 0)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -431,10 +410,8 @@ class QfNraReductionTest {
             "$declarations (assert (and (> x0 0) (>= (* x0 x1) 1) (<= (* x0 x1) 2)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         val product = algebraic.multiply(witness.realValue(0), witness.realValue(1))
         assertTrue(algebraic.sign(witness.realValue(0)) > 0)
         assertTrue(algebraic.compare(product, algebraic.rational(BigFraction.ONE)) >= 0)
@@ -449,10 +426,8 @@ class QfNraReductionTest {
             "$declarations (assert (and (>= x0 0) (<= x0 0) (>= (* x0 x1) 0) (>= (+ (* x0 x1) 1) 0)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(0, algebraic.sign(witness.realValue(0)))
         assertEquals(33, witness.realCount)
     }
@@ -464,7 +439,7 @@ class QfNraReductionTest {
             "$declarations (assert (and (>= x0 (* x1 x2)) (< x0 (* x3 x4)) (>= (* x1 x2) (* x3 x4))))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
@@ -477,7 +452,7 @@ class QfNraReductionTest {
                 "(> (* x2 x2 x2) 2) (<= (+ (* x0 x1) (* x0 x0) 1) 2)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }

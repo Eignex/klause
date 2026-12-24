@@ -20,20 +20,9 @@ class MiniZincInstallerTest {
     fun `minizinc install writes solver config and library and uninstall removes them`() {
         val tempDir = Files.createTempDirectory("klause-mzn-install").toFile()
         try {
-            var installCode = -1
-            val installOut = captureStdout {
-                installCode = runCli(
-                    arrayOf(
-                        "minizinc",
-                        "install",
-                        "--dir",
-                        tempDir.absolutePath,
-                        "--executable",
-                        "/usr/local/bin/klause",
-                    ),
-                )
-            }
-            assertEquals(0, installCode, installOut)
+            acceptedCli(
+                "minizinc", "install", "--dir", tempDir.absolutePath, "--executable", "/usr/local/bin/klause",
+            )
 
             val mscFile = tempDir.resolve("solvers/klause.msc")
             val libDir = tempDir.resolve("klause")
@@ -42,26 +31,18 @@ class MiniZincInstallerTest {
             assertEquals(EmbeddedMznLib.files.size, libDir.listFiles()?.count { it.extension == "mzn" })
 
             val mscText = mscFile.readText()
-            assertTrue("\"id\": \"${BuildInfo.ID}\"" in mscText, mscText)
-            assertTrue("\"version\": \"${BuildInfo.VERSION}\"" in mscText, mscText)
-            assertTrue("\"executable\": \"/usr/local/bin/klause\"" in mscText, mscText)
-            assertTrue("\"mznlib\": \"../klause\"" in mscText, mscText)
-            assertTrue("\"--engine\"" in mscText, mscText)
-            assertTrue("\"--exact\"" in mscText, mscText)
+            assertMentions(
+                mscText,
+                """"id": "${BuildInfo.ID}"""", """"version": "${BuildInfo.VERSION}"""",
+                """"executable": "/usr/local/bin/klause"""", """"mznlib": "../klause"""",
+                """"--engine"""", """"--exact"""",
+            )
 
-            var uninstallCode = -1
-            val uninstallOut = captureStdout {
-                uninstallCode = runCli(arrayOf("minizinc", "uninstall", "--dir", tempDir.absolutePath))
-            }
-            assertEquals(0, uninstallCode, uninstallOut)
+            acceptedCli("minizinc", "uninstall", "--dir", tempDir.absolutePath)
             assertFalse(mscFile.exists())
             assertFalse(libDir.exists())
 
-            var secondUninstallCode = -1
-            val secondOut = captureStdout {
-                secondUninstallCode = runCli(arrayOf("minizinc", "uninstall", "--dir", tempDir.absolutePath))
-            }
-            assertEquals(0, secondUninstallCode, secondOut)
+            val secondOut = acceptedCli("minizinc", "uninstall", "--dir", tempDir.absolutePath)
             assertTrue("No Klause MiniZinc installation found" in secondOut, secondOut)
         } finally {
             tempDir.deleteRecursively()

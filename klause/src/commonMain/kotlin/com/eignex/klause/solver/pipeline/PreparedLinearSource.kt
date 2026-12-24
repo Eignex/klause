@@ -1,10 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
@@ -18,11 +18,14 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.LinearSourceView
 import com.eignex.klause.lowering.lowerLinearSource
 import com.eignex.klause.lp.finiteRelaxationSupported
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.open.PolynomialTheoryRequest
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -37,16 +40,18 @@ internal class PreparedLinearSource(
     val acceptedModelExact: Boolean = false,
     val quadratic: QuadraticSourceProblem? = null,
     val functionReals: List<Pair<Int, Int>> = emptyList(),
-    val workingToleranceDeclarations: List<LinearSourceVariable>? = null,
-    val recoverNumericalBoundary: Boolean = false,
 ) {
     val analyticFunctions = quadratic?.functions.orEmpty().filterIsInstance<SourceAnalyticFunction>().filter {
         it !is SourceRationalPower || it.logarithmic
     }
 
     private val hasNumericalAuxiliaries =
-        workingToleranceDeclarations != null || !quadratic?.functions.isNullOrEmpty() ||
-            quadratic?.hasSourceRoot == true || view.source.extensions.any { it is LinearSourceExtension.NonzeroCount }
+        view.columns.count(Term::isBool) != view.model.numBoolVars ||
+            view.columns.count(Term::isInt) != view.model.numIntVars ||
+            view.columns.count(Term::isReal) != view.model.numRealVars ||
+            !quadratic?.functions.isNullOrEmpty() ||
+            quadratic?.hasSourceRoot == true ||
+            view.source.extensions.any { it is LinearSourceExtension.NonzeroCount }
 
     fun originalNumericalSample(sample: Sample): Sample {
         if (!hasNumericalAuxiliaries) return sample
@@ -104,16 +109,9 @@ internal fun prepareLinearSource(
     val envelope = numerical && explicitWorking != null
     val binary64Text = numerical && semantics.format.hasLinearTextTolerance &&
         semantics.numericAuthority == NumericAuthority.BINARY64_LITERALS
-    val needsSemiBands = numerical && source.extensions.any { extension ->
-        stop.charge(1L)
-        if (stop()) return interrupted()
-        extension is LinearSourceExtension.SemiRange && !source.variableValues[extension.column].integer
-    }
-    val needsExtensionBands = needsSemiBands || (source.countNeedsSourceBands(tolerance, stop) ?: return interrupted())
     var consumedSlack = false
     val working = when {
         explicitWorking != null -> explicitWorking
-        needsExtensionBands -> source.numericalSourceBands(source, stop) ?: return interrupted()
         // Integer rounding reads binary64 numerals exactly, so it allows for their error first.
         binary64Text || (numerical && source.hasTypedIntegerRows) -> {
             val rounded = when {
@@ -146,9 +144,7 @@ internal fun prepareLinearSource(
     if (stop()) return interrupted()
     val prepared = PreparedLinearSource(view, objective,
         components?.takeIf { it.isNotEmpty() }?.let { IndependentLinearSourceChecks(requireNotNull(projections), it) },
-        acceptedModelExact = envelope, quadratic = quadratic,
-        workingToleranceDeclarations = working.variableValues.takeIf { needsExtensionBands },
-        recoverNumericalBoundary = needsSemiBands)
+        acceptedModelExact = envelope, quadratic = quadratic)
     if (!supported) {
         return SourceRouteSelection(request,
             SourceProblemRoute.NativeFormula(null,
@@ -156,13 +152,13 @@ internal fun prepareLinearSource(
             stop, prepared)
     }
     val sense = source.objective?.sense ?: ObjectiveSense.MINIMIZE
-    val openExtensions = needsExtensionBands && !finiteHeuristic && source.variableValues.any { !it.integer }
+    val openRealCounts = numerical && !finiteHeuristic && source.variableValues.any { !it.integer } &&
+        source.extensions.any { it is LinearSourceExtension.NonzeroCount }
     // The lowered view takes the same route as any factor source; the source overlay only maps its results.
-    // Source bands can admit zero or nonzero values outside the nominal rows and declarations.
     val route = view.model.pipelineRoute(requireNotNull(projections), objective,
         sense == ObjectiveSense.MAXIMIZE, request.boundCancellation, stop, onLpStats = onLpStats,
-        routePureRealToTheory = openExtensions, numericalLp = numerical && !prepared.acceptedModelExact,
-        routeLinearToTheory = openExtensions)
+        routePureRealToTheory = openRealCounts, numericalLp = numerical && !prepared.acceptedModelExact,
+        routeLinearToTheory = openRealCounts)
     if (stop()) return interrupted()
     return SourceRouteSelection(request, prepared.bind(route), stop, prepared)
 }
@@ -183,7 +179,7 @@ internal fun LinearSourceView.retainOriginalSource(
         if (hasPrivateColumns) sourceIntegerCoordinates.take(integerCount) else sourceIntegerCoordinates,
         if (hasPrivateColumns) sourceRealCoordinates.take(count - integerCount) else sourceRealCoordinates,
         false, false, objectiveScale, constraintFactorCount, exponentialCoordinates, circularCoordinates,
-        atan2Coordinates, elementaryCoordinates,
+        atan2Coordinates, elementaryCoordinates, sourceRowByFactor,
     )
 }
 

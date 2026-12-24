@@ -1,7 +1,7 @@
 package com.eignex.klause.backtrack.selector
 
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.VarRef
@@ -13,12 +13,7 @@ class ActivityBasedSearchTest {
 
     @Test
     fun `ABS should score vars by activity over domain size`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 9) },
-            factors = emptyArray(),
-        )
+        val problem = intColumns(*Array(3) { IntDomain(0, 9) })
         val session = PropagationSession(problem)
         val abs = ActivityBasedSearch()
         abs.pick(session, Random(0L))
@@ -36,12 +31,7 @@ class ActivityBasedSearchTest {
 
     @Test
     fun `ABS reset-on-restart should clear state`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = Array(2) { IntDomain(0, 9) },
-            factors = emptyArray(),
-        )
+        val problem = intColumns(*Array(2) { IntDomain(0, 9) })
         val session = PropagationSession(problem)
         val abs = ActivityBasedSearch(resetOnRestart = true)
         abs.pick(session, Random(0L))

@@ -4,6 +4,7 @@ import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.factor.table.internals.TableStr2State
+import com.eignex.klause.factor.table.internals.setBitRange
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
@@ -27,8 +28,6 @@ import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
 
 internal class TablePropagator(
-    val boolVars: IntArray,
-    val intVars: IntArray,
     private val xs: IntArray,
     private val tuples: LongArray,
     private val arity: Int,
@@ -570,7 +569,7 @@ internal class TablePropagator(
                         if (hi == null && --remainingSupports[col] == 0) fullySupported[col] = true
                     }
                 } else {
-                    setSupportRange(state, bits, first, last)
+                    setBitRange(state, bits, first, last)
                 }
             }
         }
@@ -806,23 +805,6 @@ internal class TablePropagator(
 
         private fun covers(ranges: List<LongRange>, range: LongRange): Boolean =
             ranges.any { range.first >= it.first && range.last <= it.last }
-
-        private fun setSupportRange(state: PropagationState, bits: LongArray, first: Int, last: Int) {
-            val firstWord = first ushr 6
-            val lastWord = last ushr 6
-            val firstMask = -1L shl (first and 63)
-            val lastMask = -1L ushr (63 - (last and 63))
-            if (firstWord == lastWord) {
-                bits[firstWord] = bits[firstWord] or (firstMask and lastMask)
-            } else {
-                bits[firstWord] = bits[firstWord] or firstMask
-                for (word in firstWord + 1 until lastWord) {
-                    state.checkFiniteWork()
-                    bits[word] = -1L
-                }
-                bits[lastWord] = bits[lastWord] or lastMask
-            }
-        }
 
         private fun domainOverlapsRange(state: PropagationState, d: IntDomain, lo: Long, hi: Long): Boolean {
             val a = maxOf(lo, d.min)

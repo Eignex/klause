@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.resolveSearchClauses
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchInt
@@ -37,7 +38,7 @@ internal fun PropagationSession.projectTreeCore(
     return AssumptionCoreProjection(this, assumptions, assumptions.numBools, cancellation).project(clause)
 }
 
-private fun PropagationResult.Unsat.booleanConflictClause(): IntArray? = when (val learned = learnedClause) {
+internal fun PropagationResult.Unsat.booleanConflictClause(): IntArray? = when (val learned = learnedClause) {
     is ConflictAnalyzer.AnalysisResult.Learned -> learned.literals
     is ConflictAnalyzer.AnalysisResult.LearnedPb -> learned.fallbackClause?.literals
     is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> learned.fallbackClause.literals

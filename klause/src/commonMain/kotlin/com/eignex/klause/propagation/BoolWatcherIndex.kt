@@ -2,7 +2,6 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.SharingMemoryObservation
-import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 
 // The index drifts across snapshot / restore on purpose: the invariant is "watch is on a non-false literal",
@@ -11,17 +10,12 @@ internal class BoolWatcherIndex(
     numBoolVars: Int,
     baseFactorCount: Int = 0,
     compactRoot: Boolean = false,
-    private val presolveSeed: PresolveClauseWatchSeed? = null,
     val staged: Boolean = false,
 ) {
-    private val rootPostings = if (staged || compactRoot || presolveSeed != null) {
+    private val rootPostings = if (staged || compactRoot) {
         RootBoolWatchPostings(numBoolVars, chargeGrowth = staged)
     } else null
-    private val privatePostings = presolveSeed?.let { Bits(2 * numBoolVars) }
     val compactionLiterals: Int = if (staged || rootPostings == null) 2 * numBoolVars else 0
-
-    val hasPresolveSeed: Boolean get() = presolveSeed != null
-    val presolveSeedWork: Long? get() = presolveSeed?.constructionWork
 
     /** Factor ids to fire when the literal ([Lit.make] encoding) becomes false. */
     val byLit: Array<IntArrayList> = densePostings(numBoolVars)
@@ -32,7 +26,7 @@ internal class BoolWatcherIndex(
 
     // Back pointers map a factor and literal to its position in the mutable posting list.
     // `removeBoolWatch` verifies the position and falls back to a scan on mismatch.
-    var pos: BoolWatchPositionIndex = newPositions(if (presolveSeed == null) baseFactorCount else 0)
+    var pos: BoolWatchPositionIndex = newPositions(baseFactorCount)
 
     fun newPositions(baseFactorCount: Int): BoolWatchPositionIndex =
         BoolWatchPositionIndex(baseFactorCount, packedBase = staged)
@@ -40,36 +34,19 @@ internal class BoolWatcherIndex(
     private fun densePostings(numBoolVars: Int): Array<IntArrayList> =
         if (rootPostings == null) Array(2 * numBoolVars) { IntArrayList(initialCapacity = 2) } else emptyArray()
 
-    private fun seedFor(literal: Int): PresolveClauseWatchSeed? =
-        presolveSeed?.takeUnless { checkNotNull(privatePostings).get(literal) }
-
     fun postingSize(literal: Int): Int {
         val compact = rootPostings ?: return byLit[literal].size
-        return seedFor(literal)?.size(literal) ?: compact.size(literal)
+        return compact.size(literal)
     }
 
     fun factorAt(literal: Int, position: Int): Int {
         val compact = rootPostings ?: return byLit[literal][position]
-        return seedFor(literal)?.factorAt(literal, position) ?: compact.factorAt(literal, position)
+        return compact.factorAt(literal, position)
     }
 
     fun blockerAt(literal: Int, position: Int): Int {
         val compact = rootPostings ?: return blockersByLit[literal][position]
-        return seedFor(literal)?.blockerAt(literal, position) ?: compact.blockerAt(literal, position)
-    }
-
-    // Only a changed literal needs mutable postings and a materialized reverse index.
-    fun prepareMutation(literal: Int): Long {
-        val seed = seedFor(literal) ?: return 0L
-        val postings = checkNotNull(rootPostings)
-        var work = 0L
-        var position = 0
-        seed.forEach(literal, { work += it }) { factor, blocker ->
-            work += pos.put(packWatch(factor, literal), position++)
-            postings.append(literal, factor, blocker)
-        }
-        checkNotNull(privatePostings).set(literal)
-        return work
+        return compact.blockerAt(literal, position)
     }
 
     fun append(literal: Int, factor: Int, blocker: Int): Long {
@@ -125,9 +102,7 @@ internal class BoolWatcherIndex(
             charge(factors.size)
             for (i in 0 until factors.size) visit(factors[i], blockers[i])
         } else {
-            val seed = seedFor(literal)
-            if (seed == null) rootPostings.forEach(literal, charge, visit)
-            else seed.forEach(literal, charge, visit)
+            rootPostings.forEach(literal, charge, visit)
         }
     }
 

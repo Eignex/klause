@@ -62,9 +62,5 @@ internal class ExactLpRowTerms private constructor(
 
         inline fun fromColumns(columns: IntArray, coefficientAt: (Int) -> ExactLpNumber): ExactLpRowTerms =
             generate(columns.size, { columns[it] }, coefficientAt)
-
-        // The caller transfers the array and must not write it again.
-        inline fun fromOwnedColumns(columns: IntArray, coefficientAt: (Int) -> ExactLpNumber): ExactLpRowTerms =
-            if (columns.isEmpty()) Empty else ExactLpRowTerms(columns, Array(columns.size) { coefficientAt(it) })
     }
 }

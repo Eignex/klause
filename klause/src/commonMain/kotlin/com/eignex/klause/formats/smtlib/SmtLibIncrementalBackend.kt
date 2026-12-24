@@ -1,19 +1,18 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.arithmetic.real.ExactRealValue
-import com.eignex.klause.solver.pipeline.SmtArraySelectEntry
-import com.eignex.klause.solver.pipeline.SmtArrayStoreEntry
-import com.eignex.klause.solver.pipeline.SmtDatatypeConstructor
-import com.eignex.klause.solver.pipeline.SmtDatatypeDeclaration
-import com.eignex.klause.solver.pipeline.SmtDatatypeField
-import com.eignex.klause.solver.pipeline.SmtFunctionSymbol
-import com.eignex.klause.solver.pipeline.SmtIncrementalQueryControls
-import com.eignex.klause.solver.pipeline.SmtTerm
-import com.eignex.klause.solver.pipeline.SmtTermCheckResult
-import com.eignex.klause.solver.pipeline.SmtTermModel
-import com.eignex.klause.solver.pipeline.SmtTermSession
-import com.eignex.klause.solver.pipeline.SmtTermSort
-import com.eignex.klause.solver.pipeline.SmtTermValue
+import com.eignex.klause.theory.smt.SmtArraySelectEntry
+import com.eignex.klause.theory.smt.SmtArrayStoreEntry
+import com.eignex.klause.theory.smt.SmtDatatypeConstructor
+import com.eignex.klause.theory.smt.SmtDatatypeDeclaration
+import com.eignex.klause.theory.smt.SmtDatatypeField
+import com.eignex.klause.theory.smt.SmtFunctionSymbol
+import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
+import com.eignex.klause.theory.smt.SmtTerm
+import com.eignex.klause.theory.smt.SmtTermCheckResult
+import com.eignex.klause.theory.smt.SmtTermModel
+import com.eignex.klause.theory.smt.SmtTermSession
+import com.eignex.klause.theory.smt.SmtTermSort
+import com.eignex.klause.theory.smt.SmtTermValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
@@ -24,7 +23,6 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
-import kotlin.coroutines.cancellation.CancellationException
 
 internal data class IncrementalCheckOutcome(
     val result: SmtSessionResult,
@@ -253,18 +251,7 @@ internal class SmtLibIncrementalBackend(
 
                 "define-fun" -> {
                     val key = smtSessionSymbol((command.items[1] as SExpr.Atom).text)
-                    val paramPairs = (command.items[2] as SExpr.SList).items.map { it as SExpr.SList }
-                    val paramNames = paramPairs.map { smtSessionSymbol((it.items[0] as SExpr.Atom).text) }
-                    val paramSmtSorts = paramPairs.map { resolveSmtSort(it.items[1], emptyMap()) }
-                    val resultSmtSort = resolveSmtSort(command.items[3], emptyMap())
-                    paramSmtSorts.forEach(::toTermSort)
-                    toTermSort(resultSmtSort)
-                    targetFrame.definitions[key] = FunDefinition(
-                        paramNames,
-                        paramSmtSorts,
-                        resultSmtSort,
-                        command.items[4],
-                    )
+                    targetFrame.definitions[key] = funDefinition(command)
                 }
 
                 "assert" -> {
@@ -278,6 +265,16 @@ internal class SmtLibIncrementalBackend(
         } catch (_: Bailout) {
             disableCurrentScope()
         }
+    }
+
+    private fun funDefinition(command: SExpr.SList): FunDefinition {
+        val params = (command.items[2] as SExpr.SList).items.map { it as SExpr.SList }
+        val names = params.map { smtSessionSymbol((it.items[0] as SExpr.Atom).text) }
+        val sorts = params.map { resolveSmtSort(it.items[1], emptyMap()) }
+        val result = resolveSmtSort(command.items[3], emptyMap())
+        sorts.forEach(::toTermSort)
+        toTermSort(result)
+        return FunDefinition(names, sorts, result, command.items[4])
     }
 
     fun checkSat(
@@ -297,16 +294,7 @@ internal class SmtLibIncrementalBackend(
                 val head = (def.items.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
                 if (head != "define-fun") bail()
                 val key = smtSessionSymbol((def.items[1] as SExpr.Atom).text)
-                val paramPairs = (def.items[2] as SExpr.SList).items.map { it as SExpr.SList }
-                val paramNames = paramPairs.map { smtSessionSymbol((it.items[0] as SExpr.Atom).text) }
-                val paramSmtSorts = paramPairs.map { resolveSmtSort(it.items[1], emptyMap()) }
-                val resultSmtSort = resolveSmtSort(def.items[3], emptyMap())
-                paramSmtSorts.forEach(::toTermSort)
-                toTermSort(resultSmtSort)
-                val previous = targetFrame.definitions.put(
-                    key,
-                    FunDefinition(paramNames, paramSmtSorts, resultSmtSort, def.items[4]),
-                )
+                val previous = targetFrame.definitions.put(key, funDefinition(def))
                 addedDefKeys.add(key to previous)
             }
             assumptions.map { expr ->
@@ -426,7 +414,7 @@ internal class SmtLibIncrementalBackend(
             SmtSort.Bool -> SmtTermSort.Bool
             SmtSort.Int -> SmtTermSort.Int
             SmtSort.Real -> SmtTermSort.Real
-            is SmtSort.BitVector, is SmtSort.FloatingPoint, SmtSort.RoundingMode -> bail()
+            is SmtSort.BitVector -> bail()
             is SmtSort.Uninterpreted -> {
                 if (datatypes.instance(sort) != null) {
                     val dtSort = makeDatatypeTermSort(sort, pendingDatatypes)
@@ -987,12 +975,6 @@ internal class SmtLibIncrementalBackend(
                 SmtSort.Int -> SmtValue.Integer("0")
                 SmtSort.Real -> SmtValue.Real("0.0")
                 is SmtSort.BitVector -> SmtValue.BitVector("0".repeat(sort.width))
-                is SmtSort.FloatingPoint -> SmtValue.FloatingPoint(
-                    false,
-                    "0".repeat(sort.exponentBits),
-                    "0".repeat(sort.significandBits - 1),
-                )
-                SmtSort.RoundingMode -> SmtValue.RoundingMode("RNE")
                 is SmtSort.Uninterpreted -> {
                     val instance = datatypes.instance(sort)
                     if (instance != null) {
@@ -1119,7 +1101,7 @@ internal class SmtLibIncrementalBackend(
                 }
 
                 is SmtSort.Array -> arrayValueFor(smtSort, termModel.representative(term))
-                is SmtSort.BitVector, is SmtSort.FloatingPoint, SmtSort.RoundingMode -> bail()
+                is SmtSort.BitVector -> bail()
             }
         }
 
@@ -1175,34 +1157,7 @@ internal class SmtLibIncrementalBackend(
             captured[key] = SmtValue.Function(listOf(argSort), entries, entries.last().second)
         }
 
-        val datatypesSnapshot = datatypes.snapshot(cancellation)
-        val retained = object : SmtModelValues, SmtSortCardinalities {
-            override val cancellation: ExecutionControl = this@SmtLibIncrementalBackend.cancellation
-            override fun checkpoint(units: Long) {
-                cancellation.charge(units)
-                if (cancellation()) throw CancellationException("SMT model evaluation interrupted")
-            }
-
-            override fun value(name: String): SmtValue {
-                checkpoint()
-                return captured[smtSessionSymbol(name)] ?: error("missing retained SMT value '$name'")
-            }
-
-            override fun boolean(name: String): Boolean = (value(name) as SmtValue.Boolean).value
-            override fun integer(name: String): String = (value(name) as SmtValue.Integer).value
-            override fun real(name: String): String = (value(name) as SmtValue.Real).term
-            override fun exactReal(value: SmtValue.Real): ExactRealValue? = smtRationalValue(value.term, cancellation)
-            override fun cardinality(sort: SmtSort, cap: Int): Int? {
-                datatypesSnapshot.cardinality(sort, cap, cancellation)?.let { return it }
-                return if (sort is SmtSort.Uninterpreted &&
-                    freeSorts[smtSessionSymbol(sort.name)] == sort.arguments.size
-                ) {
-                    cap
-                } else {
-                    null
-                }
-            }
-        }
+        val retained = SmtRetainedValues(captured, freeSorts, datatypes.snapshot(cancellation), cancellation)
         val normalized = normalizeSmtSourceCommands(sourceCommands, SmtLibScope(cancellation), cancellation)
         return SmtFixedModel(normalized, SmtSourceModel(declarations), retained, cancellation)
     }
@@ -1277,18 +1232,7 @@ internal class SmtLibIncrementalBackend(
         while (stack.isNotEmpty()) {
             val (cur, depth) = stack.removeLast()
             if (depth > maxDepth) maxDepth = depth
-            when (cur) {
-                is SmtSort.Array -> {
-                    stack.addLast(cur.index to depth + 1)
-                    stack.addLast(cur.element to depth + 1)
-                }
-
-                is SmtSort.Uninterpreted -> {
-                    for (arg in cur.arguments) stack.addLast(arg to depth + 1)
-                }
-
-                else -> Unit
-            }
+            for (child in cur.children()) stack.addLast(child to depth + 1)
         }
         return maxDepth
     }
@@ -1307,35 +1251,23 @@ internal class SmtLibIncrementalBackend(
         }
     }
 
-    private fun findDatatypeEpoch(key: String): Int? {
-        for (i in frames.lastIndex downTo 0) frames[i].datatypeEpochs[key]?.let { return it }
+    // The innermost frame's entry wins.
+    private inline fun <T : Any> innermost(entry: (Frame) -> T?): T? {
+        for (i in frames.lastIndex downTo 0) entry(frames[i])?.let { return it }
         return null
     }
 
-    private fun findFreeSort(key: String): Pair<String, Int>? {
-        for (i in frames.lastIndex downTo 0) frames[i].freeSorts[key]?.let { return it }
-        return null
-    }
+    private fun findDatatypeEpoch(key: String): Int? = innermost { it.datatypeEpochs[key] }
 
-    private fun findSortAlias(key: String): SortAlias? {
-        for (i in frames.lastIndex downTo 0) frames[i].sortAliases[key]?.let { return it }
-        return null
-    }
+    private fun findFreeSort(key: String): Pair<String, Int>? = innermost { it.freeSorts[key] }
 
-    private fun findConstant(key: String): DeclaredConstant? {
-        for (i in frames.lastIndex downTo 0) frames[i].constants[key]?.let { return it }
-        return null
-    }
+    private fun findSortAlias(key: String): SortAlias? = innermost { it.sortAliases[key] }
 
-    private fun findFunction(key: String): DeclaredFunction? {
-        for (i in frames.lastIndex downTo 0) frames[i].functions[key]?.let { return it }
-        return null
-    }
+    private fun findConstant(key: String): DeclaredConstant? = innermost { it.constants[key] }
 
-    private fun findDefinition(key: String): FunDefinition? {
-        for (i in frames.lastIndex downTo 0) frames[i].definitions[key]?.let { return it }
-        return null
-    }
+    private fun findFunction(key: String): DeclaredFunction? = innermost { it.functions[key] }
+
+    private fun findDefinition(key: String): FunDefinition? = innermost { it.definitions[key] }
 
     private fun isDecimal(text: String): Boolean {
         val dot = text.indexOf('.')

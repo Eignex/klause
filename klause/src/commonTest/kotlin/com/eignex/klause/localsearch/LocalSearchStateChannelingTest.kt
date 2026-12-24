@@ -2,15 +2,14 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.objective.FunctionalObjective
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,16 +23,7 @@ class LocalSearchStateChannelingTest {
             val domains = arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3))
             val rewrite = Product(1, 2, 3).structuralReduce(domains)
             assertTrue(rewrite is FactorReduction.Rewrite)
-            val problem = Problem(
-                1,
-                4,
-                domains,
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
-                    rewrite.replacement.single(),
-                ),
-            )
+            val problem = indicatorChannelProblem(domains, source = 0, channel = bound, rewrite.replacement.single())
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             val network = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(4, 1)
             state.invariants = InvariantNetwork(
@@ -52,12 +42,7 @@ class LocalSearchStateChannelingTest {
                 4,
                 1,
             )
-            state.assignment.setInt(0, if (bound == 1) 0 else 1)
-            state.assignment.setInt(1, 1)
-            state.assignment.setInt(2, 3)
-            state.assignment.setInt(3, 3)
-            state.assignment.setBool(0, bound == 1)
-            state.recompute()
+            state.assignAndRecompute(if (bound == 1) 0 else 1, 1, 3, 3, bools = booleanArrayOf(bound == 1))
 
             state.moveSink.addChannelingIntSet(state, 3, 1)
             assertTrue(state.moveSink.list.isEmpty())
@@ -66,8 +51,7 @@ class LocalSearchStateChannelingTest {
                 state.moveSink.clear()
                 state.moveSink.addChannelingIntSet(state, 3, target)
                 val move = assertNotNull(state.moveSink.list.firstOrNull())
-                val predicted = state.netDelta(move)
-                state.apply(move)
+                val predicted = state.predictAndApply(move)
 
                 assertEquals(target, state.assignment.intValue(3))
                 assertEquals(target / 3, state.assignment.intValue(1))
@@ -89,15 +73,11 @@ class LocalSearchStateChannelingTest {
                 IntDomain(3, 3),
                 IntDomain(if (protection == "output domain") 1 else 0, 3),
             )
-            val problem = Problem(
-                1,
-                4,
+            val problem = indicatorChannelProblem(
                 domains,
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                    Linear(intArrayOf(1, -3), intArrayOf(3, 1), LinearOp.EQ, 0),
-                ),
+                source = 0,
+                channel = 1,
+                Linear(intArrayOf(1, -3), intArrayOf(3, 1), LinearOp.EQ, 0),
             )
             val assumptions = when (protection) {
                 "choice pin" -> Assumptions.None.withInt(0, 0)
@@ -132,8 +112,7 @@ class LocalSearchStateChannelingTest {
             }
             if (owned >= 0) state.moveSink.setOwners(IntArray(4) { if (it == owned) 4 else -1 })
             for ((id, value) in longArrayOf(0, 1, 3, 3).withIndex()) state.assignment.setInt(id, value)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(bools = booleanArrayOf(true))
             val snapshot = state.assignment.snapshot()
 
             state.moveSink.addChannelingIntSet(state, 3, 0)
@@ -146,21 +125,15 @@ class LocalSearchStateChannelingTest {
 
     @Test
     fun `duplicate equality rows should maintain the indicator and its binary channel`() {
-        val problem = Problem(
-            1,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-            ),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+            numBoolVars = 1,
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setBool(0, false)
-        state.recompute()
+        state.assignAndRecompute(0, 0, bools = booleanArrayOf(false))
 
         state.apply(state.synthesizeChannelingMove(0, 1))
 
@@ -172,9 +145,7 @@ class LocalSearchStateChannelingTest {
     @Test
     fun `indicator channels and their product outputs should follow coordinate moves`() {
         for (bound in listOf(0, 1)) {
-            val problem = Problem(
-                1,
-                6,
+            val problem = indicatorChannelProblem(
                 arrayOf(
                     IntDomain(0, 2),
                     IntDomain(0, 1),
@@ -183,13 +154,11 @@ class LocalSearchStateChannelingTest {
                     IntDomain(0, 1),
                     IntDomain(0, 3),
                 ),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
-                    Product(1, 2, 3),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1 - bound),
-                    Product(4, 2, 5),
-                ),
+                source = 1,
+                channel = bound,
+                Product(1, 2, 3),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1 - bound),
+                Product(4, 2, 5),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.assignment.setInt(0, 0)
@@ -204,8 +173,7 @@ class LocalSearchStateChannelingTest {
 
             for (coordinate in listOf(1L, 2L, 1L)) {
                 val move = state.synthesizeChannelingMove(0, coordinate)
-                val predicted = state.netDelta(move)
-                state.apply(move)
+                val predicted = state.predictAndApply(move)
                 val cost = state.cost
                 val expected = if (coordinate == 1L) bound.toLong() else 1L - bound
 
@@ -224,15 +192,11 @@ class LocalSearchStateChannelingTest {
     @Test
     fun `indicator moves should retain protected channel coordinates`() {
         for (protection in listOf("pin", "owner", "definition")) {
-            val problem = Problem(
-                1,
-                3,
+            val problem = indicatorChannelProblem(
                 arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 0)),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                    Product(2, 2, 1),
-                ),
+                source = 1,
+                channel = 1,
+                Product(2, 2, 1),
             )
             val assumptions = if (protection == "pin") Assumptions.None.withInt(1, 0) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
@@ -240,11 +204,7 @@ class LocalSearchStateChannelingTest {
             if (protection == "definition") {
                 state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 3)).network(3, 1)
             }
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 0)
-            state.assignment.setInt(2, 0)
-            state.assignment.setBool(0, false)
-            state.recompute()
+            state.assignAndRecompute(0, 0, 0, bools = booleanArrayOf(false))
 
             state.apply(state.synthesizeChannelingMove(0, 1))
 
@@ -255,20 +215,9 @@ class LocalSearchStateChannelingTest {
 
     @Test
     fun `nonbinary equality inputs should retain their independent value`() {
-        val problem = Problem(
-            1,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-            ),
-        )
+        val problem = indicatorChannelProblem(arrayOf(IntDomain(0, 2), IntDomain(0, 2)), source = 1, channel = 1)
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 2)
-        state.assignment.setBool(0, false)
-        state.recompute()
+        state.assignAndRecompute(0, 2, bools = booleanArrayOf(false))
 
         state.apply(state.synthesizeChannelingMove(0, 1))
 
@@ -278,20 +227,9 @@ class LocalSearchStateChannelingTest {
 
     @Test
     fun `indicator moves should not set a channel outside its root domain`() {
-        val problem = Problem(
-            1,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 0)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-            ),
-        )
+        val problem = indicatorChannelProblem(arrayOf(IntDomain(0, 2), IntDomain(0, 0)), source = 1, channel = 1)
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setBool(0, false)
-        state.recompute()
+        state.assignAndRecompute(0, 0, bools = booleanArrayOf(false))
 
         state.apply(state.synthesizeChannelingMove(0, 1))
 
@@ -303,22 +241,16 @@ class LocalSearchStateChannelingTest {
     @Test
     fun `Linear EQ channeling should skip partners whose targets are outside their domains`() {
         for ((domain, current) in listOf(IntDomain(0, 1) to 0L, IntDomain(0, 2).excludeValue(1) to 2L)) {
-            val problem = Problem(
-                0,
-                3,
-                arrayOf(IntDomain(0, 1), domain, IntDomain(0, 1)),
-                arrayOf<Factor>(Linear(longArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, current + 1)),
+            val problem = intProblem(
+                Linear(longArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, current + 1),
+                IntDomain(0, 1), domain, IntDomain(0, 1),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, current)
-            state.assignment.setInt(2, 1)
-            state.recompute()
+            state.assignAndRecompute(0, current, 1)
 
             state.moveSink.addChannelingIntSet(state, 0, 1)
             val move = state.moveSink.list.single()
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            val predicted = state.predictAndApply(move)
 
             assertEquals(1L, state.assignment.intValue(0))
             assertEquals(current, state.assignment.intValue(1))
@@ -334,20 +266,10 @@ class LocalSearchStateChannelingTest {
     @Test
     fun `Linear EQ channeling should skip protected partners`() {
         for (protection in listOf("pin", "owner", "definition")) {
-            val problem = Problem(
-                0,
-                5,
-                arrayOf(
-                    IntDomain(0, 1),
-                    IntDomain(0, 1),
-                    IntDomain(0, 1),
-                    IntDomain(1, 1),
-                    IntDomain(1, 1),
-                ),
-                arrayOf<Factor>(
-                    Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 2),
-                    Product(3, 4, 1),
-                ),
+            val problem = intProblem(
+                arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(1, 1), IntDomain(1, 1)),
+                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 2),
+                Product(3, 4, 1),
             )
             val assumptions = if (protection == "pin") Assumptions.None.withInt(1, 1) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
@@ -362,8 +284,7 @@ class LocalSearchStateChannelingTest {
 
             state.moveSink.addChannelingIntSet(state, 0, 1)
             val move = state.moveSink.list.single()
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            val predicted = state.predictAndApply(move)
 
             assertEquals(1L, state.assignment.intValue(0))
             assertEquals(1L, state.assignment.intValue(1))
@@ -377,22 +298,16 @@ class LocalSearchStateChannelingTest {
 
     @Test
     fun `Linear EQ channeling should prefer an admissible lower coefficient partner`() {
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
-            arrayOf<Factor>(Linear(intArrayOf(2, 2, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 4)),
+        val problem = intProblem(
+            Linear(intArrayOf(2, 2, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 4),
+            IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 1)
-        state.assignment.setInt(2, 2)
-        state.recompute()
+        state.assignAndRecompute(0, 1, 2)
 
         state.moveSink.addChannelingIntSet(state, 0, 1)
         val move = state.moveSink.list.single()
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        val predicted = state.predictAndApply(move)
 
         assertEquals(1L, state.assignment.intValue(0))
         assertEquals(1L, state.assignment.intValue(1))
@@ -405,21 +320,16 @@ class LocalSearchStateChannelingTest {
 
     @Test
     fun `Linear EQ channeling should retain the driving move when no partner is admissible`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 0)),
+        val problem = intProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            IntDomain(0, 1), IntDomain(0, 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.recompute()
+        state.assignAndRecompute(0, 0)
 
         state.moveSink.addChannelingIntSet(state, 0, 1)
         val move = state.moveSink.list.single()
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        val predicted = state.predictAndApply(move)
 
         assertEquals(Move.IntSet(0, 1), move)
         assertEquals(1L, state.assignment.intValue(0))
@@ -432,16 +342,12 @@ class LocalSearchStateChannelingTest {
 
     @Test
     fun `Linear EQ channeling should never counter-shift a sibling into a hole`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5).excludeValue(3)),
-            factors = arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 4)),
+        val problem = intProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 4),
+            IntDomain(0, 5), IntDomain(0, 5).excludeValue(3),
         )
         val state = LocalSearchState(problem.bake(), Random(1))
-        state.assignment.setInt(0, 2)
-        state.assignment.setInt(1, 2)
-        state.recompute()
+        state.assignAndRecompute(2, 2)
 
         val move = state.synthesizeChannelingMove(intVar = 0, newValue = 1)
 

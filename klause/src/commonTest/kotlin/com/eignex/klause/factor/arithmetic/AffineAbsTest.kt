@@ -3,19 +3,22 @@ package com.eignex.klause.factor.arithmetic
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.factor.assertGrades
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.evidence.absSourceWitnessContext
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.toSample
+import com.eignex.klause.solver.source
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -83,16 +86,12 @@ class AffineAbsTest : RuntimeInitializedTest() {
     @Test
     fun `affine absolute value should filter the magnitude of a constant outside signed word range`() {
         val magnitude = parseBigInt("9223372036854775808")
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(
-                Abs(
-                    WideAffineInt(emptyMap(), -magnitude),
-                    WideAffineInt(mapOf(0 to magnitude), BIG_ZERO),
-                ),
+        val source = intProblem(
+            Abs(
+                WideAffineInt(emptyMap(), -magnitude),
+                WideAffineInt(mapOf(0 to magnitude), BIG_ZERO),
             ),
+            IntDomain(0, 2),
         )
 
         val values = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
@@ -120,16 +119,12 @@ class AffineAbsTest : RuntimeInitializedTest() {
     @Test
     fun `overlapping affine absolute value roles should replace every occurrence in move grading`() {
         val wide = parseBigInt("9223372036854775808")
-        val source = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(-2, 2) },
-            arrayOf(
-                Abs(
-                    WideAffineInt(mapOf(0 to wide, 2 to BIG_ONE), BIG_ONE),
-                    WideAffineInt(mapOf(1 to wide, 2 to BIG_ONE), BIG_ONE),
-                ),
+        val source = intProblem(
+            Abs(
+                WideAffineInt(mapOf(0 to wide, 2 to BIG_ONE), BIG_ONE),
+                WideAffineInt(mapOf(1 to wide, 2 to BIG_ONE), BIG_ONE),
             ),
+            *Array(3) { IntDomain(-2, 2) },
         )
         val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
         for (variable in 0..2) {
@@ -137,14 +132,7 @@ class AffineAbsTest : RuntimeInitializedTest() {
                 for (target in -1L..1L) {
                     state.assignment.setInt(variable, old)
                     state.recompute()
-                    val before = state.cost
-                    val delta = state.netDelta(Move.IntSet(variable, target))
-                    state.apply(Move.IntSet(variable, target))
-                    val committed = state.cost
-                    state.recompute()
-
-                    assertEquals(state.cost - before, delta)
-                    assertEquals(state.cost, committed)
+                    state.assertGrades(Move.IntSet(variable, target))
                 }
             }
         }

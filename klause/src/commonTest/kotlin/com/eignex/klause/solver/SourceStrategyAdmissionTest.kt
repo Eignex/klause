@@ -10,33 +10,34 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.schema.times
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.OpenTheoryExecution
-import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.PolynomialStrategyParams
-import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.TerminationReason
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class SourceStrategyAdmissionTest {
+    private fun openThreshold(numBoolVars: Int = 0) = Problem(
+        numBoolVars,
+        1,
+        arrayOf(IntDomain(-3, 3)),
+        arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 42)),
+        openIntLo = booleanArrayOf(true),
+        openIntHi = booleanArrayOf(true),
+    )
+
     @Test
     fun `open source solve should decline boolean pins without changing the model`() {
-        val source = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(-3, 3)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 42),
-            ),
-            openIntLo = booleanArrayOf(true),
-            openIntHi = booleanArrayOf(true),
-        )
+        val source = openThreshold(numBoolVars = 1)
         val strategy = BacktrackSolver.source(source)
 
         val result = strategy.solve(BacktrackParams(
@@ -51,22 +52,10 @@ class SourceStrategyAdmissionTest {
     @Test
     fun `source solve should decline deduction scopes on every route`() {
         val finite = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-        val open = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(-3, 3)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 42),
-            ),
-            openIntLo = booleanArrayOf(true),
-            openIntHi = booleanArrayOf(true),
-        )
-        val polynomial = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val open = openThreshold()
+        val polynomial = realProblem(
+            Product.real(0, 0, 1),
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
         )
@@ -91,16 +80,7 @@ class SourceStrategyAdmissionTest {
 
     @Test
     fun `source optimize should decline deduction scopes`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(-3, 3)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 42),
-            ),
-            openIntLo = booleanArrayOf(true),
-            openIntHi = booleanArrayOf(true),
-        )
+        val source = openThreshold()
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
                 assumptions = Assumptions.None.withIntHole(0, 0),
@@ -121,14 +101,9 @@ class SourceStrategyAdmissionTest {
 
     @Test
     fun `source solve should decline tolerance checks without invoking them`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.3),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.3),
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(-1.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -147,12 +122,8 @@ class SourceStrategyAdmissionTest {
 
     @Test
     fun `source operations should decline component factories without invoking them`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
         )
@@ -177,12 +148,8 @@ class SourceStrategyAdmissionTest {
 
     @Test
     fun `polynomial local search should decline event hooks without invoking them`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
         )

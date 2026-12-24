@@ -31,7 +31,6 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpStructuralColumn
-import com.eignex.klause.lp.engine.reportLpPreparation
 import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.lp.relaxation.LpCutEdit
 import com.eignex.klause.lp.relaxation.LpSourceCompaction
@@ -50,6 +49,7 @@ import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.suppressing
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
@@ -103,7 +103,7 @@ internal class LpPropagator(
     // Each bound edit costs the scoped solver a pass over the model's columns; the engine charges it as LP work.
     private val onEdit: (Long) -> Unit = {},
     private val queryWorkAllowance: () -> Long? = { null },
-    private var onPreparation: ((LpSolveMetrics) -> Unit)? = null,
+    private val onPreparation: ((LpSolveMetrics) -> Unit)? = null,
     private val continuationAllowance: () -> Long? = { null },
     private val emptyScopeCharge: (componentOwner: Any?, width: Long) -> Long = { _, width -> width },
     private val onOwnerReleased: () -> Unit = {},
@@ -126,10 +126,6 @@ internal class LpPropagator(
         owner?.numericalDirectionalBounds(
             model, column, split, allowance, null, token, directions, retainDeductions, observe,
         )
-    internal fun accountPreparation(observer: (LpSolveMetrics) -> Unit) {
-        check(owner == null)
-        onPreparation = observer
-    }
 
     private var proofContext: SearchContext? = null
     private var modelKey: Any? = null
@@ -227,23 +223,6 @@ internal class LpPropagator(
         modelKey = key
         sourcePremises = LpSourcePremises(key)
         return true
-    }
-
-    fun rootBoundPremises(): Map<Pair<Int, Boolean>, SearchAtomPremise>? {
-        val current = state ?: return null
-        if (current.depth != 0) return null
-        val result = HashMap<Pair<Int, Boolean>, SearchAtomPremise>()
-        for (column in 0 until current.model.numVars) {
-            for (upper in listOf(false, true)) {
-                val active = current.activeSide(column, upper) ?: continue
-                result[column to upper] = if (active.witness < 0L) {
-                    SearchAtomPremise.All(emptyList())
-                } else {
-                    boundPremise(active.witness)
-                }
-            }
-        }
-        return result.toMap()
     }
 
     private fun newOwner(initial: LpExactState): LpScopedSolver {
@@ -596,13 +575,8 @@ internal class LpPropagator(
             action(current)
         } catch (primary: Throwable) {
             val metrics = lastMetrics
-            try {
-                invalidate()
-            } catch (cleanup: Throwable) {
-                primary.addSuppressed(cleanup)
-            } finally {
-                lastMetrics = metrics
-            }
+            primary.suppressing { invalidate() }
+            lastMetrics = metrics
             throw primary
         }
     }
@@ -651,7 +625,7 @@ internal class LpPropagator(
             failure = primary
             throw primary
         } finally {
-            reportLpPreparation(failure) {
+            failure.suppressing {
                 if (updateLast) {
                     lastMetrics = takePreparationMetrics(current)
                     onPreparation?.invoke(lastMetrics)

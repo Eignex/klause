@@ -18,7 +18,22 @@ import com.eignex.klause.localsearch.scoring.MoveScoring
 // variables whose configuration changed since their last flip, falling back to all when every one is blocked
 // (S. Cai, K. Su, "Configuration checking with aspiration in local search for SAT", AAAI 2012,
 // https://doi.org/10.1609/aaai.v26i1.8133).
-private fun focusedSources() = listOf(ConfiguredSource(ViolatedRepairs.SINGLE))
+private fun focusedRecipe(
+    acceptance: AcceptanceRule,
+    tabu: TabuFilter,
+    configurationChecking: Boolean,
+    schedule: ScheduleBundle = ScheduleBundle(),
+    feasibleSources: List<ConfiguredSource> = emptyList(),
+    feasibleDescent: FeasibleDescent = FeasibleDescent.RatchetAsConstraint,
+) = SourceDrivenStrategy(
+    sources = listOf(ConfiguredSource(ViolatedRepairs.SINGLE)) + feasibleSources,
+    scoring = MoveScoring.Break,
+    acceptance = acceptance,
+    schedule = schedule,
+    tabu = tabu,
+    configurationChecking = configurationChecking,
+    feasibleDescent = feasibleDescent,
+)
 
 /**
  * WalkSAT factory (B. Selman, H. Kautz, B. Cohen, "Noise strategies for improving local search",
@@ -32,14 +47,7 @@ object WalkSat {
         noise: Double = 0.5,
         tabu: TabuFilter = TabuFilter(tenure = 10),
         configurationChecking: Boolean = false,
-    ): SourceDrivenStrategy = SourceDrivenStrategy(
-        sources = focusedSources(),
-        scoring = MoveScoring.Break,
-        acceptance = AcceptanceRule.WalkSatNoise(noise),
-        tabu = tabu,
-        configurationChecking = configurationChecking,
-        feasibleDescent = FeasibleDescent.RatchetAsConstraint,
-    )
+    ): SourceDrivenStrategy = focusedRecipe(AcceptanceRule.WalkSatNoise(noise), tabu, configurationChecking)
 
     /**
      * Adaptive-noise WalkSAT (see [NoiseController]): noise starts at [baselineNoise] and is steered in
@@ -50,25 +58,20 @@ object WalkSat {
         tabu: TabuFilter = TabuFilter(tenure = 10),
         theta: Int = 50,
         phi: Double = 0.2,
-        ewmaAlpha: Double? = null,
         configurationChecking: Boolean = false,
-    ): SourceDrivenStrategy = SourceDrivenStrategy(
-        sources = focusedSources(),
-        scoring = MoveScoring.Break,
-        acceptance = AcceptanceRule.WalkSatNoise(baselineNoise),
-        schedule = ScheduleBundle(
+    ): SourceDrivenStrategy = focusedRecipe(
+        AcceptanceRule.WalkSatNoise(baselineNoise),
+        tabu,
+        configurationChecking,
+        ScheduleBundle(
             noise = NoiseController(
                 initial = baselineNoise,
                 theta = theta,
                 phi = phi,
                 minLevel = baselineNoise,
                 maxLevel = 1.0,
-                ewmaAlpha = ewmaAlpha,
             ),
         ),
-        tabu = tabu,
-        configurationChecking = configurationChecking,
-        feasibleDescent = FeasibleDescent.RatchetAsConstraint,
     )
 }
 
@@ -86,14 +89,7 @@ object ProbSat {
         eps: Double = 1.0,
         tabu: TabuFilter = TabuFilter(tenure = 10),
         configurationChecking: Boolean = false,
-    ): SourceDrivenStrategy = SourceDrivenStrategy(
-        sources = focusedSources(),
-        scoring = MoveScoring.Break,
-        acceptance = AcceptanceRule.ProbSat(cb, eps),
-        tabu = tabu,
-        configurationChecking = configurationChecking,
-        feasibleDescent = FeasibleDescent.RatchetAsConstraint,
-    )
+    ): SourceDrivenStrategy = focusedRecipe(AcceptanceRule.ProbSat(cb, eps), tabu, configurationChecking)
 
     /**
      * Adaptive-`cb` probSAT: the break-exponent starts at [baselineCb] and is steered down during
@@ -106,18 +102,12 @@ object ProbSat {
         tabu: TabuFilter = TabuFilter(tenure = 10),
         theta: Int = 50,
         phi: Double = 0.2,
-        ewmaAlpha: Double? = null,
         configurationChecking: Boolean = false,
-    ): SourceDrivenStrategy = SourceDrivenStrategy(
-        sources = focusedSources(),
-        scoring = MoveScoring.Break,
-        acceptance = AcceptanceRule.ProbSat(baselineCb, eps),
-        schedule = ScheduleBundle(
-            noise = NoiseController(initial = 0.0, theta = theta, phi = phi, ewmaAlpha = ewmaAlpha),
-        ),
-        tabu = tabu,
-        configurationChecking = configurationChecking,
-        feasibleDescent = FeasibleDescent.RatchetAsConstraint,
+    ): SourceDrivenStrategy = focusedRecipe(
+        AcceptanceRule.ProbSat(baselineCb, eps),
+        tabu,
+        configurationChecking,
+        ScheduleBundle(noise = NoiseController(initial = 0.0, theta = theta, phi = phi)),
     )
 
     /**
@@ -131,14 +121,11 @@ object ProbSat {
         tabu: TabuFilter = TabuFilter(tenure = 10),
         seed: Long = 0L,
         configurationChecking: Boolean = false,
-    ): SourceDrivenStrategy = SourceDrivenStrategy(
-        sources = focusedSources(),
-        scoring = MoveScoring.Break,
-        acceptance = AcceptanceRule.ProbSat(baselineCb, eps),
-        schedule = ScheduleBundle(noise = BanditNoiseController.default(baseline = 0.0, seed = seed)),
-        tabu = tabu,
-        configurationChecking = configurationChecking,
-        feasibleDescent = FeasibleDescent.RatchetAsConstraint,
+    ): SourceDrivenStrategy = focusedRecipe(
+        AcceptanceRule.ProbSat(baselineCb, eps),
+        tabu,
+        configurationChecking,
+        ScheduleBundle(noise = BanditNoiseController.default(baseline = 0.0, seed = seed)),
     )
 }
 
@@ -163,21 +150,18 @@ object SimulatedAnnealing {
     )
 
     /**
-     * Build an SA recipe over an arbitrary temperature [schedule] — geometric, adaptive-cooling, or
-     * reheating — so the SA arms can run any schedule through the shared [AcceptanceRule.Metropolis].
+     * Build an SA recipe over an arbitrary temperature [schedule], run through the shared
+     * [AcceptanceRule.Metropolis].
      */
     fun withSchedule(
         schedule: Schedule,
         tabu: TabuFilter = TabuFilter(tenure = 10),
         configurationChecking: Boolean = false,
-    ): SourceDrivenStrategy = SourceDrivenStrategy(
-        sources = focusedSources(),
-        scoring = MoveScoring.Break,
-        acceptance = AcceptanceRule.Metropolis,
-        schedule = ScheduleBundle(temperature = schedule),
-        tabu = tabu,
-        configurationChecking = configurationChecking,
-        feasibleDescent = FeasibleDescent.RatchetAsConstraint,
+    ): SourceDrivenStrategy = focusedRecipe(
+        AcceptanceRule.Metropolis,
+        tabu,
+        configurationChecking,
+        ScheduleBundle(temperature = schedule),
     )
 
     /**
@@ -191,14 +175,15 @@ object SimulatedAnnealing {
         satisfiedSampleCount: Int = 4,
         tabu: TabuFilter = TabuFilter(tenure = 10),
         configurationChecking: Boolean = false,
-    ): SourceDrivenStrategy = SourceDrivenStrategy(
-        sources = focusedSources() + ConfiguredSource(ObjectiveSeed()) +
+    ): SourceDrivenStrategy = focusedRecipe(
+        AcceptanceRule.Metropolis,
+        tabu,
+        configurationChecking,
+        ScheduleBundle(temperature = schedule),
+        feasibleSources = listOf(
+            ConfiguredSource(ObjectiveSeed()),
             ConfiguredSource(SatisfiedStructured.structural(satisfiedSampleCount)),
-        scoring = MoveScoring.Break,
-        acceptance = AcceptanceRule.Metropolis,
-        schedule = ScheduleBundle(temperature = schedule),
-        tabu = tabu,
-        configurationChecking = configurationChecking,
+        ),
         feasibleDescent = FeasibleDescent.SelfOwned,
     )
 }

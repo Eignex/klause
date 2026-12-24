@@ -1,36 +1,34 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.factor.arithmetic.Abs
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.admitSmt
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.evidence.absSourceWitnessContext
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.ExactNeighborhoodCondition
-import com.eignex.klause.solver.pipeline.ExactNeighborhoodResult
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.pipeline.OpenExactNeighborhood
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.TheoryParams
-import com.eignex.klause.solver.pipeline.algebraicRealValue
 import com.eignex.klause.solver.pipeline.openWitnessVerifier
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.klause.solver.pipeline.toSample
+import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.source
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO
@@ -64,34 +62,21 @@ class AbsEncodingTest {
 
     @Test
     fun `polynomial participation should agree with exact native absolute value checks`() {
-        val source = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(-2, 2) },
-            arrayOf<Factor>(
-                Abs(0, 1),
-                Product.mixed(0, 0, 1),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            Abs(0, 1),
+            Product.mixed(0, 0, 1),
+            intDomains = Array(2) { IntDomain(-2, 2) },
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(0.0, 0.0),
         )
         val model = assertNotNull(source.prepareExecutionPlan().polynomialModel)
         for (input in -2L..2L) {
             for (output in -2L..2L) {
-                val arithmetic = PolynomialArithmetic()
                 val values = longArrayOf(input, output)
-                val fixed = mutableMapOf(0 to BigFraction.ZERO, 1 to BigFraction.ZERO)
-                for ((id, column) in model.integerColumns) fixed[column] = BigFraction.ofLong(values[id])
-                val normalized = PolynomialFormula.normalize(model.service.formula, arithmetic, fixed)
-                val signs = normalized.atoms.map { atom ->
-                    assertTrue(atom.polynomial.variables.isEmpty())
-                    val sign = (atom.polynomial.terms.singleOrNull()?.coefficient ?: BigFraction.ZERO)
-                        .compareTo(BigFraction.ZERO)
-                    if (atom.holds(sign)) PolynomialFormula.TRUE else PolynomialFormula.FALSE
-                }.toIntArray()
+                val fixed = mutableMapOf(0 to 0L, 1 to 0L)
+                for ((id, column) in model.integerColumns) fixed[column] = values[id]
 
-                val truth = normalized.truth(intArrayOf(), signs, arithmetic)
+                val truth = truthAt(model.service.formula, fixed)
 
                 val expected = if (kotlin.math.abs(input) == output) PolynomialFormula.TRUE else PolynomialFormula.FALSE
                 assertEquals(expected, truth)
@@ -123,12 +108,10 @@ class AbsEncodingTest {
         val source = input.model
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = source.prepareExecutionPlan())
         queries.use {
-            val refuted = ExactNeighborhoodCondition(mapOf(0 to false), emptyMap(), emptyMap())
-            val feasible = ExactNeighborhoodCondition(mapOf(0 to true), emptyMap(), emptyMap())
-            assertIs<ExactNeighborhoodResult.Refuted>(it.check(refuted, ExecutionControl.Never))
-            assertIs<ExactNeighborhoodResult.Undecided>(it.check(feasible, ExecutionControl { true }))
+            assertIs<ExactNeighborhoodResult.Refuted>(it.checkAt(mapOf(0 to false)))
+            assertIs<ExactNeighborhoodResult.Undecided>(it.checkAt(mapOf(0 to true), stop = ExecutionControl { true }))
 
-            val sample = assertIs<ExactNeighborhoodResult.Witness>(it.check(feasible, ExecutionControl.Never)).sample
+            val sample = assertIs<ExactNeighborhoodResult.Witness>(it.checkAt(mapOf(0 to true))).sample
 
             assertTrue(sample.boolValue(0))
             assertTrue(sample.exactIntValue(input.intVarNames.getValue("x")).toString() in setOf("-2", "2"))
@@ -146,10 +129,7 @@ class AbsEncodingTest {
 
         queries.use {
             for ((positive, expected) in listOf(true to "2", false to "-2", true to "2")) {
-                val outcome = it.check(
-                    ExactNeighborhoodCondition(mapOf(0 to positive), emptyMap(), emptyMap()),
-                    ExecutionControl.Never,
-                )
+                val outcome = it.checkAt(mapOf(0 to positive))
                 val sample = assertIs<ExactNeighborhoodResult.Witness>(outcome).sample
 
                 assertEquals(expected, sample.exactIntValue(input.intVarNames.getValue("x")).toString())
@@ -159,16 +139,10 @@ class AbsEncodingTest {
 
     @Test
     fun `polynomial completion should preserve exact algebraic absolute values`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Product.real(0, 0, 2),
-                Abs.real(0, 1),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, -1.0),
-            ),
-            numRealVars = 3,
+        val source = realProblem(
+            Product.real(0, 0, 2),
+            Abs.real(0, 1),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, -1.0),
             realLower = doubleArrayOf(-2.0, 0.0, 2.0),
             realUpper = doubleArrayOf(0.0, 2.0, 2.0),
         )
@@ -239,12 +213,11 @@ class AbsEncodingTest {
         val boolean = parsed.boolVarsByName.getValue("zero")
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = source.prepareExecutionPlan())
         queries.use {
-            val refuted = ExactNeighborhoodCondition(mapOf(boolean to true), emptyMap(), emptyMap())
-            val feasible = ExactNeighborhoodCondition(mapOf(boolean to false), emptyMap(), emptyMap())
-            assertIs<ExactNeighborhoodResult.Refuted>(it.check(refuted, ExecutionControl.Never))
-            assertIs<ExactNeighborhoodResult.Undecided>(it.check(feasible, ExecutionControl { true }))
+            assertIs<ExactNeighborhoodResult.Refuted>(it.checkAt(mapOf(boolean to true)))
+            val stopped = it.checkAt(mapOf(boolean to false), stop = ExecutionControl { true })
+            assertIs<ExactNeighborhoodResult.Undecided>(stopped)
 
-            val sample = assertIs<ExactNeighborhoodResult.Witness>(it.check(feasible, ExecutionControl.Never)).sample
+            val sample = assertIs<ExactNeighborhoodResult.Witness>(it.checkAt(mapOf(boolean to false))).sample
 
             val values = assertNotNull(sample.exactReals)
             assertEquals(BigFraction.ONE, values[relation.result])
@@ -282,12 +255,10 @@ class AbsEncodingTest {
         val sourceChecker = assertNotNull(context.semanticsChecker)
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = prepared, invocation = { binding })
         queries.use {
-            val refuted = ExactNeighborhoodCondition(mapOf(0 to false), emptyMap(), emptyMap())
-            val feasible = ExactNeighborhoodCondition(mapOf(0 to true), emptyMap(), emptyMap())
-            assertIs<ExactNeighborhoodResult.Refuted>(it.check(refuted, ExecutionControl.Never))
-            assertIs<ExactNeighborhoodResult.Undecided>(it.check(feasible, ExecutionControl { true }))
+            assertIs<ExactNeighborhoodResult.Refuted>(it.checkAt(mapOf(0 to false)))
+            assertIs<ExactNeighborhoodResult.Undecided>(it.checkAt(mapOf(0 to true), stop = ExecutionControl { true }))
 
-            val sample = assertIs<ExactNeighborhoodResult.Witness>(it.check(feasible, ExecutionControl.Never)).sample
+            val sample = assertIs<ExactNeighborhoodResult.Witness>(it.checkAt(mapOf(0 to true))).sample
 
             assertTrue(sample.boolValue(0))
             assertTrue(sample.exactIntValue(input.intVarNames.getValue("x")).toString() in setOf("-1", "1"))
@@ -307,15 +278,10 @@ class AbsEncodingTest {
     @Test
     fun `wide absolute value polynomial participation should preserve the complete relation`() {
         val scale = parseBigInt("9223372036854775808")
-        val source = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(-2, 2) },
-            arrayOf<Factor>(
-                Abs(WideAffineInt(mapOf(0 to scale), BIG_ZERO), WideAffineInt(mapOf(1 to scale), BIG_ZERO)),
-                Product.mixed(0, 0, 1),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            Abs(WideAffineInt(mapOf(0 to scale), BIG_ZERO), WideAffineInt(mapOf(1 to scale), BIG_ZERO)),
+            Product.mixed(0, 0, 1),
+            intDomains = Array(2) { IntDomain(-2, 2) },
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(0.0, 0.0),
         )
@@ -323,19 +289,11 @@ class AbsEncodingTest {
         assertEquals(0, model.encodingAttributions.first().sourceFactorIndex)
         for (input in -2L..2L) {
             for (output in -2L..2L) {
-                val arithmetic = PolynomialArithmetic()
                 val values = longArrayOf(input, output)
-                val fixed = mutableMapOf(0 to BigFraction.ZERO, 1 to BigFraction.ZERO)
-                for ((id, column) in model.integerColumns) fixed[column] = BigFraction.ofLong(values[id])
-                val normalized = PolynomialFormula.normalize(model.service.formula, arithmetic, fixed)
-                val signs = normalized.atoms.map { atom ->
-                    assertTrue(atom.polynomial.variables.isEmpty())
-                    val sign = (atom.polynomial.terms.singleOrNull()?.coefficient ?: BigFraction.ZERO)
-                        .compareTo(BigFraction.ZERO)
-                    if (atom.holds(sign)) PolynomialFormula.TRUE else PolynomialFormula.FALSE
-                }.toIntArray()
+                val fixed = mutableMapOf(0 to 0L, 1 to 0L)
+                for ((id, column) in model.integerColumns) fixed[column] = values[id]
 
-                val truth = normalized.truth(intArrayOf(), signs, arithmetic)
+                val truth = truthAt(model.service.formula, fixed)
 
                 assertEquals(
                     if (kotlin.math.abs(input) == output) PolynomialFormula.TRUE else PolynomialFormula.FALSE,

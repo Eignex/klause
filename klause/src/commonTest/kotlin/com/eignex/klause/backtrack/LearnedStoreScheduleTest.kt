@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -9,9 +10,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,7 +30,7 @@ class LearnedStoreScheduleTest {
         var sweepsAfterIncumbent = 0
 
         val result = BacktrackSolver(problem.bake()).minimize(objective, BacktrackParams(randomSeed = 1L,
-            nativeSat = false, maxLearnedClauses = 16, onEvent = {
+            nativeSat = false, integerRowLearning = false, maxLearnedClauses = 16, onEvent = {
                 when (it) {
                     is SearchEvent.Incumbent -> incumbent = true
                     is SearchEvent.Restart -> restarts++

@@ -75,17 +75,11 @@ private fun LinearRow.emitIntegerLpRelaxation(builder: RelaxationBuilder, projec
         for (k in 0 until size) {
             val ref = ref(k)
             val coefficient = coeff(k)
-            if (Term.isBool(ref)) {
-                val literal = Term.lit(ref)
-                columns[k] = builder.boolColumn(Lit.variable(literal))
-                coefficients[k] = if (Lit.isPositive(literal)) coefficient else subExact(0L, coefficient)
-                if (!Lit.isPositive(literal)) rhs = subExact(rhs, coefficient)
+            columns[k] = builder.termColumn(ref) { return }
+            if (Term.isBool(ref) && !Lit.isPositive(Term.lit(ref))) {
+                coefficients[k] = subExact(0L, coefficient)
+                rhs = subExact(rhs, coefficient)
             } else {
-                columns[k] = if (Term.isReal(ref)) {
-                    builder.realColumn(Term.realVar(ref)).also { if (it < 0) return }
-                } else {
-                    builder.intColumn(Term.intVar(ref))
-                }
                 coefficients[k] = coefficient
             }
         }
@@ -124,11 +118,7 @@ internal fun LinearRow.emitPinnedLpRelaxation(builder: RelaxationBuilder, premis
             if (BigFraction.ofDouble(value) != BigFraction.ofLong(c.coeff(k))) return
             value
         } else 0.0
-        val column = when {
-            Term.isBool(reference) -> builder.boolColumn(Lit.variable(Term.lit(reference)))
-            Term.isInt(reference) -> builder.intColumn(Term.intVar(reference))
-            else -> builder.realColumn(Term.realVar(reference)).also { if (it < 0) return }
-        }
+        val column = builder.termColumn(reference) { return }
         val complemented = Term.isBool(reference) && !Lit.isPositive(Term.lit(reference))
         val source = real?.coefficientsAt(k)
         val term = real?.localIndex(k) ?: k

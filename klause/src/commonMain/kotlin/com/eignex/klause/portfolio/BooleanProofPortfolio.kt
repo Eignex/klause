@@ -3,23 +3,25 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BooleanSatisfactionRepair
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.SearchInitializationCancelled
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.BooleanProofContext
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.runAll
+import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
 import kotlin.uuid.Uuid
 
@@ -189,7 +191,7 @@ internal class BooleanProofPortfolio private constructor(
                 try {
                     if (replacement.adopt(worker, search, literal)) retainedProbes++
                 } catch (failure: Throwable) {
-                    runCatching { replacement.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+                    failure.suppressing { replacement.close() }
                     throw failure
                 }
                 scheduler = replacement
@@ -224,13 +226,7 @@ internal class BooleanProofPortfolio private constructor(
     override fun close() {
         if (closed) return
         closed = true
-        val results = parameters.indices.map { worker -> runCatching { retireProbe(worker) } } +
-            runCatching { scheduler?.close() }
-        val failure = results.firstNotNullOfOrNull { it.exceptionOrNull() }
-        if (failure != null) {
-            results.mapNotNull { it.exceptionOrNull() }.filter { it !== failure }.forEach(failure::addSuppressed)
-            throw failure
-        }
+        runAll({ parameters.indices.runAll { retireProbe(it) } }, { scheduler?.close() })
     }
 
     companion object {

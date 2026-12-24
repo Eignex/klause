@@ -1,15 +1,12 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SmtBitVectorReductionTest {
@@ -49,15 +46,9 @@ class SmtBitVectorReductionTest {
         val source = examples.joinToString("\n") { (expression, value) -> "(assert (= $expression $value))" }
         val (reduced, parsed) = lower(source)
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
 
-        assertTrue(reduced.checks.all { check ->
-            check.check(
-                { assignment.boolValue(parsed.encodingBoolVarNames.getValue(it)) },
-                { assignment.intValue(parsed.encodingIntVarNames.getValue(it)) },
-            )
-        })
+        assertTrue(reduced.checksHold(parsed, assignment))
     }
 
     @Test
@@ -71,15 +62,9 @@ class SmtBitVectorReductionTest {
         )
         val (reduced, parsed) = lower(predicates.joinToString("\n") { "(assert $it)" })
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
 
-        assertTrue(reduced.checks.all { check ->
-            check.check(
-                { assignment.boolValue(parsed.encodingBoolVarNames.getValue(it)) },
-                { assignment.intValue(parsed.encodingIntVarNames.getValue(it)) },
-            )
-        })
+        assertTrue(reduced.checksHold(parsed, assignment))
     }
 
     @Test
@@ -91,19 +76,13 @@ class SmtBitVectorReductionTest {
                 "(assert (= (bvadd x (_ bv1 129)) #b$zeros))",
         )
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
 
         assertEquals(129, reduced.bitNames.getValue("x").size)
         assertTrue(reduced.bitNames.getValue("x").all {
             assignment.boolValue(parsed.encodingBoolVarNames.getValue(it))
         })
-        assertTrue(reduced.checks.all { check ->
-            check.check(
-                { assignment.boolValue(parsed.encodingBoolVarNames.getValue(it)) },
-                { assignment.intValue(parsed.encodingIntVarNames.getValue(it)) },
-            )
-        })
+        assertTrue(reduced.checksHold(parsed, assignment))
     }
 
     @Test
@@ -114,15 +93,9 @@ class SmtBitVectorReductionTest {
                 "(assert (= (ubv_to_int #b1001) 9)) (assert (= (sbv_to_int #b1001) (- 7)))",
         )
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
 
-        assertTrue(reduced.checks.all { check ->
-            check.check(
-                { assignment.boolValue(parsed.encodingBoolVarNames.getValue(it)) },
-                { assignment.intValue(parsed.encodingIntVarNames.getValue(it)) },
-            )
-        })
+        assertTrue(reduced.checksHold(parsed, assignment))
     }
 
     @Test
@@ -130,8 +103,7 @@ class SmtBitVectorReductionTest {
         val (reduced, parsed) = lower(
             "(declare-const x (_ BitVec 2)) (assert (= x #b01)) (assert (= (bvadd x #b01) #b10))",
         )
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
         val flipped = reduced.bitNames.getValue("x")[0]
 
         val valid = reduced.checks.all { check ->
@@ -152,15 +124,9 @@ class SmtBitVectorReductionTest {
                 "(assert (let ((x #b1000) (a x)) (= (f a) #b0010)))",
         )
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
 
-        assertTrue(reduced.checks.all { check ->
-            check.check(
-                { assignment.boolValue(parsed.encodingBoolVarNames.getValue(it)) },
-                { assignment.intValue(parsed.encodingIntVarNames.getValue(it)) },
-            )
-        })
+        assertTrue(reduced.checksHold(parsed, assignment))
     }
 
     @Test
@@ -177,17 +143,11 @@ class SmtBitVectorReductionTest {
         )
         val parsed = admitSmt(source)
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
 
         assertEquals(SmtValue.BitVector("0".repeat(61) + "111"),
             parsed.reconstructModel(assignment).values.single().second)
-        assertTrue(reduced.checks.all { check ->
-            check.check(
-                { assignment.boolValue(parsed.encodingBoolVarNames.getValue(it)) },
-                { assignment.intValue(parsed.encodingIntVarNames.getValue(it)) },
-            )
-        })
+        assertTrue(reduced.checksHold(parsed, assignment))
     }
 
     @Test
@@ -203,20 +163,22 @@ class SmtBitVectorReductionTest {
         )
         val parsed = admitSmt(source)
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
 
         assertEquals(
             listOf(SmtValue.BitVector("0".repeat(14) + "10"), SmtValue.BitVector("0".repeat(14) + "11")),
             parsed.reconstructModel(assignment).values.map { it.second },
         )
-        assertTrue(reduced.checks.all { check ->
+        assertTrue(reduced.checksHold(parsed, assignment))
+    }
+
+    private fun SmtBitVectorReduction.checksHold(parsed: SmtLibProblem, assignment: OpenTheoryAssignment): Boolean =
+        checks.all { check ->
             check.check(
                 { assignment.boolValue(parsed.encodingBoolVarNames.getValue(it)) },
                 { assignment.intValue(parsed.encodingIntVarNames.getValue(it)) },
             )
-        })
-    }
+        }
 
     private fun lower(source: String): Pair<SmtBitVectorReduction, SmtLibProblem> {
         val reduced = reduceSmtBitVectors(SExprReader(source).readAll(), ExecutionControl.Never)

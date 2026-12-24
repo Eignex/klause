@@ -7,12 +7,12 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.InvariantNetwork
+import com.eignex.klause.localsearch.LiteralIntDefinition
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.util.numbers.BigFraction
 import kotlin.coroutines.cancellation.CancellationException
@@ -177,7 +177,7 @@ class MixedExactLinearScoreTest {
             listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.EQ, BigFraction.ZERO)
         val state = LocalSearchState(LocalSearchModel.open(Problem(1, 1, arrayOf(IntDomain(0, 1)),
             arrayOf(row), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))), Random(3))
-        state.invariants = InvariantNetwork(listOf(DefinitionalSweep.SweepNode.Bool2Int(0, 0)), 1, 1)
+        state.invariants = InvariantNetwork(listOf(LiteralIntDefinition(0, Lit.make(0, true))), 1, 1)
         state.recompute()
         val before = state.assignment.snapshot()
         val cost = state.cost

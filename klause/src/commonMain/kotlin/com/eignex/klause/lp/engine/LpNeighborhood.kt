@@ -99,13 +99,8 @@ internal inline fun LpModel.forEachColumnRow(j: Int, action: (i: Int) -> Unit) {
     }
 }
 
-// Each union entry once, columns outer.
-internal inline fun LpModel.forEachUnionEntry(action: (j: Int, i: Int) -> Unit) {
-    for (j in 0 until n) forEachColumnRow(j) { i -> action(j, i) }
-}
-
 // A row past the cap is dropped whole, never truncated. Costs are zero; a probing caller installs its objective via
-// `LpModel.withSingleColumnObjective`.
+// `LpModel.withRowObjective`.
 internal fun LpModel.columnNeighborhood(seeds: IntArray, maxRows: Int, rowIndex: LpRowIndex): LpNeighborhood {
     val colMap = IntArray(n) { -1 }
     val takenRows = IntArrayList()

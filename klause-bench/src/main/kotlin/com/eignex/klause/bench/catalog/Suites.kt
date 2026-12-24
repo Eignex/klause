@@ -376,7 +376,7 @@ internal object Suites {
                 CorpusSelection.Layout.Flat("minlplib/nl", "nl", familyOf = ::miplibStem),
                 defaultPerFamily = 1,
             ),
-        ) + (ExternalCollections.smtlibGround + ExternalCollections.smtlibQuantified).map { (logic, collection) ->
+        ) + ExternalCollections.smtlibGround.map { (logic, collection) ->
             archiveSuite(
                 "smtlib-${logic.lowercase().replace("_", "")}",
                 "SMT-LIB $logic non-incremental set (fetched; 1/family by default)",
@@ -421,235 +421,171 @@ internal object Suites {
         }
     }
 
+    private fun model(vararg factors: Factor, bools: Int = 0, domains: List<IntDomain> = emptyList()) =
+        Problem.of(bools, domains.size, domains.toTypedArray(), factors.asList())
+
     private val handwrittenCore = suite("handwritten-core", "Small hand-built SAT/CSP instances") {
         license = "internal"
 
         inCode("threeClauses", Category.SAT, Expected.Sat) {
-            Problem.of(
-                numBoolVars = 4,
-                numIntVars = 0,
-                intDomains = emptyArray(),
-                factors = arrayOf<Factor>(
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true))),
-                    Clause(intArrayOf(Lit.make(1, false), Lit.make(3, true))),
-                ),
+            model(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true))),
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(3, true))),
+                bools = 4,
             )
         }
         inCode("cardXor", Category.SAT, Expected.Sat) {
-            Problem.of(
-                numBoolVars = 4,
-                numIntVars = 0,
-                intDomains = emptyArray(),
-                factors = arrayOf<Factor>(
-                    Cardinality(
-                        intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
-                        min = 2,
-                        max = 3,
-                    ),
-                    Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), targetParity = 1),
+            model(
+                Cardinality(
+                    intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
+                    min = 2,
+                    max = 3,
                 ),
+                Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), targetParity = 1),
+                bools = 4,
             )
         }
         inCode("pseudoBoolean", Category.SAT, Expected.Sat) {
-            Problem.of(
-                numBoolVars = 4,
-                numIntVars = 0,
-                intDomains = emptyArray(),
-                factors = arrayOf<Factor>(
-                    PseudoBoolean(
-                        weights = longArrayOf(2, 3, 1, 1),
-                        literals = intArrayOf(
-                            Lit.make(0, true),
-                            Lit.make(1, true),
-                            Lit.make(2, true),
-                            Lit.make(3, true),
-                        ),
-                        op = PbOp.LE,
-                        bound = 3,
-                    ),
-                    Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
+            model(
+                PseudoBoolean(
+                    weights = longArrayOf(2, 3, 1, 1),
+                    literals = intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
+                    op = PbOp.LE,
+                    bound = 3,
                 ),
+                Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
+                bools = 4,
             )
         }
         inCode("linearLE", Category.CSP, Expected.Sat) {
-            Problem.of(
-                numBoolVars = 0,
-                numIntVars = 2,
-                intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-                factors = arrayOf<Factor>(
-                    Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.LE, 4),
-                    Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-                    Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 2),
-                ),
+            model(
+                Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.LE, 4),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 2),
+                domains = listOf(IntDomain(0, 3), IntDomain(0, 3)),
             )
         }
         inCode("permutation3", Category.CSP, Expected.Sat) {
-            Problem.of(
-                numBoolVars = 0,
-                numIntVars = 3,
-                intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
-                factors = arrayOf<Factor>(AllDifferent(vars = intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3)),
+            model(
+                AllDifferent(vars = intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3),
+                domains = listOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
             )
         }
         inCode("mixedBoolInt", Category.CSP, Expected.Sat) {
-            Problem.of(
-                numBoolVars = 2,
-                numIntVars = 1,
-                intDomains = arrayOf(IntDomain(0, 3)),
-                factors = arrayOf<Factor>(
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                    Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
-                ),
+            model(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
+                bools = 2,
+                domains = listOf(IntDomain(0, 3)),
             )
         }
         inCode("cardinalityStress", Category.SAT, Expected.Sat) {
-            Problem.of(
-                numBoolVars = 8,
-                numIntVars = 0,
-                intDomains = emptyArray(),
-                factors = arrayOf<Factor>(
-                    Cardinality((0..5).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 3),
-                    Cardinality((0..7).map { Lit.make(it, true) }.toIntArray(), min = 3, max = 8),
-                    Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), min = 2, max = 2),
-                    Cardinality(intArrayOf(Lit.make(2, true), Lit.make(3, true)), min = 0, max = 1),
-                    Cardinality((0..7).map { Lit.make(it, true) }.toIntArray(), min = 3, max = 8),
-                    Cardinality((0..7).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 5),
-                ),
+            model(
+                Cardinality((0..5).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 3),
+                Cardinality((0..7).map { Lit.make(it, true) }.toIntArray(), min = 3, max = 8),
+                Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), min = 2, max = 2),
+                Cardinality(intArrayOf(Lit.make(2, true), Lit.make(3, true)), min = 0, max = 1),
+                Cardinality((0..7).map { Lit.make(it, true) }.toIntArray(), min = 3, max = 8),
+                Cardinality((0..7).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 5),
+                bools = 8,
             )
         }
         inCode("pbReifiedMix", Category.SAT, Expected.Sat) {
-            Problem.of(
-                numBoolVars = 6,
-                numIntVars = 0,
-                intDomains = emptyArray(),
-                factors = arrayOf<Factor>(
-                    ReifiedCardinality(
-                        auxBoolVar = 4,
-                        literals = intArrayOf(Lit.make(1, true), Lit.make(2, true)),
-                        min = 2,
-                        max = 2,
-                    ),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(4, true))),
-                    ReifiedCardinality(
-                        auxBoolVar = 5,
-                        literals = intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
-                        min = 1,
-                        max = 3,
-                    ),
-                    Clause(intArrayOf(Lit.make(3, false), Lit.make(5, true))),
-                    Cardinality(
-                        intArrayOf(
-                            Lit.make(0, false),
-                            Lit.make(1, true),
-                            Lit.make(2, true),
-                            Lit.make(3, false),
-                        ),
-                        min = 0,
-                        max = 2,
-                    ),
-                    PseudoBoolean(
-                        weights = longArrayOf(1, 2, 3, 4),
-                        literals = intArrayOf(
-                            Lit.make(0, true),
-                            Lit.make(1, true),
-                            Lit.make(2, true),
-                            Lit.make(3, true),
-                        ),
-                        op = PbOp.GE,
-                        bound = 3,
-                    ),
+            model(
+                ReifiedCardinality(
+                    auxBoolVar = 4,
+                    literals = intArrayOf(Lit.make(1, true), Lit.make(2, true)),
+                    min = 2,
+                    max = 2,
                 ),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(4, true))),
+                ReifiedCardinality(
+                    auxBoolVar = 5,
+                    literals = intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
+                    min = 1,
+                    max = 3,
+                ),
+                Clause(intArrayOf(Lit.make(3, false), Lit.make(5, true))),
+                Cardinality(
+                    intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, true), Lit.make(3, false)),
+                    min = 0,
+                    max = 2,
+                ),
+                PseudoBoolean(
+                    weights = longArrayOf(1, 2, 3, 4),
+                    literals = intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
+                    op = PbOp.GE,
+                    bound = 3,
+                ),
+                bools = 6,
             )
         }
         inCode("smallRandom3sat", Category.SAT, Expected.Sat) {
-            Problem.of(
-                numBoolVars = 12,
-                numIntVars = 0,
-                intDomains = emptyArray(),
-                factors = arrayOf<Factor>(
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(3, false), Lit.make(7, true))),
-                    Clause(intArrayOf(Lit.make(1, false), Lit.make(4, true), Lit.make(8, false))),
-                    Clause(intArrayOf(Lit.make(2, true), Lit.make(5, false), Lit.make(9, true))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(6, true), Lit.make(10, false))),
-                    Clause(intArrayOf(Lit.make(3, true), Lit.make(7, false), Lit.make(11, true))),
-                    Clause(intArrayOf(Lit.make(1, true), Lit.make(5, true), Lit.make(9, false))),
-                    Clause(intArrayOf(Lit.make(2, false), Lit.make(4, false), Lit.make(11, true))),
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(8, true), Lit.make(10, true))),
-                    Clause(intArrayOf(Lit.make(6, false), Lit.make(7, true), Lit.make(8, false))),
-                    Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
-                    Clause(intArrayOf(Lit.make(4, true), Lit.make(5, true), Lit.make(6, true))),
-                    Clause(intArrayOf(Lit.make(7, false), Lit.make(9, false), Lit.make(11, false))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(5, true))),
-                    Clause(intArrayOf(Lit.make(3, false), Lit.make(8, true), Lit.make(10, false))),
-                    Clause(intArrayOf(Lit.make(1, true), Lit.make(6, false), Lit.make(11, false))),
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(4, false), Lit.make(9, true))),
-                    Clause(intArrayOf(Lit.make(2, true), Lit.make(7, true), Lit.make(10, false))),
-                    Clause(intArrayOf(Lit.make(3, true), Lit.make(5, false), Lit.make(8, false))),
-                    Clause(intArrayOf(Lit.make(1, false), Lit.make(6, true), Lit.make(11, true))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false), Lit.make(11, true))),
-                    Clause(intArrayOf(Lit.make(4, true), Lit.make(7, false), Lit.make(9, false))),
-                    Clause(intArrayOf(Lit.make(5, true), Lit.make(8, true), Lit.make(10, true))),
-                    Clause(intArrayOf(Lit.make(1, true), Lit.make(3, true), Lit.make(6, false))),
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(5, false), Lit.make(7, false))),
-                    Clause(intArrayOf(Lit.make(2, false), Lit.make(8, true), Lit.make(11, false))),
-                    Clause(intArrayOf(Lit.make(3, false), Lit.make(6, true), Lit.make(9, true))),
-                    Clause(intArrayOf(Lit.make(4, false), Lit.make(10, true), Lit.make(11, true))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(8, false))),
-                    Clause(intArrayOf(Lit.make(2, true), Lit.make(3, false), Lit.make(4, true))),
-                    Clause(intArrayOf(Lit.make(5, true), Lit.make(6, true), Lit.make(7, true))),
-                ),
+            model(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(3, false), Lit.make(7, true))),
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(4, true), Lit.make(8, false))),
+                Clause(intArrayOf(Lit.make(2, true), Lit.make(5, false), Lit.make(9, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(6, true), Lit.make(10, false))),
+                Clause(intArrayOf(Lit.make(3, true), Lit.make(7, false), Lit.make(11, true))),
+                Clause(intArrayOf(Lit.make(1, true), Lit.make(5, true), Lit.make(9, false))),
+                Clause(intArrayOf(Lit.make(2, false), Lit.make(4, false), Lit.make(11, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(8, true), Lit.make(10, true))),
+                Clause(intArrayOf(Lit.make(6, false), Lit.make(7, true), Lit.make(8, false))),
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
+                Clause(intArrayOf(Lit.make(4, true), Lit.make(5, true), Lit.make(6, true))),
+                Clause(intArrayOf(Lit.make(7, false), Lit.make(9, false), Lit.make(11, false))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(5, true))),
+                Clause(intArrayOf(Lit.make(3, false), Lit.make(8, true), Lit.make(10, false))),
+                Clause(intArrayOf(Lit.make(1, true), Lit.make(6, false), Lit.make(11, false))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(4, false), Lit.make(9, true))),
+                Clause(intArrayOf(Lit.make(2, true), Lit.make(7, true), Lit.make(10, false))),
+                Clause(intArrayOf(Lit.make(3, true), Lit.make(5, false), Lit.make(8, false))),
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(6, true), Lit.make(11, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false), Lit.make(11, true))),
+                Clause(intArrayOf(Lit.make(4, true), Lit.make(7, false), Lit.make(9, false))),
+                Clause(intArrayOf(Lit.make(5, true), Lit.make(8, true), Lit.make(10, true))),
+                Clause(intArrayOf(Lit.make(1, true), Lit.make(3, true), Lit.make(6, false))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(5, false), Lit.make(7, false))),
+                Clause(intArrayOf(Lit.make(2, false), Lit.make(8, true), Lit.make(11, false))),
+                Clause(intArrayOf(Lit.make(3, false), Lit.make(6, true), Lit.make(9, true))),
+                Clause(intArrayOf(Lit.make(4, false), Lit.make(10, true), Lit.make(11, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(8, false))),
+                Clause(intArrayOf(Lit.make(2, true), Lit.make(3, false), Lit.make(4, true))),
+                Clause(intArrayOf(Lit.make(5, true), Lit.make(6, true), Lit.make(7, true))),
+                bools = 12,
             )
         }
         inCode("budgetCampaign", Category.ASSIGNMENT, Expected.Sat) {
-            Problem.of(
-                numBoolVars = 3,
-                numIntVars = 1,
-                intDomains = arrayOf(IntDomain(0, 100)),
-                factors = arrayOf<Factor>(
-                    Cardinality.exactlyOne(
-                        intArrayOf(
-                            Lit.make(0, true),
-                            Lit.make(1, true),
-                            Lit.make(2, true),
-                        ),
-                    ),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 30),
-                    Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 50),
-                    Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 80),
-                    Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 60),
-                ),
+            model(
+                Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 30),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 50),
+                Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 80),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 60),
+                bools = 3,
+                domains = listOf(IntDomain(0, 100)),
             )
         }
 
         inCode("clauseContradiction", Category.UNSAT, Expected.Unsat) {
-            Problem.of(
-                numBoolVars = 1,
-                numIntVars = 0,
-                intDomains = emptyArray(),
-                factors = arrayOf<Factor>(
-                    Clause(intArrayOf(Lit.make(0, true))),
-                    Clause(intArrayOf(Lit.make(0, false))),
-                ),
+            model(
+                Clause(intArrayOf(Lit.make(0, true))),
+                Clause(intArrayOf(Lit.make(0, false))),
+                bools = 1,
             )
         }
         inCode("intEqContradiction", Category.UNSAT, Expected.Unsat) {
-            Problem.of(
-                numBoolVars = 0,
-                numIntVars = 1,
-                intDomains = arrayOf(IntDomain(0, 3)),
-                factors = arrayOf<Factor>(
-                    Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                    Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 3),
-                ),
+            model(
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 3),
+                domains = listOf(IntDomain(0, 3)),
             )
         }
         inCode("pigeonhole", Category.UNSAT, Expected.Unsat) {
-            Problem.of(
-                numBoolVars = 0,
-                numIntVars = 3,
-                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1)),
-                factors = arrayOf<Factor>(AllDifferent(vars = intArrayOf(0, 1, 2), domainMin = 0, domainSize = 2)),
+            model(
+                AllDifferent(vars = intArrayOf(0, 1, 2), domainMin = 0, domainSize = 2),
+                domains = listOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1)),
             )
         }
     }
@@ -735,12 +671,10 @@ internal object Suites {
         vendored("idl-relative-wheel", Category.UNSAT, Expected.Unsat)
         vendored("idl-relative-min", Category.OPTIMIZATION, Expected.Opt(3))
         for (name in listOf("packet-array", "wide-array-function", "euclidean-negative", "mixed-floor",
-            "zero-division", "wide-divisibility", "integer-powers", "fp-rounding-sat", "fp-arithmetic-sat",
-            "fp-real-interval-sat", "fp-array-dt-uf-sat", "fp-subnormal-div-sat")) {
+            "zero-division", "wide-divisibility", "integer-powers")) {
             vendored(name, Category.CSP, Expected.Sat, license = "Apache-2.0")
         }
-        for (name in listOf("real-function-congruence", "datatype-cycle", "euclidean-conflict",
-            "fp-nan-unsat", "fp-real-interval-unsat", "fp-bv-congruence-unsat")) {
+        for (name in listOf("real-function-congruence", "datatype-cycle", "euclidean-conflict")) {
             vendored(name, Category.UNSAT, Expected.Unsat, license = "Apache-2.0")
         }
     }

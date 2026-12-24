@@ -1,28 +1,24 @@
 package com.eignex.klause.lp.optimization
 
-import com.eignex.klause.bnb.BnbProbeResult
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceEvidenceVerifier
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceRefutationImport
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
-import com.eignex.klause.lp.cut.SourceModelCut
-import com.eignex.klause.lp.engine.CertifiedLpBound
+import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.CutFamily
-import com.eignex.klause.lp.engine.LpCertificationGrant
 import com.eignex.klause.lp.engine.LpClaim
-import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceDerivation
-import com.eignex.klause.solver.evidence.SourceEvidence
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceRefutationImport
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -50,35 +46,13 @@ internal data class LinearAuthorityResult(
     val objectiveRelaxationSplit: Boolean = false,
 )
 
-internal class LinearCheckedSplit(val below: SourceEvidence, val above: SourceEvidence)
-
-internal val LpProbeMetrics.modeledAllocation: Long
-    get() {
-        val limit = Long.MAX_VALUE / PROBE_NUMERICAL_BYTES_PER_WORK
-        val cappedWork = minOf(preparationWork, limit) + minOf(solveWork, limit)
-        val bytes = PROBE_NUMERICAL_BYTES_PER_WORK * minOf(cappedWork, limit)
-        return bytes + minOf(certificateAllocation, Long.MAX_VALUE - bytes)
-    }
-
 internal class LinearAuthority(
     private val budget: SourceLpBudget,
     onLpShape: (LinearAuthorityLpShape) -> Unit = {},
     private val retainLp: Boolean = false,
     guidancePolicy: SparseSourceLpPolicy = SparseSourceLpPolicy(),
-    additionalCuts: List<SourceModelCut> = emptyList(),
     private val establishRefutation: ((SourceEvidence) -> SourceEvidence?)? = null,
 ) : AutoCloseable {
-    init {
-        require(additionalCuts.size <= 64)
-    }
-    private val additionalCuts = additionalCuts.toList()
-    private var replayCuts: List<SourceModelCut>? = null
-
-    fun useReplayCuts(rows: List<SourceModelCut>) {
-        require(rows.size <= 64 && additionalCuts.isEmpty())
-        check(replayCuts == null && template == null && query == null)
-        replayCuts = rows.toList()
-    }
     private val cutLifecycle = LinearCutLifecycle(budget)
     fun observeCutConsumption(families: Set<CutFamily>, outcome: String) {
         for (family in families) cutLifecycle.observe(family, outcome)
@@ -111,7 +85,6 @@ internal class LinearAuthority(
     private var capturedPoint: Map<SourceCoordinate, BigFraction>? = null
     private var capturedQuery: LinearAuthorityQuery? = null
     private var capturedTemplate: LinearAuthorityTemplate? = null
-    private var pointListener: ((LinearAuthorityQuery, List<BigFraction>) -> Unit)? = null
 
     /**
      * Warm-started float strong-branching probe of `coordinate <= split` and `coordinate >= split + 1`
@@ -131,90 +104,6 @@ internal class LinearAuthority(
         return lp.probeFloatDirectional(parent, column, split, iterationLimit, cancellation)
     }
 
-    fun checkDirectionalBounds(
-        source: SourceProofContext, cuts: Boolean, candidate: Pair<SourceCoordinate, BigFraction>, allowance: Long,
-        cancellation: ExecutionControl, minimumGain: Double? = null,
-        onProjection: (String, Long) -> Unit = { _, _ -> },
-        observe: (LpProbeMetrics) -> Unit,
-    ): LinearCheckedSplit? {
-        val parent = query?.takeIf { it.matches(source, cuts = cuts) } ?: return null
-        val funding = budget.funding ?: return null
-        val (coordinate, threshold) = candidate.floorSplit()
-        val column = parent.coordinates.indexOf(coordinate)
-        val thresholdLong = threshold.toLongExactOrNull()
-        if (column < 0 || thresholdLong == null || allowance <= 0L || cancellation()) return null
-        val projectionReserve = minOf(8192L, allowance / 8L)
-        val engineWork = allowance - projectionReserve
-        val projectionAllocation = 512L + 192L * (parent.cited.size + parent.costs.size.toLong())
-        val engineAllocation = funding.remainingAllocation - projectionAllocation
-        val bytesPerWork = PROBE_NUMERICAL_BYTES_PER_WORK + PROBE_CERTIFICATE_BYTES_PER_WORK
-        if (engineAllocation <= 0L || engineWork > (engineAllocation - 1L) / bytesPerWork) return null
-        val grant = LpCertificationGrant(engineWork, engineWork * PROBE_CERTIFICATE_BYTES_PER_WORK)
-        val before = funding.spent
-        fun charge(metrics: LpProbeMetrics) {
-            budget.observe(preparation = metrics.preparationWork, floatWork = metrics.solveWork,
-                boundCertification = metrics.certificateWork)
-            funding.charge(0L, metrics.modeledAllocation)
-            observe(metrics)
-        }
-        return lp.withDirectionalBounds(
-            parent, column, thresholdLong, grant, cancellation, minimumGain, ::charge,
-        ) { bounds, packed, emitted, active ->
-            val projectionWork = minOf(allowance - (funding.spent - before), funding.availableWork)
-            if (projectionWork <= parent.costs.size) return@withDirectionalBounds null
-            onProjection("ProjectionOffered", projectionWork)
-            if (!funding.reserveAllocation(projectionAllocation)) return@withDirectionalBounds null
-            onProjection("ProjectionAllocation", projectionAllocation)
-            onProjection("Allocation", projectionAllocation)
-            var work = parent.costs.size.toLong()
-            val stop = ExecutionControl {
-                if (active() || work >= projectionWork) true else {
-                    work++
-                    false
-                }
-            }
-            val target = parent.costs.map { it.negated() }
-            fun project(bound: CertifiedLpBound, upper: Boolean): SourceEvidence? {
-                if (stop()) return null
-                val endpoint = if (upper) threshold else threshold + BigFraction.ONE
-                val scope = source.scope.copy(condition = source.scope.condition.bound(coordinate, endpoint, upper))
-                val dual = bound.dualMultipliers ?: return null
-                if (dual.size > projectionWork - work) return null
-                work += dual.size
-                val expanded = emitted.sourceRowWeights(dual.map { it.negated() }, stop) ?: return null
-                val weights = packed.lift(expanded, target, stop, LinearAuthorityModel.SplitSide(column, upper))
-                    ?: return null
-                val terms = ArrayList<SourceDerivation.Combination.Term>()
-                for ((index, weight) in weights.withIndex()) {
-                    if (stop()) return null
-                    if (weight.isZero) continue
-                    val premise = if (index == parent.cited.size) {
-                        SourceDerivation.Assumption(coordinate, upper)
-                    } else {
-                        parent.cited[index].second
-                    }
-                    terms += SourceDerivation.Combination.Term(weight, premise)
-                }
-                val proof = LinearPinnedObjective(SourceDerivation.Combination(terms))
-                val evidence = SourceEvidence(scope, SourceClaim.Bound(bound.value * parent.sign), proof)
-                return evidence.takeIf {
-                    val checked = SourceEvidenceVerifier(parent.context.view(scope)).verify(it, stop)
-                    checked == SourceEvidenceCheck.Checked && !stop()
-                }
-            }
-            try {
-                val below = project(bounds.down, true) ?: return@withDirectionalBounds null
-                onProjection("VerifiedBelow", 1L)
-                val above = project(bounds.up, false) ?: return@withDirectionalBounds null
-                onProjection("VerifiedAbove", 1L)
-                LinearCheckedSplit(below, above)
-            } finally {
-                budget.observe(boundCertification = work)
-                onProjection("ProjectionWork", work)
-                if (work >= projectionWork) onProjection("ProjectionExhausted", 1L)
-            }
-        }
-    }
     private var cutPreparationWork = 0L
     private var cutVerificationWork = 0L
     private var retainedCutPeak = 0L
@@ -246,13 +135,11 @@ internal class LinearAuthority(
     }
 
     override fun close() {
-        replayCuts = null
         template = null
         query = null
         capturedQuery = null
         capturedTemplate = null
         capturedPoint = null
-        pointListener = null
         primalAttempt = null
         cutLifecycle.containing("RETIREMENT") { lp.close() }
     }
@@ -284,23 +171,16 @@ internal class LinearAuthority(
     }
 
     fun advance(
-        source: SourceProofContext, cancellation: ExecutionControl, cuts: Boolean = false, cutMask: Set<Int>? = null,
-        checkedChild: SourceEvidence? = null,
+        source: SourceProofContext, cancellation: ExecutionControl, cuts: Boolean = false,
     ): LinearAuthorityResult {
-        val replay = replayCuts
-        cutLifecycle.families = when {
-            !cuts -> emptySet()
-            replay != null -> replay.mapTo(HashSet()) { it.family }
-            else -> setOf(CutFamily.SOURCE_ROUNDING, CutFamily.SOURCE_MIXED_ROUNDING) +
-                (if (additionalCuts.isNotEmpty()) setOf(CutFamily.SOURCE_AGGREGATION) else emptySet())
-        }
-        val recipe = if (!cuts) "NO_CUT" else if (cutMask == null) "CURRENT" else "POINT_SELECTION"
-        return cutLifecycle.containing(recipe) { advanceInternal(source, cancellation, cuts, cutMask, checkedChild) }
+        cutLifecycle.families = if (cuts) setOf(CutFamily.SOURCE_ROUNDING, CutFamily.SOURCE_MIXED_ROUNDING)
+        else emptySet()
+        val recipe = if (cuts) "CURRENT" else "NO_CUT"
+        return cutLifecycle.containing(recipe) { advanceInternal(source, cancellation, cuts) }
     }
 
     private fun advanceInternal(
-        source: SourceProofContext, cancellation: ExecutionControl, cuts: Boolean, cutMask: Set<Int>?,
-        checkedChild: SourceEvidence?,
+        source: SourceProofContext, cancellation: ExecutionControl, cuts: Boolean,
     ): LinearAuthorityResult {
         relaxedPoint = emptyMap()
         capture?.discard()
@@ -313,8 +193,7 @@ internal class LinearAuthority(
             return LinearAuthorityResult()
         }
         if (budget.funding?.paused == true) return LinearAuthorityResult(paused = true)
-        val result = checkSource(source, cancellation, guidance = true, cuts = cuts, cutMask = cutMask,
-            checkedChild = checkedChild)
+        val result = checkSource(source, cancellation, guidance = true, cuts = cuts)
         if (cancellation()) {
             lp.close()
             return LinearAuthorityResult(bound = result.bound, cutBoundFamilies = result.cutBoundFamilies,
@@ -357,7 +236,7 @@ internal class LinearAuthority(
     }
 
     private fun prepareQuery(
-        source: SourceProofContext, cancellation: ExecutionControl, cuts: Boolean, cutMask: Set<Int>?,
+        source: SourceProofContext, cancellation: ExecutionControl, cuts: Boolean,
     ): LinearAuthorityQuery? {
         if (!source.affineObjectiveAvailable || !source.linearCoordinatesSupported()) return null
         if ((source.scope.condition.lower.keys + source.scope.condition.upper.keys).any {
@@ -388,22 +267,11 @@ internal class LinearAuthority(
             }
             if (budget.funding.exhausted) return null
         }
-        val replay = replayCuts
         val prepared = if (retainLp || cuts) {
             template?.takeIf { it.matches(source) && (it.cuts != null) == cuts }
-                ?: LinearAuthorityTemplate.prepare(source, cancellation, cuts && replay == null) { work ->
+                ?: LinearAuthorityTemplate.prepare(source, cancellation, cuts) { work ->
                     cutPreparationWork += work
                     budget.observe(preparation = work)
-                }?.let { prepared ->
-                    when {
-                        !cuts -> prepared
-                        replay != null -> prepared.withReplayCuts(replay,
-                            ExecutionControl { cancellation() || budget.funding?.exhausted == true }, ::cutCost)
-                        additionalCuts.isNotEmpty() -> prepared.withAdditional(additionalCuts,
-                            ExecutionControl { cancellation() || budget.funding?.paused == true },
-                            onCost = ::cutCost)
-                        else -> prepared
-                    }
                 }?.also(::adoptTemplate) ?: return null
         } else null
         return LinearAuthorityQuery.prepare(source, prepared, cancellation, onCutWork = { work ->
@@ -412,38 +280,26 @@ internal class LinearAuthority(
             for (family in prepared?.cuts?.rows.orEmpty().mapTo(HashSet()) { it.family }) {
                 cutLifecycle.observe(family, "ProofVerificationWork", work)
             }
-        }, cutMask = cutMask, onCut = cutLifecycle::observe,
-            checkUnselectedCuts = true,
-            retainMaskedCuts = false)?.also {
+        }, onCut = cutLifecycle::observe)?.also {
             cutLifecycle.families = it.cutFamilies.values.toSet()
             activeCutPeak = maxOf(activeCutPeak, it.activeCuts.toLong())
             activeMixedCutPeak = maxOf(activeMixedCutPeak, it.activeMixedCuts.toLong())
         }
     }
 
-    private fun cutCost(work: Long, allocation: Long) {
-        cutPreparationWork += work
-        budget.observe(preparation = work)
-        budget.funding?.charge(0L, allocation)
-    }
-
     private fun checkExact(
-        source: SourceProofContext, cancellation: ExecutionControl, cuts: Boolean = false, cutMask: Set<Int>? = null,
+        source: SourceProofContext, cancellation: ExecutionControl, cuts: Boolean = false,
     ): LinearAuthorityResult {
         if (budget.paused) return LinearAuthorityResult(paused = true)
         // The small exact route can need several checks to certify one leaf, including a strict endpoint.
-        return budget.finishExactQuery { checkSource(source, cancellation, cuts = cuts, cutMask = cutMask) }
+        return budget.finishExactQuery { checkSource(source, cancellation, cuts = cuts) }
     }
 
     private fun checkSource(
         source: SourceProofContext, cancellation: ExecutionControl, guidance: Boolean = false, cuts: Boolean = false,
-        cutMask: Set<Int>? = null,
-        checkedChild: SourceEvidence? = null,
     ): LinearAuthorityResult {
-        val cached = if (retainLp || guidance) query?.takeIf {
-            it.matches(source, cuts, cutMask, checkUnselectedCuts = true, retainMaskedCuts = false)
-        } else null
-        val prepared = cached ?: prepareQuery(source, cancellation, cuts, cutMask)?.also {
+        val cached = if (retainLp || guidance) query?.takeIf { it.matches(source, cuts) } else null
+        val prepared = cached ?: prepareQuery(source, cancellation, cuts)?.also {
             if (retainLp || guidance) query = it
         } ?: return LinearAuthorityResult()
         cutLifecycle.families = prepared.cutFamilies.values.toSet()
@@ -505,10 +361,8 @@ internal class LinearAuthority(
             return checkedRefutation(weights)
         }
         val closureRows = prepared.closureRows
-        val borrowed = checkedChild?.takeIf { it.scope == source.scope }
-        val borrowedValue = ((borrowed?.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
         val guide = if (guidance) lp.advance(closureRows, costs, constant, source.scope, cancellation, inactive,
-            prepared.unconditionalRows, borrowedValue?.times(sign))
+            prepared.unconditionalRows)
             ?: return LinearAuthorityResult(paused = budget.funding?.paused == true,
                 callerAllocationDeclined = lp.callerAllocationDeclined) else null
         guide?.let {
@@ -531,10 +385,6 @@ internal class LinearAuthority(
         val solved = guide?.result ?: lp.solve(closureRows, costs, constant, cancellation, inactive,
             claim = LpClaim.ATTAINED_OPTIMUM)
             ?: return LinearAuthorityResult(paused = budget.paused)
-        pointListener?.let { listener ->
-            val point = guide?.point ?: solved.result.exactPrimal?.take(coordinates.size)
-            if (point != null && point.size == coordinates.size) listener(prepared, point)
-        }
         if (capture?.accepting == true && capturedPoint == null && capturedQuery === prepared) {
             val point = guide?.point ?: solved.result.exactPrimal?.take(coordinates.size)
             if (point != null && point.size == coordinates.size) {
@@ -553,7 +403,7 @@ internal class LinearAuthority(
                 cutConflictFamilies = conflictFamilies)
             return if (guide != null && budget.admitsDimensions(costs.size, guide.workingRows.toLong())) {
                 observePrimal("ConflictExactFallback")
-                checkExact(source, cancellation, cuts, cutMask)
+                checkExact(source, cancellation, cuts)
             } else LinearAuthorityResult()
         }
         guide?.point?.let { point ->
@@ -567,10 +417,7 @@ internal class LinearAuthority(
         }?.let { point ->
             relaxedPoint = coordinates.indices.associate { coordinates[it] to point[it] }
         }
-        val bound = if (guide?.recognizedBound == true) {
-            observePrimal("PrimalPaidChildBoundReuse")
-            checkNotNull(borrowed)
-        } else closure.lowerBound?.let { value ->
+        val bound = closure.lowerBound?.let { value ->
             fun checkBound(weights: List<BigFraction>): SourceEvidence? =
                 checked(SourceClaim.Bound(value * sign), LinearPinnedObjective(derivation(weights)))?.also {
                     boundFamilies = supportedFamilies(weights)
@@ -658,7 +505,7 @@ internal class LinearAuthority(
                 split = fractions.first().floorSplit(), fractional = fractions, objectiveRelaxationSplit = true)
             if (budget.admitsDimensions(costs.size, guide.workingRows.toLong())) {
                 observePrimal("PrimalExactFallback")
-                val exact = checkExact(source, cancellation, cuts, cutMask)
+                val exact = checkExact(source, cancellation, cuts)
                 return exact.retainingBound(bound, boundFamilies).copy(incumbent = exact.incumbent ?: candidate)
             }
             if (candidate == null) observePrimal("PrimalExactDimension")

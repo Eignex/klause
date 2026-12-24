@@ -1,15 +1,18 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
+import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
-import com.eignex.klause.solver.InstructionSlicedSearch
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
@@ -22,10 +25,7 @@ import kotlin.test.assertNotNull
 class LocalSearchMoveInspectionTest {
     @Test
     fun `inspection preserves violated factor sampling order`() {
-        val problem = Problem(2, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(0, true))),
-            Clause(intArrayOf(Lit.make(1, true))),
-        ))
+        val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(1, true))))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
         state.recompute()
         val before = state.violated.toIntArray()
@@ -51,7 +51,6 @@ class LocalSearchMoveInspectionTest {
         val touched = state.tabu.lastTouched.copyOf()
         val counts = state.tabu.touchCount.copyOf()
         val changes = state.intConfChange.copyOf()
-        val best = state.bestCostSeen
 
         val observed = state.inspectMove(Move.IntSet(0, 2), LinearObjective(intCoefficients = longArrayOf(1)))
 
@@ -65,15 +64,12 @@ class LocalSearchMoveInspectionTest {
         assertContentEquals(changes, state.intConfChange)
         assertEquals(0L, state.step)
         assertEquals(3L, state.cost)
-        assertEquals(best, state.bestCostSeen)
         assertFalse(state.weights.allocated)
     }
 
     @Test
     fun `inspection includes maintained compound outputs and restores them`() {
-        val problem = Problem(
-            0, 3, arrayOf(IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 16)), arrayOf(Product(0, 1, 2)),
-        )
+        val problem = intProblem(Product(0, 1, 2), IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 16))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem)).network(3, 0)
         state.recompute()
@@ -91,9 +87,7 @@ class LocalSearchMoveInspectionTest {
 
     @Test
     fun `inspection preserves the walk across instruction slices`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 4)), arrayOf(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
-        ))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10), IntDomain(0, 4))
         fun trace(inspect: Boolean, slice: Long): List<Long> {
             val values = ArrayList<Long>()
             val strategy = SourceDrivenStrategy(

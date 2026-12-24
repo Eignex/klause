@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -12,6 +13,7 @@ import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ExecutionControl
@@ -23,6 +25,28 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PortfolioPlanTest {
+    private val satisfaction = PortfolioScenario.sequential(Kind.CSP)
+    private val clausal = ProblemProfile(ProblemClass.Sat, optimizing = false, wide = false, scheduling = false)
+    private val optimization = PortfolioScenario.sequential(Kind.COP)
+    private val mixedInteger =
+        ProblemProfile(ProblemClass.MixedInteger, optimizing = true, wide = false, scheduling = false)
+    private val lpIdentities = listOf(BacktrackArm.SatOptimized, BacktrackArm.LpDefault, null)
+    private val continuousObjective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+
+    private fun mixedOptimization(params: List<String>, seed: Long = 1L, cores: Int = 1) =
+        buildPortfolioScenario(EngineParams(params).reader(), seed, cores, Kind.COP, EngineMix.MIXED, 6)
+
+    // Scenarios that the automatic policy of a sequential clausal satisfaction leaves alone.
+    private fun requestedScenarios() = listOf(
+        satisfaction.copy(cores = 2),
+        satisfaction.copy(kind = Kind.COP),
+        satisfaction.copy(engine = EngineMix.BACKTRACK),
+        satisfaction.copy(btPool = listOf { BacktrackCatalog.byLabel("clausal-balanced") }),
+        satisfaction.copy(lsPool = listOf { LocalSearchCatalog.byLabel("probsat/plain") }),
+        satisfaction.copy(btEdit = { it }),
+        satisfaction.copy(annotationArm = BacktrackParams(randomSeed = 0L)),
+    )
+
     @Test
     fun `root maintenance policy should resolve without editing backtrack recipes`() {
         for (requested in listOf(null, false, true)) {
@@ -49,91 +73,50 @@ class PortfolioPlanTest {
 
     @Test
     fun `diagnostic work should require a single lane`() {
-        val params = EngineParams(listOf("portfolio-work=1000"))
+        val params = listOf("portfolio-work=1000")
 
-        val scenario = buildPortfolioScenario(params, 17L, 1, Kind.COP, EngineMix.MIXED, 6)
+        val scenario = mixedOptimization(params, seed = 17L)
 
         assertEquals(1000L, scenario.diagnosticWorkLimit)
         assertFailsWith<PipelineConfigException> {
-            buildPortfolioScenario(EngineParams(listOf("portfolio-work=1000")), 17L, 2, Kind.COP, EngineMix.MIXED, 6)
+            mixedOptimization(params, seed = 17L, cores = 2)
         }
     }
 
     @Test
     fun `automatic sequential clausal satisfaction should use one arm per family`() {
-        val scenario = PortfolioScenario.sequential(Kind.CSP)
-        val profile = ProblemProfile(ProblemClass.Sat, optimizing = false, wide = false, scheduling = false)
-
-        val resolved = clausalDefaultScenario(scenario, profile, autoArms(1), explicitArms = false)
+        val resolved = clausalDefaultScenario(satisfaction, clausal, autoArms(1), explicitArms = false)
 
         assertEquals(2, resolved.arms)
     }
 
     @Test
     fun `explicit counts and recipes should keep the requested pool size`() {
-        val scenario = PortfolioScenario.sequential(Kind.CSP)
-        val profile = ProblemProfile(ProblemClass.Sat, optimizing = false, wide = false, scheduling = false)
-        val controls = listOf(
-            scenario.copy(cores = 2),
-            scenario.copy(kind = Kind.COP),
-            scenario.copy(engine = EngineMix.BACKTRACK),
-            scenario.copy(btPool = listOf { BacktrackCatalog.byLabel("clausal-balanced") }),
-            scenario.copy(lsPool = listOf { LocalSearchCatalog.byLabel("probsat/plain") }),
-            scenario.copy(btEdit = { it }),
-            scenario.copy(annotationArm = BacktrackParams(randomSeed = 0L)),
-        )
-
-        for (control in controls) {
+        for (control in requestedScenarios()) {
             assertEquals(
                 control.arms,
-                clausalDefaultScenario(control, profile, autoArms(1), explicitArms = false).arms,
+                clausalDefaultScenario(control, clausal, autoArms(1), explicitArms = false).arms,
             )
         }
-        assertEquals(6, clausalDefaultScenario(scenario, profile, autoArms(1), explicitArms = true).arms)
-        assertEquals(
-            6,
-            clausalDefaultScenario(
-                scenario,
-                profile.copy(problemClass = ProblemClass.PseudoBoolean),
-                autoArms(1),
-                explicitArms = false,
-            ).arms,
-        )
+        assertEquals(6, clausalDefaultScenario(satisfaction, clausal, autoArms(1), explicitArms = true).arms)
+        val pseudoBoolean = clausal.copy(problemClass = ProblemClass.PseudoBoolean)
+        assertEquals(6, clausalDefaultScenario(satisfaction, pseudoBoolean, autoArms(1), explicitArms = false).arms)
         assertEquals(
             12,
-            clausalDefaultScenario(
-                scenario.copy(arms = 12),
-                profile,
-                12,
-                explicitArms = false,
-            ).arms,
+            clausalDefaultScenario(satisfaction.copy(arms = 12), clausal, 12, explicitArms = false).arms,
         )
     }
 
     @Test
     fun `explicit or non clausal search should keep unreserved scheduling`() {
-        val scenario = PortfolioScenario.sequential(Kind.CSP)
-        val profile = ProblemProfile(ProblemClass.Sat, optimizing = false, wide = false, scheduling = false)
         val identities = listOf(null, BacktrackArm.ClausalBalanced)
-        val controls = listOf(
-            scenario.copy(cores = 2),
-            scenario.copy(kind = Kind.COP),
-            scenario.copy(engine = EngineMix.BACKTRACK),
-            scenario.copy(btPool = listOf { BacktrackCatalog.byLabel("clausal-balanced") }),
-            scenario.copy(lsPool = listOf { LocalSearchCatalog.byLabel("probsat/plain") }),
-            scenario.copy(btEdit = { it }),
-            scenario.copy(annotationArm = BacktrackParams(randomSeed = 0L)),
-        )
 
-        for (control in controls) assertTrue(clausalProofShares(control, profile, identities).isEmpty())
-        assertTrue(
-            clausalProofShares(
-                scenario,
-                profile.copy(problemClass = ProblemClass.PseudoBoolean),
-                identities,
-            ).isEmpty(),
-        )
-        assertTrue(clausalProofShares(scenario, profile, listOf(BacktrackArm.SatOptimized)).isEmpty())
+        for (control in requestedScenarios()) {
+            assertTrue(clausalProofShares(control, clausal, identities).isEmpty())
+        }
+        val pseudoBoolean = clausal.copy(problemClass = ProblemClass.PseudoBoolean)
+        assertTrue(clausalProofShares(satisfaction, pseudoBoolean, identities).isEmpty())
+        assertTrue(clausalProofShares(satisfaction, clausal, listOf(BacktrackArm.SatOptimized)).isEmpty())
     }
 
     @Test
@@ -144,7 +127,7 @@ class PortfolioPlanTest {
             listOf("slice-work=20000", "slice-max-work=60000", "slice-growth=2") to Triple(20_000L, 60_000L, 2.0),
         )
         for ((params, expected) in controls) {
-            val scenario = buildPortfolioScenario(EngineParams(params), 1L, 1, Kind.COP, EngineMix.MIXED, 6)
+            val scenario = mixedOptimization(params)
 
             assertEquals(expected, Triple(scenario.sliceWork, scenario.maxSliceWork, scenario.sliceGrowth))
             val copied = scenario.copy(seed = 7L)
@@ -166,52 +149,32 @@ class PortfolioPlanTest {
             listOf("sharing-memory-bytes=-1"),
         )) {
             assertFailsWith<PipelineConfigException> {
-                buildPortfolioScenario(EngineParams(params), 1L, 1, Kind.COP, EngineMix.MIXED, 6)
+                mixedOptimization(params)
             }
         }
     }
 
     @Test
     fun `curated sequential continuous optimization should reserve LP descent time`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-        val profile = ProblemProfile(ProblemClass.MixedInteger, optimizing = true, wide = false, scheduling = false)
-
-        val shares = continuousLpShares(
-            scenario,
-            profile,
-            listOf(BacktrackArm.SatOptimized, BacktrackArm.LpDefault, null),
-            LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-        )
+        val shares = continuousLpShares(optimization, mixedInteger, lpIdentities, continuousObjective)
 
         assertEquals(listOf(0.0, 0.5, 0.0), shares.toList())
     }
 
     @Test
     fun `continuous majority general integers should leave LP time to family scheduling`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-        val profile = ProblemProfile(ProblemClass.MixedInteger, optimizing = true, wide = false, scheduling = false)
-        val identities = listOf(BacktrackArm.SatOptimized, BacktrackArm.LpDefault, null)
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-
-        val shares = continuousLpShares(scenario, profile, identities, objective, continuousMajority = true)
+        val shares = continuousLpShares(
+            optimization, mixedInteger, lpIdentities, continuousObjective, continuousMajority = true,
+        )
 
         assertTrue(shares.isEmpty())
     }
 
     @Test
     fun `continuous majority binary models should keep LP descent reservation`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-        val profile = ProblemProfile(ProblemClass.MixedInteger, optimizing = true, wide = false, scheduling = false)
-        val identities = listOf(BacktrackArm.SatOptimized, BacktrackArm.LpDefault, null)
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-
         val shares = continuousLpShares(
-            scenario,
-            profile,
-            identities,
-            objective,
-            continuousMajority = true,
-            binaryIntegers = true,
+            optimization, mixedInteger, lpIdentities, continuousObjective,
+            continuousMajority = true, binaryIntegers = true,
         )
 
         assertEquals(listOf(0.0, 0.5, 0.0), shares.toList())
@@ -219,42 +182,27 @@ class PortfolioPlanTest {
 
     @Test
     fun `explicit and inapplicable scenarios should keep their requested scheduling`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-        val profile = ProblemProfile(ProblemClass.MixedInteger, optimizing = true, wide = false, scheduling = false)
         val identities = listOf(BacktrackArm.SatOptimized, BacktrackArm.LpDefault)
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val scenarios = listOf(
-            scenario.copy(cores = 2),
-            scenario.copy(kind = Kind.CSP),
-            scenario.copy(engine = EngineMix.BACKTRACK),
-            scenario.copy(lpCeiling = LpConfig.OFF),
-            scenario.copy(lpCeiling = LpConfig(overrides = mapOf(LpTechnique.BOUNDING to false))),
-            scenario.copy(btPool = listOf { BacktrackCatalog.byLabel("lp-default") }),
+            optimization.copy(cores = 2),
+            optimization.copy(kind = Kind.CSP),
+            optimization.copy(engine = EngineMix.BACKTRACK),
+            optimization.copy(lpCeiling = LpConfig.OFF),
+            optimization.copy(lpCeiling = LpConfig(overrides = mapOf(LpTechnique.BOUNDING to false))),
+            optimization.copy(btPool = listOf { BacktrackCatalog.byLabel("lp-default") }),
         )
 
-        for (explicit in scenarios) assertTrue(continuousLpShares(explicit, profile, identities, objective).isEmpty())
-        assertTrue(
-            continuousLpShares(
-                scenario,
-                profile.copy(problemClass = ProblemClass.FiniteCp),
-                identities,
-                objective,
-            ).isEmpty(),
-        )
-        assertTrue(
-            continuousLpShares(
-                scenario,
-                profile,
-                listOf(BacktrackArm.SatOptimized, BacktrackArm.ConflictDriven),
-                objective,
-            ).isEmpty(),
-        )
+        for (explicit in scenarios) {
+            assertTrue(continuousLpShares(explicit, mixedInteger, identities, continuousObjective).isEmpty())
+        }
+        val finite = mixedInteger.copy(problemClass = ProblemClass.FiniteCp)
+        assertTrue(continuousLpShares(optimization, finite, identities, continuousObjective).isEmpty())
+        val withoutLp = listOf(BacktrackArm.SatOptimized, BacktrackArm.ConflictDriven)
+        assertTrue(continuousLpShares(optimization, mixedInteger, withoutLp, continuousObjective).isEmpty())
     }
 
     @Test
     fun `finite objectives should keep unreserved scheduling with continuous constraints`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-        val profile = ProblemProfile(ProblemClass.MixedInteger, optimizing = true, wide = false, scheduling = false)
         val identities = listOf(BacktrackArm.SatOptimized, BacktrackArm.LpDefault)
 
         for (objective in listOf(
@@ -262,14 +210,14 @@ class PortfolioPlanTest {
             LinearObjective(intCoefficients = longArrayOf(1L)),
             LinearObjective(realCoefficients = doubleArrayOf(0.0)),
         )) {
-            assertTrue(continuousLpShares(scenario, profile, identities, objective).isEmpty())
+            assertTrue(continuousLpShares(optimization, mixedInteger, identities, objective).isEmpty())
         }
     }
 
     @Test
     fun `root LP overrides should preserve independent node techniques`() {
         val params = EngineParams(listOf("lp-root-cuts=false"))
-        val edit = checkNotNull(backtrackOverride(params, allowSelectors = true))
+        val edit = checkNotNull(backtrackOverride(params.reader(), allowSelectors = true))
         val base = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true, cuts = true))
 
         val edited = edit(base)
@@ -288,7 +236,7 @@ class PortfolioPlanTest {
             listOf("reseed-stale-threshold=2") to 2,
             listOf("reseed-stale-threshold=4") to 4,
         )) {
-            val scenario = buildPortfolioScenario(EngineParams(params), 1L, 1, Kind.COP, EngineMix.MIXED, 6)
+            val scenario = mixedOptimization(params)
 
             assertEquals(expected, scenario.reseedStaleThreshold)
         }

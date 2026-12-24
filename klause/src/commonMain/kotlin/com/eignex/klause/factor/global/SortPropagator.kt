@@ -7,6 +7,8 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundLiteral
+import com.eignex.klause.util.siftHeapDown
+import com.eignex.klause.util.siftHeapUp
 
 // Bound consistency after K. Mehlhorn and S. Thiel, "Faster Algorithms for Bound-Consistency of the
 // Sortedness and the Alldifferent Constraint", CP 2000, https://doi.org/10.1007/3-540-45349-0_23: normalize
@@ -14,23 +16,13 @@ import com.eignex.klause.propagation.boundLiteral
 // its SCC's `ys` span. Working state lives in `state.refPayload` because the propagator instance is shared
 // across concurrently running propagation states.
 internal class SortPropagator(
-    val boolVars: IntArray,
     val intVars: IntArray,
     private val xs: IntArray,
     private val ys: IntArray,
 ) : Propagator {
 
     // Reads only bounds, so it subscribes to bound events and skips interior `VALUE_REMOVED` wakes.
-    override val initialIntEventWatches: IntArray = run {
-        val distinct = intVars.toHashSet()
-        val out = IntArray(distinct.size * 2)
-        var w = 0
-        for (v in distinct) {
-            out[w++] = IntEvent.pack(v, IntEvent.LB_RAISED)
-            out[w++] = IntEvent.pack(v, IntEvent.UB_LOWERED)
-        }
-        out
-    }
+    override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars)
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
         (state.refPayload[factorId] as? SortWork)?.failure
@@ -365,15 +357,10 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         fun isEmpty() = size == 0
 
         fun add(elem: Int, key: Long) {
-            var i = size++
-            elems[i] = elem
-            keys[i] = key
-            while (i > 0) {
-                val parent = (i - 1) / 2
-                if (keys[parent] <= keys[i]) break
-                swap(parent, i)
-                i = parent
-            }
+            val added = size++
+            elems[added] = elem
+            keys[added] = key
+            siftHeapUp(added, { a, b -> keys[a] < keys[b] }, { a, b -> swap(a, b) })
         }
 
         fun pop(): Int {
@@ -382,17 +369,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
             if (size > 0) {
                 elems[0] = elems[size]
                 keys[0] = keys[size]
-                var i = 0
-                while (true) {
-                    val l = 2 * i + 1
-                    val r = 2 * i + 2
-                    var smallest = i
-                    if (l < size && keys[l] < keys[smallest]) smallest = l
-                    if (r < size && keys[r] < keys[smallest]) smallest = r
-                    if (smallest == i) break
-                    swap(i, smallest)
-                    i = smallest
-                }
+                siftHeapDown(0, size, { a, b -> keys[a] < keys[b] }, { a, b -> swap(a, b) })
             }
             return top
         }

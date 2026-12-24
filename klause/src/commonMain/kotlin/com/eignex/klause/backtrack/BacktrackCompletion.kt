@@ -12,7 +12,7 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.ComponentCheck
@@ -26,6 +26,7 @@ import com.eignex.klause.theory.AbsRealCompletion
 import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
+import com.eignex.klause.util.runAll
 import com.eignex.klause.util.workScheduled
 
 internal interface LpSearchResource : AutoCloseable {
@@ -306,19 +307,5 @@ private class ResidualRealComponent(
 
     override fun close() = release(engine::close)
 
-    @Suppress("TooGenericExceptionCaught") // cursor and engine cleanup must preserve the primary failure
-    private fun release(releaseEngine: () -> Unit) {
-        var failure: Throwable? = null
-        try {
-            retract(0)
-        } catch (cleanup: Throwable) {
-            failure = cleanup
-        }
-        try {
-            releaseEngine()
-        } catch (cleanup: Throwable) {
-            if (failure == null) failure = cleanup else if (failure !== cleanup) failure.addSuppressed(cleanup)
-        }
-        failure?.let { throw it }
-    }
+    private fun release(releaseEngine: () -> Unit) = runAll({ retract(0) }, releaseEngine)
 }

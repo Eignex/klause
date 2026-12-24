@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.euf
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponent
@@ -40,8 +41,7 @@ class CongruenceClosureComponentTest {
         assertTrue(cc.addEqualityLiteral(Lit.make(2, true), fa, a))
         assertTrue(cc.addEqualityLiteral(Lit.make(3, true), unrelatedX, unrelatedY))
 
-        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(4))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(4, cc)
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(3, true))))
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
@@ -69,8 +69,7 @@ class CongruenceClosureComponentTest {
         assertTrue(cc.addEqualityLiteral(Lit.make(1, true), b, d))
         assertTrue(cc.addEqualityLiteral(Lit.make(2, true), gab, gcd))
 
-        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(3))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(3, cc)
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
         assertEquals(null, session.boolValue(2))
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
@@ -89,8 +88,7 @@ class CongruenceClosureComponentTest {
         assertTrue(cc.addEqualityLiteral(Lit.make(0, true), f, g))
         assertTrue(cc.addUnconditionalDisequality(fx, gx))
 
-        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(1))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(1, cc)
         val result = assertIs<SearchResult.Satisfied>(session.solve(1))
         assertEquals(false, session.boolValue(0))
         val model = cc.snapshotModel()
@@ -117,8 +115,7 @@ class CongruenceClosureComponentTest {
         // b0: a = b (must be forced false after backtracking from conflict).
         assertTrue(cc.addEqualityLiteral(Lit.make(0, true), a, b))
 
-        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(1))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(1, cc)
 
         // Pushing a = b conflicts via f(a) = c0 != c1 = f(b).
         val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
@@ -159,8 +156,7 @@ class CongruenceClosureComponentTest {
             }
         }
 
-        val session = SearchSession(listOf(peer, cc), atoms = SearchAtomRegistry(2))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(2, peer, cc)
         // Decide c = d at level 1 so peer allocates f(a), f(b), and watch dynamicLit at level 1.
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
         assertTrue(dynamicLit >= 0)
@@ -184,8 +180,7 @@ class CongruenceClosureComponentTest {
         assertTrue(cc.addEqualityLiteral(Lit.make(0, true), a, b, reified = false))
         assertTrue(cc.addUnconditionalEquality(a, b))
 
-        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(1))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(1, cc)
         // One-way implication (b0 -> a = b) must allow b0 = false even when a = b holds.
         assertEquals(null, session.boolValue(0))
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
@@ -223,8 +218,7 @@ class CongruenceClosureComponentTest {
         assertTrue(cc.addEqualityLiteral(Lit.make(2, true), a, b))
         assertTrue(cc.addEqualityLiteral(Lit.make(2, false), c, d))
 
-        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(3))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(3, cc)
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
         assertEquals(true, session.boolValue(2))
 

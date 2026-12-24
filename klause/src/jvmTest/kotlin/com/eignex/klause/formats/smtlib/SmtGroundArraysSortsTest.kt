@@ -1,8 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
@@ -29,8 +26,7 @@ class SmtGroundArraysSortsTest(private val constructor: String, private val argu
             "(declare-const a (Array ${sort.toSmtLib()} Bool)) " +
             "(declare-const i ${sort.toSmtLib()}) (assert (select a i))")
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.model)
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val assignment = parsed.satisfyingAssignment()
         val model = parsed.reconstructModel(assignment)
 
         val array = assertIs<SmtValue.Array>(model.values.single { it.first.name == "a" }.second)

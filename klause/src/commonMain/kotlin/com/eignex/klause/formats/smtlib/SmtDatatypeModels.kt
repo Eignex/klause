@@ -7,7 +7,6 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
@@ -83,32 +82,16 @@ internal fun finishSmtGroundDatatypes(input: SmtReduction, cancellation: Executi
                 form("<", SExpr.Atom(name), SExpr.Atom(cardinality.toString()))))
         }
     }
-    val query = commands.indexOfFirst {
-        (it as? SExpr.SList)?.polynomialHead() in
-            setOf("check-sat", "check-sat-assuming", "get-model", "get-value", "exit")
-    }
-    commands.addAll(if (query < 0) commands.size else query, constraints)
+    commands.addAll(commands.firstQueryPosition(), constraints)
     val groups = datatypeModelGroups(registry, coordinates, cancellation)
     val context = SmtDatatypeModelContext(state, coordinates.toList(), groups)
     val usedNames = HashSet<String>()
-    val names = ArrayDeque<SExpr>()
-    input.commands.forEach(names::addLast)
-    input.original?.commands?.forEach(names::addLast)
-    while (names.isNotEmpty()) {
-        cancellation.polynomialSourceCheckpoint(1)
-        when (val expression = names.removeLast()) {
-            is SExpr.Atom -> usedNames += polynomialSymbol(expression.text)
-            is SExpr.SList -> expression.items.forEach(names::addLast)
-        }
-    }
+    (input.commands + input.original?.commands.orEmpty())
+        .forEachAtom({ cancellation.polynomialSourceCheckpoint(1) }) { usedNames += polynomialSymbol(it.text) }
     val recipes = LinkedHashMap<String, SmtReconstruction>()
     var nextTable = 0
     for (group in coordinates.groupBy { groups.getValue(it.sort) }.values) {
-        var name: String
-        do {
-            name = "@klause.adt.model.${nextTable++}"
-        } while (!usedNames.add(name))
-        val tableName = name
+        val tableName = generateSequence { "@klause.adt.model.${nextTable++}" }.first(usedNames::add)
         recipes[tableName] = SmtReconstruction { values ->
             val model = context.reconstruct(group.first().sort, values)
             val entries = group.mapIndexed { index, coordinate ->
@@ -225,17 +208,6 @@ internal class SmtDatatypeCardinalities(private val registry: SmtDatatypes, limi
                     SmtSort.Int, SmtSort.Real -> cache[current] = null
                     is SmtSort.BitVector -> cache[current] = power(parseBigInt("2"),
                         parseBigInt(current.width.toString()))
-                    is SmtSort.FloatingPoint -> {
-                        val two = parseBigInt("2")
-                        val twoEb = power(two, parseBigInt(current.exponentBits.toString()))
-                        cache[current] = if (limit != null && twoEb >= limit) {
-                            limit
-                        } else {
-                            val twoSb = power(two, parseBigInt(current.significandBits.toString()))
-                            cap(multiply(twoEb - BIG_ONE, twoSb) + parseBigInt("3"))
-                        }
-                    }
-                    SmtSort.RoundingMode -> cache[current] = cap(parseBigInt("5"))
                     is SmtSort.Array -> {
                         pending.addLast(current to true)
                         pending.addLast(current.index to false)
@@ -474,38 +446,6 @@ private class SmtDatatypeTermGenerator(private val registry: SmtDatatypes, priva
                         }
                         cache[key] = result
                     }
-                    is SmtSort.FloatingPoint -> {
-                        val result = ArrayList<SmtValue>()
-                        val totalWidth = current.exponentBits + current.significandBits
-                        var bits = "0".repeat(totalWidth)
-                        val expAllOne = "1".repeat(current.exponentBits)
-                        val sigZero = "0".repeat(current.significandBits - 1)
-                        var nanAdded = false
-                        while (result.size < limit) {
-                            values.checkpoint()
-                            val sign = bits[0] == '1'
-                            val exp = bits.substring(1, 1 + current.exponentBits)
-                            val sig = bits.substring(1 + current.exponentBits)
-                            if (exp == expAllOne && sig != sigZero) {
-                                if (!nanAdded) {
-                                    nanAdded = true
-                                    result += SmtValue.FloatingPoint(
-                                        false,
-                                        expAllOne,
-                                        "1" + "0".repeat(current.significandBits - 2),
-                                    )
-                                }
-                            } else {
-                                result += SmtValue.FloatingPoint(sign, exp, sig)
-                            }
-                            val lastZero = bits.lastIndexOf('0')
-                            if (lastZero < 0) break
-                            bits = bits.take(lastZero) + '1' + "0".repeat(bits.length - lastZero - 1)
-                        }
-                        cache[key] = result
-                    }
-                    SmtSort.RoundingMode -> cache[key] = listOf("RNE", "RNA", "RTP", "RTN", "RTZ")
-                        .take(limit).map { SmtValue.RoundingMode(it) }
                     is SmtSort.Array -> {
                         pending.addLast(key to true)
                         pending.addLast((current.index to level) to false)

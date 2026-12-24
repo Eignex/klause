@@ -43,7 +43,7 @@ internal fun floatDualFeasible(
     model: LpModel,
     result: FloatLpResult,
     offset: Double = 0.0,
-    tolerance: Double = FLOAT_EVIDENCE_TOLERANCE,
+    tolerance: Double = floatEvidenceTolerance(),
     exactDuals: ExactDuals? = null,
 ): Boolean = floatDualVerdict(model, result, offset, tolerance, exactDuals) == FloatDualVerdict.ACCEPTED
 
@@ -56,7 +56,7 @@ internal fun floatDualVerdict(
     model: LpModel,
     result: FloatLpResult,
     offset: Double = 0.0,
-    tolerance: Double = FLOAT_EVIDENCE_TOLERANCE,
+    tolerance: Double = floatEvidenceTolerance(),
     exactDuals: ExactDuals? = null,
 ): FloatDualVerdict {
     val refused = FloatDualVerdict.REFUSED
@@ -575,10 +575,7 @@ private fun ExactLpNumber.roundTripsThroughFloat(): Boolean =
     } == true
 
 // Shared by the certificates priced against one node model.
-internal class FloatNodeView(
-    val model: LpModel,
-    val openSide: ((Int, Boolean) -> Unit)? = null,
-) {
+internal class FloatNodeView(model: LpModel) {
     val finite: Boolean by lazy { model.finiteExactInput() }
     val evidence = FloatEvidenceModel(model)
     val rows = lazy { RowView(evidence) }
@@ -606,42 +603,6 @@ internal class FloatDeductionCertificate private constructor(
     fun isIntegralObjective(): Boolean = integralRows.value != null
     val roundedLowerBound: Double
         get() = if (isIntegralObjective()) ceil(lowerBound).let { if (it == 0.0) 0.0 else it } else lowerBound
-
-    class PricingGap(val pointObjective: Double, val column: Int, val reduced: Double, val point: Double,
-        val endpoint: Double, val loss: Double, val total: Double)
-
-    fun pricingGap(node: FloatNodeView, point: DoubleArray): PricingGap {
-        require(node.model === model)
-        val view = node.evidence
-        val values = DoubleArray(view.numVars) { j ->
-            if (j < view.n) point[j] - view.origin(j) else view.rhs(j - view.n)
-        }
-        for (j in 0 until view.n) view.forEachInColumn(j) { row, a -> values[view.n + row] -= a * values[j] }
-        var pointObjective = view.constant
-        var column = -1
-        var cost = 0.0
-        var endpoint = 0.0
-        var largest = 0.0
-        var total = 0.0
-        for (j in values.indices) {
-            pointObjective += view.cost(j) * values[j]
-            val (d, error) = reducedCost(view, duals, j)
-            if (abs(d) <= error) continue
-            val lower = d > 0.0
-            val boxed = if (lower) view.lower(j) else view.upper(j)
-            val side = if (boxed.isFinite()) boxed else node.rows.value.impliedBy(j, lower)?.value ?: continue
-            val loss = d * (values[j] - side) / view.scale
-            total += loss
-            if (loss > largest) {
-                largest = loss
-                column = j
-                cost = d / view.scale
-                endpoint = side
-            }
-        }
-        return PricingGap(model.objectiveD(pointObjective), column, cost, values.getOrElse(column) { 0.0 },
-            endpoint, largest, total)
-    }
 
     override fun extraCitedSides(col: Int): Int = sides[col].toInt()
     private val bound by lazy { checkNotNull(BigFraction.ofDouble(lowerBound)) }
@@ -691,6 +652,7 @@ internal class FloatDeductionCertificate private constructor(
         private val model: LpModel,
         private val meter: LpProjectionMeter,
         private val retainDeductions: Boolean = true,
+        private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     ) {
         private val entries = (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n].toLong()
 
@@ -726,6 +688,7 @@ internal class FloatDeductionCertificate private constructor(
             }
             return build(
                 view, rows, y, arrayOf("INPUT"), requireOpenSideSupport = false, retainDeductions = retainDeductions,
+                feasibilityTolerance = feasibilityTolerance,
             ) { _, _, _, _, _, lowerBound, _ -> lowerBound }
         }
     }
@@ -738,13 +701,14 @@ internal class FloatDeductionCertificate private constructor(
             observer: LpCertificationObserver? = null,
             node: FloatNodeView = FloatNodeView(model),
             requireOpenSideSupport: Boolean = false,
+            feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
         ): FloatDeductionCertificate? {
             val timer = LpPhaseTimer(observer, LpSolvePhase.NODE_DEDUCTION)
             val declined = arrayOf("INPUT")
             val certificate = if (node.finite) {
                 build(
                     node.evidence, node.rows, y, declined, requireOpenSideSupport, retainDeductions = true,
-                    openSide = node.openSide,
+                    feasibilityTolerance = feasibilityTolerance,
                 ) { checkedModel, duals, reduced, sides, citedRows, lowerBound, continuousBound ->
                     FloatDeductionCertificate(checkedModel, duals, checkNotNull(reduced), checkNotNull(sides),
                         checkNotNull(citedRows), lowerBound, continuousBound, node.integralObjectiveRows)
@@ -755,11 +719,11 @@ internal class FloatDeductionCertificate private constructor(
             }
         }
 
-        @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
+        @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod", "LongParameterList")
         private fun <T> build(
             view: FloatEvidenceModel, rows: Lazy<RowView>, y: DoubleArray, declined: Array<String>,
             requireOpenSideSupport: Boolean, retainDeductions: Boolean,
-            openSide: ((Int, Boolean) -> Unit)? = null,
+            feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
             finish: (LpModel, DoubleArray, DoubleArray?, ByteArray?, BooleanArray?, Double, Double) -> T,
         ): T? {
             val model = view.model
@@ -801,10 +765,7 @@ internal class FloatDeductionCertificate private constructor(
                 if (abs(d) > error) {
                     val boxed = if (d > 0.0) lower else upper
                     declined[0] = if (j >= view.n) "OPEN_SLACK" else "OPEN_COLUMN"
-                    val side = if (boxed.isFinite()) boxed else implied(j, d > 0.0) ?: run {
-                        openSide?.invoke(j, d > 0.0)
-                        return null
-                    }
+                    val side = if (boxed.isFinite()) boxed else implied(j, d > 0.0) ?: return null
                     value += d * side
                     magnitude += abs(d * side)
                     margin += error * abs(side)
@@ -817,7 +778,6 @@ internal class FloatDeductionCertificate private constructor(
                 val high = if (upper.isFinite()) upper else implied(j, false) ?: unsupported
                 if (openSideArithmetic != null && (low.isNaN() || high.isNaN())) {
                     if (view.residualIsZeroWithoutRounding(j, duals, openSideArithmetic)) continue
-                    openSide?.invoke(j, low.isNaN())
                     declined[0] = "OPEN_SIDE_ROUNDING"
                     return null
                 }
@@ -827,7 +787,8 @@ internal class FloatDeductionCertificate private constructor(
             margin += (view.numVars + view.m + 4) * UNIT_ROUNDOFF * magnitude
             val source = model.objectiveD(value - margin)
             val continuousBound = source - 2 * UNIT_ROUNDOFF * abs(source)
-            val lowerBound = continuousBound - INTEGRAL_SLACK - INTEGRAL_SLACK_RELATIVE * abs(source)
+            val lowerBound = continuousBound - integralObjectiveSlack(feasibilityTolerance) -
+                integralObjectiveRelativeSlack(feasibilityTolerance) * abs(source)
             declined[0] = "NONFINITE"
             if (!lowerBound.isFinite()) return null
             return finish(model, duals, reduced, sides, citedRows, lowerBound, continuousBound)
@@ -883,7 +844,7 @@ private fun reducedCost(
     return d to (operations * UNIT_ROUNDOFF * magnitude + underflow)
 }
 
-// Numerical counterpart of `certifyLpFarkas`: in binary64, ρ·rhs > Σⱼ max(ρ·Aⱼ·zⱼ) by `FLOAT_EVIDENCE_TOLERANCE`
+// Numerical counterpart of `certifyLpFarkas`: in binary64, ρ·rhs > Σⱼ max(ρ·Aⱼ·zⱼ) by `floatEvidenceTolerance`
 // times the terms' size. An open side the ray meets is priced at the bound another row implies, and that row is
 // folded in so the column cancels, first in binary64, then exactly on the integral ray. The integral ray is rechecked
 // against the box alone at the sides an infeasibility clause cites. When that fails, the empty ray refutes without a
@@ -894,9 +855,11 @@ internal fun floatFarkasRay(
     model: LpModel,
     ray: DoubleArray,
     cancellation: ExecutionControl = ExecutionControl.Never,
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     onScanWork: ((Long) -> Unit)? = null,
 ): LongArray? {
     if (ray.size != model.m || !model.finiteExactInput(cancellation)) return null
+    val evidenceTolerance = floatEvidenceTolerance(feasibilityTolerance)
     val rowWork = model.m.toLong()
     onScanWork?.invoke(rowWork)
     val normalized = normalizedRay(ray)
@@ -908,7 +871,7 @@ internal fun floatFarkasRay(
         RowView(view)
     }
     model.reportFarkasScan(onScanWork)
-    val sign = farkasSign(view, normalized, rows)
+    val sign = farkasSign(view, normalized, rows, evidenceTolerance = evidenceTolerance)
     if (sign == null || cancellation()) return null
     onScanWork?.invoke(rowWork)
     val oriented = DoubleArray(ray.size) { sign * normalized[it] }
@@ -921,11 +884,11 @@ internal fun floatFarkasRay(
     val folded = roundDuals(model, oriented)?.mult
         ?.let { foldExactly(model, view, rows, it, open, cancellation, onScanWork) }
     if (cancellation()) return null
-    val citable = folded != null && refutesInBox(model, view, folded, onScanWork)
+    val citable = folded != null && refutesInBox(model, view, folded, evidenceTolerance, onScanWork)
     if (cancellation()) return null
     if (citable) return folded
     repeat(CHARGED_CHECK_SCANS) { model.reportFarkasScan(onScanWork) }
-    val refutes = refutesUnderRounding(view, normalized, rows)
+    val refutes = refutesUnderRounding(view, normalized, rows, evidenceTolerance = evidenceTolerance)
     return if (refutes && !cancellation()) LongArray(0) else null
 }
 
@@ -936,18 +899,28 @@ internal fun floatRayRefutes(
     model: LpModel,
     ray: DoubleArray,
     cancellation: ExecutionControl = ExecutionControl.Never,
+    rowSlack: DoubleArray? = null,
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ): Boolean {
     if (ray.size != model.m || !model.finiteExactInput(cancellation)) return false
+    if (rowSlack != null && rowSlack.size != model.m) return false
+    val evidenceTolerance = floatEvidenceTolerance(feasibilityTolerance)
     val normalized = normalizedRay(ray) ?: return false
     val view = FloatEvidenceModel(model)
     val rows = lazy { RowView(view) }
-    return refutesUnderRounding(view, normalized, rows) && !cancellation()
+    return refutesUnderRounding(view, normalized, rows, rowSlack, evidenceTolerance) && !cancellation()
 }
 
-private fun refutesUnderRounding(view: FloatEvidenceModel, normalized: DoubleArray, rows: Lazy<RowView>): Boolean {
+private fun refutesUnderRounding(
+    view: FloatEvidenceModel,
+    normalized: DoubleArray,
+    rows: Lazy<RowView>,
+    rowSlack: DoubleArray? = null,
+    evidenceTolerance: Double = floatEvidenceTolerance(),
+): Boolean {
     val rounding = ExactDoubleArithmetic()
-    return farkasSign(view, normalized, rows, rounding) != null ||
-        farkasSign(view, wholeMultiples(normalized), rows, rounding) != null
+    return farkasSign(view, normalized, rows, rounding, rowSlack, evidenceTolerance) != null ||
+        farkasSign(view, wholeMultiples(normalized), rows, rounding, rowSlack, evidenceTolerance) != null
 }
 
 // `ray` over its smallest multiplier, with the ones that come out next to a whole number rounded to it. A multiplier
@@ -1068,6 +1041,7 @@ internal fun refutesInBox(
     model: LpModel,
     view: FloatEvidenceModel,
     ray: LongArray,
+    evidenceTolerance: Double = floatEvidenceTolerance(),
     onScanWork: ((Long) -> Unit)? = null,
 ): Boolean {
     model.reportFarkasScan(onScanWork)
@@ -1113,7 +1087,7 @@ internal fun refutesInBox(
         if (exact == null) mostError += error * abs(side)
         magnitude += abs(r * side)
     }
-    return activity - most > FLOAT_EVIDENCE_TOLERANCE * magnitude + mostError
+    return activity - most > evidenceTolerance * magnitude + mostError
 }
 
 // +1 when ρ·rhs exceeds every ρ·A·z in the box by the margin, -1 when it falls below every one, else null; open sides
@@ -1125,12 +1099,21 @@ private fun farkasSign(
     ray: DoubleArray,
     rows: Lazy<RowView>,
     rounding: ExactDoubleArithmetic? = null,
+    rowSlack: DoubleArray? = null,
+    evidenceTolerance: Double = floatEvidenceTolerance(),
 ): Int? {
     var activity = 0.0
     var magnitude = 0.0
+    var slackMargin = 0.0
     for (i in 0 until view.m) {
         activity += ray[i] * view.rhs(i)
         magnitude += abs(ray[i] * view.rhs(i))
+        if (rowSlack != null && ray[i] != 0.0 && rowSlack[i] > 0.0) {
+            val slack = rowSlack[i]
+            if (!slack.isFinite()) return null
+            slackMargin += abs(ray[i]) * slack
+            if (!slackMargin.isFinite()) return null
+        }
     }
     var most = 0.0
     var least = 0.0
@@ -1145,7 +1128,7 @@ private fun farkasSign(
         if (r == 0.0 && error == 0.0) continue
         var lower = view.lower(j)
         var upper = view.upper(j)
-        if (!lower.isFinite() || !upper.isFinite()) {
+        if (rowSlack == null && (!lower.isFinite() || !upper.isFinite())) {
             val (low, high) = rows.value.impliedBounds(j)
             lower = low
             upper = high
@@ -1171,7 +1154,7 @@ private fun farkasSign(
         least += low
         magnitude += max(if (high.isFinite()) abs(high) else 0.0, if (low.isFinite()) abs(low) else 0.0)
     }
-    val margin = FLOAT_EVIDENCE_TOLERANCE * magnitude
+    val margin = evidenceTolerance * magnitude + slackMargin
     return when {
         most.isFinite() && activity - most > margin + mostError -> 1
         least.isFinite() && least - activity > margin + leastError -> -1
@@ -1187,7 +1170,7 @@ private fun exactFloatInteger(value: Double): Boolean =
 private fun isFloatInteger(value: Double, error: Double): Boolean =
     value.isFinite() && error.isFinite() &&
         abs(value) < INTEGRAL_DOUBLE_LIMIT &&
-        error <= FLOAT_EVIDENCE_TOLERANCE &&
+        error <= floatEvidenceTolerance() &&
         abs(value - round(value)) <= error
 
 // Empty array when the objective is directly integer-valued, the defining equality row when a single continuous

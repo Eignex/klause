@@ -2,21 +2,24 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
+import com.eignex.klause.config.pipelineConfigError
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.InvariantNetworkPreparation
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchPreparation
+import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.lp.bounding.LpRootPointObservation
+import com.eignex.klause.lp.bounding.SharedRootLpPoint
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedPropagationIndexes
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SharedRootLpPoint
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.IncumbentSource
@@ -25,14 +28,11 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
-import com.eignex.klause.solver.pipeline.ExecutionStrategy
-import com.eignex.klause.solver.pipeline.PreparedSourceHints
-import com.eignex.klause.solver.pipeline.pipelineConfigError
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
-import com.eignex.klause.solver.problemProfileOf
-import com.eignex.klause.solver.result.SearchEvent
+import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import com.eignex.util.concurrent.Mutex
 
 /**
@@ -40,10 +40,6 @@ import com.eignex.util.concurrent.Mutex
  * invocation and its own execution assumptions.
  */
 object PortfolioBuilder {
-    private val integerRowOptimizationWorkers = setOf(
-        BacktrackArm.SatOptimized, BacktrackArm.SelectorSwitch, BacktrackArm.LpDefault,
-    )
-
     /**
      * Composes [scenario] and materialises its arms over [problem], classified as [profile].
      *
@@ -51,7 +47,7 @@ object PortfolioBuilder {
      * [LinearObjective] is minimised by its score and needs a scenario of [Kind.COP]. Its workers share one guard, so
      * they call it one at a time unless it is a [com.eignex.klause.solver.objective.ConcurrentObjective]. The curated
      * pool then leaves out the arms that bound, ratchet or steer by a linear row, and an explicit pool that names one
-     * is rejected with a [com.eignex.klause.solver.pipeline.PipelineConfigException].
+     * is rejected with a [com.eignex.klause.config.PipelineConfigException].
      *
      * [lsObjective] is an optional per-move gradient view of a linear objective for local-search workers. Workers
      * call [onEvent] concurrently, so it must be thread-safe and cheap.
@@ -121,7 +117,6 @@ object PortfolioBuilder {
         onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
         onSession: ((String, PropagationSession) -> Unit)? = null,
         onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
-        automaticIntegerRows: Boolean = false,
         weightedSource: WeightedClauseSource? = null,
         weightedCancellation: ExecutionControl = ExecutionControl.Never,
         scorer: ObjectiveScorer? = null,
@@ -147,12 +142,7 @@ object PortfolioBuilder {
                     "Integer costs require exact feasibility and closed source bounds.",
             )
         }
-        val selected = if (automaticIntegerRows) plan.arms.map { config ->
-            if (config is BacktrackWorkerConfig && config.arm in integerRowOptimizationWorkers) {
-                config.withIntegerRowLearning(scopeFirstRow = config.arm == BacktrackArm.SelectorSwitch)
-            } else config
-        } else plan.arms
-        val residuals = if (scenario.reportLsResiduals) selected.map { it.withLsResiduals() } else selected
+        val residuals = if (scenario.reportLsResiduals) plan.arms.map { it.withLsResiduals() } else plan.arms
         val configs = if (scenario.reportLsPhaseTimes) residuals.map { it.withLsPhaseTimes() } else residuals
         require(!scenario.earlyCoreAdmission || configs.any { it is CoreGuidedWorkerConfig }) {
             "core-early requires a roster that seats an eligible Boolean objective core worker"
@@ -170,8 +160,11 @@ object PortfolioBuilder {
         val count = maxOf(configs.size, scenario.cores)
         val deferCore = scenario.cores == 1 && scenario.engine == EngineMix.MIXED && scenario.btPool == null
         val clausePeers = (0 until count).count { configs[it % configs.size] is BacktrackWorkerConfig } > 1
+        val hasCompletePeers = configs.any {
+            it !is LocalSearchWorkerConfig || it.recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint
+        }
         val weighted = weightedSource?.let { source ->
-            WeightedClauseWorkers(source, problem, scenario, weightedCancellation) { view ->
+            WeightedClauseWorkers(source, problem, scenario, hasCompletePeers, weightedCancellation) { view ->
                 poolsFor(scenario, view.problem, null, view.objective, clausePeers)
             }
         }
@@ -362,10 +355,7 @@ object PortfolioBuilder {
             }
             return workers
         } catch (failure: Throwable) {
-            for (worker in workers.asReversed()) {
-                runCatching { worker.close() }.exceptionOrNull()
-                    ?.takeUnless { it === failure }?.let(failure::addSuppressed)
-            }
+            for (worker in workers.asReversed()) failure.suppressing { worker.close() }
             throw failure
         }
     }

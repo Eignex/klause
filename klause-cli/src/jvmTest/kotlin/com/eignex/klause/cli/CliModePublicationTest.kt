@@ -13,36 +13,35 @@ import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.reportLinearOptimization
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceInequality
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourcePremise
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceInequality
-import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourcePremise
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
-import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
+import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.SourceIncumbentPublication
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
-import com.eignex.klause.solver.pipeline.SourceIncumbentPublication
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.TheoryParams
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.optimizeLinear
-import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import java.io.File
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
@@ -51,6 +50,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -67,30 +67,23 @@ class CliModePublicationTest {
                 feasibilityTolerance = SourceTolerance(SemanticRational.ONE),
                 optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve())
         val result = OpenTheoryPipeline.optimizeLinear(context, TheoryParams(sourceCuts = false))
-        var completed: Verdict? = null
         var retained: LinearOptimizationResult? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean = true
+        val output = object : RecordingOutput(SmtLibOutput()) {
             override fun onLinearResult(result: LinearOptimizationResult) {
                 retained = result
-            }
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
             }
         }
 
         reportLinearOptimization(result, { "point" }, output, ArithmeticPublication(output), false, 0L, true)
 
         assertTrue(result.gapClosed)
-        assertEquals(Verdict.OPTIMAL, completed)
+        assertEquals(Verdict.OPTIMAL, output.verdict)
         assertSame(result.bound, assertNotNull(retained).bound)
     }
 
     @Test
     fun `ordinary source publication failure should leave a later invocation independent`() {
-        val source = File.createTempFile("linear-publication-failure", ".smt2").apply {
-            writeText("(declare-const x Real) (assert (= (* 3 x) 1)) (minimize (+ 7 x)) (check-sat)")
-        }
+        val source = sourceFile(".smt2", "(declare-const x Real) (assert (= (* 3 x) 1)) (minimize (+ 7 x)) (check-sat)")
         val context = RunContext(CliOptions(engine = "fixed", parallel = 1, presolve = "off"))
         val session = SmtLibMode.newSession()
         val expected = IOException("closed linear consumer")
@@ -104,43 +97,27 @@ class CliModePublicationTest {
                 terminal = true
             }
         }
-        val values = mutableListOf<BigFraction>()
-        var completed: Verdict? = null
-        val healthy = object : ForwardingOutput(session.output(context)) {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                values += assertIs<SourceValue.Rational>(objective).value
-                return true
-            }
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
-            }
-        }
+        val healthy = RecordingOutput(session.output(context))
 
-        try {
-            val solvable = session.load(source.absolutePath, context)
-            assertIs<SourceRendering.ExactSource>(solvable.rendering)
-            assertSame(expected, assertFailsWith<IOException> { SolveCore.solve(solvable, context, failed) })
-            val later = RunContext(CliOptions(engine = "fixed", parallel = 1, presolve = "off"))
-            SolveCore.solve(solvable, later, healthy)
-        } finally {
-            source.delete()
-        }
+        val solvable = session.load(source.absolutePath, context)
+        assertIs<SourceRendering.ExactSource>(solvable.rendering)
+        assertSame(expected, assertFailsWith<IOException> { SolveCore.solve(solvable, context, failed) })
+        val later = RunContext(CliOptions(engine = "fixed", parallel = 1, presolve = "off"))
+        SolveCore.solve(solvable, later, healthy)
 
         assertFalse(terminal)
-        assertEquals(listOf(BigFraction.ofLong(22) * BigFraction.ofLong(3).reciprocal()), values)
-        assertEquals(Verdict.OPTIMAL, completed)
+        assertEquals(listOf(BigFraction.ofLong(22) * BigFraction.ofLong(3).reciprocal()),
+            healthy.rationalIncumbents.map { it.second })
+        assertEquals(Verdict.OPTIMAL, healthy.verdict)
     }
 
     @Test
     fun `an ordinary source rendering veto should withhold its witness and terminal metadata`() {
-        val source = File.createTempFile("linear-source-veto", ".smt2").apply {
-            writeText("(declare-const x Real) (assert (= x 1)) (minimize 7) (check-sat)")
-        }
+        val source = sourceFile(".smt2", "(declare-const x Real) (assert (= x 1)) (minimize 7) (check-sat)")
         val context = RunContext(CliOptions(engine = "fixed", parallel = 1, presolve = "off"))
         val session = SmtLibMode.newSession()
         var checked = 0
-        var completed: Verdict? = null
-        val output = object : ForwardingOutput(session.output(context)) {
+        val output = object : RecordingOutput(session.output(context)) {
             override fun arithmeticSourceValue(objective: SourceValue): SourceValue? {
                 checked++
                 return null
@@ -150,75 +127,55 @@ class CliModePublicationTest {
 
             override fun onLinearResult(result: LinearOptimizationResult) =
                 error("a rejected source rendering cannot justify terminal metadata")
-
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
-            }
         }
 
-        try {
-            val solvable = session.load(source.absolutePath, context)
-            assertIs<SourceRendering.ExactSource>(solvable.rendering)
-            SolveCore.solve(solvable, context, output)
-        } finally {
-            source.delete()
-        }
+        val solvable = session.load(source.absolutePath, context)
+        assertIs<SourceRendering.ExactSource>(solvable.rendering)
+        SolveCore.solve(solvable, context, output)
 
         assertTrue(checked > 0)
-        assertEquals(Verdict.UNKNOWN, completed)
+        assertEquals(Verdict.UNKNOWN, output.verdict)
     }
 
     @Test
     fun `cancellation from the second arithmetic publication should survive cleanup without terminal claims`() {
-        val source = File.createTempFile("quadratic-publication-cancel", ".smt2").apply {
-            writeText(
-                "(declare-const b Bool) (declare-const x Real) (assert (= x (ite b 0 1))) " +
-                    "(minimize (- 7 (* x x))) (check-sat)",
-            )
-        }
+        val source = sourceFile(
+            ".smt2",
+            "(declare-const b Bool) (declare-const x Real) (assert (= x (ite b 0 1))) " +
+                "(minimize (- 7 (* x x))) (check-sat)",
+        )
         val context = RunContext(CliOptions(engine = "cp", parallel = 1, randomSeed = 17))
         val session = SmtLibMode.newSession()
         val expected = CancellationException("consumer cancelled")
         val values = mutableListOf<BigFraction>()
-        var terminal = false
-        val output = object : ForwardingOutput(session.output(context)) {
+        val output = object : RecordingOutput(session.output(context)) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
-                assertFalse(terminal)
+                assertNull(verdictContext)
                 values += assertNotNull(assertIs<SourceValue.Algebraic>(objective).value.rational)
                 if (values.size == 2) throw expected
                 return true
             }
-            override fun onVerdictContext(context: VerdictContext) {
-                terminal = true
-            }
             override fun onComplete(verdict: Verdict) = error("cancelled publication cannot emit a terminal claim")
         }
 
-        try {
-            assertSame(
-                expected,
-                assertFailsWith<CancellationException> {
-                    SolveCore.solve(session.load(source.absolutePath, context), context, output)
-                },
-            )
-        } finally {
-            source.delete()
-        }
+        assertSame(
+            expected,
+            assertFailsWith<CancellationException> {
+                SolveCore.solve(session.load(source.absolutePath, context), context, output)
+            },
+        )
 
         assertEquals(listOf(BigFraction.ofLong(7), BigFraction.ofLong(6)), values)
-        assertFalse(terminal)
+        assertNull(output.verdictContext)
     }
 
     @Test
     fun `ordinary linear CLI should keep a feasible witness distinct from its strict infimum`() {
-        val source = File.createTempFile("linear-cli-infimum", ".smt2").apply {
-            writeText("(declare-const x Real) (assert (> x 0)) (minimize (+ 5 x)) (check-sat)")
-            deleteOnExit()
-        }
-
-        val text = captureStdout {
-            assertEquals(0, runCli(arrayOf("-e", "cp", "--presolve", "off", source.absolutePath)))
-        }
+        val text = solveSource(
+            ".smt2",
+            "(declare-const x Real) (assert (> x 0)) (minimize (+ 5 x)) (check-sat)",
+            "-e", "cp", "--presolve", "off",
+        )
 
         assertTrue("sat" in text.lines(), text)
         assertTrue("; optimizationStatus=unattained-infimum" in text.lines(), text)
@@ -232,20 +189,14 @@ class CliModePublicationTest {
 
     @Test
     fun `ordinary mixed linear CLI should preserve an integer recession claim`() {
-        val source = File.createTempFile("linear-cli-integer-ray", ".smt2").apply {
-            writeText(
-                "(set-option :produce-models true) (declare-const i Int) (declare-const x Real) " +
-                    "(assert (= x (to_real i))) (minimize (+ 5 i)) (check-sat) (get-model)",
-            )
-            deleteOnExit()
-        }
+        val text = solveSource(
+            ".smt2",
+            "(set-option :produce-models true) (declare-const i Int) (declare-const x Real) " +
+                "(assert (= x (to_real i))) (minimize (+ 5 i)) (check-sat) (get-model)",
+            "-e", "cp", "--presolve", "off",
+        )
 
-        val text = captureStdout {
-            assertEquals(0, runCli(arrayOf("-e", "cp", "--presolve", "off", source.absolutePath)))
-        }
-
-        assertTrue("sat" in text.lines(), text)
-        assertTrue("; optimizationStatus=unbounded" in text.lines(), text)
+        assertPrints(text, "sat", "; optimizationStatus=unbounded")
         assertEquals(1, text.lines().count { it.startsWith("; objective=") }, text)
         assertTrue("(define-fun i () Int" in text || "(define-fun |i| () Int" in text, text)
         assertTrue("(define-fun x () Real" in text || "(define-fun |x| () Real" in text, text)
@@ -373,13 +324,7 @@ class CliModePublicationTest {
         val receipt = SourceIncumbentPublication(
             1L, assertNotNull(result.incumbent), SourceValue.Rational(assertNotNull(result.value)),
         )
-        var completed: Verdict? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean = true
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
-            }
-        }
+        val output = RecordingOutput(SmtLibOutput())
         val publication = ArithmeticPublication(output)
         publication.publish("x=0", receipt.value, receipt.version)
 
@@ -388,7 +333,7 @@ class CliModePublicationTest {
                 false, 0L, true, receipt = receipt)
         }
 
-        assertEquals(Verdict.OPTIMAL, completed)
+        assertEquals(Verdict.OPTIMAL, output.verdict)
     }
 
     @Test
@@ -479,10 +424,7 @@ class CliModePublicationTest {
 
     @Test
     fun `arithmetic algebraic publication should separate a source optimum from its witness`() {
-        val source = File.createTempFile("stream-root", ".smt2").apply {
-            writeText("(declare-const x Real) (assert (= (* x x) 2)) (assert (> x 0)) (minimize x)")
-            deleteOnExit()
-        }
+        val source = sourceFile(".smt2", "(declare-const x Real) (assert (= (* x x) 2)) (assert (> x 0)) (minimize x)")
         val solvable = SmtLibMode.newSession().load(source.absolutePath, RunContext(CliOptions(engine = "cp")))
         val pipeline = assertIs<SourceRendering.ExactSource>(solvable.rendering)
         val execution = assertIs<SourceExecutionResult.Quadratic>(
@@ -503,15 +445,13 @@ class CliModePublicationTest {
             output.onComplete(Verdict.OPTIMAL)
         }
 
-        assertTrue("; objective=(root-obj (+ (- 2) (* 1 (^ x 2))) 2)" in progress.lines(), progress)
-        assertTrue("sat" in progress.lines(), progress)
+        assertPrints(progress, "; objective=(root-obj (+ (- 2) (* 1 (^ x 2))) 2)", "sat")
         assertTrue(progress.indexOf("sat\n") < progress.indexOf(model), progress)
         assertTrue(model in progress, progress)
         assertFalse("optimizationStatus" in progress, progress)
         assertFalse("; objective=" in terminal, terminal)
         assertFalse("define-fun" in terminal, terminal)
-        assertTrue("; objectiveBound=(root-obj (+ (- 2) (* 1 (^ x 2))) 2)" in terminal.lines(), terminal)
-        assertTrue("; optimizationStatus=optimal" in terminal.lines(), terminal)
+        assertPrints(terminal, "; objectiveBound=(root-obj (+ (- 2) (* 1 (^ x 2))) 2)", "; optimizationStatus=optimal")
     }
 
     @Test
@@ -535,24 +475,18 @@ class CliModePublicationTest {
     @Test
     fun `exact FlatZinc should optimize a continuous objective in either direction`() {
         for ((direction, expected) in listOf("minimize" to -1.5, "maximize" to 1.5)) {
-            val fzn = File.createTempFile("floatobj", ".fzn").apply {
-                writeText(
-                    """
-                    var float: x :: output_var;
-                    constraint float_le(-1.5, x);
-                    constraint float_le(x, 1.5);
-                    solve $direction x;
-                    """.trimIndent(),
-                )
-                deleteOnExit()
-            }
+            val output = solveSource(
+                ".fzn",
+                """
+                var float: x :: output_var;
+                constraint float_le(-1.5, x);
+                constraint float_le(x, 1.5);
+                solve $direction x;
+                """.trimIndent(),
+                "--exact", "--output-objective", "-e", "cp",
+            )
 
-            val output = captureStdout {
-                assertEquals(0, runCli(arrayOf("--exact", "--output-objective", "-e", "cp", fzn.absolutePath)))
-            }
-
-            assertTrue("_objective = $expected;" in output, output)
-            assertTrue("==========" in output, output)
+            assertMentions(output, "_objective = $expected;", "==========")
         }
     }
 }

@@ -2,11 +2,10 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
+import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.engine.LpQueryObservation
@@ -15,8 +14,28 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.neighborhood.JointRepairObservation
+import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.open.OpenPreparation
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.PolynomialTheoryExecution
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryRequest
+import com.eignex.klause.solver.open.QuadraticIncumbentPublication
+import com.eignex.klause.solver.open.QuadraticOptimizationExecution
+import com.eignex.klause.solver.open.SourceIncumbentPublication
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.TranscendentalOptimizationExecution
+import com.eignex.klause.solver.open.TranscendentalTheoryExecution
+import com.eignex.klause.solver.open.TranscendentalTheoryParams
+import com.eignex.klause.solver.open.resolvedModel
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.independentLayout
+import com.eignex.klause.solver.plan.linearWorkingPlan
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
@@ -45,22 +64,6 @@ enum class SourceExecutionKind {
     /** Exact real functions with their native source and resource diagnostics. */
     FUNCTIONS,
 }
-
-/** Original objective captured by this source operation. */
-val PreparedSourceInvocation.sourceObjective: LinearObjective? get() = request.objective
-
-/** Original exact quadratic objective captured by this source operation. */
-val PreparedSourceInvocation.sourceQuadraticObjective: QuadraticObjectiveSpec? get() = request.quadraticObjective
-
-/** Original rational affine objective, before a working scale or private defining column. */
-val PreparedSourceInvocation.sourceLinearObjective: LinearSourceObjective? get() =
-    (source.originalSource as? com.eignex.klause.ir.LinearSourceProblem)?.objective
-
-internal val PreparedSourceInvocation.workingLinearObjective: LinearObjective?
-    get() = linearSource?.objective ?: request.objective
-
-/** Original direction captured independently of the engine's minimized objective. */
-val PreparedSourceInvocation.maximizeSourceObjective: Boolean get() = request.maximize
 
 /** Typed execution controls for one already captured source invocation. */
 class SourceExecutionRequest private constructor(
@@ -628,7 +631,16 @@ private fun executeCapturedSource(
             if (original.resolvedModel().source.semantics.relaxesFeasibility &&
                 invocation.linearSource?.acceptedModelExact != true
             ) {
-                return executeNumericalPolynomial(request, original, params, callbacks)
+                val numerical = executeNumericalPolynomial(invocation, original, params, request.nodeBudget,
+                    callbacks.onLinearIncumbent)
+                return when (numerical) {
+                    NumericalPolynomialResult.Unsupported ->
+                        SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+                    is NumericalPolynomialResult.Satisfaction ->
+                        SourceExecutionResult.Polynomial(invocation, numerical.execution)
+                    is NumericalPolynomialResult.Optimization ->
+                        SourceExecutionResult.Linear(invocation, numerical.execution)
+                }
             }
             val objective = invocation.workingLinearObjective
             val sense = if (invocation.maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE

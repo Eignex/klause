@@ -72,12 +72,7 @@ internal fun solveSmtRecursiveCommands(
     val used = HashSet<String>()
     for (command in commands) forEachSymbol(command, cancellation) { used += it }
     var freshIndex = 0
-    fun fresh(): SExpr.Atom {
-        while (true) {
-            val name = "klause-recursive-${freshIndex++}"
-            if (used.add(name)) return SExpr.Atom(name)
-        }
-    }
+    fun fresh() = SExpr.Atom(generateSequence { "klause-recursive-${freshIndex++}" }.first(used::add))
     fun script(forms: List<SExpr>): List<SExpr> = forms + recList("check-sat")
     fun replaceDefinitions(replacements: List<SExpr>): List<SExpr> {
         val forms = ArrayList<SExpr>()
@@ -125,13 +120,6 @@ internal fun solveSmtRecursiveCommands(
                 SmtSort.Int -> SExpr.Atom("0")
                 SmtSort.Real -> SExpr.Atom("0.0")
                 is SmtSort.BitVector -> recList("_", SExpr.Atom("bv0"), SExpr.Atom(type.width.toString()))
-                is SmtSort.FloatingPoint -> recList(
-                    "_",
-                    SExpr.Atom("+zero"),
-                    SExpr.Atom(type.exponentBits.toString()),
-                    SExpr.Atom(type.significandBits.toString()),
-                )
-                SmtSort.RoundingMode -> SExpr.Atom("RNE")
                 else -> sourceScope.datatypes.instance(type)?.constructors?.firstOrNull { it.fields.isEmpty() }
                     ?.let { recList("as", SExpr.Atom(it.name), sort) }
                     ?.takeIf { sourceScope.termSort(it) == type }
@@ -343,17 +331,8 @@ private fun interpretationTuples(candidates: List<List<SExpr>>): Sequence<List<S
         prefixes.flatMap { prefix -> terms.asSequence().map { prefix + it } }
     }
 
-private inline fun forEachSymbol(root: SExpr, cancellation: ExecutionControl, action: (String) -> Unit) {
-    val pending = ArrayDeque<SExpr>()
-    pending += root
-    while (pending.isNotEmpty()) {
-        cancellation.polynomialSourceCheckpoint(1)
-        when (val node = pending.removeLast()) {
-            is SExpr.Atom -> action(smtSessionSymbol(node.text))
-            is SExpr.SList -> pending.addAll(node.items)
-        }
-    }
-}
+private inline fun forEachSymbol(root: SExpr, cancellation: ExecutionControl, action: (String) -> Unit) =
+    listOf(root).forEachAtom({ cancellation.polynomialSourceCheckpoint(1) }) { action(smtSessionSymbol(it.text)) }
 
 // Without proven termination the source equations do not determine these functions, so the response states the
 // interpretation that was checked.
@@ -473,14 +452,7 @@ private fun recursiveCalls(
 }
 
 private fun containsRecName(term: SExpr, names: Set<String>): Boolean {
-    val work = ArrayDeque<SExpr>()
-    work += term
-    while (work.isNotEmpty()) {
-        when (val node = work.removeLast()) {
-            is SExpr.Atom -> if (smtSessionSymbol(node.text) in names) return true
-            is SExpr.SList -> work.addAll(node.items)
-        }
-    }
+    listOf(term).forEachAtom({}) { if (smtSessionSymbol(it.text) in names) return true }
     return false
 }
 
@@ -525,19 +497,8 @@ private data class RecursiveDefinition(val fields: List<SExpr>) {
                 work.addAll(term.items.drop(1))
             }
         }
-        fun containsRecursive(term: SExpr): Boolean {
-            val pending = ArrayDeque<SExpr>()
-            pending += term
-            while (pending.isNotEmpty()) {
-                when (val node = pending.removeLast()) {
-                    is SExpr.Atom -> if (smtSessionSymbol(node.text) in recursiveNames) return true
-                    is SExpr.SList -> pending.addAll(node.items)
-                }
-            }
-            return false
-        }
-        val safe = values.filterNot(::containsRecursive).distinct().toMutableList()
-        if (!containsRecursive(body)) safe += body
+        val safe = values.filterNot { containsRecName(it, recursiveNames) }.distinct().toMutableList()
+        if (!containsRecName(body, recursiveNames)) safe += body
         return safe.distinct()
     }
 }
@@ -555,23 +516,10 @@ private fun substituteRecTerm(
     val work = ArrayDeque<RecursiveSubstitutionFrame>()
     val values = ArrayDeque<SExpr>()
     val symbols = HashSet<String>(constructors)
-    val pending = ArrayDeque<SExpr>()
-    pending += root
-    pending.addAll(replacements.values)
-    while (pending.isNotEmpty()) {
-        cancellation.polynomialSourceCheckpoint(1)
-        when (val expression = pending.removeLast()) {
-            is SExpr.Atom -> symbols += smtSessionSymbol(expression.text)
-            is SExpr.SList -> pending.addAll(expression.items)
-        }
-    }
+    (listOf(root) + replacements.values)
+        .forEachAtom({ cancellation.polynomialSourceCheckpoint(1) }) { symbols += smtSessionSymbol(it.text) }
     var nextName = 0
-    fun fresh(): SExpr.Atom {
-        while (true) {
-            val name = "klause-recursive-bound-${nextName++}"
-            if (symbols.add(name)) return SExpr.Atom(name)
-        }
-    }
+    fun fresh() = SExpr.Atom(generateSequence { "klause-recursive-bound-${nextName++}" }.first(symbols::add))
     work += RecursiveSubstitutionFrame.Evaluate(root, replacements)
     while (work.isNotEmpty()) {
         cancellation.polynomialSourceCheckpoint(1)

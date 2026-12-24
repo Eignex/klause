@@ -21,7 +21,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.authoredSize
 import com.eignex.klause.ir.complemented
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER

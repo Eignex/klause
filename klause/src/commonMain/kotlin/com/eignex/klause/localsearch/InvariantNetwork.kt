@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.solver.Assignment
-import com.eignex.klause.solver.objective.FunctionalObjective
+import com.eignex.klause.solution.Assignment
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList

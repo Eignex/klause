@@ -68,29 +68,19 @@ internal fun CnfLowering.tseitinIff(x: Int, y: Int): Int {
 }
 
 // A relation whose terms all cancel reifies to the constant literal without a factor.
-internal fun CnfLowering.reifyLinear(coeffs: IntArray, vars: IntArray, op: LinearOp, bound: Int): Int {
-    if (vars.isEmpty()) return if (constRelationHolds(op, bound)) trueLit() else Lit.negate(trueLit())
-    val aux = newBool()
-    val lit = Lit.make(aux, true)
-    factors.add(Linear.reified(lit, coeffs, vars, op, bound))
-    return lit
-}
+internal fun CnfLowering.reifyLinear(coeffs: IntArray, vars: IntArray, op: LinearOp, bound: Int): Int =
+    reifyLinear(vars, { constRelationHolds(op, bound) }) { Linear.reified(it, coeffs, vars, op, bound) }
 
-internal fun CnfLowering.reifyLinear(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long): Int {
-    if (vars.isEmpty()) return if (constRelationHolds(op, bound)) trueLit() else Lit.negate(trueLit())
-    val aux = newBool()
-    val lit = Lit.make(aux, true)
-    factors.add(Linear.reified(lit, coeffs, vars, op, bound))
-    return lit
-}
+internal fun CnfLowering.reifyLinear(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long): Int =
+    reifyLinear(vars, { constRelationHolds(op, bound) }) { Linear.reified(it, coeffs, vars, op, bound) }
 
-internal fun CnfLowering.reifyLinear(coeffs: Array<BigInt>, vars: IntArray, op: LinearOp, bound: BigInt): Int {
-    if (vars.isEmpty()) {
-        return if (constRelationHolds(op, bound)) trueLit() else Lit.negate(trueLit())
-    }
-    val aux = newBool()
-    val lit = Lit.make(aux, true)
-    factors.add(Linear.reified(lit, vars, coeffs, op, bound))
+internal fun CnfLowering.reifyLinear(coeffs: Array<BigInt>, vars: IntArray, op: LinearOp, bound: BigInt): Int =
+    reifyLinear(vars, { constRelationHolds(op, bound) }) { Linear.reified(it, vars, coeffs, op, bound) }
+
+private inline fun CnfLowering.reifyLinear(vars: IntArray, constantHolds: () -> Boolean, row: (Int) -> Factor): Int {
+    if (vars.isEmpty()) return if (constantHolds()) trueLit() else Lit.negate(trueLit())
+    val lit = Lit.make(newBool(), true)
+    factors.add(row(lit))
     return lit
 }
 
@@ -128,6 +118,17 @@ internal fun channelBoolTo01(factors: MutableList<Factor>, auxBoolVar: Int, intV
             bound = if (whenTrue) 1 else 0,
         ),
     )
+}
+
+// The row over `a - b` that a textual front-end spells `a le b`, `a lt b` and so on.
+internal fun namedComparison(name: String): Pair<LinearOp, Int>? = when (name) {
+    "le" -> LinearOp.LE to 0
+    "lt" -> LinearOp.LE to -1
+    "ge" -> LinearOp.GE to 0
+    "gt" -> LinearOp.GE to 1
+    "eq" -> LinearOp.EQ to 0
+    "ne" -> LinearOp.NE to 0
+    else -> null
 }
 
 internal fun constRelationHolds(op: LinearOp, bound: Int): Boolean = op.holds(0L, bound.toLong())

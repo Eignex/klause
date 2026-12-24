@@ -1,9 +1,9 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.LinearPropagator
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
@@ -66,8 +66,7 @@ class IntegerRowReductionTest {
     fun `box degree should negate the minimum signed bound exactly`() {
         val row = assertNotNull(IntegerConflictRow.source(intArrayOf(0), arrayOf(bigIntOf(1)),
             bigIntOf(Long.MIN_VALUE), useLo = true))
-        val state = PropagationState(Problem(0, 1, arrayOf(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE + 1)),
-            emptyArray()), Assumptions.None)
+        val state = PropagationState(intColumns(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE + 1)), Assumptions.None)
 
         val reduced = assertNotNull(row.reduced(state))
 
@@ -77,8 +76,7 @@ class IntegerRowReductionTest {
 
     @Test
     fun `saturation should cap weights at the required integer distance`() {
-        val row = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
-            longArrayOf(-100, -1), intArrayOf(0, 1), LinearOp.LE, -2), useLo = true))
+        val row = atMostRow(intArrayOf(0, 1), longArrayOf(-100, -1), -2)
         val state = PropagationState(Problem(0, 2, Array(2) { IntDomain(0, 1) }, emptyArray()), Assumptions.None)
 
         val reduced = assertNotNull(row.reduced(state))
@@ -90,8 +88,7 @@ class IntegerRowReductionTest {
 
     @Test
     fun `mixed integer rounding should strengthen a nonnegative cover`() {
-        val row = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
-            longArrayOf(-3, -2), intArrayOf(0, 1), LinearOp.LE, -4), useLo = true))
+        val row = atMostRow(intArrayOf(0, 1), longArrayOf(-3, -2), -4)
         val state = PropagationState(Problem(0, 2, Array(2) { IntDomain(0, 3) }, emptyArray()), Assumptions.None)
 
         val reduced = assertNotNull(row.reduced(state, bigIntOf(3)))
@@ -105,10 +102,8 @@ class IntegerRowReductionTest {
     fun `box reductions should preserve feasible assignments across signs and translations`() {
         for (sign in listOf(-1L, 1L)) {
             for (offset in listOf(-3L, 0L, 4L)) {
-                val row = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
-                    longArrayOf(3 * sign, -2), intArrayOf(0, 1), LinearOp.LE, offset), useLo = true))
-                val state = PropagationState(Problem(0, 2,
-                    arrayOf(IntDomain(-2, 3), IntDomain(-1, 4)), emptyArray()), Assumptions.None)
+                val row = atMostRow(intArrayOf(0, 1), longArrayOf(3 * sign, -2), offset)
+                val state = PropagationState(intColumns(IntDomain(-2, 3), IntDomain(-1, 4)), Assumptions.None)
                 for (divisor in 1L..5L) {
                     val reduced = assertNotNull(row.reduced(state, bigIntOf(divisor)))
                     for (x in -2L..3L) {
@@ -145,11 +140,8 @@ class IntegerRowReductionTest {
     @Test
     fun `a reason divided to a unit pivot should keep every feasible tight point`() {
         for (fixedAtDeclaredMinimum in listOf(false, true)) {
-            val row = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
-                longArrayOf(3, -2), intArrayOf(0, 1), LinearOp.LE, 7), useLo = true))
-            val state = PropagationState(Problem(0, 2,
-                arrayOf(IntDomain(0, 3), IntDomain(-3, 0)), emptyArray()), Assumptions.None)
-            state.undoLogging = true
+            val row = atMostRow(intArrayOf(0, 1), longArrayOf(3, -2), 7)
+            val state = recordingState(intColumns(IntDomain(0, 3), IntDomain(-3, 0)))
             if (fixedAtDeclaredMinimum) assertTrue(state.tightenIntMax(1, -3))
 
             val divided = assertNotNull(row.dividedAtPivot(state, 0))
@@ -164,8 +156,7 @@ class IntegerRowReductionTest {
 
     @Test
     fun `a divided reason should drop a term weakened to zero weight`() {
-        val row = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
-            longArrayOf(3, 1), intArrayOf(0, 1), LinearOp.LE, 7), useLo = true))
+        val row = atMostRow(intArrayOf(0, 1), longArrayOf(3, 1), 7)
         val state = PropagationState(Problem(0, 2, Array(2) { IntDomain(0, 3) }, emptyArray()), Assumptions.None)
 
         val divided = assertNotNull(row.dividedAtPivot(state, 0))
@@ -177,10 +168,8 @@ class IntegerRowReductionTest {
 
     @Test
     fun `branch tightening should not enter a box reduction`() {
-        val row = assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0, 1),
-            longArrayOf(3, -2), intArrayOf(0, 1), LinearOp.LE, 0), useLo = true))
-        val state = PropagationState(Problem(0, 2,
-            arrayOf(IntDomain(-2, 3), IntDomain(-1, 4)), emptyArray()), Assumptions.None)
+        val row = atMostRow(intArrayOf(0, 1), longArrayOf(3, -2), 0)
+        val state = PropagationState(intColumns(IntDomain(-2, 3), IntDomain(-1, 4)), Assumptions.None)
         val before = assertNotNull(row.reduced(state, bigIntOf(3)))
         state.undoLogging = true
         assertTrue(state.tightenIntMax(0, 1))

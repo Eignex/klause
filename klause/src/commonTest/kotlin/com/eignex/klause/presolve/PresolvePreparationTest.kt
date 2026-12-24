@@ -12,19 +12,21 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PresolvePreparationTest {
+    private val problem = Problem(0, 0, emptyArray(), emptyList())
+
+    // Observes encoding [problem] in the source lane under [containing].
+    private fun <T> PresolveBudget.encodeSource(containing: ExecutionControl, action: (ExecutionControl) -> T): T =
+        observePreparation(
+            PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.SOURCE, problem, containing,
+        ) { token, _ -> action(token) }
+
     @Test
     fun `a required operation token should restore its containing meter after preparation`() {
         val budget = PresolveBudget(0L)
         val meter = WorkMeter { }
-        val containing = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = meter
-        }
-        val problem = Problem(0, 0, emptyArray(), emptyList())
+        val containing = ExecutionControl(accounting = meter)
 
-        val token = budget.observePreparation(
-            PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.SOURCE, problem, containing,
-        ) { observed, _ -> observed }
+        val token = budget.encodeSource(containing) { it }
 
         assertSame(meter, token.accounting)
     }
@@ -33,15 +35,9 @@ class PresolvePreparationTest {
     fun `containing work should be forwarded once without spending the elective allowance`() {
         val budget = PresolveBudget(0L)
         var work = 0L
-        val containing = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { work += it }
-        }
-        val problem = Problem(0, 0, emptyArray(), emptyList())
+        val containing = ExecutionControl(accounting = WorkMeter { work += it })
 
-        budget.observePreparation(
-            PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.SOURCE, problem, containing,
-        ) { token, _ -> token.charge(7L) }
+        budget.encodeSource(containing) { token -> token.charge(7L) }
 
         val stage = budget.preparationStages.single()
         assertEquals(7L, work)
@@ -55,15 +51,9 @@ class PresolvePreparationTest {
     fun `an interrupted required operation should retain its containing work`() {
         val budget = PresolveBudget(0L)
         var work = 0L
-        val containing = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = work >= 3L
-            override val accounting: WorkMeter get() = WorkMeter { work += it }
-        }
-        val problem = Problem(0, 0, emptyArray(), emptyList())
+        val containing = ExecutionControl({ work >= 3L }, WorkMeter { work += it })
 
-        budget.observePreparation(
-            PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.SOURCE, problem, containing,
-        ) { token, _ ->
+        budget.encodeSource(containing) { token ->
             token.charge(3L)
             assertTrue(token())
         }
@@ -78,11 +68,8 @@ class PresolvePreparationTest {
     @Test
     fun `nested required operations should not duplicate native work`() {
         val budget = PresolveBudget(0L)
-        val problem = Problem(0, 0, emptyArray(), emptyList())
 
-        budget.observePreparation(
-            PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.SOURCE, problem, ExecutionControl.Never,
-        ) { outer, _ ->
+        budget.encodeSource(ExecutionControl.Never) { outer ->
             outer.charge(2L)
             budget.observePreparation(
                 PresolvePreparationStage.ENGINE_BAKE, PresolveLane.FINITE, problem, outer,
@@ -98,15 +85,9 @@ class PresolvePreparationTest {
     fun `a composed preparation token should retain native work attribution`() {
         val budget = PresolveBudget(0L)
         var work = 0L
-        val containing = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { work += it }
-        }
-        val problem = Problem(0, 0, emptyArray(), emptyList())
+        val containing = ExecutionControl(accounting = WorkMeter { work += it })
 
-        budget.observePreparation(
-            PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.SOURCE, problem, containing,
-        ) { token, _ -> (token or ExecutionControl.Never).charge(7L) }
+        budget.encodeSource(containing) { token -> (token or ExecutionControl.Never).charge(7L) }
 
         assertEquals(7L, budget.preparationStages.single().nativeWork)
         assertEquals(7L, work)
@@ -116,7 +97,6 @@ class PresolvePreparationTest {
     @Test
     fun `a locally exhausted slice should leave root bake attribution complete`() {
         val budget = PresolveBudget(10L)
-        val problem = Problem(0, 0, emptyArray(), emptyList())
 
         budget.observePreparation(
             PresolvePreparationStage.ROOT_BAKE, PresolveLane.FINITE, problem, budget.orSpent(ExecutionControl.Never),

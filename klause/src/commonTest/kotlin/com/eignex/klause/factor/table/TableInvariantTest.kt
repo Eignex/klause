@@ -2,6 +2,7 @@ package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -10,9 +11,10 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,9 +34,7 @@ class TableInvariantTest {
         val table = Table(intArrayOf(0, 1), tuples)
         val problem = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 129)), arrayOf<Factor>(table))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 129)
-        state.recompute()
+        state.assignAndRecompute(0, 129)
 
         val delta = state.factors[0].deltaIfIntSet(state, 0, 0, 1L)
 
@@ -53,9 +53,7 @@ class TableInvariantTest {
                 LocalSearchModel.open(Problem(0, 2, Array(2) { IntDomain(0, 3) }, arrayOf<Factor>(table))),
                 Random(0),
             )
-            state.assignment.setInt(0, 3)
-            state.assignment.setInt(1, 3)
-            state.recompute()
+            state.assignAndRecompute(3, 3)
             fun degree(): Long = (0 until table.numTuples).minOf { row ->
                 xs.indices.count { col ->
                     !tableCellContains(tuples, hi, xs.size, row, col, state.assignment.intValue(xs[col]))
@@ -92,9 +90,7 @@ class TableInvariantTest {
     fun `tuple moves should coordinate indicators and their channel product outputs`() {
         for (structured in listOf(false, true)) {
             for (bound in listOf(0, 1)) {
-                val problem = Problem(
-                    1,
-                    6,
+                val problem = intProblem(
                     arrayOf(
                         IntDomain(0, 1),
                         IntDomain(0, 1),
@@ -103,23 +99,16 @@ class TableInvariantTest {
                         IntDomain(3, 3),
                         IntDomain(0, 3),
                     ),
-                    arrayOf<Factor>(
-                        Table(intArrayOf(0, 1, 2), longArrayOf(0, 0, 0, 1, 1, 1)),
-                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, bound),
-                        Product(3, 4, 5),
-                    ),
+                    Table(intArrayOf(0, 1, 2), longArrayOf(0, 0, 0, 1, 1, 1)),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, bound),
+                    Product(3, 4, 5),
+                    numBoolVars = 1,
                 )
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
                 state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 6)).network(6, 1)
-                state.assignment.setInt(0, 0)
-                state.assignment.setInt(1, 0)
-                state.assignment.setInt(2, if (structured) 0L else 1L)
-                state.assignment.setInt(3, 1L - bound)
-                state.assignment.setInt(4, 3)
-                state.assignment.setInt(5, 3L * (1L - bound))
                 state.assignment.setBool(0, false)
-                state.recompute()
+                state.assignAndRecompute(0, 0, if (structured) 0L else 1L, 1L - bound, 3, 3L * (1L - bound))
                 state.weights.factorWeights[0] = 3.0
                 val cost = state.cost
                 state.moveSink.proposer = 0
@@ -150,17 +139,10 @@ class TableInvariantTest {
     @Test
     fun `structured tuple moves should preserve protected coordinates atomically`() {
         for (protection in listOf("pin", "owner")) {
-            val problem = Problem(
-                0,
-                2,
-                Array(2) { IntDomain(0, 1) },
-                arrayOf<Factor>(Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1))),
-            )
+            val problem = intProblem(Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1)), *Array(2) { IntDomain(0, 1) })
             val assumptions = if (protection == "pin") Assumptions.None.withInt(0, 0) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0), assumptions)
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 0)
-            state.recompute()
+            state.assignAndRecompute(0, 0)
             if (protection == "owner") state.moveSink.setOwners(intArrayOf(7, -1))
             state.moveSink.proposer = 0
 
@@ -173,11 +155,9 @@ class TableInvariantTest {
 
     @Test
     fun `an implicitly owned table should be able to enter an interval support`() {
-        val problem = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 3) },
-            arrayOf<Factor>(Table(intArrayOf(0, 1), longArrayOf(3, 3, 0, 0), longArrayOf(3, 3, 2, 2))),
+        val problem = intProblem(
+            Table(intArrayOf(0, 1), longArrayOf(3, 3, 0, 0), longArrayOf(3, 3, 2, 2)),
+            *Array(2) { IntDomain(0, 3) },
         )
         val state = LocalSearchState(problem.bake(), Random(0))
         state.seedImplicitFeasible()
@@ -197,11 +177,9 @@ class TableInvariantTest {
 
     @Test
     fun `a wildcard coordinate should remain searchable in an owned single row table`() {
-        val problem = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 3) },
-            arrayOf<Factor>(Table(intArrayOf(0, 1), longArrayOf(3, Long.MIN_VALUE), longArrayOf(3, Long.MAX_VALUE))),
+        val problem = intProblem(
+            Table(intArrayOf(0, 1), longArrayOf(3, Long.MIN_VALUE), longArrayOf(3, Long.MAX_VALUE)),
+            *Array(2) { IntDomain(0, 3) },
         )
         val state = LocalSearchState(problem.bake(), Random(0))
         state.seedImplicitFeasible()
@@ -233,11 +211,9 @@ class TableInvariantTest {
 
     @Test
     fun `an unreachable pinned support should leave the seed assignment untouched`() {
-        val problem = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 3) },
-            arrayOf<Factor>(Table(intArrayOf(0, 1), longArrayOf(0, 3), longArrayOf(1, 3))),
+        val problem = intProblem(
+            Table(intArrayOf(0, 1), longArrayOf(0, 3), longArrayOf(1, 3)),
+            *Array(2) { IntDomain(0, 3) },
         )
         val state = LocalSearchState(problem.bake(), Random(0), Assumptions(ints = mapOf(1 to 2L)))
         state.assignment.setInt(0, 2)
@@ -252,14 +228,10 @@ class TableInvariantTest {
 
     @Test
     fun `a table reading a defined integer should decline implicit seeding`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 9)),
-            arrayOf<Factor>(
-                Product(0, 1, 2),
-                Table(intArrayOf(0, 2), longArrayOf(1, 1, 0, 0), longArrayOf(1, 1, 3, 9)),
-            ),
+            Product(0, 1, 2),
+            Table(intArrayOf(0, 2), longArrayOf(1, 1, 0, 0), longArrayOf(1, 1, 3, 9)),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, problem.numIntVars))

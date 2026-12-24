@@ -1,7 +1,11 @@
 package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.ArithmeticExecution
+import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.SparseCoefficients
+import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
@@ -132,35 +136,10 @@ internal class PolynomialArithmetic(
     }.iterator())
 
     private fun prepareDivision(dividend: Polynomial, divisor: Polynomial): Iterator<Polynomial?> =
-        execution.iterator(sequence {
-            require(!divisor.isZero)
-            divisionObserver?.let { observer -> execution.handoff { observer(dividend, divisor) } }
-            val terms = divisor.terms
-            scalarQuotient(dividend, terms.singleOrNull())?.let {
-                yield(it)
-                return@sequence
-            }
-            val lead = terms.last()
-            var remainder = dividend
-            var quotient = Polynomial.ZERO
-            while (!remainder.isZero) {
-                step()
-                val term = remainder.terms.last()
-                val monomial = requireNotNull(term.monomial.quotient(lead.monomial)) {
-                    "nonexact polynomial division"
-                }
-                val coefficient = term.coefficient * lead.coefficient.reciprocal()
-                val next = Polynomial.of(listOf(PolynomialTerm(monomial, coefficient)))
-                quotient = add(quotient, next)
-                val pending = prepareMultiply(next, divisor)
-                var product: Polynomial? = null
-                while (product == null) {
-                    product = pending.next()
-                    if (product == null) yield(null)
-                }
-                remainder = subtract(remainder, product)
-                yield(null)
-            }
+        execution.iterator(sequence<Polynomial?> {
+            val quotient = exactQuotient(
+                dividend, divisor, { a, b -> awaitResult(prepareMultiply(a, b)) },
+            ) { yield(null) }
             yield(quotient)
         }.iterator())
 
@@ -177,16 +156,7 @@ internal class PolynomialArithmetic(
         require(exponent >= 0)
         step()
         if (value.termCount == 1) admitRationalPower(value.terms.single().coefficient, exponent)
-        var result = Polynomial.ONE
-        var base = value
-        var remaining = exponent
-        while (remaining != 0) {
-            step()
-            if (remaining and 1 != 0) result = multiply(result, base)
-            remaining = remaining ushr 1
-            if (remaining != 0) base = multiply(base, base)
-        }
-        return@operation result
+        return@operation powerBySquaring(value, Polynomial.ONE, exponent, ::step) { a, b -> multiply(a, b) }
     }
 
     fun admitRationalPower(coefficient: BigFraction, exponent: Int) = execution.operation {
@@ -264,10 +234,19 @@ internal class PolynomialArithmetic(
     }
 
     fun divideExact(dividend: Polynomial, divisor: Polynomial): Polynomial = execution.operation {
+        return@operation exactQuotient(dividend, divisor, ::multiply) {}
+    }
+
+    private inline fun exactQuotient(
+        dividend: Polynomial,
+        divisor: Polynomial,
+        productOf: (Polynomial, Polynomial) -> Polynomial,
+        afterStep: () -> Unit,
+    ): Polynomial {
         require(!divisor.isZero)
         divisionObserver?.let { observer -> execution.handoff { observer(dividend, divisor) } }
         val terms = divisor.terms
-        scalarQuotient(dividend, terms.singleOrNull())?.let { return@operation it }
+        scalarQuotient(dividend, terms.singleOrNull())?.let { return it }
         val lead = terms.last()
         var remainder = dividend
         var quotient = Polynomial.ZERO
@@ -277,9 +256,10 @@ internal class PolynomialArithmetic(
             val monomial = requireNotNull(term.monomial.quotient(lead.monomial)) { "nonexact polynomial division" }
             val next = Polynomial.of(listOf(PolynomialTerm(monomial, term.coefficient * lead.coefficient.reciprocal())))
             quotient = add(quotient, next)
-            remainder = subtract(remainder, multiply(next, divisor))
+            remainder = subtract(remainder, productOf(next, divisor))
+            afterStep()
         }
-        return@operation quotient
+        return quotient
     }
 
     // The first subresultant `leading * x + constant`, as (constant, leading): the common divisor up to a unit
@@ -296,37 +276,28 @@ internal class PolynomialArithmetic(
 
     // Determinant of the Sylvester matrix.
     fun resultant(left: Polynomial, right: Polynomial, variable: Int): Polynomial = execution.operation {
-        step()
-        if (left.isZero || right.isZero) return@operation Polynomial.ZERO
-        val a = coefficients(left, variable)
-        val b = coefficients(right, variable)
-        val m = a.lastIndex
-        val n = b.lastIndex
-        if (m == 0) return@operation power(a[0], n)
-        if (n == 0) return@operation power(b[0], m)
-        return@operation determinant(matrix(a, b, 0))
+        return@operation resultant(left, right, variable) { determinant(it) }
     }
 
     fun prepareResultant(left: Polynomial, right: Polynomial, variable: Int): Iterator<Polynomial?> =
-        execution.iterator(sequence {
-            step()
-            if (left.isZero || right.isZero) {
-                yield(Polynomial.ZERO)
-                return@sequence
-            }
-            val a = coefficients(left, variable)
-            val b = coefficients(right, variable)
-            if (a.lastIndex == 0 || b.lastIndex == 0) {
-                yield(if (a.lastIndex == 0) power(a[0], b.lastIndex) else power(b[0], a.lastIndex))
-                return@sequence
-            }
-            val determinant = prepareDeterminant(matrix(a, b, 0))
-            while (true) {
-                val stage = determinant.next()
-                yield(stage)
-                if (stage != null) return@sequence
-            }
+        execution.iterator(sequence<Polynomial?> {
+            yield(resultant(left, right, variable) { awaitResult(prepareDeterminant(it)) })
         }.iterator())
+
+    private inline fun resultant(
+        left: Polynomial,
+        right: Polynomial,
+        variable: Int,
+        determinantOf: (PolynomialEliminationMatrix) -> Polynomial,
+    ): Polynomial {
+        step()
+        if (left.isZero || right.isZero) return Polynomial.ZERO
+        val a = coefficients(left, variable)
+        val b = coefficients(right, variable)
+        if (a.lastIndex == 0) return power(a[0], b.lastIndex)
+        if (b.lastIndex == 0) return power(b[0], a.lastIndex)
+        return determinantOf(matrix(a, b, 0))
+    }
 
     fun principalSubresultants(left: Polynomial, right: Polynomial, variable: Int): List<Polynomial> =
         execution.operation {
@@ -361,18 +332,8 @@ internal class PolynomialArithmetic(
         val n = b.lastIndex
         if (m == 1 && n == 1) {
             subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, 0) } }
-            val first = prepareMultiply(a[1], b[0])
-            var ad: Polynomial? = null
-            while (ad == null) {
-                ad = first.next()
-                if (ad == null) yield(null)
-            }
-            val second = prepareMultiply(a[0], b[1])
-            var bc: Polynomial? = null
-            while (bc == null) {
-                bc = second.next()
-                if (bc == null) yield(null)
-            }
+            val ad = awaitResult(prepareMultiply(a[1], b[0]))
+            val bc = awaitResult(prepareMultiply(a[0], b[1]))
             yield(listOf(subtract(ad, bc)))
             return@sequence
         }
@@ -380,70 +341,20 @@ internal class PolynomialArithmetic(
         for (index in 0 until minOf(m, n)) {
             subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, index) } }
             val matrix = matrix(a, b, index)
-            val pending = prepareDeterminant(matrix)
-            var determinant: Polynomial? = null
-            while (determinant == null) {
-                determinant = pending.next()
-                if (determinant == null) yield(null)
-            }
+            val determinant = awaitResult(prepareDeterminant(matrix))
             result += determinant
         }
         yield(result.toList())
     }.iterator())
 
     private fun prepareDeterminant(matrix: PolynomialEliminationMatrix): Iterator<Polynomial?> =
-        execution.iterator(sequence {
-            var previous = Polynomial.ONE
-            var negative = false
-            for (column in 0 until matrix.lastIndex) {
-                step()
-                val pivotRow = pivotRow(matrix, column)
-                if (pivotRow == null) {
-                    yield(Polynomial.ZERO)
-                    return@sequence
-                }
-                if (pivotRow != column) {
-                    matrix.swap(column, pivotRow)
-                    negative = !negative
-                }
-                val pivot = matrix[column, column]
-                val unchanged = matrix.implicit && pivot == previous
-                for (row in column + 1..matrix.lastIndex) {
-                    val eliminated = matrix[row, column]
-                    matrix.retireColumnEntry(row, column)
-                    if (matrix.implicit) {
-                        step()
-                        if ((row - column) % POLYNOMIAL_PREPARATION_BATCH == 0) yield(null)
-                        if (unchanged && eliminated.isZero) continue
-                    }
-                    for (entry in column + 1..matrix.lastIndex) {
-                        val left = prepareMultiply(pivot, matrix[row, entry])
-                        var a: Polynomial? = null
-                        while (a == null) {
-                            a = left.next()
-                            if (a == null) yield(null)
-                        }
-                        val right = prepareMultiply(eliminated, matrix[column, entry])
-                        var b: Polynomial? = null
-                        while (b == null) {
-                            b = right.next()
-                            if (b == null) yield(null)
-                        }
-                        val division = prepareDivision(subtract(a, b), previous)
-                        var value: Polynomial? = null
-                        while (value == null) {
-                            value = division.next()
-                            if (value == null) yield(null)
-                        }
-                        matrix[row, entry] = value
-                        yield(null)
-                    }
-                }
-                matrix.retireRow(column)
-                previous = pivot
-            }
-            val result = matrix[matrix.lastIndex, matrix.lastIndex]
-            yield(if (negative) negate(result) else result)
+        execution.iterator(sequence<Polynomial?> {
+            val determinant = determinant(
+                matrix,
+                { a, b -> awaitResult(prepareMultiply(a, b)) },
+                { a, b -> awaitResult(prepareDivision(a, b)) },
+            ) { yield(null) }
+            yield(determinant)
         }.iterator())
 
     fun denseSize(degree: Int): Int = execution.operation {
@@ -494,10 +405,18 @@ internal class PolynomialArithmetic(
         return null
     }
 
+    private fun determinant(matrix: PolynomialEliminationMatrix): Polynomial =
+        determinant(matrix, ::multiply, ::divideExact) {}
+
     // Fraction-free Bareiss elimination: each update divides exactly by the previous pivot
     // (E. H. Bareiss, "Sylvester's identity and multistep integer-preserving Gaussian elimination",
     // Math. Comp. 22(103), 1968, https://doi.org/10.1090/S0025-5718-1968-0226829-0).
-    private fun determinant(matrix: PolynomialEliminationMatrix): Polynomial {
+    private inline fun determinant(
+        matrix: PolynomialEliminationMatrix,
+        productOf: (Polynomial, Polynomial) -> Polynomial,
+        quotientOf: (Polynomial, Polynomial) -> Polynomial,
+        pause: () -> Unit,
+    ): Polynomial {
         var previous = Polynomial.ONE
         var negative = false
         for (column in 0 until matrix.lastIndex) {
@@ -515,14 +434,15 @@ internal class PolynomialArithmetic(
                 matrix.retireColumnEntry(row, column)
                 if (matrix.implicit) {
                     step()
+                    if ((row - column) % POLYNOMIAL_PREPARATION_BATCH == 0) pause()
                     if (unchanged && eliminated.isZero) continue
                 }
                 for (entry in column + 1..matrix.lastIndex) {
-                    val numerator = subtract(
-                        multiply(pivot, matrix[row, entry]),
-                        multiply(eliminated, matrix[column, entry]),
-                    )
-                    matrix[row, entry] = divideExact(numerator, previous)
+                    val a = productOf(pivot, matrix[row, entry])
+                    val b = productOf(eliminated, matrix[column, entry])
+                    val value = quotientOf(subtract(a, b), previous)
+                    matrix[row, entry] = value
+                    pause()
                 }
             }
             matrix.retireRow(column)

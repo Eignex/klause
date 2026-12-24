@@ -4,6 +4,7 @@ import com.eignex.klause.ir.intdomain.AbstractIntDomain
 import com.eignex.klause.ir.intdomain.BitsetDomain
 import com.eignex.klause.ir.intdomain.ContiguousDomain
 import com.eignex.klause.ir.intdomain.RunsDomain
+import com.eignex.klause.util.partitionPoint
 import kotlin.random.Random
 
 /** Primitive-`Long` visitor for the `IntDomain` iteration methods; a `fun interface` rather than
@@ -106,7 +107,7 @@ interface IntDomain {
 
     /** Invoke [action] for each value excluded strictly between [min] and [max], ascending.
      *  No-op for a contiguous domain. */
-    fun forEachHole(action: IntConsumer)
+    fun forEachHole(action: IntConsumer) = forEachHoleInRange(min, max, action)
 
     /** Invoke [action] for each interior hole in `[lo, hi]`, ascending, clamped to `[min, max]`.
      *  Walks only the runs or survivors crossed, not every integer in the range. */
@@ -133,20 +134,8 @@ interface IntDomain {
     fun lower(value: Long): Long {
         val cand = value - 1
         if (cand in this) return cand
-        var lo = 0
-        var hi = values.size - 1
-        var ans = min
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            val v = values.valueAt(mid)
-            if (v < value) {
-                ans = v
-                lo = mid + 1
-            } else {
-                hi = mid - 1
-            }
-        }
-        return ans
+        val count = partitionPoint(0, values.size) { values.valueAt(it) < value }
+        return if (count == 0) min else values.valueAt(count - 1)
     }
 
     /** Smallest in-domain value strictly greater than [value]; requires `value < `[max] so one exists.
@@ -154,20 +143,8 @@ interface IntDomain {
     fun higher(value: Long): Long {
         val cand = value + 1
         if (cand in this) return cand
-        var lo = 0
-        var hi = values.size - 1
-        var ans = max
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            val v = values.valueAt(mid)
-            if (v > value) {
-                ans = v
-                hi = mid - 1
-            } else {
-                lo = mid + 1
-            }
-        }
-        return ans
+        val count = partitionPoint(0, values.size) { values.valueAt(it) <= value }
+        return if (count == values.size) max else values.valueAt(count)
     }
 
     /** Factory for `IntDomain`. */

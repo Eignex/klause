@@ -2,7 +2,6 @@ package com.eignex.klause.theory
 
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchModel
@@ -12,13 +11,15 @@ import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.pipeline.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -41,25 +42,15 @@ class ContinuousProductEncoderTest {
             doubleArrayOf(0.125, 0.375),
             intArrayOf(Lit.make(0, true), Lit.make(1, true)),
         )
-        val source = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf(factor),
-            numRealVars = 3,
+        val source = realProblem(
+            factor,
+            numBoolVars = 2,
             realLower = doubleArrayOf(0.0, 0.5, 0.0),
             realUpper = doubleArrayOf(1.0, 0.5, 1.0),
         )
-        val replacement = FactorProjectionProviders(
-            encoder = EncoderProvider { view, target ->
-                val selected = BuiltInEncoderProvider.select(view, target)
-                if (view !is Product || !view.isReal || target != EncodingTarget.LINEAR) {
-                    selected
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { projected, encoding -> selected.install(projected, encoding) }
-                }
-            },
-        )
+        val replacement = wrappedEncoders(
+            { view, target, _ -> view is Product && view.isReal && target == EncodingTarget.LINEAR },
+        ) { selected, projected, encoding -> selected.install(projected, encoding) }
         for (providers in listOf(FactorProjectionProviders.Default, replacement)) {
             LeafRealSolver(source.bake(providers), null).use { owner ->
                 val first = owner.solve(Sample(booleanArrayOf(true, false), longArrayOf()))
@@ -86,12 +77,9 @@ class ContinuousProductEncoderTest {
             doubleArrayOf(0.125, 0.375),
             intArrayOf(Lit.make(0, true), Lit.make(1, true)),
         )
-        val source = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf(factor),
-            numRealVars = 3,
+        val source = realProblem(
+            factor,
+            numBoolVars = 2,
             realLower = doubleArrayOf(0.0, 0.5, 0.0),
             realUpper = doubleArrayOf(1.0, 0.5, 1.0),
         )
@@ -114,12 +102,9 @@ class ContinuousProductEncoderTest {
             doubleArrayOf(0.125, 0.375),
             intArrayOf(Lit.make(0, true), Lit.make(1, true)),
         )
-        val source = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf(factor),
-            numRealVars = 3,
+        val source = realProblem(
+            factor,
+            numBoolVars = 2,
             realLower = doubleArrayOf(0.0, 0.5, 0.0),
             realUpper = doubleArrayOf(1.0, 0.5, 1.0),
         )
@@ -158,12 +143,9 @@ class ContinuousProductEncoderTest {
             doubleArrayOf(0.125, 0.375),
             intArrayOf(Lit.make(0, true), Lit.make(0, false)),
         )
-        val source = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(factor),
-            numRealVars = 3,
+        val source = realProblem(
+            factor,
+            numBoolVars = 1,
             realLower = doubleArrayOf(0.125, 0.5, 0.0625),
             realUpper = doubleArrayOf(0.125, 0.5, 0.0625),
         )
@@ -179,12 +161,9 @@ class ContinuousProductEncoderTest {
     fun `aliased product coefficients should require an exact representable completion`() {
         for ((value, complete) in listOf(0.125 to true, 0.1 to false)) {
             val factor = Product.real(0, 1, 1, 0, doubleArrayOf(value), intArrayOf(Lit.make(0, true)))
-            val source = Problem(
-                1,
-                0,
-                emptyArray(),
-                arrayOf(factor),
-                numRealVars = 2,
+            val source = realProblem(
+                factor,
+                numBoolVars = 1,
                 realLower = doubleArrayOf(0.0, 0.0),
                 realUpper = doubleArrayOf(1.0, 1.0),
             )
@@ -206,21 +185,15 @@ class ContinuousProductEncoderTest {
             doubleArrayOf(0.125, 0.375),
             intArrayOf(Lit.make(0, true), Lit.make(1, true)),
         )
-        val source = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf(factor),
-            numRealVars = 3,
+        val source = realProblem(
+            factor,
+            numBoolVars = 2,
             realLower = DoubleArray(3),
             realUpper = DoubleArray(3) { 1.0 },
         )
         val selected = FactorProjectionProviders.Default.prepare(source)
         var work = 0L
-        val stopped = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = work >= 2L
-            override val accounting: WorkMeter get() = WorkMeter { work += it }
-        }
+        val stopped = ExecutionControl(Cancellation { work >= 2L }, WorkMeter { work += it })
 
         val interrupted = selected.linearTheoryModel(EncodingTarget.LINEAR, cancellation = stopped)
         val fresh = selected.linearTheoryModel(EncodingTarget.LINEAR)

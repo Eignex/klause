@@ -3,7 +3,7 @@ package com.eignex.klause.lp
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -12,35 +12,36 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.boundingEngine
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CertifiedLpBound
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
+import com.eignex.klause.lp.engine.DecoratedLpEngineFactory
 import com.eignex.klause.lp.engine.ExactLpWitness
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertificationPolicy
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpNeighborhood
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RetainedComponentLpSolverCapability
 import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.engine.SolverRequest
 import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.TableauCuts
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.realProblem
+import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -86,7 +87,7 @@ private class LifecycleRecord(val kind: LifecycleKind, val index: Int) {
     }
 }
 
-private class LifecycleFactory : LpEngineFactory {
+private class LifecycleFactory : DecoratedLpEngineFactory() {
     val records = ArrayList<LifecycleRecord>()
     var failPersistentAcquisitionAt: Int? = null
     var failCloseAt: Int? = null
@@ -96,13 +97,8 @@ private class LifecycleFactory : LpEngineFactory {
 
     val persistent: List<LifecycleRecord> get() = records.filter { it.kind == LifecycleKind.PERSISTENT }
 
-    override fun newGeneralSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        workLimit: Long,
-        pricing: LpPricingOptions,
-    ): LpSolver {
-        val delegate = ProductionLpEngineFactory.newGeneralSolver(model, cancellation, workLimit, pricing)
+    override fun generalSolver(request: SolverRequest, create: () -> LpSolver): LpSolver {
+        val delegate = create()
         val record = record(LifecycleKind.GENERAL)
         return object : LpSolver by delegate {
             override fun solve(warm: Basis?): FloatLpResult? = record.solve(delegate) { delegate.solve(warm) }
@@ -115,16 +111,8 @@ private class LifecycleFactory : LpEngineFactory {
         }
     }
 
-    override fun newComponentSolver(
-        model: LpModel,
-        parts: List<LpNeighborhood>,
-        solvers: List<LpSolver>,
-        isolated: IntArray,
-        numericalDeductions: Boolean,
-    ): ComponentLpSolverCapability {
-        val delegate = ProductionLpEngineFactory.newComponentSolver(
-            model, parts, solvers, isolated, numericalDeductions,
-        )
+    override fun componentSolver(create: () -> ComponentLpSolverCapability): ComponentLpSolverCapability {
+        val delegate = create()
         val record = record(LifecycleKind.COMPONENT)
         return object : ComponentLpSolverCapability, LpSolver by delegate {
             override fun exactBound(
@@ -142,16 +130,10 @@ private class LifecycleFactory : LpEngineFactory {
         }
     }
 
-    override fun newRetainedComponentSolver(
-        model: LpModel,
-        parts: List<LpNeighborhood>,
-        solvers: List<LpSolver>,
-        isolated: IntArray,
-        numericalDeductions: Boolean,
+    override fun retainedComponentSolver(
+        create: () -> RetainedComponentLpSolverCapability,
     ): RetainedComponentLpSolverCapability {
-        val delegate = ProductionLpEngineFactory.newRetainedComponentSolver(
-            model, parts, solvers, isolated, numericalDeductions,
-        )
+        val delegate = create()
         val record = record(LifecycleKind.COMPONENT)
         return object : RetainedComponentLpSolverCapability by delegate {
             override fun adopt(state: LpExactState, token: ExecutionControl): Boolean {
@@ -166,22 +148,8 @@ private class LifecycleFactory : LpEngineFactory {
         }
     }
 
-    override fun newTableauSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-    ): TableauCutSolver {
-        val delegate = ProductionLpEngineFactory.newTableauSolver(
-            model,
-            cancellation,
-            iterationLimit,
-            workLimit,
-            trackDegeneracy,
-            pricing,
-        )
+    override fun tableauSolver(request: SolverRequest, create: () -> TableauCutSolver): TableauCutSolver {
+        val delegate = create()
         val record = record(LifecycleKind.TABLEAU)
         return object : TableauCutSolver, LpSolver by delegate {
             override fun solve(warm: Basis?): FloatLpResult? = record.solve(delegate) { delegate.solve(warm) }
@@ -196,26 +164,10 @@ private class LifecycleFactory : LpEngineFactory {
         }
     }
 
-    override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-    ): PersistentLpSolver {
+    override fun persistentSolver(request: SolverRequest, create: () -> PersistentLpSolver): PersistentLpSolver {
         persistentAttempts++
         if (persistentAttempts == failPersistentAcquisitionAt) error("persistent acquisition failure")
-        val delegate = ProductionLpEngineFactory.newPersistentSolver(
-            model,
-            cancellation,
-            refactorUpdateLimit,
-            iterationLimit,
-            workLimit,
-            trackDegeneracy,
-            pricing,
-        )
+        val delegate = create()
         val record = record(LifecycleKind.PERSISTENT)
         return object : PersistentLpSolver by delegate {
             override fun prepareLogicals(token: ExecutionControl): Basis? {
@@ -419,71 +371,43 @@ class LpLifecycleTest {
     private fun wideProblem(): Problem {
         val n = 6
         val vars = IntArray(n) { it }
-        return Problem(
-            0,
-            n,
+        return intProblem(
             Array(n) { IntDomain(0, 3) },
-            arrayOf<Factor>(
-                Linear(LongArray(n) { 1L }, vars, LinearOp.GE, 11L),
-                Linear(LongArray(n) { if (it % 2 == 0) 2L else 1L }, vars, LinearOp.LE, 19L),
-                Linear(LongArray(n) { if (it % 3 == 0) 3L else 1L }, vars, LinearOp.LE, 20L),
-            ),
+            Linear(LongArray(n) { 1L }, vars, LinearOp.GE, 11L),
+            Linear(LongArray(n) { if (it % 2 == 0) 2L else 1L }, vars, LinearOp.LE, 19L),
+            Linear(LongArray(n) { if (it % 3 == 0) 3L else 1L }, vars, LinearOp.LE, 20L),
         )
     }
 
-    private fun enumerationProblem(): Problem = Problem(
-        0,
-        3,
+    private fun enumerationProblem(): Problem = intProblem(
         Array(3) { IntDomain(0, 1) },
-        arrayOf<Factor>(Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 1)),
+        Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 1),
     )
 
-    private fun lpInfeasibleProblem(): Problem = Problem(
-        0,
-        3,
+    private fun lpInfeasibleProblem(): Problem = intProblem(
         Array(3) { IntDomain(0, 1) },
-        arrayOf<Factor>(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 1),
-        ),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+        Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+        Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 1),
     )
 
-    private fun reifiedProblem(): Problem = Problem(
-        1,
-        1,
+    private fun reifiedProblem(): Problem = intProblem(
         arrayOf(IntDomain(0, 2)),
-        arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)),
+        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+        numBoolVars = 1,
     )
 
     private fun reifiedEngine(factory: LifecycleFactory): LpEngine {
         val problem = reifiedProblem()
-        return LpEngine(
-            problem,
-            LinearObjective(intCoefficients = longArrayOf(1L)),
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink("lifecycle"),
-            context(factory),
+        return boundingEngine(
+            problem, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink("lifecycle"), context(factory),
         )
     }
 
-    private fun gatedProblem(): Problem = Problem(
-        1,
-        0,
-        emptyArray(),
-        arrayOf<Factor>(
-            Linear.reified(
-                activatorLit = Lit.make(0, true),
-                intVars = IntArray(0),
-                intCoeffs = DoubleArray(0),
-                realVars = intArrayOf(0),
-                realCoeffs = doubleArrayOf(1.0),
-                op = LinearOp.GE,
-                bound = 2.0,
-            ),
-        ),
-        numRealVars = 1,
+    private fun gatedProblem(): Problem = realProblem(
+        reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0),
+        numBoolVars = 1,
         realLower = doubleArrayOf(0.0),
         realUpper = doubleArrayOf(1.0),
     )

@@ -3,20 +3,27 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.openBounds
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.incumbent.witnessCertificate
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -49,12 +56,9 @@ class OpenExactNeighborhoodTest {
     @Test
     fun `generated Boolean centers should respect required source root values`() {
         for (value in listOf(true, false)) {
-            val source = Problem(
-                1,
-                0,
-                emptyArray(),
-                arrayOf(Clause(intArrayOf(Lit.make(0, value)))),
-                numRealVars = 1,
+            val source = realProblem(
+                Clause(intArrayOf(Lit.make(0, value))),
+                numBoolVars = 1,
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(1.0),
             )
@@ -74,12 +78,9 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `explicit contrary Boolean pins should still refute after generated center preparation`() {
-        val source = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(Clause(intArrayOf(Lit.make(0, true)))),
-            numRealVars = 1,
+        val source = realProblem(
+            Clause(intArrayOf(Lit.make(0, true))),
+            numBoolVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -100,15 +101,7 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `generated Boolean centers should exclude retracted query assignments`() {
-        val source = Problem(
-            1,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(numBoolVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val adapter = OpenExactNeighborhood(source, TheoryParams())
         val pinned = adapter.check(
             ExactNeighborhoodCondition(mapOf(0 to true), emptyMap(), emptyMap()),
@@ -126,24 +119,7 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `native neighborhood checking should keep the supplied runtime publication`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val source = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val plan = source.prepareExecutionPlan(objective)
         val invocation = EngineInvocation(plan, ModelIdentity.of(source, objective), objective)
@@ -178,24 +154,7 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `a refuted window should retract before a sibling witness`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
         val adapter = OpenExactNeighborhood(model, TheoryParams())
         val third = BigFraction.ofLong(3).reciprocal()
 
@@ -215,15 +174,7 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `strict objective cutoffs should retract without changing source witnesses`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val adapter = OpenExactNeighborhood(model, TheoryParams(), objective)
         val zero = mapOf(0 to BigFraction.ZERO)
@@ -250,15 +201,7 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `an unrepresentable condition should retract before a sibling query`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val adapter = OpenExactNeighborhood(model, TheoryParams())
         val huge = BigFraction.of(parseBigInt("1" + "0".repeat(1300)), BIG_ONE)
 
@@ -277,15 +220,7 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `nested conditions should retract to their enclosing source scope`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0),
-        )
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val adapter = OpenExactNeighborhood(model, TheoryParams())
 
         adapter.withCondition(
@@ -315,15 +250,7 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `closing one worker should preserve a sibling worker and its witness`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val first = OpenExactNeighborhood(model, TheoryParams())
         val second = OpenExactNeighborhood(model, TheoryParams())
         val zero = ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ZERO), mapOf(0 to BigFraction.ZERO))
@@ -339,15 +266,7 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `cancellation after native work should retract the active bounds`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val adapter = OpenExactNeighborhood(model, TheoryParams())
         val free = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
         assertIs<ExactNeighborhoodResult.Witness>(adapter.check(free, ExecutionControl.Never))
@@ -368,21 +287,8 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `interrupted initialization should not renew the containing native allowance`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0, 1),
-                    doubleArrayOf(2.0, 3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 2,
+        val model = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 3.0), LinearOp.EQ, 1.0),
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -416,35 +322,16 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `native completion should charge the current invocation meter`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0, 1),
-                    doubleArrayOf(2.0, 3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 2,
+        val model = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 3.0), LinearOp.EQ, 1.0),
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
         val adapter = OpenExactNeighborhood(model, TheoryParams())
         var firstWork = 0L
         var siblingWork = 0L
-        val first = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { firstWork += it }
-        }
-        val sibling = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { siblingWork += it }
-        }
+        val first = ExecutionControl(accounting = WorkMeter { firstWork += it })
+        val sibling = ExecutionControl(accounting = WorkMeter { siblingWork += it })
         val zero = mapOf(0 to BigFraction.ZERO)
         val half = mapOf(0 to BigFraction.ofLong(2).reciprocal())
 
@@ -472,15 +359,7 @@ class OpenExactNeighborhoodTest {
     @Test
     fun `a sibling invocation should not rearm containing cancellation`() {
         var cancelled = false
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val adapter = OpenExactNeighborhood(model, TheoryParams(cancellation = ExecutionControl { cancelled }))
         val zero = mapOf(0 to BigFraction.ZERO)
         val condition = ExactNeighborhoodCondition(emptyMap(), zero, zero)
@@ -498,21 +377,8 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `completed native source preparation should survive interrupted initialization retries`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0, 1),
-                    doubleArrayOf(2.0, 3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 2,
+        val model = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 3.0), LinearOp.EQ, 1.0),
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -550,21 +416,8 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `cancelled native source preparation should withhold its factory before a sibling query`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0, 1),
-                    doubleArrayOf(2.0, 3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 2,
+        val model = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(2.0, 3.0), LinearOp.EQ, 1.0),
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -605,10 +458,9 @@ class OpenExactNeighborhoodTest {
     @Test
     fun `a wide integer objective cutoff should keep its exact threshold`() {
         val wide = parseBigInt("9223372036854775808")
-        val open = Bits(1).also { it.set(0) }
         val model = Problem(
             0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
+            intBounds = openBounds(),
             factors = arrayOf(Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide)),
         )
         val adapter = OpenExactNeighborhood(model, TheoryParams(), LinearObjective(intCoefficients = longArrayOf(1)))
@@ -628,24 +480,7 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `real coordinate repair should preserve an exact fractional source witness`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
         val search = OpenExactNeighborhood(model, TheoryParams()).search(false, maximumMoves = 4)
 
         search.advance(ExecutionControl.Never, Long.MAX_VALUE)
@@ -658,10 +493,9 @@ class OpenExactNeighborhoodTest {
     @Test
     fun `integer repair should publish a source coordinate beyond Long`() {
         val wide = parseBigInt("9223372036854775808")
-        val open = Bits(1).also { it.set(0) }
         val model = Problem(
             0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
+            intBounds = openBounds(),
             factors = arrayOf(Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide)),
         )
         val search = OpenExactNeighborhood(model, TheoryParams()).search(true, maximumMoves = 3)
@@ -675,15 +509,7 @@ class OpenExactNeighborhoodTest {
 
     @Test
     fun `continuous objective neighborhoods should keep witness only authority`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0),
-        )
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
         val search = OpenExactNeighborhood(model, TheoryParams(), objective).search(false, maximumMoves = 5)
 

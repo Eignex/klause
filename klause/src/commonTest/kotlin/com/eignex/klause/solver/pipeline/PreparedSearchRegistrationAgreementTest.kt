@@ -2,9 +2,6 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
-import com.eignex.klause.arithmetic.real.ExactRealExpression
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
@@ -12,6 +9,12 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.openBounds
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.solver.plan.ComponentResponsibility
+import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -29,9 +32,11 @@ import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.TypedSearchValueKey
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
+import com.eignex.klause.util.ExactRealExpression
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -43,15 +48,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class PreparedSearchRegistrationAgreementTest {
-    private fun freeReal(upper: Double) = Problem(
-        0,
-        0,
-        emptyArray(),
-        emptyArray(),
-        numRealVars = 1,
-        realLower = doubleArrayOf(0.0),
-        realUpper = doubleArrayOf(upper),
-    )
+    private fun freeReal(upper: Double) = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(upper))
 
     // One component per factor of [source]; the first owns its only numeric column and [ownedBools].
     private fun registrations(source: Problem, ownedBools: List<Int> = emptyList()) =
@@ -89,17 +86,9 @@ class PreparedSearchRegistrationAgreementTest {
 
     @Test
     fun `peer equality should condition the sole real coordinate owner`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        val source = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
         )
 
         open(source, registrations(source)).use { search ->
@@ -112,23 +101,9 @@ class PreparedSearchRegistrationAgreementTest {
 
     @Test
     fun `strict peer bounds should exclude the owner closure point`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                    strict = true,
-                ),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0, strict = true),
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -149,7 +124,7 @@ class PreparedSearchRegistrationAgreementTest {
             0,
             emptyArray(),
             Array(2) { index ->
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, index.toDouble())
+                realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, index.toDouble())
             },
             numRealVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
@@ -168,10 +143,9 @@ class PreparedSearchRegistrationAgreementTest {
         for (negative in listOf(false, true)) {
             val lower = parseBigInt(if (negative) "-9223372036854775810" else "9223372036854775808")
             val expected = lower + BIG_ONE
-            val open = Bits(1).also { it.set(0) }
             val source = Problem(
                 0,
-                intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
+                intBounds = openBounds(),
                 factors = arrayOf(
                     Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.GE, lower),
                     Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, expected),
@@ -189,23 +163,10 @@ class PreparedSearchRegistrationAgreementTest {
 
     @Test
     fun `retracting a guard should remove its shared real condition`() {
-        val source = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            numBoolVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -306,11 +267,9 @@ class PreparedSearchRegistrationAgreementTest {
 
     @Test
     fun `coordinate agreement should reject a point outside a published integer side`() {
-        val source = Problem(
-            0,
+        val source = realProblem(
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(2L), null, null),
-            factors = arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.0),
         )
@@ -334,11 +293,9 @@ class PreparedSearchRegistrationAgreementTest {
 
     @Test
     fun `coordinate agreement should release a retracted published integer side`() {
-        val source = Problem(
-            0,
+        val source = realProblem(
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(2L), null, null),
-            factors = arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.0),
         )
@@ -368,10 +325,7 @@ class PreparedSearchRegistrationAgreementTest {
         val source = freeReal(1.0)
         var armed = false
         var cancelled = false
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = cancelled
-            override val accounting: WorkMeter get() = WorkMeter { if (armed) cancelled = true }
-        }
+        val stop = ExecutionControl({ cancelled }, WorkMeter { if (armed) cancelled = true })
         ExactLiraSearchComponent(source).use { component ->
             val session = SearchComponentSet(listOf(component)).session(cancellation = stop)
             assertIs<ComponentResult.Consistent>(session.initialize())
@@ -413,10 +367,9 @@ class PreparedSearchRegistrationAgreementTest {
     fun `adjacent wide integer equalities should conflict without narrowing`() {
         for (negative in listOf(false, true)) {
             val lower = parseBigInt(if (negative) "-9223372036854775810" else "9223372036854775808")
-            val open = Bits(1).also { it.set(0) }
             val source = Problem(
                 0,
-                intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
+                intBounds = openBounds(),
                 factors = arrayOf(
                     Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, lower),
                     Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, lower + BIG_ONE),

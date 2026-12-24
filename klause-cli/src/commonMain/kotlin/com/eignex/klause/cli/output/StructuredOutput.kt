@@ -2,13 +2,13 @@ package com.eignex.klause.cli.output
 
 import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.stats.solveStatPairs
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
-import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BIG_ZERO
@@ -151,22 +151,14 @@ internal class StructuredOutput(
     }
 
     private fun renderStatus(finalVerdict: Verdict): String = buildString {
-        appendLine("status: ${finalVerdict.label()}")
-        latestObjective?.let { appendLine("objective: $it") }
-        bound?.let { appendLine("bound: ${it.humanComparison()}") }
-        reasonFor(finalVerdict)?.let { appendLine("reason: $it") }
-        appendSourcePolicy()
+        appendOutcome(finalVerdict)
         appendHumanStats(collectedStats)
     }.trimEnd()
 
     private fun renderHuman(finalVerdict: Verdict): String = buildString {
         val multi = enumerate && !optimize && recorded.size > 1
         val suffix = if (multi) " (${recorded.size} solutions)" else ""
-        appendLine("status: ${finalVerdict.label()}$suffix")
-        latestObjective?.let { appendLine("objective: $it") }
-        bound?.let { appendLine("bound: ${it.humanComparison()}") }
-        reasonFor(finalVerdict)?.let { appendLine("reason: $it") }
-        appendSourcePolicy()
+        appendOutcome(finalVerdict, suffix)
         if (finalVerdict in FEASIBLE_VERDICTS && recorded.isNotEmpty()) {
             if (multi) {
                 for ((index, sol) in recorded.withIndex()) {
@@ -181,7 +173,11 @@ internal class StructuredOutput(
         appendHumanStats(collectedStats)
     }.trimEnd()
 
-    private fun StringBuilder.appendSourcePolicy() {
+    private fun StringBuilder.appendOutcome(finalVerdict: Verdict, suffix: String = "") {
+        appendLine("status: ${finalVerdict.label()}$suffix")
+        latestObjective?.let { appendLine("objective: $it") }
+        bound?.let { appendLine("bound: ${it.humanComparison()}") }
+        reasonFor(finalVerdict)?.let { appendLine("reason: $it") }
         sourcePolicy?.let { appendLine("source-semantics: ${sourcePolicyText(it)}") }
     }
 
@@ -322,34 +318,15 @@ private fun jsonWitnessValue(value: WitnessValue): String = when (value) {
     is WitnessValue.ArrayVal -> value.elements.joinToString(prefix = "[", postfix = "]") { jsonWitnessValue(it) }
 }
 
-private fun jsonObject(fields: List<Pair<String, String>>, indent: Int): String {
-    if (fields.isEmpty()) return "{}"
-    val inner = " ".repeat(indent + 2)
-    val outer = " ".repeat(indent)
-    return buildString {
-        appendLine("{")
-        fields.forEachIndexed { index, (key, value) ->
-            append(inner).append(jsonString(key)).append(": ").append(value)
-            if (index + 1 < fields.size) append(',')
-            appendLine()
-        }
-        append(outer).append('}')
-    }
-}
+private fun jsonObject(fields: List<Pair<String, String>>, indent: Int): String =
+    jsonBlock(fields.map { (key, value) -> "${jsonString(key)}: $value" }, indent, '{', '}')
 
-private fun jsonArray(items: List<String>, indent: Int): String {
-    if (items.isEmpty()) return "[]"
+private fun jsonArray(items: List<String>, indent: Int): String = jsonBlock(items, indent, '[', ']')
+
+private fun jsonBlock(entries: List<String>, indent: Int, open: Char, close: Char): String {
+    if (entries.isEmpty()) return "$open$close"
     val inner = " ".repeat(indent + 2)
-    val outer = " ".repeat(indent)
-    return buildString {
-        appendLine("[")
-        items.forEachIndexed { index, item ->
-            append(inner).append(item)
-            if (index + 1 < items.size) append(',')
-            appendLine()
-        }
-        append(outer).append(']')
-    }
+    return entries.joinToString(",\n", "$open\n", "\n${" ".repeat(indent)}$close") { inner + it }
 }
 
 private fun jsonScalar(raw: String): String = when {

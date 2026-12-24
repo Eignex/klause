@@ -15,11 +15,11 @@ class ExactBasisVerifyOrderingTest {
     fun `default live order should verify original coefficients beyond double precision`() {
         val wide = 9_007_199_254_740_993L
         val zero = ExactLpNumber.of(0L)
-        val fixed = ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)))
+        val fixed = exactColumn(0L, 0L)
         val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(1, ExactLpNumber.of(wide))), listOf(ExactLpEntry(0, ExactLpNumber.of(3L)))),
+            listOf(listOf(ExactLpEntry(1, ExactLpNumber.of(wide))), exactEntries(3L)),
             listOf(ExactLpNumber.of(6L), ExactLpNumber.of(wide)),
-            List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero))) } + List(2) { fixed },
+            List(2) { exactColumn(0L) } + List(2) { fixed },
             List(2) { ExactLpRow() },
             ExactLpObjective(listOf(ExactLpNumber.of(5L), ExactLpNumber.of(7L), zero, zero)),
         )
@@ -94,17 +94,8 @@ class ExactBasisVerifyOrderingTest {
 
     @Test
     fun `state and ordered basis guards should reject stale live hints`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(one),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero)),
+        val source = exactModel(
+            listOf(exactColumn(0L), exactColumn(0L, 0L)), matrix = listOf(exactEntries(1L)), rhs = longArrayOf(1L),
         )
         val state = LpExactState(source)
         val model = assertNotNull(state.toWorkingModel())
@@ -128,10 +119,7 @@ class ExactBasisVerifyOrderingTest {
 
     @Test
     fun `export reservations and cancellation should stop before exact factorization`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 2L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 2L) }
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         var exported = false
         val cache = ExactBasisCache { authority ->
@@ -157,16 +145,13 @@ class ExactBasisVerifyOrderingTest {
 
     @Test
     fun `hinted verification should retain complete Farkas source support`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
         val premises = ExactLpPremises(emptyList(), listOf(23))
-        val fixed = ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)))
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one), ExactLpEntry(1, one))),
-            listOf(zero, one),
-            listOf(ExactLpColumn(ExactLpBounds()), fixed, fixed),
-            listOf(ExactLpRow(), ExactLpRow(global = false, premises = premises)),
-            ExactLpObjective(List(3) { zero }),
+        val fixed = exactColumn(0L, 0L)
+        val source = exactModel(
+            listOf(exactColumn(), fixed, fixed),
+            matrix = listOf(exactEntries(1L, 1L)),
+            rhs = longArrayOf(0L, 1L),
+            rows = listOf(ExactLpRow(), ExactLpRow(global = false, premises = premises)),
         )
         val state = LpExactState(source)
         val model = assertNotNull(state.toWorkingModel())
@@ -189,33 +174,19 @@ class ExactBasisVerifyOrderingTest {
 
     @Test
     fun `rhs and objective edits on the same basis should reuse only factors`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val matrix = listOf(listOf(ExactLpEntry(0, one)))
+        val matrix = listOf(exactEntries(1L))
         val columns = listOf(
-            ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero))),
+            exactColumn(0L),
+            exactColumn(0L, 0L),
         )
-        val source = ExactLpModel(
-            matrix,
-            listOf(one),
-            columns,
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(one, zero)),
-        )
+        val source = exactModel(columns, matrix = matrix, rhs = longArrayOf(1L), costs = longArrayOf(1L, 0L))
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         RevisedSimplex(model, reuseRationalOrder = true).use { solver ->
             val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
             assertNotNull(solver.solve(basis))
             val initial = verifyExactBasis(model, basis, cache = solver.exactBasisCache)
             val changed = LpExactState(
-                ExactLpModel(
-                    matrix,
-                    listOf(ExactLpNumber.of(2L)),
-                    columns,
-                    listOf(ExactLpRow()),
-                    ExactLpObjective(listOf(ExactLpNumber.of(3L), zero)),
-                ),
+                exactModel(columns, matrix = matrix, rhs = longArrayOf(2L), costs = longArrayOf(3L, 0L)),
             )
             assertTrue(solver.adopt(changed, ExecutionControl.Never))
             val current = assertNotNull(changed.toWorkingModel())
@@ -234,8 +205,8 @@ class ExactBasisVerifyOrderingTest {
         val zero = ExactLpNumber.of(0L)
         val wide = 9_007_199_254_740_992L
         val columns = listOf(
-            ExactLpColumn(ExactLpBounds()),
-            ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero))),
+            exactColumn(),
+            exactColumn(0L, 0L),
         )
         val models = listOf(wide, wide + 1L).map { coefficient ->
             val source = ExactLpModel(

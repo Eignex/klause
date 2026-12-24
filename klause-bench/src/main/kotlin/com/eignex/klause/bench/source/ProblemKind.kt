@@ -63,7 +63,7 @@ internal enum class ProblemKind(val label: String) {
 
             is ProblemSource.External -> external(source.collection, source.relPath, format)
 
-            is ProblemSource.ExternalIndexed, is ProblemSource.InCode -> error("$format source has no indexed kind")
+            is ProblemSource.InCode -> error("$format source has no indexed kind")
         }
 
         private fun external(collection: ExternalCollection, relPath: String, format: Format): ProblemKind {

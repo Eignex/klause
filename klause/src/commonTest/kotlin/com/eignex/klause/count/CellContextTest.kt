@@ -2,18 +2,21 @@ package com.eignex.klause.count
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Xor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
+import com.eignex.klause.solver.incumbent.witnessCertificate
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -37,12 +40,9 @@ class CellContextTest {
 
     @Test
     fun `decoding should preserve approximate and exact coordinates without an augmented certificate`() {
-        val model = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            emptyArray(),
-            numRealVars = 1,
+        val model = realProblem(
+            numBoolVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         ).bake()
@@ -108,13 +108,10 @@ class CellContextTest {
 
     @Test
     fun `mixed projections should match direct integer and Boolean semantics`() {
-        val model = Problem(
-            2,
-            2,
+        val model = intProblem(
             Array(2) { IntDomain(0, 2) },
-            arrayOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2),
+            numBoolVars = 2,
         ).bake()
         val context = CellContext.resolve(model, intArrayOf(0), intArrayOf(0))
         val expected = (0L..1L).flatMap { bool -> (0L..2L).map { value -> listOf(bool, value) } }.toSet()

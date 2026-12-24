@@ -125,17 +125,11 @@ class SuitesTest {
     }
 
     @Test
-    fun `floating point smoke set resolves against smtlib-core and full SMT-LIB 2025 suites are indexed`() {
-        val fpEntries = ProblemSets.load(listOf("smt-fp-v1"))
-        assertEquals(8, fpEntries.size)
-        for (entry in fpEntries) {
-            val suite = Catalog.suite(entry.suite)
-            assertTrue(suite.problems.any { it.name == entry.problem }, "missing ${entry.suite}/${entry.problem}")
-        }
-        val allSmt = ExternalCollections.smtlibGround + ExternalCollections.smtlibQuantified
-        assertEquals(83, allSmt.size)
-        val sampled = setOf("QF_FP", "QF_SLIA", "AUFLIA")
-        for ((logic, collection) in allSmt) {
+    fun `supported ground SMT-LIB 2026 suites have committed corpus indexes`() {
+        val ground = ExternalCollections.smtlibGround
+        assertEquals(25, ground.size)
+        val sampled = setOf("QF_UF", "QF_BV", "QF_DT", "QF_UFLIRA", "QF_UFNIRA")
+        for ((logic, collection) in ground) {
             val id = "smtlib-${logic.lowercase().replace("_", "")}"
             val suite = assertNotNull(byId[id], "missing suite '$id'")
             assertNotNull(suite.sourceLayout, "suite '$id' has no sourceLayout")

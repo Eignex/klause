@@ -1,8 +1,0 @@
-(set-logic QF_FP)
-(declare-const a (_ FloatingPoint 3 4))
-(declare-const b (_ FloatingPoint 3 4))
-(assert (fp.isSubnormal a))
-(assert (= a b))
-(assert (fp.eq (fp.div RNE a b) ((_ to_fp 3 4) RNE 1.0)))
-(assert (= (fp.add RTN a (fp.neg a)) (_ -zero 3 4)))
-(check-sat)

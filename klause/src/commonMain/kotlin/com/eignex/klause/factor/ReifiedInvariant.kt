@@ -44,56 +44,44 @@ internal class ReifiedInvariant(
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         val aux = state.assignment.boolValue(auxBoolVar)
-        val bodyBefore = bodyInvariant.violationDegree(state, factorId)
-        val bodyDelta = withBodyDegree(state, factorId, bodyBefore) {
+        return degreeChange(state, factorId, auxBefore = aux, auxAfter = aux) {
             bodyInvariant.deltaIfIntSet(state, factorId, intVar, newValue)
         }
-        val bodyAfter = (bodyBefore + bodyDelta).coerceAtLeast(0)
-        return reifiedDegree(aux, bodyAfter == 0) { bodyAfter } -
-            reifiedDegree(aux, bodyBefore == 0) { bodyBefore }
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
         val aux = state.assignment.boolValue(auxBoolVar)
-        val bodyBefore = bodyInvariant.violationDegree(state, factorId)
-        val bodyDelta = withBodyDegree(state, factorId, bodyBefore) {
+        return degreeChange(state, factorId, auxBefore = aux, auxAfter = aux) {
             bodyInvariant.applyIntSet(state, factorId, intVar, oldValue)
         }
-        val bodyAfter = (bodyBefore + bodyDelta).coerceAtLeast(0)
-        return reifiedDegree(aux, bodyAfter == 0) { bodyAfter } -
-            reifiedDegree(aux, bodyBefore == 0) { bodyBefore }
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        val oldAux = state.assignment.boolValue(auxBoolVar)
-        val newAux = if (boolVar == auxBoolVar) !oldAux else oldAux
-        val bodyBefore = bodyInvariant.violationDegree(state, factorId)
-        val bodyDelta = if (boolVar in bodyBoolSet) {
-            withBodyDegree(state, factorId, bodyBefore) {
-                bodyInvariant.deltaIfBoolFlipped(state, factorId, boolVar)
-            }
-        } else {
-            0
+        val aux = state.assignment.boolValue(auxBoolVar)
+        return degreeChange(state, factorId, auxBefore = aux, auxAfter = aux xor (boolVar == auxBoolVar)) {
+            if (boolVar in bodyBoolSet) bodyInvariant.deltaIfBoolFlipped(state, factorId, boolVar) else 0
         }
-        val bodyAfter = (bodyBefore + bodyDelta).coerceAtLeast(0)
-        return reifiedDegree(newAux, bodyAfter == 0) { bodyAfter } -
-            reifiedDegree(oldAux, bodyBefore == 0) { bodyBefore }
     }
 
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        val nowAux = state.assignment.boolValue(auxBoolVar)
-        val oldAux = if (boolVar == auxBoolVar) !nowAux else nowAux
-        val bodyBefore = bodyInvariant.violationDegree(state, factorId)
-        val bodyDelta = if (boolVar in bodyBoolSet) {
-            withBodyDegree(state, factorId, bodyBefore) {
-                bodyInvariant.applyBoolFlip(state, factorId, boolVar)
-            }
-        } else {
-            0
+        val aux = state.assignment.boolValue(auxBoolVar)
+        return degreeChange(state, factorId, auxBefore = aux xor (boolVar == auxBoolVar), auxAfter = aux) {
+            if (boolVar in bodyBoolSet) bodyInvariant.applyBoolFlip(state, factorId, boolVar) else 0
         }
+    }
+
+    private inline fun degreeChange(
+        state: LocalSearchState,
+        factorId: Int,
+        auxBefore: Boolean,
+        auxAfter: Boolean,
+        bodyChange: () -> Int,
+    ): Int {
+        val bodyBefore = bodyInvariant.violationDegree(state, factorId)
+        val bodyDelta = withBodyDegree(state, factorId, bodyBefore, bodyChange)
         val bodyAfter = (bodyBefore + bodyDelta).coerceAtLeast(0)
-        return reifiedDegree(nowAux, bodyAfter == 0) { bodyAfter } -
-            reifiedDegree(oldAux, bodyBefore == 0) { bodyBefore }
+        return reifiedDegree(auxAfter, bodyAfter == 0) { bodyAfter } -
+            reifiedDegree(auxBefore, bodyBefore == 0) { bodyBefore }
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

@@ -5,10 +5,10 @@ import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.softVerdictCause
 import com.eignex.klause.cli.stats.solveStatPairs
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.smtlib.SmtSessionModel
 import com.eignex.klause.formats.smtlib.SmtSessionResult
-import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.result.LinearOptimizationResult
+import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction

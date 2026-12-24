@@ -4,18 +4,16 @@ import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.arithmetic.real.compareExactly
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.ir.IntBounds
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import kotlinx.serialization.json.Json
@@ -105,17 +103,11 @@ class ExactRealJsonTest : RuntimeInitializedTest() {
         )) {
             val decoded = ExactRealJson.decodeFromString(text)
             assertNull(decoded.compareExactly(decoded), text)
-            val problem = Problem(
-                numBoolVars = 0,
+            val problem = realProblem(
+                ExactRealEquality(SourceRealId(0), decoded),
                 intBounds = IntBounds.fromModelBounds(LongArray(0), LongArray(0), null, null),
-                factors = arrayOf(ExactRealEquality(SourceRealId(0), decoded)),
-                numRealVars = 1,
-                realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
             )
-            val invocation = SourceSetup.prepare(
-                SourceSetupRequest(SourceAttachment(problem), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
-            )
+            val invocation = prepareSource(SourceAttachment(problem))
             assertIs<SourceProblemRoute.Refuted>(invocation.route, text)
         }
     }
@@ -123,29 +115,20 @@ class ExactRealJsonTest : RuntimeInitializedTest() {
     @Test
     fun `interrupted exact real certification during preparation should decline cleanly and preserve problem reuse`() {
         val decoded = ExactRealJson.decodeFromString("""{"root":{"terms":[[0,"-2"],[64,"1"]],"index":2}}""")
-        val problem = Problem(
-            numBoolVars = 0,
+        val problem = realProblem(
+            ExactRealEquality(SourceRealId(0), decoded),
             intBounds = IntBounds.fromModelBounds(LongArray(0), LongArray(0), null, null),
-            factors = arrayOf(ExactRealEquality(SourceRealId(0), decoded)),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(4.0),
         )
         var polls = 0
-        val cancelled = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(problem),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-                cancellation = ExecutionControl(Cancellation { ++polls >= 3 }),
-            ),
+        val cancelled = prepareSource(
+            SourceAttachment(problem), cancellation = ExecutionControl(Cancellation { ++polls >= 3 }),
         )
         val declined = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(cancelled)))
         assertEquals(TerminationReason.Cancelled, declined.reason)
 
-        val ready = SourceSetup.prepare(
-            SourceSetupRequest(SourceAttachment(problem), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
-        )
+        val ready = prepareSource(SourceAttachment(problem))
         assertEquals(0, decoded.compareExactly(decoded))
         assertIs<SourceProblemRoute.PolynomialTheory>(ready.route)
     }

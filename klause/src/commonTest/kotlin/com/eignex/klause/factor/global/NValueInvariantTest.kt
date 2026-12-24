@@ -1,13 +1,14 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,29 +17,23 @@ import kotlin.test.assertTrue
 
 class NValueInvariantTest {
 
-    private fun problem(domainHi: Int = 3): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 4,
-        intDomains = Array(4) { IntDomain(0, domainHi.toLong()) },
-        factors = arrayOf<Factor>(NValue(n = 0, xs = intArrayOf(1, 2, 3))),
+    private fun problem(domainHi: Int = 3): Problem = intProblem(
+        NValue(n = 0, xs = intArrayOf(1, 2, 3)),
+        *Array(4) { IntDomain(0, domainHi.toLong()) },
     )
 
     @Test
     fun `excepted counts should grade aliased moves and presence flips exactly`() {
         for (mode in NValue.Mode.entries) {
-            val problem = Problem(
-                numBoolVars = 1,
-                numIntVars = 2,
-                intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-                factors = arrayOf(NValue(0, intArrayOf(0, 1, 1), mode,
+            val problem = intProblem(
+                arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
+                NValue(0, intArrayOf(0, 1, 1), mode,
                     presents = intArrayOf(Lit.make(0, true), Lit.make(0, false), Lit.make(0, false)),
-                    exceptSet = longArrayOf(0, 2))),
+                    exceptSet = longArrayOf(0, 2)),
+                numBoolVars = 1,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-            state.assignment.setBool(0, false)
-            state.assignment.setInt(0, 1)
-            state.assignment.setInt(1, 0)
-            state.recompute()
+            state.assignAndRecompute(1, 0, bools = booleanArrayOf(false))
             val factor = state.factors[0]
             for (move in listOf(Move.IntSet(1, 1), Move.IntSet(1, 2), Move.BoolFlip(0), Move.IntSet(0, 0))) {
                 val before = factor.violationDegree(state, 0)
@@ -75,9 +70,7 @@ class NValueInvariantTest {
             val problem = Problem(0, 2, arrayOf(IntDomain(target, target), IntDomain(0, 1)),
                 arrayOf(NValue(0, intArrayOf(1), exceptSet = longArrayOf(0))))
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-            state.assignment.setInt(0, target)
-            state.assignment.setInt(1, initial)
-            state.recompute()
+            state.assignAndRecompute(target, initial)
             state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
 
             assertTrue(state.moveSink.list.any { it == Move.IntSet(1, repaired) })

@@ -86,25 +86,6 @@ internal class SuiteBuilder(val id: String, val description: String) {
         license = collection.license,
     )
 
-    fun externalIndexed(
-        name: String,
-        collection: ExternalCollection,
-        index: Int,
-        ext: String,
-        category: Category = this.category,
-        expected: Expected = Expected.Unknown,
-        format: Format = requireFormat(),
-        tags: Set<String> = emptySet(),
-    ) = problem(
-        name,
-        ProblemSource.ExternalIndexed(collection, index, ext),
-        format,
-        category,
-        expected,
-        tags = tags,
-        license = collection.license,
-    )
-
     fun inCode(
         name: String,
         category: Category = this.category,

@@ -1,15 +1,11 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.storage.borrowBackingArray
-import com.eignex.util.collections.storage.primitiveCapacityBytes
 
 // Retained preparation avoids buying the same occurrence index on each short slice.
 internal class Subsumption : InprocessingPass {
@@ -81,41 +77,27 @@ private class SubsumptionSlice(session: PropagationSession, start: Int, batch: I
     private var polarity = 0
     private var occurrence = 0
     private var strengthened: IntArray? = null
-    private val dropped = IntHashSet()
-    private val replacements = ArrayList<IntArray>()
-    private val lbds = IntArrayList()
-    private val origins = IntArrayList()
-    private var attached = 0
+    private val derived = DerivedClauseBatch()
 
     init {
         session.chargeInprocessingWork(3L * size)
     }
 
     fun retainedMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.owned(ids, ids.size.toLong() * Int.SIZE_BYTES, protected)
+        sample.ownedArray(ids, protected)
         sample.ownedReferences(literals, literals.size.toLong(), protected)
-        sample.owned(signatures, signatures.size.toLong() * Long.SIZE_BYTES, protected)
+        sample.ownedArray(signatures, protected)
         for (row in literals) {
             sample.step()
-            if (row != null) sample.owned(row, row.size.toLong() * Int.SIZE_BYTES, protected)
+            if (row != null) sample.ownedArray(row, protected)
         }
         sample.ownedReferences(occurrences, 2L * occurrences.size, protected)
         for (list in occurrences.values) {
             sample.step()
-            val data = list.borrowBackingArray()
-            sample.owned(data, data.size.toLong() * Int.SIZE_BYTES, protected)
+            sample.ownedArray(list, protected)
         }
-        strengthened?.let { sample.owned(it, it.size.toLong() * Int.SIZE_BYTES, protected) }
-        sample.owned(dropped, dropped.primitiveCapacityBytes, protected)
-        sample.ownedReferences(replacements, replacements.size.toLong(), protected)
-        for (row in replacements) {
-            sample.step()
-            sample.owned(row, row.size.toLong() * Int.SIZE_BYTES, protected)
-        }
-        val lbdData = lbds.borrowBackingArray()
-        val originData = origins.borrowBackingArray()
-        sample.owned(lbdData, lbdData.size.toLong() * Int.SIZE_BYTES, protected)
-        sample.owned(originData, originData.size.toLong() * Int.SIZE_BYTES, protected)
+        strengthened?.let { sample.ownedArray(it, protected) }
+        derived.retainedMemory(sample, protected)
     }
 
     fun advance(session: PropagationSession, budget: InprocessingBudget): Boolean {
@@ -147,7 +129,7 @@ private class SubsumptionSlice(session: PropagationSession, start: Int, batch: I
         while (target < size) {
             if (budget.stopped()) return false
             val c = literals[target]
-            if (c == null || ids[target] in dropped || literal >= c.size) {
+            if (c == null || ids[target] in derived.dropped || literal >= c.size) {
                 finishTarget(session)
                 continue
             }
@@ -163,7 +145,7 @@ private class SubsumptionSlice(session: PropagationSession, start: Int, batch: I
             }
             if (!budget.visit()) return false
             val other = list[occurrence++]
-            if (other == target || ids[other] in dropped) continue
+            if (other == target || ids[other] in derived.dropped) continue
             val d = literals[other] ?: continue
             if (d.size > c.size || (signatures[other] and signatures[target].inv()) != 0L) continue
             if (!budget.visit(d.size * (1 + ceilLog2(c.size)))) {
@@ -172,36 +154,18 @@ private class SubsumptionSlice(session: PropagationSession, start: Int, batch: I
             }
             val flipped = subsetWithOneFlip(d, c) ?: continue
             if (flipped == NO_FLIP) {
-                dropped.add(ids[target])
+                derived.dropped.add(ids[target])
             } else if (strengthened == null && c.size > 2) {
                 budget.charge(c.size)
                 strengthened = c.filter { it != flipped }.toIntArray()
             }
         }
-        while (attached < replacements.size) {
-            val row = replacements[attached]
-            if (!budget.visit(row.size * 2 + 1)) return false
-            val before = session.work
-            session.addRootDerivedClause(Clause(row), lbds[attached], origins[attached], false)
-            budget.note("AttachmentWork", session.work - before + row.size * 2 + 1L)
-            budget.note("Shortened")
-            attached++
-        }
-        if (!dropped.isEmpty()) {
-            if (budget.stopped()) return false
-            val before = session.work
-            session.forgetLearnedClauses { index, _ -> index !in dropped }
-            budget.note("RetirementWork", session.work - before)
-        }
-        return true
+        return derived.install(session, budget)
     }
 
     private fun finishTarget(session: PropagationSession) {
-        strengthened?.takeUnless { ids[target] in dropped }?.let {
-            dropped.add(ids[target])
-            replacements.add(it)
-            lbds.add(minOf(session.learnedClauseLbd(ids[target]), it.size))
-            origins.add(session.learnedClauseOrigin(ids[target]))
+        strengthened?.takeUnless { ids[target] in derived.dropped }?.let {
+            derived.replace(session, ids[target], it)
         }
         target++
         literal = 0

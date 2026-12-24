@@ -6,6 +6,9 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryResource
+import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -187,10 +190,7 @@ class QuadraticNativeScopeTest {
     @Test
     fun `worker native charges should reach the containing meter once`() {
         var forwarded = 0L
-        val lifetime = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { forwarded += it }
-        }
+        val lifetime = ExecutionControl(accounting = WorkMeter { forwarded += it })
         val scope = QuadraticNativeScope(PolynomialTheoryParams(cancellation = lifetime))
         val complete = scope.worker(0)
         val heuristic = scope.worker(1)

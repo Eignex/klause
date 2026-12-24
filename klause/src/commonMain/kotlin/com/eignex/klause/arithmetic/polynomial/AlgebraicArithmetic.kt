@@ -1,6 +1,16 @@
 package com.eignex.klause.arithmetic.polynomial
 
-import com.eignex.klause.util.resumeArithmetic
+import com.eignex.klause.util.AlgebraicImage
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
+import com.eignex.klause.util.RationalInterval
+import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.SparseCoefficients
+import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.complete
+import com.eignex.klause.util.forEachStored
+import com.eignex.klause.util.mapStored
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.numbers.BigFraction
 
 // Sums, products and polynomial images take their defining polynomial from a resultant and pick the right
@@ -37,10 +47,10 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
 
     fun prepareRoots(polynomial: RationalPolynomial): Iterator<List<AlgebraicReal>?> =
         arithmetic.execution.iterator(sequence {
-            val defining = resumeArithmetic(univariate.prepareSquareFree(polynomial))
+            val defining = awaitResult(univariate.prepareSquareFree(polynomial))
             val intervals = if (defining.degree <= 1) univariate.isolate(defining) else {
-                val chain = resumeArithmetic(univariate.prepareSquareFreeSturm(defining))
-                resumeArithmetic(univariate.prepareIsolation(defining, chain))
+                val chain = awaitResult(univariate.prepareSquareFreeSturm(defining))
+                awaitResult(univariate.prepareIsolation(defining, chain))
             }
             yield(captureRoots(defining, intervals))
         }.iterator())
@@ -248,7 +258,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     ): AlgebraicReal {
         arithmetic.step()
         value.rational?.let { return rational(univariate.evaluate(polynomial, it)) }
-        val remainder = resumeArithmetic(univariate.prepareDivision(polynomial, value.definingPolynomial)).second
+        val remainder = awaitResult(univariate.prepareDivision(polynomial, value.definingPolynomial)).second
         if (remainder.degree <= 0) return rational(remainder[0])
         if (remainder == RationalPolynomial.X) return value
         if (remainder.degree == 1) return affine(value, remainder[1], remainder[0])
@@ -265,14 +275,14 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
             null
         }
         if (initialBounds == null || (initialBounds.lower.signum() <= 0 && initialBounds.upper.signum() >= 0)) {
-            val common = resumeArithmetic(univariate.prepareGcd(remainder, value.definingPolynomial))
+            val common = awaitResult(univariate.prepareGcd(remainder, value.definingPolynomial))
             if (common.degree > 0 && univariate.countOpen(univariate.sturm(common), value.interval) > 0) {
                 return rational(BigFraction.ZERO)
             }
         }
         val y = lift(value.definingPolynomial, 0)
         val relation = arithmetic.subtract(Polynomial.variable(1), lift(remainder, 0))
-        val annihilator = extract(resumeArithmetic(arithmetic.prepareResultant(y, relation, 0)), 1)
+        val annihilator = extract(awaitResult(arithmetic.prepareResultant(y, relation, 0)), 1)
         var current = value
         val result = selectRoot(annihilator) {
             val enclosure = enclose(remainder, current.interval)
@@ -473,16 +483,9 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     fun power(value: AlgebraicReal, exponent: Int): AlgebraicReal = arithmetic.execution.operation {
         require(exponent >= 0)
         value.rational?.let { arithmetic.admitRationalPower(it, exponent) }
-        var result = rational(BigFraction.ONE)
-        var base = value
-        var remaining = exponent
-        while (remaining != 0) {
-            arithmetic.step()
-            if (remaining and 1 != 0) result = multiply(result, base)
-            remaining = remaining ushr 1
-            if (remaining != 0) base = multiply(base, base)
+        return@operation powerBySquaring(value, rational(BigFraction.ONE), exponent, arithmetic::step) { a, b ->
+            multiply(a, b)
         }
-        return@operation result
     }
 
     fun evaluate(polynomial: Polynomial, coordinates: Map<Int, AlgebraicReal>): AlgebraicReal =
@@ -977,7 +980,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
                 return@sequence
             }
             polynomial.specialization?.let {
-                yield(resumeArithmetic(CorrelatedAlgebraicRoots(this@AlgebraicArithmetic).prepareRoots(it)))
+                yield(awaitResult(CorrelatedAlgebraicRoots(this@AlgebraicArithmetic).prepareRoots(it)))
                 return@sequence
             }
             // Independent coefficient conjugates give a superset of roots. The leading coefficient's
@@ -985,7 +988,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
             val coefficients = polynomial.coefficients(this@AlgebraicArithmetic)
             rationalCoefficients(coefficients)?.let {
                 if (!it.sparse) arithmetic.denseSize(polynomial.degree)
-                yield(resumeArithmetic(prepareRoots(it)))
+                yield(awaitResult(prepareRoots(it)))
                 return@sequence
             }
             val variable = coefficients.size
@@ -1007,10 +1010,10 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
                 if (index == polynomial.degree && defining[0].isZero) {
                     defining = univariate.divideExact(defining, RationalPolynomial.X)
                 }
-                relation = resumeArithmetic(arithmetic.prepareResultant(lift(defining, index), relation, index))
+                relation = awaitResult(arithmetic.prepareResultant(lift(defining, index), relation, index))
             }
             val annihilator = extract(relation, variable)
-            val candidates = resumeArithmetic(prepareRoots(annihilator))
+            val candidates = awaitResult(prepareRoots(annihilator))
             val checked = ArrayList<AlgebraicReal>()
             for ((index, candidate) in candidates.withIndex()) {
                 if (signAt(polynomial, candidate) == 0) checked.add(candidate)
@@ -1018,10 +1021,6 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
             }
             yield(checked)
         }.iterator())
-
-    private fun <T : Any> Iterator<T?>.complete(): T {
-        while (true) next()?.let { return it }
-    }
 
     private fun rationalCoefficients(coefficients: List<AlgebraicReal>): RationalPolynomial? {
         if (coefficients is SparseCoefficients<*>) {
@@ -1048,13 +1047,13 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         enclosure: () -> RationalInterval,
     ): AlgebraicReal {
         val defining = if (isSquareFree) univariate.monic(polynomial)
-        else resumeArithmetic(univariate.prepareSquareFree(polynomial))
+        else awaitResult(univariate.prepareSquareFree(polynomial))
         check(defining.degree > 0) { "annihilator has no real root" }
         if (defining.degree == 1) {
             val root = defining[0].negated() * defining[1].reciprocal()
             return rational(root)
         }
-        val chain = resumeArithmetic(univariate.prepareSquareFreeSturm(defining))
+        val chain = awaitResult(univariate.prepareSquareFreeSturm(defining))
         val negInfVariations = univariate.variationsAtNegativeInfinity(chain)
         val posInfVariations = univariate.variationsAtPositiveInfinity(chain)
         val totalRoots = negInfVariations - posInfVariations

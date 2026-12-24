@@ -4,9 +4,9 @@ import com.eignex.klause.backtrack.TieredVariableSelector
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.factor.circuit.Circuit
+import com.eignex.klause.formats.flatzinc.FlatZincProgram
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
-import com.eignex.klause.formats.flatzinc.toSearchHints
 import com.eignex.klause.ir.VariableSelection
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
@@ -15,9 +15,13 @@ import com.eignex.klause.portfolio.PortfolioBuilder
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.remapped
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -28,6 +32,13 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SourceSearchAdmissionTest {
+    // Optimizes the program with its definition and search hints attached.
+    private fun prepareAnnotated(program: FlatZincProgram, objective: LinearObjective) =
+        SourceSetup.prepare(SourceSetupRequest(
+            SourceAttachment(program.problem, program.definitionHints, assertNotNull(program.searchHints)),
+            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, objective,
+        ))
+
     @Test
     fun `translated circuit search should publish reconstructed source witnesses and objectives`() {
         val program = parseFlatZinc(
@@ -36,11 +47,7 @@ class SourceSearchAdmissionTest {
                 "solve :: int_search([a,b,c], first_fail, indomain_min, complete) minimize a;",
         )
         val objective = assertNotNull(program.linearObjective())
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            SourceAttachment(program.problem, program.definitionHints,
-                assertNotNull(program.searchHints).toSearchHints()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, objective,
-        ))
+        val invocation = prepareAnnotated(program, objective)
         val points = ArrayList<Sample>()
 
         val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(
@@ -79,16 +86,9 @@ class SourceSearchAdmissionTest {
                     "solve :: seq_search([int_search(p, first_fail, indomain_min, complete), " +
                     "int_search([cost], input_order, indomain_min, complete)]) minimize cost;",
             )
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SourceAttachment(program.problem, program.definitionHints,
-                    assertNotNull(program.searchHints).toSearchHints()),
-                ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, assertNotNull(program.linearObjective()),
-            ))
+            val invocation = prepareAnnotated(program, assertNotNull(program.linearObjective()))
             val shape = invocation.finiteShape()
-            val preparation = FinitePipeline.prepare(FinitePipelineRequest(
-                shape.problem, FiniteEngine.MIXED, shape.linearObjective, PresolveConfig.parse("affine"),
-                explicitPresolveConfig = true, preparedPlan = shape.preparedPlan,
-            ))
+            val preparation = invocation.prepareFinite(PresolveConfig.parse("affine"))
             val hints = assertNotNull(assertNotNull(shape.searchHints)
                 .remapped(assertNotNull(preparation.sourceMapping), ExecutionControl.Never))
             val annotation = hints.toBacktrackParams(preparation.problem.numBoolVars, preparation.problem.numIntVars)

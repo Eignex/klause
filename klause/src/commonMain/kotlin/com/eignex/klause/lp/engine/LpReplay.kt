@@ -71,16 +71,6 @@ internal class LpReplayStep(
 internal class LpReplayReport(val label: String, val seed: Long, val steps: List<LpReplayStep>) {
     val pivots: Int get() = steps.sumOf { it.metrics.pivots }
     val workOps: Long get() = steps.fold(0L) { total, step -> total + step.metrics.workOps }
-    val validationEligible: Int get() = steps.count {
-        it.productionVerdict != null && it.certificationCapability == LpCertificationCapability.ELIGIBLE
-    }
-    val validationPassed: Int get() = steps.count {
-        it.independentCheck.validation == LpIndependentValidation.VALIDATED
-    }
-    val validationDeclined: Int get() = steps.count {
-        it.independentCheck.validation == LpIndependentValidation.DECLINED
-    }
-    val validationRefuted: Int get() = steps.count { it.independentCheck.validation == LpIndependentValidation.REFUTED }
 }
 
 internal fun interface LpReplayValidator {
@@ -519,7 +509,13 @@ private fun newSolver(
     cancellation: ExecutionControl,
     context: LpSolveContext,
 ): LpSolver = when (settings.solverKind) {
-    LpReplaySolverKind.GENERAL -> newLpSolver(model, cancellation, settings.componentSplit, context.engineFactory)
+    LpReplaySolverKind.GENERAL -> newLpSolver(
+        model,
+        cancellation,
+        settings.componentSplit,
+        context.engineFactory,
+        feasibilityTolerance = context.feasibilityTolerance,
+    )
 
     LpReplaySolverKind.TABLEAU -> newTableauCutSolver(
         model,
@@ -528,6 +524,7 @@ private fun newSolver(
         settings.workLimit,
         settings.trackDegeneracy,
         factory = context.engineFactory,
+        feasibilityTolerance = context.feasibilityTolerance,
     )
 
     LpReplaySolverKind.PERSISTENT -> newPersistentLpSolver(
@@ -538,6 +535,7 @@ private fun newSolver(
         settings.workLimit,
         settings.trackDegeneracy,
         factory = context.engineFactory,
+        feasibilityTolerance = context.feasibilityTolerance,
     )
 }
 

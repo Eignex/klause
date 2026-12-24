@@ -10,8 +10,9 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.util.numbers.BIG_ONE
@@ -160,9 +161,7 @@ class DistinctTest {
             AllDifferent.Operand(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.of(coefficient, BIG_ONE))),
             AllDifferent.Operand(intArrayOf(), emptyList(), BigFraction.ONE),
         ))
-        val source = Problem(0, 0, emptyArray(), arrayOf(relation), numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
+        val source = realProblem(relation)
         val value = BigFraction.of(BIG_ONE, coefficient)
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(value.toDouble()),
             exactReals = listOf(value))

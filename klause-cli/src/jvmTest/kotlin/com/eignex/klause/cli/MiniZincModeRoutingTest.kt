@@ -9,7 +9,6 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.stats.SolveStats
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -35,37 +34,33 @@ class MiniZincModeRoutingTest(
 
     @Test
     fun `loading should retain actual routing telemetry`() {
-        val source = File.createTempFile("flatzinc-routing", ".fzn").apply { writeText(sourceText) }
-        try {
-            val context = RunContext(
-                CliOptions(
-                    engine = this@MiniZincModeRoutingTest.engine,
-                    allSolutions = enumerate,
-                    semanticOverrides = SemanticOverrides(
-                        undeclaredIntegers = BoundsOverride(BoundOverride.Open, BoundOverride.Open),
-                    ),
+        val source = sourceFile(".fzn", sourceText)
+        val context = RunContext(
+            CliOptions(
+                engine = this@MiniZincModeRoutingTest.engine,
+                allSolutions = enumerate,
+                semanticOverrides = SemanticOverrides(
+                    undeclaredIntegers = BoundsOverride(BoundOverride.Open, BoundOverride.Open),
                 ),
+            ),
+        )
+
+        val solvable = MiniZincMode.newSession().load(source.absolutePath, context)
+        val pairs = cliInvocationStats(context, solvable.rendering).pairs(SolveStats.EMPTY).toMap()
+
+        assertNotNull(solvable.sourceInvocation)
+        assertNotNull(pairs["frontendRoutingOutcome"])
+        assertEquals(solvable.routingElapsedMs.toString(), pairs["frontendRoutingMs"])
+        if (engine == "cp") {
+            val stats = solvable.routingLpStats
+            assertTrue(
+                stats.standalonePasses.sum + stats.componentPasses.sum > 0.0,
+                "No routing LP work: standalone=${stats.standalonePasses.sum}, " +
+                    "component=${stats.componentPasses.sum}",
             )
-
-            val solvable = MiniZincMode.newSession().load(source.absolutePath, context)
-            val pairs = cliInvocationStats(context, solvable.rendering).pairs(SolveStats.EMPTY).toMap()
-
-            assertNotNull(solvable.sourceInvocation)
-            assertNotNull(pairs["frontendRoutingOutcome"])
-            assertEquals(solvable.routingElapsedMs.toString(), pairs["frontendRoutingMs"])
-            if (engine == "cp") {
-                val stats = solvable.routingLpStats
-                assertTrue(
-                    stats.standalonePasses.sum + stats.componentPasses.sum > 0.0,
-                    "No routing LP work: standalone=${stats.standalonePasses.sum}, " +
-                        "component=${stats.componentPasses.sum}",
-                )
-            } else {
-                val original = solvable.sourceInvocation.source.originalSource as com.eignex.klause.ir.Problem
-                assertEquals(1, original.numRealVars)
-            }
-        } finally {
-            source.delete()
+        } else {
+            val original = solvable.sourceInvocation.source.originalSource as com.eignex.klause.ir.Problem
+            assertEquals(1, original.numRealVars)
         }
     }
 }

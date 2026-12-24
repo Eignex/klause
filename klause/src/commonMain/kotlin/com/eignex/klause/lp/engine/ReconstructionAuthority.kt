@@ -34,7 +34,7 @@ internal data class ReconstructionLimits(
         allocation: Long? = null,
     ): ReconstructionLimits {
         val workLimit = work?.coerceAtLeast(0L) ?: Long.MAX_VALUE
-        val allocationLimit = allocation?.coerceAtLeast(0L) ?: fundedAllocation(workLimit)
+        val allocationLimit = allocation?.coerceAtLeast(0L) ?: maxOf(maxAllocation, fundedAllocation(workLimit))
         return copy(
             maxCoordinates = model.numVars,
             maxEntries = model.reconstructionEntries(),
@@ -42,16 +42,12 @@ internal data class ReconstructionLimits(
             maxAllocation = allocationLimit,
         )
     }
-
-    private fun fundedAllocation(workLimit: Long): Long {
-        val scaled = if (workLimit >= Long.MAX_VALUE / RECONSTRUCTION_BYTES_PER_WORK) {
-            Long.MAX_VALUE
-        } else {
-            workLimit * RECONSTRUCTION_BYTES_PER_WORK
-        }
-        return maxOf(maxAllocation, scaled)
-    }
 }
+
+// Allocation that a work limit pays for, saturated for an unlimited one.
+internal fun fundedAllocation(workLimit: Long): Long =
+    if (workLimit >= Long.MAX_VALUE / RECONSTRUCTION_BYTES_PER_WORK) Long.MAX_VALUE
+    else workLimit * RECONSTRUCTION_BYTES_PER_WORK
 
 internal fun LpModel.reconstructionEntries(): Int {
     val nonzeros = exactState?.model?.layoutStorage?.totalNonzeros
@@ -123,7 +119,6 @@ internal data class ReconstructionMetrics(
     val dualSuccesses: Int,
     val raySuccesses: Int,
     val vectorRestarts: Int,
-    val verificationRestarts: Int,
     val work: Long,
     val allocation: Long,
     val maxBits: Int,
@@ -166,7 +161,6 @@ internal class ReconstructionMeter(
     var dualSuccesses = 0
     var raySuccesses = 0
     var vectorRestarts = 0
-    var verificationRestarts = 0
     var dualRejection: ReconstructionDualRejection? = null
     var vectorRejection: ReconstructionVectorRejection? = null
     var entryRejection: ReconstructionEntryRejection? = null
@@ -269,7 +263,7 @@ internal class ReconstructionMeter(
 
     fun snapshot(decline: ReconstructionDecline?) = ReconstructionMetrics(
         attempts, pointChecks, dualChecks, rayChecks, pointSuccesses, dualSuccesses, raySuccesses,
-        vectorRestarts, verificationRestarts, work, allocation, maxBits, decline, phase, dualRejection, vectorRejection,
+        vectorRestarts, work, allocation, maxBits, decline, phase, dualRejection, vectorRejection,
         entryRejection, basisRepair, basisWork, basisDualRejection,
     )
 
@@ -294,13 +288,11 @@ internal class ReconstructionAuthority private constructor(
     private val state: LpExactState?,
     private val floating: LpModel?,
     val meter: ReconstructionMeter,
-    private val probeMatrix: ProbeReconstructionMatrix?,
     private val includePremises: Boolean,
 ) {
     constructor(model: LpModel, meter: ReconstructionMeter, includePremises: Boolean = true) :
-        this(model.exactState, model, meter, null, includePremises)
-    constructor(state: LpExactState, meter: ReconstructionMeter, probeMatrix: ProbeReconstructionMatrix? = null) :
-        this(state, null, meter, probeMatrix, probeMatrix == null)
+        this(model.exactState, model, meter, includePremises)
+    constructor(state: LpExactState, meter: ReconstructionMeter) : this(state, null, meter, true)
 
     private val source = state?.model
     val n = source?.n ?: requireNotNull(floating).n
@@ -329,11 +321,8 @@ internal class ReconstructionAuthority private constructor(
             (it.doubleView?.colVal?.size ?: it.csc.colVal.size).toLong() * 3L
         }
         val retained = source?.reconstructionColumns()
-        val reused = retained != null && probeMatrix?.reuse(retained, meter) == true
-        if (!reused) {
-            meter.step(captureSize)
-            meter.storage(captureSize * 8L)
-        }
+        meter.step(captureSize)
+        meter.storage(captureSize * 8L)
         if (floating?.finiteExactInput() == false) throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
         if (source == null) {
             val floatingEntries = (requireNotNull(floating).doubleView?.colVal?.size
@@ -343,17 +332,10 @@ internal class ReconstructionAuthority private constructor(
             }
         }
         var entries = 0
-        var maximumBits = 0
         fun admit(value: BigFraction) {
             if (++entries > meter.limits.maxEntries) throw ReconstructionStop(ReconstructionDecline.DIMENSION)
             meter.storage(32L)
-            if (probeMatrix == null) {
-                meter.fraction(value)
-            } else {
-                val numeratorBits = meter.integerBits(value.numeratorBitLength())
-                val denominatorBits = meter.integerBits(value.denominatorBitLength())
-                maximumBits = maxOf(maximumBits, numeratorBits, denominatorBits)
-            }
+            meter.fraction(value)
         }
         matrix = if (retained == null) {
             List(size) { j ->
@@ -366,15 +348,12 @@ internal class ReconstructionAuthority private constructor(
                 column.toList()
             }.also { source?.retainReconstructionColumns(it) }
         } else {
-            if (!reused) {
-                for (column in retained) {
-                    meter.step()
-                    for ((_, value) in column) admit(value)
-                }
+            for (column in retained) {
+                meter.step()
+                for ((_, value) in column) admit(value)
             }
             retained
         }
-        if (!reused) probeMatrix?.remember(matrix, entries, maximumBits)
         var openStructuralBounds = false
         bounds = List(size) { j ->
             (source?.effectiveBounds(j) ?: requireNotNull(floating).exactBounds(j)).also { b ->
@@ -399,17 +378,13 @@ internal class ReconstructionAuthority private constructor(
             meter.fraction(source?.objective?.cost(it)?.value ?: requireNotNull(floating).exactCost(it))
         }
         rhs = List(m) { meter.fraction(source?.rhs(it)?.value ?: requireNotNull(floating).exactRhs(it)) }
-        origins = if (probeMatrix == null) List(n) {
+        origins = List(n) {
             meter.fraction(source?.column(it)?.origin?.value ?: requireNotNull(floating).exactShift(it))
-        } else emptyList()
+        }
         constant = meter.fraction(source?.objective?.constant?.value ?: requireNotNull(floating).exactConstant())
         scale = meter.fraction(source?.objective?.scale?.value ?: BigFraction.ONE)
         external = meter.fraction(source?.objective?.externalConstant?.value ?: BigFraction.ZERO)
     }
-
-    fun probeCoefficientScale(): BigInt = checkNotNull(probeMatrix).coefficientScale(matrix, meter)
-
-    fun probeCoefficientsFitLong(): Boolean = checkNotNull(probeMatrix).coefficientsFitLong(matrix)
 
     fun witness(primal: List<BigFraction>, objective: BigFraction): ExactLpWitness =
         ExactLpWitness(primal, objective, checkedState = state, checkedBits = meter.limits.maxBits)

@@ -6,16 +6,17 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
+import com.eignex.klause.boolProblem
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.BooleanProofContext
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
@@ -59,9 +60,7 @@ class BooleanProofSchedulerTest {
 
     @Test
     fun `an adopted probe should finish within its original remaining decision allowance`() {
-        val problem = Problem(5, 0, emptyArray(), arrayOf(
-            Clause(IntArray(5) { Lit.make(it, true) }),
-        )).bake()
+        val problem = boolProblem(5, Clause(IntArray(5) { Lit.make(it, true) })).bake()
         for (native in listOf(false, true)) {
             val budget = NodeBudget(5L)
             val params = BacktrackParams(randomSeed = 0L, nativeSat = native, nodeBudget = budget,
@@ -118,9 +117,7 @@ class BooleanProofSchedulerTest {
 
     @Test
     fun `a checked witness should preserve caller pins and leave proof coverage open`() {
-        val problem = Problem(2, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-        )).bake()
+        val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake()
         val assumptions = Assumptions(bools = mapOf(1 to false))
         val scoped = context.copy(scope = context.scope.copy(condition = SourceCondition(bools = assumptions.bools)))
         BooleanProofScheduler(problem, scoped, listOf(0), listOf(BacktrackParams(

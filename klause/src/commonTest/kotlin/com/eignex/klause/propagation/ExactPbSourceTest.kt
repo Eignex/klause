@@ -6,6 +6,7 @@ import com.eignex.klause.factor.bool.ExactPseudoBooleanPropagator
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.solution.Assumptions
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo

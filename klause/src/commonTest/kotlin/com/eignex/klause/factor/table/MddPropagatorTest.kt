@@ -2,18 +2,19 @@ package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.citedAtoms
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
-import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -96,10 +97,7 @@ class MddPropagatorTest {
         val reason = assertNotNull(state.holeReasonFor(1, 1))
         check(state.excludeIntValue(0, 2) && state.tightenIntMax(0, 2))
 
-        val cited = assertNotNull(state.reasonOf(reason)).map { lit ->
-            val atom = Lit.variable(lit) - problem.numBoolVars
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }
+        val cited = state.citedAtoms(reason)
 
         assertEquals(listOf(Triple(0, AtomKind.EQ, 1L)), cited)
         state.undoTo(mark)
@@ -108,10 +106,7 @@ class MddPropagatorTest {
         check(state.excludeIntValue(0, 2))
         assertNull(state.runToFixpoint(allFactors = false))
         assertTrue(1L in state.intDomains[1])
-        val sibling = assertNotNull(state.reasonOf(state.holeReasonFor(1, 2))).map { lit ->
-            val atom = Lit.variable(lit) - problem.numBoolVars
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }
+        val sibling = state.citedAtoms(state.holeReasonFor(1, 2))
         assertEquals(listOf(Triple(0, AtomKind.EQ, 2L)), sibling)
     }
 
@@ -138,10 +133,7 @@ class MddPropagatorTest {
         assertNull(state.runToFixpoint(allFactors = false))
 
         assertEquals(4L, state.intDomains[1].min)
-        val cited = assertNotNull(state.reasonOf(state.intMinAntecedents[1])).map { lit ->
-            val atom = Lit.variable(lit) - problem.numBoolVars
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }
+        val cited = state.citedAtoms(state.intMinAntecedents[1])
         assertEquals(listOf(Triple(0, AtomKind.EQ, 1L)), cited)
     }
 
@@ -193,38 +185,29 @@ class MddPropagatorTest {
 
     @Test
     fun `an mdd prune should cite only the bounds its cut of the diagram crosses`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 2) },
-            factors = arrayOf<Factor>(
-                Mdd(
-                    seq = intArrayOf(0, 1, 2),
-                    numStatesPerLayer = intArrayOf(1, 3, 1, 1),
-                    layerStarts = intArrayOf(0, 9, 18, 27),
-                    transitions = longArrayOf(
-                        0, 0, 0, 0, 1, 1, 0, 2, 2,
-                        0, 0, 0, 1, 1, 0, 2, 2, 0,
-                        0, 0, 0, 0, 1, 0, 0, 2, 0,
-                    ),
-                    initial = 0,
-                    accepting = intArrayOf(0),
-                    recordStride = 3,
+        val problem = intProblem(
+            Mdd(
+                seq = intArrayOf(0, 1, 2),
+                numStatesPerLayer = intArrayOf(1, 3, 1, 1),
+                layerStarts = intArrayOf(0, 9, 18, 27),
+                transitions = longArrayOf(
+                    0, 0, 0, 0, 1, 1, 0, 2, 2,
+                    0, 0, 0, 1, 1, 0, 2, 2, 0,
+                    0, 0, 0, 0, 1, 0, 0, 2, 0,
                 ),
+                initial = 0,
+                accepting = intArrayOf(0),
+                recordStride = 3,
             ),
+            *Array(3) { IntDomain(0, 2) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(0, 1L) && state.tightenIntMin(2, 1L))
         state.currentFactor = 0
 
         check(state.factorAt(0).propagate(state, 0))
 
-        val cited = state.reasonOf(state.intMaxAntecedents[1])!!.map { lit ->
-            val atom = Lit.variable(lit) - problem.numBoolVars
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }
+        val cited = state.citedAtoms(state.intMaxAntecedents[1])
         assertEquals(listOf(Triple(0, AtomKind.LE, 1L)), cited)
     }
 }

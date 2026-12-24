@@ -2,6 +2,8 @@ package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.siftHeapDown
+import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIndexedCollection
 import com.eignex.util.numbers.addExactOrNull
@@ -183,30 +185,13 @@ internal class DifferenceLongHeap(capacity: Int) {
         return top
     }
 
-    private fun siftUp(start: Int, accounting: WorkMeter?) {
-        var i = start
-        while (i > 0) {
-            accounting?.charge(1)
-            val parent = (i - 1) / 2
-            if (keys[heap[parent]] <= keys[heap[i]]) break
-            swap(i, parent)
-            i = parent
-        }
-    }
+    private fun siftUp(start: Int, accounting: WorkMeter?) =
+        siftHeapUp(start, { a, b -> keys[heap[a]] < keys[heap[b]] }, { a, b -> swap(a, b) }) { accounting?.charge(1) }
 
-    private fun siftDown(start: Int, accounting: WorkMeter?) {
-        var i = start
-        while (true) {
+    private fun siftDown(start: Int, accounting: WorkMeter?) =
+        siftHeapDown(start, size, { a, b -> keys[heap[a]] < keys[heap[b]] }, { a, b -> swap(a, b) }) {
             accounting?.charge(1)
-            val left = 2 * i + 1
-            if (left >= size) break
-            val right = left + 1
-            val child = if (right < size && keys[heap[right]] < keys[heap[left]]) right else left
-            if (keys[heap[i]] <= keys[heap[child]]) break
-            swap(i, child)
-            i = child
         }
-    }
 
     private fun swap(a: Int, b: Int) {
         val x = heap[a]

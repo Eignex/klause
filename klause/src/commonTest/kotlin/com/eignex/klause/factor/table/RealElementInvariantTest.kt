@@ -1,11 +1,10 @@
 package com.eignex.klause.factor.table
 
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,12 +13,9 @@ class RealElementInvariantTest {
     @Test
     fun `real move deltas should account for an entry aliasing the result`() {
         for ((index, proposed) in listOf(1L to 1.0, 2L to 3.0)) {
-            val source = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(1, 2)),
-                arrayOf<Factor>(Element.real(0, 1, intArrayOf(0, 1))),
-                numRealVars = 2,
+            val source = realProblem(
+                Element.real(0, 1, intArrayOf(0, 1)),
+                intDomains = arrayOf(IntDomain(1, 2)),
                 realLower = doubleArrayOf(0.0, 0.0),
                 realUpper = doubleArrayOf(4.0, 4.0),
             )
@@ -41,12 +37,9 @@ class RealElementInvariantTest {
 
     @Test
     fun `index move deltas should select the corresponding real entry`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 2)),
-            arrayOf<Factor>(Element.real(0, 0, doubleArrayOf(1.0, 2.0))),
-            numRealVars = 1,
+        val source = realProblem(
+            Element.real(0, 0, doubleArrayOf(1.0, 2.0)),
+            intDomains = arrayOf(IntDomain(1, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(3.0),
         )

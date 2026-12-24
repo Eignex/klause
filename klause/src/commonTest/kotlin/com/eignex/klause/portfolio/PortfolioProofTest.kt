@@ -1,8 +1,8 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.CoreGuidedStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
@@ -31,11 +31,7 @@ class PortfolioProofTest {
         }
         val workers = listOf(trackingWorker("complete", 0, complete),
             trackingWorker("variant", 1, variant).also { it.improvementOnly = true },
-            trackingWorker("core", 2, core).also {
-                it.auxiliaryProof = true
-                it.improvementOnly = true
-                it.retainInitialProofCoverage = true
-            })
+            proofWorker("core", 2, core, retainCoverage = true))
 
         Portfolio.thompson(workers, seed = 0, maxSliceWork = 20_000L, reseedStaleThreshold = 0).use {
             it.minimize(ExecutionControl { coreVisits >= 3 || variantVisits >= 8 || completeVisits >= 8 })
@@ -49,36 +45,19 @@ class PortfolioProofTest {
     fun `retiring a funded core should restore ordinary work growth`() {
         val offers = ArrayList<Long>()
         var coreVisits = 0
-        val completeBase = ScriptedSearch({ it == 0 }) {}
-        val complete = object : ResumableSearch by completeBase {
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                if (coreVisits >= 2) offers += sliceNodes
-                return completeBase.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-            }
-        }
+        val complete = ObservedSearch(
+            ScriptedSearch({ it == 0 }) {},
+            onOffer = { _, sliceNodes -> if (coreVisits >= 2) offers += sliceNodes },
+        )
         val coreBase = ScriptedSearch({ false }) { coreVisits++ }
-        val core = object : ResumableSearch by coreBase {
+        val core = object : ObservedSearch(
+            coreBase,
+            verdict = { if (coreVisits == 2) MinimizeResult.Unknown(TerminationReason.BudgetExhausted) else null },
+        ) {
             override val stats: SolveStats get() = SolveStats(coreGuided = CoreGuidedStats(continuationGrants = 1L))
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                coreBase.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                return if (coreVisits == 2) MinimizeResult.Unknown(TerminationReason.BudgetExhausted) else null
-            }
         }
-        val workers = listOf(trackingWorker("complete", 0, complete), trackingWorker("core", 1, core).also {
-            it.auxiliaryProof = true
-            it.improvementOnly = true
-            it.retainInitialProofCoverage = true
-        })
+        val workers = listOf(trackingWorker("complete", 0, complete),
+            proofWorker("core", 1, core, retainCoverage = true))
 
         Portfolio.thompson(workers, baseSliceWork = 7L, maxSliceWork = 21L, reseedStaleThreshold = 0).use {
             it.minimize(ExecutionControl { offers.size >= 3 })
@@ -106,11 +85,7 @@ class PortfolioProofTest {
             override val stats: SolveStats get() = SolveStats(coreGuided = CoreGuidedStats(continuationGrants = 1L))
         }
         val workers = listOf(trackingWorker("idle", 0, idle), trackingWorker("complete", 1, complete),
-            trackingWorker("core", 2, core).also {
-                it.auxiliaryProof = true
-                it.improvementOnly = true
-                it.retainInitialProofCoverage = true
-            })
+            proofWorker("core", 2, core, retainCoverage = true))
 
         Portfolio.thompson(workers, seed = 0, maxSliceWork = 20_000L, reseedStaleThreshold = 0).use {
             it.minimize(ExecutionControl { coreVisits >= 3 || visits >= 32 })
@@ -126,42 +101,23 @@ class PortfolioProofTest {
             var lastCompleteVisit = 0
             val offers = ArrayList<Pair<Long, Long>>()
             val coverage = ArrayList<Long>()
-            val completeBase = ScriptedSearch({ it == 0 }) { completeVisits++ }
-            val complete = object : ResumableSearch by completeBase {
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    if (offers.isNotEmpty()) coverage += sliceNodes
-                    return completeBase.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                }
-            }
+            val complete = ObservedSearch(
+                ScriptedSearch({ it == 0 }) { completeVisits++ },
+                onOffer = { _, sliceNodes -> if (offers.isNotEmpty()) coverage += sliceNodes },
+            )
             val coreBase = ScriptedSearch({ false }) {
                 assertTrue(completeVisits > lastCompleteVisit)
                 lastCompleteVisit = completeVisits
             }
-            val core = object : ResumableSearch by coreBase {
+            val core = object : ObservedSearch(
+                coreBase,
+                onOffer = { sliceMillis, sliceNodes -> offers += sliceMillis to sliceNodes },
+            ) {
                 override val stats: SolveStats get() = SolveStats(coreGuided =
                     CoreGuidedStats(continuationGrants = if (offers.isEmpty()) 0L else 1L))
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    offers += sliceMillis to sliceNodes
-                    coreBase.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                    return null
-                }
             }
             val workers = listOf(trackingWorker("complete", 0, complete),
-                trackingWorker("core", 1, core).also {
-                    it.auxiliaryProof = true
-                    it.improvementOnly = true
-                    it.retainInitialProofCoverage = true
-                })
+                proofWorker("core", 1, core, retainCoverage = true))
 
             Portfolio.thompson(workers, seed = 0, baseSliceWork = 7L, maxSliceWork = maximum,
                 reseedStaleThreshold = 0).use {
@@ -188,24 +144,13 @@ class PortfolioProofTest {
             override val work: Long get() = minOf(5_000L, quietBase.work)
         }
         val proofBase = ScriptedSearch({ false }) { proofVisits++ }
-        val proof = object : ResumableSearch by proofBase {
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                proofBase.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                return if (proofVisits == 3) MinimizeResult.Unknown(TerminationReason.BudgetExhausted) else null
-            }
+        val proof = ObservedSearch(proofBase) {
+            if (proofVisits == 3) MinimizeResult.Unknown(TerminationReason.BudgetExhausted) else null
         }
         val workers = listOf(
             trackingWorker("progressing", 0, progressing),
             trackingWorker("quiet", 1, quiet),
-            trackingWorker("proof", 2, proof).also {
-                it.auxiliaryProof = true
-                it.improvementOnly = true
-            },
+            proofWorker("proof", 2, proof),
         )
 
         Portfolio.thompson(workers, seed = 0, reseedStaleThreshold = 0).also {
@@ -231,23 +176,12 @@ class PortfolioProofTest {
             }
         }
         val offers = ArrayList<Pair<Long, Long>>()
-        val proofBase = ScriptedSearch({ false }) {}
-        val proof = object : ResumableSearch by proofBase {
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                offers += sliceMillis to sliceNodes
-                proofBase.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                return if (offers.size == 2) MinimizeResult.Unknown(TerminationReason.BudgetExhausted) else null
-            }
-        }
-        val workers = listOf(complete, finder) + quiet + trackingWorker("proof", 4, proof).also {
-            it.auxiliaryProof = true
-            it.improvementOnly = true
-        }
+        val proof = ObservedSearch(
+            ScriptedSearch({ false }) {},
+            onOffer = { sliceMillis, sliceNodes -> offers += sliceMillis to sliceNodes },
+            verdict = { if (offers.size == 2) MinimizeResult.Unknown(TerminationReason.BudgetExhausted) else null },
+        )
+        val workers = listOf(complete, finder) + quiet + proofWorker("proof", 4, proof)
 
         val clock = TestTimeSource()
         Portfolio.thompson(workers, seed = 0, reseedStaleThreshold = 0).also {
@@ -276,24 +210,12 @@ class PortfolioProofTest {
                 lastCompleteVisit = completeVisits
                 proofVisits++
             }
-            val proof = object : ResumableSearch by proofBase {
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    proofBase.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                    return if (proofVisits == 3) MinimizeResult.Unknown(TerminationReason.BudgetExhausted) else null
-                }
+            val proof = ObservedSearch(proofBase) {
+                if (proofVisits == 3) MinimizeResult.Unknown(TerminationReason.BudgetExhausted) else null
             }
             val workers = listOf(
                 trackingWorker("complete", 0, complete),
-                trackingWorker("proof", 1, proof).also {
-                    it.auxiliaryProof = true
-                    it.improvementOnly = true
-                    it.retainInitialProofCoverage = true
-                },
+                proofWorker("proof", 1, proof, retainCoverage = true),
             )
 
             Portfolio.thompson(workers, seed = 0, reseedStaleThreshold = 0).use {
@@ -313,23 +235,10 @@ class PortfolioProofTest {
             assertEquals(4, completeVisits)
             proofVisits++
         }
-        val proof = object : ResumableSearch by proofBase {
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                proofBase.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                return MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
-            }
-        }
+        val proof = ObservedSearch(proofBase) { MinimizeResult.Unknown(TerminationReason.BudgetExhausted) }
         val workers = listOf(
             trackingWorker("complete", 0, complete),
-            trackingWorker("proof", 1, proof).also {
-                it.auxiliaryProof = true
-                it.improvementOnly = true
-            },
+            proofWorker("proof", 1, proof),
         )
 
         Portfolio.thompson(workers, seed = 0, reseedStaleThreshold = 0).use {
@@ -347,10 +256,7 @@ class PortfolioProofTest {
         val proof = ScriptedSearch({ false }) { proofVisits++ }
         val workers = listOf(
             trackingWorker("complete", 0, complete),
-            trackingWorker("proof", 1, proof).also {
-                it.auxiliaryProof = true
-                it.improvementOnly = true
-            },
+            proofWorker("proof", 1, proof),
         )
 
         Portfolio.thompson(workers, seed = 0, reseedStaleThreshold = 0).use {
@@ -377,11 +283,7 @@ class PortfolioProofTest {
                 proofVisits++
             }
             val workers = complete.mapIndexed { arm, search -> trackingWorker("complete$arm", arm, search) } +
-                trackingWorker("core", 2, proof).also {
-                    it.auxiliaryProof = true
-                    it.improvementOnly = true
-                    it.retainInitialProofCoverage = true
-                }
+                proofWorker("core", 2, proof, retainCoverage = true)
 
             Portfolio.thompson(workers, seed = 0, reseedStaleThreshold = 0).use {
                 it.minimize(ExecutionControl { proofVisits > 0 || visits.sum() >= 8 })
@@ -406,24 +308,11 @@ class PortfolioProofTest {
             assertTrue(completeVisits >= 2)
             proofVisits++
         }
-        val proof = object : ResumableSearch by proofBase {
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                proofBase.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                return MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
-            }
-        }
+        val proof = ObservedSearch(proofBase) { MinimizeResult.Unknown(TerminationReason.BudgetExhausted) }
         val workers = listOf(
             finder,
             trackingWorker("complete", 1, complete),
-            trackingWorker("proof", 2, proof).also {
-                it.auxiliaryProof = true
-                it.improvementOnly = true
-            },
+            proofWorker("proof", 2, proof),
         )
 
         Portfolio.thompson(workers, seed = 0, reseedStaleThreshold = 0).use {
@@ -437,46 +326,20 @@ class PortfolioProofTest {
     fun `bounded proof preparation should preserve ordinary policy choices and work offers`() {
         fun trace(auxiliary: Boolean, auxiliaryFirst: Boolean): List<Pair<Int, Long>> {
             val reached = ArrayList<Pair<Int, Long>>()
-            val finderBase = ScriptedSearch({ it == 0 }) {}
-            val finder = object : ResumableSearch by finderBase {
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    reached += 0 to sliceNodes
-                    return finderBase.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                }
-            }
-            val retainedBase = ScriptedSearch({ false }) {}
-            val retained = object : ResumableSearch by retainedBase {
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    reached += 1 to sliceNodes
-                    return retainedBase.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                }
-            }
+            val finder = ObservedSearch(ScriptedSearch({ it == 0 }) {},
+                onOffer = { _, sliceNodes -> reached += 0 to sliceNodes })
+            val retained = ObservedSearch(ScriptedSearch({ false }) {},
+                onOffer = { _, sliceNodes -> reached += 1 to sliceNodes })
             var visits = 0
             val proofBase = ScriptedSearch({ false }) { visits++ }
-            val proof = object : ResumableSearch by proofBase {
+            val proof = object : ObservedSearch(
+                proofBase,
+                verdict = { if (visits < 3) null else MinimizeResult.Unknown(TerminationReason.BudgetExhausted) },
+            ) {
                 override val preparationPending: Boolean get() = visits < 2
                 override val stats: SolveStats get() = SolveStats(
                     search = SearchStats(glueClauses = SumResult(visits * 1_000.0)),
                 )
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    proofBase.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                    return if (visits < 3) null else MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
-                }
             }
             val workers = mutableListOf(
                 trackingWorker("finder", 0, finder).also { it.family = ArmFamily.LocalSearch },

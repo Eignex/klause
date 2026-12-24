@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Factor
@@ -13,9 +14,10 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.objective.FunctionalObjective
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.random.Random
@@ -51,7 +53,7 @@ class DefinitionalSweepTest {
             val sweep = assertNotNull(DefinitionalSweep.infer(source, intArrayOf(3)))
             val objective = assertNotNull(sweep.functionalObjective(
                 LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))))
-            val assignment = com.eignex.klause.solver.Assignment(0, 4)
+            val assignment = com.eignex.klause.solution.Assignment(0, 4)
             assignment.setInt(0, 1)
             assignment.setInt(1, 10)
             assignment.setInt(2, 20)
@@ -69,7 +71,7 @@ class DefinitionalSweepTest {
             listOf(Element(0, 1, longArrayOf(10, 20), arrIsVars = false, indexOffset = 0)))
         val sweep = assertNotNull(DefinitionalSweep.infer(source, intArrayOf(1)))
         val objective = assertNotNull(sweep.functionalObjective(LinearObjective(intCoefficients = longArrayOf(0, 1))))
-        val assignment = com.eignex.klause.solver.Assignment(0, 2)
+        val assignment = com.eignex.klause.solution.Assignment(0, 2)
         assignment.setInt(0, 1)
         assignment.setInt(1, 20)
 
@@ -86,7 +88,7 @@ class DefinitionalSweepTest {
         val sweep = assertNotNull(DefinitionalSweep.infer(source, intArrayOf(3)))
         val objective = assertNotNull(sweep.functionalObjective(
             LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))))
-        val assignment = com.eignex.klause.solver.Assignment(0, 4)
+        val assignment = com.eignex.klause.solution.Assignment(0, 4)
         assignment.setInt(0, 1)
         assignment.setInt(1, 10)
         assignment.setInt(2, 20)
@@ -102,10 +104,7 @@ class DefinitionalSweepTest {
         val problem = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(10, 20)),
             arrayOf(Element(0, 1, longArrayOf(10, 20), arrIsVars = false, indexOffset = 0)))
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 23
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 23 }, WorkMeter { charged += it })
 
         val view = DefinitionalSweep.infer(problem, intArrayOf(1), emptyList(), stop)
 
@@ -119,7 +118,7 @@ class DefinitionalSweepTest {
         val inferred = DefinitionalSweep.infer(problem, intArrayOf(2, 3, 4))
         val source = listOf(DefinitionHint.Product(2,
             DefinitionHint.Operand.Variable(0), DefinitionHint.Operand.Variable(1)))
-        val assignment = com.eignex.klause.solver.Assignment(0, 5)
+        val assignment = com.eignex.klause.solution.Assignment(0, 5)
         assignment.setInt(0, 2)
         assignment.setInt(1, 3)
 
@@ -134,10 +133,7 @@ class DefinitionalSweepTest {
     fun `interrupted definition inference should discard the view without poisoning a fresh call`() {
         val problem = Problem(0, 5, Array(5) { IntDomain(0, 16) }, labsShapedFactors())
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 8
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 8 }, WorkMeter { charged += it })
 
         val interrupted = DefinitionalSweep.infer(problem, intArrayOf(2, 3, 4), emptyList(), stop)
         val fresh = DefinitionalSweep.infer(problem, intArrayOf(2, 3, 4), emptyList(), ExecutionControl.Never)
@@ -153,10 +149,7 @@ class DefinitionalSweepTest {
         val sweep = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(2, 3, 4)))
         val canonical = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 0, 1))
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 8
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 8 }, WorkMeter { charged += it })
 
         val objective = sweep.functionalObjective(canonical, stop)
 
@@ -193,14 +186,10 @@ class DefinitionalSweepTest {
 
     @Test
     fun `nested element results should follow their selected inputs`() {
-        val problem = Problem(
-            0,
-            4,
+        val problem = intProblem(
             Array(4) { IntDomain(0, 1) },
-            arrayOf<Factor>(
-                Element(0, 3, longArrayOf(2, 2), arrIsVars = true, indexOffset = 0),
-                Element(0, 2, longArrayOf(1, 1), arrIsVars = true, indexOffset = 0),
-            ),
+            Element(0, 3, longArrayOf(2, 2), arrIsVars = true, indexOffset = 0),
+            Element(0, 2, longArrayOf(1, 1), arrIsVars = true, indexOffset = 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(5))
         state.assignment.setInt(0, 0)
@@ -224,14 +213,10 @@ class DefinitionalSweepTest {
 
     @Test
     fun `nested element result repairs should reach an admissible source cell`() {
-        val problem = Problem(
-            0,
-            4,
+        val problem = intProblem(
             Array(4) { IntDomain(0, 1) },
-            arrayOf<Factor>(
-                Element(0, 3, longArrayOf(2, 2), arrIsVars = true, indexOffset = 0),
-                Element(0, 2, longArrayOf(1, 1), arrIsVars = true, indexOffset = 0),
-            ),
+            Element(0, 3, longArrayOf(2, 2), arrIsVars = true, indexOffset = 0),
+            Element(0, 2, longArrayOf(1, 1), arrIsVars = true, indexOffset = 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(5))
         state.assignment.setInt(0, 0)
@@ -257,14 +242,11 @@ class DefinitionalSweepTest {
 
     @Test
     fun `binary element results should retain their selection orientation under predicates`() {
-        val problem = Problem(
-            1,
-            2,
+        val problem = intProblem(
             Array(2) { IntDomain(0, 1) },
-            arrayOf<Factor>(
-                Element(0, 1, longArrayOf(0, 1), arrIsVars = false, indexOffset = 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-            ),
+            Element(0, 1, longArrayOf(0, 1), arrIsVars = false, indexOffset = 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+            numBoolVars = 1,
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(5))
         state.assignment.setInt(0, 0)
@@ -314,11 +296,9 @@ class DefinitionalSweepTest {
     @Test
     fun `element output domains should preserve incompatible selection violations`() {
         for (index in listOf(-1L, 0L, 1L)) {
-            val problem = Problem(
-                0,
-                2,
-                arrayOf(IntDomain(-1, 1), IntDomain(0, 0)),
-                arrayOf<Factor>(Element(0, 1, longArrayOf(1), arrIsVars = false, indexOffset = 0)),
+            val problem = intProblem(
+                Element(0, 1, longArrayOf(1), arrIsVars = false, indexOffset = 0),
+                IntDomain(-1, 1), IntDomain(0, 0),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(5))
             state.assignment.setInt(0, index)

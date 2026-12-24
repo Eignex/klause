@@ -56,10 +56,7 @@ internal object AffineSingletons {
             matrix.syncCursor(cursor)
             return AffineMatrixResult(changed = false, infeasible = false, interrupted = false)
         }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingIntCols(cursor)
-        ) {
+        if (matrix.changeLog.unchangedSince(cursor, ints = true)) {
             matrix.syncCursor(cursor)
             return AffineMatrixResult(changed = false, infeasible = false, interrupted = false)
         }
@@ -93,6 +90,8 @@ internal object AffineSingletons {
             }
             val domainPivotable: ((Int, Int) -> Boolean)? = when {
                 !options.isFinite -> { x: Int, _: Int ->
+                    // Eliminating a binary column takes it from binary-column substitution, leaving a would-be
+                    // pseudo-Boolean model hybrid, which costs it the lane.
                     columns.isIntClosed(x) && columns.intLower(x) <= columns.intUpper(x) &&
                         !(columns.intLower(x) == 0L && columns.intUpper(x) == 1L) &&
                         columns.intDomainOrNull(x) == null

@@ -1,9 +1,12 @@
 package com.eignex.klause.localsearch.strategy
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -14,9 +17,10 @@ import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.acceptance.AcceptanceRule
+import com.eignex.klause.localsearch.assignAndRecompute
+import com.eignex.klause.localsearch.assignInts
 import com.eignex.klause.localsearch.movesource.ConfiguredSource
 import com.eignex.klause.localsearch.movesource.MoveSource
 import com.eignex.klause.localsearch.movesource.MoveSourceId
@@ -30,6 +34,7 @@ import com.eignex.klause.localsearch.schedule.StallSchedule
 import com.eignex.klause.localsearch.schedule.WeightSchedule
 import com.eignex.klause.localsearch.scoring.MoveScoring
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random
 import kotlin.test.Test
@@ -61,15 +66,11 @@ class SourceDrivenStrategyTest {
 
     @Test
     fun `self owned feasible walks should rank feasible maintained objective moves`() {
-        val problem = Problem(
+        val problem = boolProblem(
             3,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, false))),
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, false))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
         state.assignment.setBool(2, true)
@@ -98,16 +99,12 @@ class SourceDrivenStrategyTest {
     fun `equal Element alternatives should preserve primary choices and random draws`() {
         for (noise in listOf(0.0, 1.0)) {
             val states = listOf(1L, 3L).map { maximum ->
-                val problem = Problem(
-                    0,
-                    2,
-                    arrayOf(IntDomain(0, maximum), IntDomain(1, 1)),
-                    arrayOf<Factor>(Element(0, 1, longArrayOf(0, 1, 1, 1), false, 0)),
+                val problem = intProblem(
+                    Element(0, 1, longArrayOf(0, 1, 1, 1), false, 0),
+                    IntDomain(0, maximum), IntDomain(1, 1),
                 )
                 LocalSearchState(LocalSearchModel.open(problem), Random(3)).also {
-                    it.assignment.setInt(0, 0)
-                    it.assignment.setInt(1, 1)
-                    it.recompute()
+                    it.assignAndRecompute(0, 1)
                 }
             }
             val strategies = states.map {
@@ -131,19 +128,13 @@ class SourceDrivenStrategyTest {
 
     @Test
     fun `productive primary Element repairs should retain priority across strategy copies`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 3).excludeValue(2), IntDomain(9, 9)),
-            arrayOf<Factor>(
-                Element(0, 1, longArrayOf(0, 9, 0, 9), false, 0),
-                Linear(longArrayOf(1), intArrayOf(0), LinearOp.NE, 1),
-            ),
+            Element(0, 1, longArrayOf(0, 9, 0, 9), false, 0),
+            Linear(longArrayOf(1), intArrayOf(0), LinearOp.NE, 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 9)
-        state.recompute()
+        state.assignAndRecompute(0, 9)
         val before = state.cost
         val strategy = SourceDrivenStrategy(
             sources = listOf(ConfiguredSource(ViolatedRepairs.SINGLE)),
@@ -159,19 +150,13 @@ class SourceDrivenStrategyTest {
 
     @Test
     fun `a better Element alternative should repair the complete assignment`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 3).excludeValue(2), IntDomain(1, 1)),
-            arrayOf<Factor>(
-                Element(0, 1, longArrayOf(0, 1, 1, 1), false, 0),
-                Linear(longArrayOf(1), intArrayOf(0), LinearOp.NE, 1),
-            ),
+            Element(0, 1, longArrayOf(0, 1, 1, 1), false, 0),
+            Linear(longArrayOf(1), intArrayOf(0), LinearOp.NE, 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 1)
-        state.recompute()
+        state.assignAndRecompute(0, 1)
         val strategy = SourceDrivenStrategy(
             sources = listOf(ConfiguredSource(ViolatedRepairs.SINGLE)),
             feasibleDescent = FeasibleDescent.RatchetAsConstraint,
@@ -189,19 +174,15 @@ class SourceDrivenStrategyTest {
     @Test
     fun `refined overload reductions should postpone weight bumps and plateau noise`() {
         for (scoring in MoveScoring.entries) {
-            val problem = Problem(
-                0,
-                4,
-                arrayOf(IntDomain(0, 0), IntDomain(0, 0), IntDomain(82, 84), IntDomain(84, 84)),
-                arrayOf<Factor>(
-                    Cumulative(
-                        intArrayOf(0, 1),
-                        longArrayOf(84, 84),
-                        longArrayOf(1, 1),
-                        1,
-                        durationVars = intArrayOf(2, 3),
-                    ),
+            val problem = intProblem(
+                Cumulative(
+                    intArrayOf(0, 1),
+                    longArrayOf(84, 84),
+                    longArrayOf(1, 1),
+                    1,
+                    durationVars = intArrayOf(2, 3),
                 ),
+                IntDomain(0, 0), IntDomain(0, 0), IntDomain(82, 84), IntDomain(84, 84),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.assignment.setInt(2, 84)
@@ -242,26 +223,21 @@ class SourceDrivenStrategyTest {
     }
 
     @Test
-    fun `plateau feedback should re-anchor fractional progress on restart and reset`() {
-        for (reset in listOf(false, true)) {
-            val stall = StallSchedule(1, 0.0, 1.0)
-            stall.update(2L, 23L, 0.1)
-            if (reset) stall.reset()
+    fun `plateau feedback should re-anchor fractional progress on restart`() {
+        val stall = StallSchedule(1, 0.0, 1.0)
+        stall.update(2L, 23L, 0.1)
 
-            stall.update(0L, 23L, 0.9)
-            stall.update(1L, 23L, 0.8)
+        stall.update(0L, 23L, 0.9)
+        stall.update(1L, 23L, 0.8)
 
-            assertEquals(false, stall.stalled, "reset=$reset")
-            stall.update(2L, 23L, 0.8)
-            assertTrue(stall.stalled, "reset=$reset")
-        }
+        assertEquals(false, stall.stalled)
+        stall.update(2L, 23L, 0.8)
+        assertTrue(stall.stalled)
     }
 
-    private fun satisfiableProblem(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 2,
-        intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-        factors = arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2)),
+    private fun satisfiableProblem(): Problem = intProblem(
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2),
+        IntDomain(0, 3), IntDomain(0, 3),
     )
 
     @Test
@@ -276,8 +252,7 @@ class SourceDrivenStrategyTest {
         )
         val state = LocalSearchState(satisfiableProblem().bake(), Random(7))
         state.shaping.objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
-        state.assignment.setInt(0, 1)
-        state.assignment.setInt(1, 1)
+        state.assignInts(1, 1)
         state.shaping.shapingLambda = 10.0 // a strong objective pull, as an aggressive linear shaping would supply
         state.recompute()
         assertEquals(0L, state.cost, "fixture must start feasible")
@@ -287,14 +262,10 @@ class SourceDrivenStrategyTest {
         )
     }
 
-    private fun infeasibleRing(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 2,
-        intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-        factors = arrayOf<Factor>(
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 3),
-            Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
-        ),
+    private fun infeasibleRing(): Problem = intProblem(
+        arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
+        Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 3),
+        Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
     )
 
     @Test
@@ -332,12 +303,7 @@ class SourceDrivenStrategyTest {
                 sink.addIntSet(1, 1)
             }
         }
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(),
-        )
+        val problem = intColumns(IntDomain(0, 3), IntDomain(0, 3))
         val strategy = SourceDrivenStrategy(
             listOf(ConfiguredSource(twoMoves)),
             configurationChecking = true,
@@ -405,5 +371,62 @@ class SourceDrivenStrategyTest {
         val move = strategy.pickMove(state)
 
         assertEquals(Move.IntSet(0, 3), move)
+    }
+
+    // The objective grades setting variable 0, 1, 2 or 3 to one at 2, 1, -1 and 0.
+    private fun feasiblePicks(rule: AcceptanceRule, vararg sources: MoveSource): List<Move?> {
+        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, arrayOf<Factor>())
+        val state = LocalSearchState(problem.bake(), Random(7))
+        state.shaping.objective = LinearObjective(intCoefficients = longArrayOf(2, 1, -1, 0))
+        state.assignAndRecompute(0, 0, 0, 0)
+        val strategy = SourceDrivenStrategy(
+            sources = sources.map { ConfiguredSource(it) },
+            feasibleDescent = FeasibleDescent.SelfOwned,
+            feasibleAcceptance = rule,
+        )
+        return List(8) { strategy.pickMove(state) }
+    }
+
+    private fun source(eligibility: Pool, emit: MoveSink.() -> Unit): MoveSource = object : MoveSource {
+        override val id = MoveSourceId("test:$eligibility")
+        override val phase = Phase.Any
+        override val pool = eligibility
+        override fun generate(state: LocalSearchState, sink: MoveSink) = sink.emit()
+    }
+
+    private val stochasticRules =
+        listOf(AcceptanceRule.WalkSatNoise(1.0), AcceptanceRule.ProbSat(), AcceptanceRule.Metropolis)
+    private val pair = Move.Compound(listOf(Move.IntSet(2, 1), Move.IntSet(3, 1)))
+
+    @Test
+    fun `stochastic rules should draw only noise eligible moves`() {
+        val single = source(Pool.NoiseEligible) {
+            addIntSet(0, 1)
+            addIntSet(1, 1)
+        }
+        val coordinated = source(Pool.ScoreOnly) { addCompound(pair.parts) }
+        for (rule in stochasticRules) {
+            val picks = feasiblePicks(rule, single, coordinated)
+
+            assertTrue(picks.all { it == Move.IntSet(0, 1) || it == Move.IntSet(1, 1) }, "$rule picked $picks")
+        }
+    }
+
+    @Test
+    fun `stochastic rules should take the best score only move without noise eligible ones`() {
+        val coordinated = source(Pool.ScoreOnly) {
+            addIntSet(3, 1)
+            addCompound(pair.parts)
+        }
+        for (rule in stochasticRules) {
+            assertEquals(List<Move?>(8) { pair }, feasiblePicks(rule, coordinated), "$rule")
+        }
+    }
+
+    @Test
+    fun `every rule should decline without candidates`() {
+        for (rule in stochasticRules + AcceptanceRule.Greedy + AcceptanceRule.GreedyDescent) {
+            assertTrue(feasiblePicks(rule).all { it == null }, "$rule")
+        }
     }
 }

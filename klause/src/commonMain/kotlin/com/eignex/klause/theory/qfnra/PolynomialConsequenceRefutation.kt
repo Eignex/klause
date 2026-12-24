@@ -5,6 +5,15 @@ import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.theory.qfnra.PolynomialSigns.ALL_SIGNS
+import com.eignex.klause.theory.qfnra.PolynomialSigns.NEGATIVE_SIGN
+import com.eignex.klause.theory.qfnra.PolynomialSigns.NONZERO_SIGNS
+import com.eignex.klause.theory.qfnra.PolynomialSigns.POSITIVE_SIGN
+import com.eignex.klause.theory.qfnra.PolynomialSigns.ZERO_SIGN
+import com.eignex.klause.theory.qfnra.PolynomialSigns.evenPowerSigns
+import com.eignex.klause.theory.qfnra.PolynomialSigns.multiplySigns
+import com.eignex.klause.theory.qfnra.PolynomialSigns.negateSigns
+import com.eignex.klause.theory.qfnra.PolynomialSigns.relationSigns
 import com.eignex.util.numbers.BigFraction
 
 internal fun refutePolynomialConsequences(
@@ -62,8 +71,8 @@ private class PolynomialConsequenceRefutation(
             val variable = term.monomial.variables.singleOrNull() ?: continue
             if (term.monomial.exponent(variable) != 1) continue
             val allowed = relationSigns(atom.relation)
-            val required = if (term.coefficient.signum() > 0) allowed else negate(allowed)
-            val restricted = (signs[variable] ?: ALL) and required
+            val required = if (term.coefficient.signum() > 0) allowed else negateSigns(allowed)
+            val restricted = (signs[variable] ?: ALL_SIGNS) and required
             if (restricted == 0) {
                 yield(true)
                 return@sequence
@@ -152,7 +161,7 @@ private class PolynomialConsequenceRefutation(
         val powers = LinkedHashMap<Int, Int>()
         for (variable in first.monomial.variables) {
             arithmetic.step()
-            if ((signs[variable] ?: ALL) and ZERO != 0) continue
+            if ((signs[variable] ?: ALL_SIGNS) and ZERO_SIGN != 0) continue
             var degree = first.monomial.exponent(variable)
             for (term in terms) {
                 arithmetic.step()
@@ -286,7 +295,8 @@ private class PolynomialConsequenceRefutation(
                     val reflected = reflected(negative, positive) ?: continue
                     if (reflected == positive) continue
                     val right = coefficients[reflected] ?: continue
-                    if (right.signum() <= 0 || monomialSigns(common(positive, reflected)) and NEGATIVE != 0) continue
+                    if (right.signum() <= 0) continue
+                    if (monomialSigns(common(positive, reflected)) and NEGATIVE_SIGN != 0) continue
                     arithmetic.step()
                     // Equal portions leave a source-nonnegative common monomial times a binomial square.
                     val needed = coefficients.getValue(negative).negated() * BigFraction.ofLong(2).reciprocal()
@@ -303,15 +313,15 @@ private class PolynomialConsequenceRefutation(
                     if (nextNegative.isZero) break
                 }
             }
-            var sum = if (squares) ZERO or POSITIVE else ZERO
+            var sum = if (squares) ZERO_SIGN or POSITIVE_SIGN else ZERO_SIGN
             for ((monomial, coefficient) in coefficients) {
                 arithmetic.step()
                 if (coefficient.isZero) continue
                 val term = monomialSigns(monomial)
-                sum = addSigns(sum, if (coefficient.signum() > 0) term else negate(term))
+                sum = addSigns(sum, if (coefficient.signum() > 0) term else negateSigns(term))
             }
             val allowed = relationSigns(atom.relation)
-            if (sum and (if (orientation.signum() > 0) allowed else negate(allowed)) == 0) return true
+            if (sum and (if (orientation.signum() > 0) allowed else negateSigns(allowed)) == 0) return true
         }
         return false
     }
@@ -342,44 +352,21 @@ private class PolynomialConsequenceRefutation(
     }
 
     private fun monomialSigns(monomial: Monomial): Int {
-        var product = POSITIVE
+        var product = POSITIVE_SIGN
         for (variable in monomial.variables) {
             arithmetic.step()
-            var factor = signs[variable] ?: ALL
-            if (monomial.exponent(variable) and 1 == 0) factor = (factor and ZERO) or
-                if (factor and (NEGATIVE or POSITIVE) == 0) 0 else POSITIVE
-            product = (if ((product or factor) and ZERO != 0) ZERO else 0) or
-                (if ((product and NEGATIVE != 0 && factor and POSITIVE != 0) ||
-                    (product and POSITIVE != 0 && factor and NEGATIVE != 0)
-                ) NEGATIVE else 0) or
-                (if ((product and NEGATIVE != 0 && factor and NEGATIVE != 0) ||
-                    (product and POSITIVE != 0 && factor and POSITIVE != 0)
-                ) POSITIVE else 0)
+            var factor = signs[variable] ?: ALL_SIGNS
+            if (monomial.exponent(variable) and 1 == 0) factor = evenPowerSigns(factor)
+            product = multiplySigns(product, factor)
         }
         return product
     }
 }
 
-private fun relationSigns(relation: PolynomialRelation): Int = when (relation) {
-    PolynomialRelation.EQ -> ZERO
-    PolynomialRelation.NE -> NEGATIVE or POSITIVE
-    PolynomialRelation.LT -> NEGATIVE
-    PolynomialRelation.LE -> NEGATIVE or ZERO
-    PolynomialRelation.GT -> POSITIVE
-    PolynomialRelation.GE -> POSITIVE or ZERO
-}
-
-private fun negate(signs: Int): Int = (signs and ZERO) or
-    (if (signs and NEGATIVE != 0) POSITIVE else 0) or (if (signs and POSITIVE != 0) NEGATIVE else 0)
-
+// Allows zero only when both sides do, which `PolynomialSigns.addSigns` does not require.
 private fun addSigns(left: Int, right: Int): Int {
-    if ((left and NEGATIVE != 0 && right and POSITIVE != 0) ||
-        (left and POSITIVE != 0 && right and NEGATIVE != 0)
-    ) return ALL
-    return (left and right and ZERO) or ((left or right) and (NEGATIVE or POSITIVE))
+    if ((left and NEGATIVE_SIGN != 0 && right and POSITIVE_SIGN != 0) ||
+        (left and POSITIVE_SIGN != 0 && right and NEGATIVE_SIGN != 0)
+    ) return ALL_SIGNS
+    return (left and right and ZERO_SIGN) or ((left or right) and NONZERO_SIGNS)
 }
-
-private const val NEGATIVE = 1
-private const val ZERO = 2
-private const val POSITIVE = 4
-private const val ALL = 7

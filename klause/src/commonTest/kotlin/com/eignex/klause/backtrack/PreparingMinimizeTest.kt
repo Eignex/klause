@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -11,11 +12,11 @@ import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.persistentEngineFactory
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -145,12 +146,7 @@ class PreparingMinimizeTest {
 
     @Test
     fun `a construction refutation should preserve shared cutoff result semantics`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, -1)),
-        ).bake()
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, -1), IntDomain(0, 1)).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
         val params = BacktrackParams(randomSeed = 0L, objectiveBoundSupplier = { 0.0 })
         PreparingMinimize(BacktrackSolver(problem), objective, params).use { search ->

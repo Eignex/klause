@@ -23,7 +23,7 @@ class SmtLibSessionCliTest {
         """.trimIndent())
 
         try {
-            val output = captureStdout { assertEquals(0, runCli(arrayOf(source.absolutePath))) }
+            val output = acceptedCli(source.absolutePath)
             val lines = output.trim().lines()
 
             assertEquals(2, lines.size)
@@ -48,9 +48,7 @@ class SmtLibSessionCliTest {
         """.trimIndent())
 
         try {
-            val errors = captureStderr {
-                captureStdout { assertEquals(0, runCli(arrayOf("-v", "-e", "cp", source.absolutePath))) }
-            }
+            val errors = captureStderr { acceptedCli("-v", "-e", "cp", source.absolutePath) }
 
             assertEquals("", errors)
             assertTrue("parsed" in destination.readText())
@@ -62,8 +60,7 @@ class SmtLibSessionCliTest {
 
     @Test
     fun `product checks should drop local bounds and assumptions before reconstructing the next model`() {
-        val source = File.createTempFile("smt-products", ".smt2")
-        source.writeText("""
+        val script = """
             (set-option :produce-models true)
             (declare-const x Int)
             (declare-const y Int)
@@ -79,13 +76,9 @@ class SmtLibSessionCliTest {
             (get-value (x y))
             (check-sat-assuming ((= x 1) (= y 6)))
             (get-value (x y))
-        """.trimIndent())
+        """.trimIndent()
 
-        val output = try {
-            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
-        } finally {
-            source.delete()
-        }
+        val output = solveSource(".smt2", script, "-e", "cp")
 
         assertEquals(listOf("sat", "((x 2) (y 3))", "unsat", "sat", "((x 3) (y 2))", "sat", "((x 1) (y 6))"),
             output.trim().lines())
@@ -93,8 +86,7 @@ class SmtLibSessionCliTest {
 
     @Test
     fun `one script can query checked models across assertion stack changes`() {
-        val source = File.createTempFile("smt-session", ".smt2")
-        source.writeText("""
+        val script = """
             (set-option :produce-models true)
             (declare-const p Bool)
             (assert p)
@@ -106,13 +98,9 @@ class SmtLibSessionCliTest {
             (pop 1)
             (check-sat)
             (get-value (p))
-        """.trimIndent())
+        """.trimIndent()
 
-        val output = try {
-            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
-        } finally {
-            source.delete()
-        }
+        val output = solveSource(".smt2", script, "-e", "cp")
 
         assertEquals(listOf("sat", "(((not p) false))", "unsat", "sat", "((p true))"), output.trim().lines())
     }
@@ -130,7 +118,7 @@ class SmtLibSessionCliTest {
         """.trimIndent())
 
         try {
-            val output = captureStdout { assertEquals(0, runCli(arrayOf(source.absolutePath))) }
+            val output = acceptedCli(source.absolutePath)
 
             assertEquals("\"last\"", output.trim())
             assertEquals("existing\n\"first\"\n", destination.readText())
@@ -142,8 +130,7 @@ class SmtLibSessionCliTest {
 
     @Test
     fun `unsat core isolates conflicting named arithmetic assertions`() {
-        val source = File.createTempFile("smt-unsat-core", ".smt2")
-        source.writeText("""
+        val script = """
             (set-option :produce-unsat-cores true)
             (declare-const x Int)
             (declare-const y Int)
@@ -152,53 +139,39 @@ class SmtLibSessionCliTest {
             (assert (! (<= x 5) :named hi))
             (check-sat)
             (get-unsat-core)
-        """.trimIndent())
+        """.trimIndent()
 
-        val output = try {
-            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
-        } finally {
-            source.delete()
-        }
+        val output = solveSource(".smt2", script, "-e", "cp")
 
         assertEquals(listOf("unsat", "(lo hi)"), output.trim().lines())
     }
 
     @Test
     fun `unsat assumptions isolate conflicting query assumptions`() {
-        val source = File.createTempFile("smt-unsat-assumptions", ".smt2")
-        source.writeText("""
+        val script = """
             (set-option :produce-unsat-assumptions true)
             (declare-const z Int)
             (assert (> z 0))
             (check-sat-assuming ((= z 5) (< z 0) (> z 1)))
             (get-unsat-assumptions)
-        """.trimIndent())
+        """.trimIndent()
 
-        val output = try {
-            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
-        } finally {
-            source.delete()
-        }
+        val output = solveSource(".smt2", script, "-e", "cp")
 
         assertEquals(listOf("unsat", "((< z 0))"), output.trim().lines())
     }
 
     @Test
     fun `get objectives returns the checked optimal objective value`() {
-        val source = File.createTempFile("smt-objectives", ".smt2")
-        source.writeText("""
+        val script = """
             (declare-const x Int)
             (assert (<= 2 x 5))
             (minimize x)
             (check-sat)
             (get-objectives)
-        """.trimIndent())
+        """.trimIndent()
 
-        val output = try {
-            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
-        } finally {
-            source.delete()
-        }
+        val output = solveSource(".smt2", script, "-e", "cp")
         val lines = output.trim().lines().filterNot { it.startsWith(";") }
 
         assertEquals(listOf("sat", "(objectives (x 2))"), lines)
@@ -206,19 +179,14 @@ class SmtLibSessionCliTest {
 
     @Test
     fun `get info all statistics returns a keyword value list after check sat`() {
-        val source = File.createTempFile("smt-stats", ".smt2")
-        source.writeText("""
+        val script = """
             (declare-const x Int)
             (assert (<= 2 x 5))
             (check-sat)
             (get-info :all-statistics)
-        """.trimIndent())
+        """.trimIndent()
 
-        val output = try {
-            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
-        } finally {
-            source.delete()
-        }
+        val output = solveSource(".smt2", script, "-e", "cp")
         val lines = output.trim().lines()
 
         assertEquals("sat", lines[0])
@@ -239,7 +207,7 @@ class SmtLibSessionCliTest {
         """.trimIndent())
 
         try {
-            val output = captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
+            val output = acceptedCli("-e", "cp", source.absolutePath)
 
             assertEquals("sat", output.trim())
             assertTrue(diagnostics.readText().isNotBlank())
@@ -251,35 +219,14 @@ class SmtLibSessionCliTest {
 
     @Test
     fun `reproducible resource limit stops search until disabled`() {
-        val source = File.createTempFile("smt-reproducible-limit", ".smt2")
-        val script = buildString {
-            for (pigeon in 0 until 4) {
-                for (hole in 0 until 3) {
-                    appendLine("(declare-const p_${pigeon}_$hole Bool)")
-                }
-            }
-            for (pigeon in 0 until 4) {
-                appendLine("(assert (or p_${pigeon}_0 p_${pigeon}_1 p_${pigeon}_2))")
-            }
-            for (hole in 0 until 3) {
-                for (first in 0 until 4) {
-                    for (second in first + 1 until 4) {
-                        appendLine("(assert (or (not p_${first}_$hole) (not p_${second}_$hole)))")
-                    }
-                }
-            }
-            appendLine("(set-option :reproducible-resource-limit 1)")
-            appendLine("(check-sat)")
-            appendLine("(set-option :reproducible-resource-limit 0)")
-            appendLine("(check-sat)")
-        }
-        source.writeText(script)
+        val script = fourPigeonsInThreeHoles() + """
+            (set-option :reproducible-resource-limit 1)
+            (check-sat)
+            (set-option :reproducible-resource-limit 0)
+            (check-sat)
+        """.trimIndent() + "\n"
 
-        val output = try {
-            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
-        } finally {
-            source.delete()
-        }
+        val output = solveSource(".smt2", script, "-e", "cp")
         val lines = output.trim().lines().filterNot { it.startsWith(";") }
 
         assertEquals(listOf("unknown", "unsat"), lines)
@@ -287,34 +234,9 @@ class SmtLibSessionCliTest {
 
     @Test
     fun `cli node limit bounds incremental smtlib session search`() {
-        val source = File.createTempFile("smt-cli-node-limit", ".smt2")
-        val script = buildString {
-            for (pigeon in 0 until 4) {
-                for (hole in 0 until 3) {
-                    appendLine("(declare-const p_${pigeon}_$hole Bool)")
-                }
-            }
-            for (pigeon in 0 until 4) {
-                appendLine("(assert (or p_${pigeon}_0 p_${pigeon}_1 p_${pigeon}_2))")
-            }
-            for (hole in 0 until 3) {
-                for (first in 0 until 4) {
-                    for (second in first + 1 until 4) {
-                        appendLine("(assert (or (not p_${first}_$hole) (not p_${second}_$hole)))")
-                    }
-                }
-            }
-            appendLine("(check-sat)")
-        }
-        source.writeText(script)
+        val script = fourPigeonsInThreeHoles() + "(check-sat)\n"
 
-        val output = try {
-            captureStdout {
-                assertEquals(0, runCli(arrayOf("-e", "cp", "--param", "node-limit=1", source.absolutePath)))
-            }
-        } finally {
-            source.delete()
-        }
+        val output = solveSource(".smt2", script, "-e", "cp", "--param", "node-limit=1")
         val lines = output.trim().lines().filterNot { it.startsWith(";") }
 
         assertEquals(listOf("unknown"), lines)
@@ -322,21 +244,14 @@ class SmtLibSessionCliTest {
 
     @Test
     fun `reproducible resource limit declines oversized bitvector lowering as unknown`() {
-        val source = File.createTempFile("smt-bv-rlimit", ".smt2")
-        source.writeText(
-            """
+        val script = """
             (set-option :reproducible-resource-limit 100)
             (declare-const x (_ BitVec 1000000))
             (assert (= x x))
             (check-sat)
-            """.trimIndent(),
-        )
+        """.trimIndent()
 
-        val output = try {
-            captureStdout { assertEquals(0, runCli(arrayOf("-e", "cp", source.absolutePath))) }
-        } finally {
-            source.delete()
-        }
+        val output = solveSource(".smt2", script, "-e", "cp")
         val lines = output.trim().lines().filterNot { it.startsWith(";") }
 
         assertEquals(listOf("unknown"), lines)
@@ -383,6 +298,25 @@ class SmtLibSessionCliTest {
 
         assertEquals(0, result.exitCode)
         assertTrue(result.eofRequested)
+    }
+
+    // An unsatisfiable script without its query, ending in a line break.
+    private fun fourPigeonsInThreeHoles(): String = buildString {
+        for (pigeon in 0 until 4) {
+            for (hole in 0 until 3) {
+                appendLine("(declare-const p_${pigeon}_$hole Bool)")
+            }
+        }
+        for (pigeon in 0 until 4) {
+            appendLine("(assert (or p_${pigeon}_0 p_${pigeon}_1 p_${pigeon}_2))")
+        }
+        for (hole in 0 until 3) {
+            for (first in 0 until 4) {
+                for (second in first + 1 until 4) {
+                    appendLine("(assert (or (not p_${first}_$hole) (not p_${second}_$hole)))")
+                }
+            }
+        }
     }
 
     private data class InteractiveStep(val input: String, val checkFlushedReply: (List<String>) -> Unit)

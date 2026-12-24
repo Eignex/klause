@@ -1,16 +1,11 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.ir.Problem
+import com.eignex.klause.boolProblem
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ReversibleTest {
-    private fun freshState(): PropagationState {
-        val problem = Problem(numBoolVars = 0, numIntVars = 0, intDomains = emptyArray(), factors = emptyArray())
-        val s = PropagationState(problem, Assumptions.None)
-        s.undoLogging = true
-        return s
-    }
+    private fun freshState(): PropagationState = recordingState(boolProblem(0))
 
     @Test
     fun `RevInt should restore to each mark across nested levels and repeated writes`() {

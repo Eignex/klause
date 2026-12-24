@@ -47,13 +47,7 @@ class LpBasisTest {
             Triple(ExactLpBounds(zero, one.copy(strict = true)), ExactLpStatus.AT_UPPER, true),
         )
         for ((bounds, status, valid) in cases) {
-            val model = ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
-                listOf(ExactLpColumn(bounds)),
-                emptyList(),
-                ExactLpObjective(listOf(ExactLpNumber.of(0L))),
-            )
+            val model = exactModel(listOf(ExactLpColumn(bounds)))
             val basis = ExactLpBasis(emptyList(), listOf(status))
 
             assertEquals(valid, basis.validFor(model), "$bounds at $status")
@@ -70,13 +64,7 @@ class LpBasisTest {
             ExactLpBounds(zero, zero.copy(strict = true)),
             ExactLpBounds(ExactLpSide(ExactLpNumber.of(1L)), zero),
         )) {
-            val model = ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
-                listOf(ExactLpColumn(bounds)),
-                emptyList(),
-                ExactLpObjective(listOf(ExactLpNumber.of(0L))),
-            )
+            val model = exactModel(listOf(ExactLpColumn(bounds)))
 
             assertFalse(bounds.consistent)
             assertFalse(bounds.fixed)

@@ -8,13 +8,10 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponent
-import com.eignex.klause.solver.search.SearchConflictResolution
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.util.numbers.toLongExact
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -39,9 +36,7 @@ class SelectedElementIntegerSourceTest {
                 context.publish(SearchDecision.IntAtMost(5, 0))
         }
         val cp = CpSearchComponent(native)
-        val shared = SearchSession(listOf(peer, cp), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(4, 7)))
+        val shared = startedSession(0, peer, cp, decisions = listOf(SearchDecision.IntAtMost(4, 7)))
         assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 2)))
         assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
 
@@ -61,10 +56,10 @@ class SelectedElementIntegerSourceTest {
             )), pbLearning = false).apply { enableIntegerRowLearning() }
             native.addLearnedClause(Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false))), lbd = 3)
             val cp = CpSearchComponent(native, intArrayOf(4, 7, 9, 11, 13, 15))
-            val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(shared.initialize())
-            assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(15, offset.toLong())))
-            assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(13, 7)))
+            val shared = startedSession(
+                1, cp,
+                decisions = listOf(SearchDecision.IntAtMost(15, offset.toLong()), SearchDecision.IntAtMost(13, 7)),
+            )
             assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(4, 2)))
             val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
             val state = native.explanationState
@@ -75,9 +70,7 @@ class SelectedElementIntegerSourceTest {
             assertEquals(offset.toLong(), state.atoms.threshold[atom])
             assertEquals(4L, learned.row.coefficient(0).toLongExact())
             assertEquals(-1L, learned.row.coefficient(4).toLongExact())
-            val backjump = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(shared)).conflict
-            shared.popTo(backjump.decisionLevel)
-            assertIs<SearchLearnedConflictResult.Resume>(backjump.apply(shared))
+            assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
             assertEquals(1L, native.intDomain(0).max)
             shared.popTo(0)
             val retained = assertNotNull(state.learned.integerRows).single()
@@ -104,9 +97,8 @@ class SelectedElementIntegerSourceTest {
 
     @Test
     fun `a selected cell cannot supply an equality before its historical selection`() {
-        val state = PropagationState(Problem(0, 4, Array(3) { IntDomain(0, 6) } + IntDomain(0, 1),
-            arrayOf(Element(3, 2, longArrayOf(0, 1), true, 0))), Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(Problem(0, 4, Array(3) { IntDomain(0, 6) } + IntDomain(0, 1),
+            arrayOf(Element(3, 2, longArrayOf(0, 1), true, 0))))
         val before = state.undo.size
         assertTrue(state.setIntMaxAsDecision(3, 0))
 

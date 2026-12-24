@@ -1,11 +1,14 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SearchInitializationCancelled
-import com.eignex.klause.solver.SliceWorkAccounting
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.engine.PortfolioEvent
+import com.eignex.klause.engine.PortfolioLifecycleKind
+import com.eignex.klause.engine.PortfolioProgress
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.engine.SliceWorkAccounting
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.PortfolioPhase
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
@@ -274,13 +277,9 @@ class PortfolioProgressTest {
         val observations = mutableListOf<PortfolioProgress>()
         var slices = 0
         val base = ScriptedSearch({ it < 2 }) { }
-        val search = object : ResumableSearch by base {
-            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit): MinimizeResult? {
-                base.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                return if (++slices == 3) MinimizeResult.Optimal(Sample(BooleanArray(0), LongArray(0)), 998.0)
-                else null
-            }
+        val search = ObservedSearch(base) {
+            if (++slices == 3) MinimizeResult.Optimal(Sample(BooleanArray(0), LongArray(0)), 998.0)
+            else null
         }
         val result = Portfolio.thompson(listOf(trackingWorker("search", 0, search)),
             baseSliceWork = 1, sliceGrowth = 1.0, reseedStaleThreshold = 0,

@@ -1,23 +1,23 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.boolProblem
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.SearchStream
 import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.strategy.Cbls
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.InstructionSlicedSearch
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SearchStream
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.test.Test
@@ -49,15 +49,11 @@ class LocalSearchSessionTest {
         session.close()
     }
 
-    private fun weightLearningProblem(): Problem = Problem(
-        numBoolVars = 6,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = arrayOf<Factor>(
-            Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Cardinality.exactlyOne(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-            Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-        ),
+    private fun weightLearningProblem(): Problem = boolProblem(
+        6,
+        Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+        Cardinality.exactlyOne(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+        Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
     )
 
     @Test
@@ -197,12 +193,7 @@ class LocalSearchSessionTest {
             { session, params -> session.openImprovements(Objective { if (it.boolValue(0)) 1.0 else 2.0 }, params) },
         )
         for ((index, open) in factories.withIndex()) {
-            val problem = Problem(
-                2,
-                0,
-                emptyArray(),
-                arrayOf<Factor>(Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
-            )
+            val problem = boolProblem(2, Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
             val solver = LocalSearchSolver(problem.bake())
             val session = solver.session()
             val params = LocalSearchParams(maxFlips = 2L, randomSeed = 1L)
@@ -239,18 +230,16 @@ class LocalSearchSessionTest {
     }
 
     @Test
-    fun `reset should clear the best seen cost alongside other warm fields`() {
+    fun `reset should clear the variable activity of earlier searches`() {
         val problem = weightLearningProblem()
         val solver = LocalSearchSolver(problem.bake())
         val session = LocalSearchSession(solver)
         session.sample(LocalSearchParams(maxFlips = 2_000L, randomSeed = 3L))
-        assertTrue(session.warmStateView.bestCostSeen() < Long.MAX_VALUE)
+        assertTrue(session.warmStateView.activityTouches().isNotEmpty())
+
         session.reset()
-        assertEquals(
-            Long.MAX_VALUE,
-            session.warmStateView.bestCostSeen(),
-            "reset should restore the bestCost watermark to its empty default",
-        )
+
+        assertTrue(session.warmStateView.activityTouches().isEmpty())
     }
 
     @Test

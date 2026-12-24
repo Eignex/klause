@@ -1,11 +1,11 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.presolve.SourceMapping
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceEvidence
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.portfolio.FiniteObjectiveBound
 import com.eignex.util.numbers.BigFraction
 
 /** Native global bound in original objective units. */
@@ -19,18 +19,6 @@ class LinearSourceBound internal constructor(
     /** Whether the bound was derived over the explicitly widened tolerance model. */
     val toleranceEnvelope: Boolean = false,
 )
-
-internal class FiniteObjectiveBound(val evidence: SourceEvidence, val value: BigFraction)
-
-internal fun finiteObjectiveBound(evidence: SourceEvidence?, mapping: SourceMapping?): FiniteObjectiveBound? {
-    val claim = evidence?.claim as? SourceClaim.Bound ?: return null
-    val value = (claim.value as? SourceValue.Rational)?.value ?: return null
-    if (evidence.scope.condition != SourceCondition() ||
-        evidence.scope.objective?.sense != ObjectiveSense.MINIMIZE ||
-        mapping?.guarantees?.let { !it.objective || !it.reconstructability } == true
-    ) return null
-    return FiniteObjectiveBound(evidence, mapping?.objectiveAdjustment?.sourceValue(value) ?: value)
-}
 
 internal fun PreparedLinearSource.qualifyBound(
     evidence: SourceEvidence?,

@@ -4,10 +4,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
-import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -16,63 +16,47 @@ import kotlin.test.assertTrue
 class ProblemSetsTest {
     @ParameterizedTest
     @ValueSource(strings = ["bench.json", "bench-mps.json"])
-    fun `declared private workspaces should retain every frozen set`(manifest: String) {
+    fun `declared private workspaces should retain every frozen set`(manifest: String, @TempDir workspace: File) {
         val inputs = Json.parseToJsonElement(File("lab/$manifest").readText()).jsonObject
             .getValue("workspaceInputs").jsonArray.map { it.jsonPrimitive.content.trimEnd('/') }
         val source = File("sets")
         val expected = ProblemSets.names(source).associateWith { ProblemSets.load(listOf(it), source) }
-        val workspace = Files.createTempDirectory("sets-workspace").toFile()
-        try {
-            for (file in source.listFiles().orEmpty()) {
-                val relative = "klause-bench/sets/${file.name}"
-                if (inputs.any { relative == it || relative.startsWith("$it/") }) {
-                    val target = workspace.resolve(relative)
-                    target.parentFile.mkdirs()
-                    file.copyTo(target)
-                }
+        for (file in source.listFiles().orEmpty()) {
+            val relative = "klause-bench/sets/${file.name}"
+            if (inputs.any { relative == it || relative.startsWith("$it/") }) {
+                val target = workspace.resolve(relative)
+                target.parentFile.mkdirs()
+                file.copyTo(target)
             }
-
-            val sets = workspace.resolve("klause-bench/sets")
-            assertTrue(expected.getValue("sweep-v6").isNotEmpty())
-            assertTrue(expected.getValue("sweep-v5").isNotEmpty())
-            assertTrue(expected.getValue("sweep-v4").isNotEmpty())
-            assertTrue(expected.getValue("sweep-v3").isNotEmpty())
-            assertTrue(expected.getValue("sweep-v2").isNotEmpty())
-            assertEquals(expected.keys.toList(), ProblemSets.names(sets))
-            assertEquals(expected, expected.keys.associateWith { ProblemSets.load(listOf(it), sets) })
-        } finally {
-            workspace.deleteRecursively()
         }
+
+        val sets = workspace.resolve("klause-bench/sets")
+        assertTrue(expected.getValue("sweep-v5").isNotEmpty())
+        assertTrue(expected.getValue("sweep-v4").isNotEmpty())
+        assertTrue(expected.getValue("sweep-v3").isNotEmpty())
+        assertTrue(expected.getValue("sweep-v2").isNotEmpty())
+        assertEquals(expected.keys.toList(), ProblemSets.names(sets))
+        assertEquals(expected, expected.keys.associateWith { ProblemSets.load(listOf(it), sets) })
     }
 
     @Test
-    fun `a set should read its problems and includes in order each once`() {
-        val root = Files.createTempDirectory("sets").toFile()
-        try {
-            root.resolve("a.txt").writeText("# a\nhakank/x/x\nsatlib/uf20-01  # one\n")
-            root.resolve("b.txt").writeText("@a\nhakank/x/x\nmiplib2017/air04\n")
+    fun `a set should read its problems and includes in order each once`(@TempDir root: File) {
+        root.resolve("a.txt").writeText("# a\nhakank/x/x\nsatlib/uf20-01  # one\n")
+        root.resolve("b.txt").writeText("@a\nhakank/x/x\nmiplib2017/air04\n")
 
-            assertEquals(
-                listOf(SetEntry("hakank", "x/x"), SetEntry("satlib", "uf20-01"), SetEntry("miplib2017", "air04")),
-                ProblemSets.load(listOf("b"), root),
-            )
-            assertEquals(listOf("a", "b"), ProblemSets.names(root))
-        } finally {
-            root.deleteRecursively()
-        }
+        assertEquals(
+            listOf(SetEntry("hakank", "x/x"), SetEntry("satlib", "uf20-01"), SetEntry("miplib2017", "air04")),
+            ProblemSets.load(listOf("b"), root),
+        )
+        assertEquals(listOf("a", "b"), ProblemSets.names(root))
     }
 
     @Test
-    fun `a set that includes itself should be refused`() {
-        val root = Files.createTempDirectory("sets").toFile()
-        try {
-            root.resolve("a.txt").writeText("@b\n")
-            root.resolve("b.txt").writeText("@a\n")
+    fun `a set that includes itself should be refused`(@TempDir root: File) {
+        root.resolve("a.txt").writeText("@b\n")
+        root.resolve("b.txt").writeText("@a\n")
 
-            assertFailsWith<IllegalArgumentException> { ProblemSets.load(listOf("a"), root) }
-        } finally {
-            root.deleteRecursively()
-        }
+        assertFailsWith<IllegalArgumentException> { ProblemSets.load(listOf("a"), root) }
     }
 
     @Test
@@ -146,19 +130,5 @@ class ProblemSetsTest {
             ),
             added.map { it.suite }.toSet(),
         )
-    }
-
-    @Test
-    fun `sweep v6 retains sweep v5 and adds floating point controls`() {
-        val root = File("sets")
-        val v5 = ProblemSets.load(listOf("sweep-v5"), root).toSet()
-        val v6 = ProblemSets.load(listOf("sweep-v6"), root).toSet()
-        val fp = ProblemSets.load(listOf("smt-fp-v1"), root).toSet()
-        val added = v6 - v5
-
-        assertTrue(v6.containsAll(v5))
-        assertEquals(fp, added)
-        assertEquals(8, added.size)
-        assertEquals(setOf("smtlib-core"), added.map { it.suite }.toSet())
     }
 }

@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntDomain
@@ -19,6 +20,8 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
@@ -112,19 +115,15 @@ class LpHarvestTest {
     @Test
     fun `objective shaving should raise the objective variable lower bound`() {
         // No single bound rises at the root, but shaving proves z >= 2.
-        val problem = Problem(
-            0,
-            4,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, -1, -1, -1), intArrayOf(3, 0, 1, 2), LinearOp.GE, 0),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            ),
+            Linear(intArrayOf(1, -1, -1, -1), intArrayOf(3, 0, 1, 2), LinearOp.GE, 0),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
         ).bake()
         val obj = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L))
-        val harvested = lpHarvest(problem, obj, objShavingParams, cancellation = ExecutionControl.Never)
+        val harvested = lpHarvestReporting(problem, obj, objShavingParams).problem
         assertTrue(harvested !== problem)
         assertTrue(harvested.finiteIntDomain(3).min >= 2)
         assertTrue(2 in harvested.finiteIntDomain(3))
@@ -132,49 +131,31 @@ class LpHarvestTest {
 
     @Test
     fun `objective shaving should leave a maximised objective unchanged`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 4), IntDomain(0, 4)),
-            arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5)),
+        val problem = intProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+            IntDomain(0, 4), IntDomain(0, 4),
         ).bake()
         val obj = LinearObjective(intCoefficients = longArrayOf(0L, -1L))
         assertSame(
             problem,
-            lpHarvest(problem, obj, objShavingParams, cancellation = ExecutionControl.Never),
+            lpHarvestReporting(problem, obj, objShavingParams).problem,
         )
     }
 
     @Test
     fun `harvest should prove a propagation-feasible but LP-infeasible problem UNSAT`() {
         // Summing the covers gives x+y+z >= 4.5 > 4, while no single bound contradicts.
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 3),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 3),
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
-            ),
-        ).bake()
+        val problem = coverSystem().bake()
         assertTrue(problem.baked !is PropagationResult.Unsat)
-        val harvested = lpHarvest(problem, LinearObjective(), shavingParams, cancellation = ExecutionControl.Never)
+        val harvested = lpHarvestReporting(problem, LinearObjective(), shavingParams).problem
         assertTrue(harvested.baked is PropagationResult.Unsat)
     }
 
     @Test
     fun `harvest should bake pure real root infeasibility as unsat`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 6.0),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 5.0),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 6.0),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 5.0),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(10.0),
         ).bake()
@@ -188,18 +169,14 @@ class LpHarvestTest {
 
     @Test
     fun `harvest should drop a row implied by a combination of the others`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 3),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.LE, 3),
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 5),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 3),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.LE, 3),
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 5),
         ).bake()
-        val harvested = lpHarvest(problem, LinearObjective(), shavingParams, cancellation = ExecutionControl.Never)
+        val harvested = lpHarvestReporting(problem, LinearObjective(), shavingParams).problem
         assertTrue(harvested.factors.none { it is Linear && it.vars.size == 3 })
         assertEquals(3, harvested.factors.count { it is Linear })
         assertSameFeasibleSet(problem, harvested, hi = 10)
@@ -207,33 +184,25 @@ class LpHarvestTest {
 
     @Test
     fun `harvest should add an equality for a difference the LP pins to a constant`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
-                Linear(intArrayOf(1, -1), intArrayOf(2, 0), LinearOp.LE, 0),
-            ),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(2, 0), LinearOp.LE, 0),
         ).bake()
-        val harvested = lpHarvest(problem, LinearObjective(), shavingParams, cancellation = ExecutionControl.Never)
+        val harvested = lpHarvestReporting(problem, LinearObjective(), shavingParams).problem
         assertTrue(
             harvested.factors.any { it is Linear && it.op == LinearOp.EQ && it.vars.size == 2 },
         )
         assertSameFeasibleSet(problem, harvested, hi = 5)
     }
 
-    private fun coverSystem(): Problem = Problem(
-        0,
-        3,
+    private fun coverSystem(): Problem = intProblem(
         arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
-        arrayOf<Factor>(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 3),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 3),
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
-        ),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
+        Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 3),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 3),
+        Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
     )
 
     @Test
@@ -283,15 +252,11 @@ class LpHarvestTest {
     }
 
     @Test
-    fun `lpRootInfeasible should certify a wide difference cycle without baking`() {
-        val problem = Problem(
-            0,
-            2,
+    fun `the root LP should refute a wide difference cycle without baking`() {
+        val problem = intProblem(
             arrayOf(IntDomain(0, 1_000_000_000), IntDomain(0, 1_000_000_000)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -1),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1),
-            ),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -1),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1),
         )
         val result = lpRootInfeasibleReporting(problem, LinearObjective(), LpPlan(bounding = true))
 
@@ -300,15 +265,11 @@ class LpHarvestTest {
     }
 
     @Test
-    fun `lpRootBounds should tighten a coupled domain beyond propagation`() {
-        val problem = Problem(
-            0,
-            2,
+    fun `prebake bounds should tighten a coupled domain beyond propagation`() {
+        val problem = intProblem(
             arrayOf(IntDomain(0, 1_000_000_000), IntDomain(0, 1_000_000_000)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
         ).bake()
         val result = lpRootBoundsReporting(problem, LinearObjective(), LpPlan(bounding = true))
 
@@ -318,35 +279,27 @@ class LpHarvestTest {
     }
 
     @Test
-    fun `lpRootBounds should tighten a wide domain past its solve allowance in index order`() {
+    fun `prebake bounds should tighten a wide domain past its solve allowance in index order`() {
         val padding = 80
         val domains = Array(padding + 2) { if (it < padding) IntDomain(0, 1) else IntDomain(0, 1_000_000_000) }
         val x = padding
         val y = padding + 1
-        val problem = Problem(
-            0,
-            padding + 2,
+        val problem = intProblem(
             domains,
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, 1), intArrayOf(x, y), LinearOp.LE, 10),
-                Linear(intArrayOf(1, -1), intArrayOf(x, y), LinearOp.LE, 0),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(x, y), LinearOp.LE, 10),
+            Linear(intArrayOf(1, -1), intArrayOf(x, y), LinearOp.LE, 0),
         ).bake()
-        val tightened = lpRootBounds(problem, LinearObjective(), LpPlan(bounding = true))
-        assertEquals(5L, tightened.finiteIntDomain(x).max)
+        val result = lpRootBoundsReporting(problem, LinearObjective(), LpPlan(bounding = true))
+        assertEquals(5L, result.problem.finiteIntDomain(x).max)
     }
 
     @Test
     fun `prebake bounds should only probe domains wider than the span gate`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 1_000_000_000), IntDomain(0, 1_000_000_000), IntDomain(0, 10)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 5),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 5),
         )
 
         val result = lpRootBoundsReporting(
@@ -363,11 +316,9 @@ class LpHarvestTest {
 
     @Test
     fun `prebake bounds should stop after consecutive fruitless columns`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 100L - it) },
-            listOf(Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 5)),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 5),
         )
 
         val result = lpRootBoundsReporting(

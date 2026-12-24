@@ -1,8 +1,8 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.PooledGuidanceObservation
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -12,30 +12,37 @@ import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.portfolio.BacktrackArm
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioBuilder
 import com.eignex.klause.portfolio.PortfolioDiagnostics
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioExecutor
 import com.eignex.klause.portfolio.PortfolioIncumbents
+import com.eignex.klause.portfolio.PortfolioInvocation
+import com.eignex.klause.portfolio.PortfolioInvocationControls
+import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.PortfolioWorker
+import com.eignex.klause.portfolio.PreparedSourceHints
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.binaryIntegers
 import com.eignex.klause.portfolio.continuousMajority
+import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.scoreVerifier
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.objective.IncrementalObjective
+import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.solver.problemProfileOf
-import com.eignex.klause.solver.result.SearchEvent
+import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
@@ -47,12 +54,10 @@ fun FinitePipeline.portfolioExecutor(
     problem: BakedProblem,
     scenario: PortfolioScenario,
     objective: LinearObjective?,
-    lsObjective: IncrementalObjective?,
-    definitionalSweep: DefinitionalSweep?,
     onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
     onFault: ((ArmFault) -> Unit)? = null,
 ): PortfolioExecutor = portfolioExecutor(
-    problem, scenario, objective, lsObjective, definitionalSweep, onEvent, onFault,
+    problem, scenario, objective, onEvent, onFault,
     problem.prepareExecutionPlan(objective = objective, preferFinite = true), ExecutionControl.Never,
 )
 
@@ -60,23 +65,18 @@ internal fun FinitePipeline.portfolioExecutor(
     problem: BakedProblem,
     scenario: PortfolioScenario,
     objective: LinearObjective?,
-    lsObjective: IncrementalObjective?,
-    definitionalSweep: DefinitionalSweep?,
     onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
     onFault: ((ArmFault) -> Unit)?,
     preparedPlan: PreparedSourcePlan,
     cancellation: ExecutionControl,
 ): PortfolioExecutor = portfolioExecutor(
-    problem, scenario, objective, lsObjective, definitionalSweep,
-    onEvent, onFault, preparedPlan, cancellation, false,
+    problem, scenario, objective, onEvent, onFault, preparedPlan, cancellation, false,
 )
 
 internal fun FinitePipeline.portfolioExecutor(
     problem: BakedProblem,
     scenario: PortfolioScenario,
     objective: LinearObjective?,
-    lsObjective: IncrementalObjective?,
-    definitionalSweep: DefinitionalSweep?,
     onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
     onFault: ((ArmFault) -> Unit)?,
     preparedPlan: PreparedSourcePlan,
@@ -91,7 +91,6 @@ internal fun FinitePipeline.portfolioExecutor(
     onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
     onSession: ((String, PropagationSession) -> Unit)? = null,
     onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
-    automaticIntegerRows: Boolean = false,
     weightedSource: WeightedClauseSource? = null,
     scorer: ObjectiveScorer? = null,
 ): PortfolioInvocation {
@@ -116,13 +115,12 @@ internal fun FinitePipeline.portfolioExecutor(
             numericalRepairCheck = numericalCompanions?.numericalRepairCheck),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
-        problem, scenario, objective, lsObjective, definitionalSweep, onEvent,
+        problem, scenario, objective, null, null, onEvent,
         profile, numericalCompletion, sourceHints, onLpQuery,
         acceptedIncumbents = companionArms.guidanceIncumbents?.let { canonical ->
             IncumbentSource { canonical.projected()?.takeIf { it.objective.isFinite() } }
         },
         onGuidance = onGuidance, onSession = onSession, onRootPoint = onRootPoint,
-        automaticIntegerRows = automaticIntegerRows,
         weightedSource = weightedSource,
         weightedCancellation = cancellation,
         scorer = scorer,

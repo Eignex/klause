@@ -8,8 +8,17 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.plan.ComponentResponsibility
+import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchCandidateHints
@@ -19,6 +28,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -43,10 +53,7 @@ class RetainedLinearQueriesTest {
         val plan = model.componentPlan()
         var charged = 0L
         var limit = Long.MAX_VALUE
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= limit
-            override val accounting = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= limit }, WorkMeter { charged += it })
         val queries = RetainedLinearQueries(model, TheoryParams(), null) { token, _ ->
             plan.search(model, emptyMap(), cancellation = token)
         }
@@ -146,13 +153,12 @@ class RetainedLinearQueriesTest {
 
     @Test
     fun `unpinned retained query should select its prepared component preference`() {
-        val model = Problem(
-            1, 0, emptyArray(), arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.EQ, 0.0),
-                Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1),
-                    doubleArrayOf(1.0, 2.0), LinearOp.LE, 0.0),
-            ),
-            numRealVars = 2, realLower = doubleArrayOf(0.0, 0.0), realUpper = doubleArrayOf(0.0, 0.0),
+        val model = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.EQ, 0.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.LE, 0.0),
+            numBoolVars = 1,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(0.0, 0.0),
         )
         val plan = model.componentPlan()
         val queries = RetainedLinearQueries(model, TheoryParams(), null) { stop, state ->
@@ -164,7 +170,7 @@ class RetainedLinearQueriesTest {
                 ExecutionControl.Never)
 
             assertEquals(true, assertIs<ExactNeighborhoodResult.Witness>(result).sample.boolValue(0))
-            assertEquals(1L, it.stats.openHints.usage.componentSelections)
+            assertEquals(1L, it.stats.openHints.componentSelections)
         }
     }
 
@@ -206,7 +212,7 @@ class RetainedLinearQueriesTest {
             val result = it.check(condition, ExecutionControl.Never)
 
             assertEquals(false, assertIs<ExactNeighborhoodResult.Witness>(result).sample.boolValue(0))
-            assertEquals(0L, it.stats.openHints.usage.componentConsultations)
+            assertEquals(0L, it.stats.openHints.componentConsultations)
         }
     }
 
@@ -241,7 +247,7 @@ class RetainedLinearQueriesTest {
         queries.close()
 
         assertNull(search.candidateHints.preferredBool(0))
-        assertEquals(2L, queries.stats.openHints.usage.componentSelections)
+        assertEquals(2L, queries.stats.openHints.componentSelections)
     }
 
     @Test
@@ -401,24 +407,7 @@ class RetainedLinearQueriesTest {
 
     @Test
     fun `refuted bound should leave a sibling exact source witness available`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
         val plan = model.componentPlan()
         val queries = RetainedLinearQueries(model, TheoryParams(), null) { stop, _ ->
             plan.search(model, emptyMap(), cancellation = stop)
@@ -441,15 +430,7 @@ class RetainedLinearQueriesTest {
 
     @Test
     fun `incomplete query should leave no sibling bounds`() {
-        val model = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val plan = model.componentPlan()
         val queries = RetainedLinearQueries(model, TheoryParams(), null) { stop, _ ->
             plan.search(model, emptyMap(), cancellation = stop)

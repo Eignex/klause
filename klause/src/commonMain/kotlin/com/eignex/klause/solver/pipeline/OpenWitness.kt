@@ -1,11 +1,13 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.incumbent.witnessCertificate
+import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.toLongExact

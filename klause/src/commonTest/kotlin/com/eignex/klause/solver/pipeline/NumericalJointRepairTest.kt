@@ -11,10 +11,14 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.neighborhood.NumericalJointRepair
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -38,12 +42,8 @@ class NumericalJointRepairTest {
             sample.intValue(0) == 1L && sample.intValue(1) == 1L && sample.approximateRealValue(0) == 1.0
         }, external = { null })
 
-        val result = repair.neighborhood(adaptive = false).use { search ->
-            while (!search.advance(ExecutionControl.Never, 50_000)) Unit
-            search.minimizeResult(TerminationReason.BudgetExhausted)
-        }
+        val sample = bestFound(repair)
 
-        val sample = assertNotNull(assertIs<MinimizeResult.BestFound>(result).assignment)
         assertEquals(listOf(1L, 1L), sample.ints.toList())
         assertEquals(1.0, sample.approximateRealValue(0))
     }
@@ -146,8 +146,7 @@ class NumericalJointRepairTest {
     @Test
     fun `repair completes a pinned pose admitted by the source bands`() {
         val bounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null)
-        fun row(op: LinearOp, rhs: Double) =
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), op, rhs)
+        fun row(op: LinearOp, rhs: Double) = realRow(intArrayOf(0), doubleArrayOf(1.0), op, rhs)
         val nominal = Problem(0, intBounds = bounds, numRealVars = 1, realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0), factors = arrayOf(
                 row(LinearOp.GE, 1.000000075), row(LinearOp.LE, 0.999999925),
@@ -159,12 +158,8 @@ class NumericalJointRepairTest {
                 LeafToleranceModel(bands, null, { it }, witnessOnly = false) { _, reals, _ -> reals }
             }, external = { null })
 
-        val result = repair.neighborhood(adaptive = false).use { search ->
-            while (!search.advance(ExecutionControl.Never, 50_000)) Unit
-            search.minimizeResult(TerminationReason.BudgetExhausted)
-        }
+        val sample = bestFound(repair)
 
-        val sample = assertNotNull(assertIs<MinimizeResult.BestFound>(result).assignment)
         assertEquals(1.0, sample.approximateRealValue(0))
     }
 
@@ -196,27 +191,19 @@ class NumericalJointRepairTest {
             external = { null },
         )
 
-        val result = repair.neighborhood(adaptive = false).use { search ->
-            while (!search.advance(ExecutionControl.Never, 50_000)) Unit
-            search.minimizeResult(TerminationReason.BudgetExhausted)
-        }
+        val sample = bestFound(repair)
 
-        val sample = assertNotNull(assertIs<MinimizeResult.BestFound>(result).assignment)
         assertEquals(List(count) { 1L }, sample.ints.toList())
     }
 
     @Test
     fun `unpinned dive recovers when fixing root zero variables blocks feasibility`() {
         val bounds = IntBounds.fromModelBounds(longArrayOf(0, 0, 0), longArrayOf(1, 1, 1), null, null)
-        val model = Problem(
-            0,
+        val model = realProblem(
+            Linear(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), intArrayOf(), doubleArrayOf(), LinearOp.LE, 1.5),
+            Linear(intArrayOf(0, 1, 2), doubleArrayOf(2.0, 1.0, 1.0), intArrayOf(0), doubleArrayOf(-1.0),
+                LinearOp.GE, 0.0),
             intBounds = bounds,
-            factors = arrayOf(
-                Linear(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), intArrayOf(), doubleArrayOf(), LinearOp.LE, 1.5),
-                Linear(intArrayOf(0, 1, 2), doubleArrayOf(2.0, 1.0, 1.0), intArrayOf(0), doubleArrayOf(-1.0),
-                    LinearOp.GE, 0.0),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(1.5),
             realUpper = doubleArrayOf(2.0),
         )
@@ -235,12 +222,8 @@ class NumericalJointRepairTest {
             external = { null },
         )
 
-        val result = repair.neighborhood(adaptive = false).use { search ->
-            while (!search.advance(ExecutionControl.Never, 50_000)) Unit
-            search.minimizeResult(TerminationReason.BudgetExhausted)
-        }
+        val sample = bestFound(repair)
 
-        val sample = assertNotNull(assertIs<MinimizeResult.BestFound>(result).assignment)
         assertEquals(1L, sample.intValue(0))
     }
 

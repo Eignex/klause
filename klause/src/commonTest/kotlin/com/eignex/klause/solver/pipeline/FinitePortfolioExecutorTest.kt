@@ -1,20 +1,22 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.engine.PortfolioEvent
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioBuilder
-import com.eignex.klause.portfolio.PortfolioEvent
+import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.exactlyOneOver
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SearchEvent
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,7 +35,7 @@ class FinitePortfolioExecutorTest {
             val scenario = PortfolioScenario(cores = 1, arms = 6, kind = Kind.COP, engine = EngineMix.MIXED,
                 seed = 17, sliceWork = 1, maxSliceWork = 4, diagnosticWorkLimit = 256)
             val trace = mutableListOf<PortfolioEvent>()
-            val executor = FinitePipeline.portfolioExecutor(source.bake(), scenario, objective, null, null,
+            val executor = FinitePipeline.portfolioExecutor(source.bake(), scenario, objective,
                 { _, event -> if (event is SearchEvent.PortfolioDiagnostic) trace += event.event },
                 null, prepared, ExecutionControl.Never)
 
@@ -104,7 +106,7 @@ class FinitePortfolioExecutorTest {
             btEdit = { it.copy(assumptions = Assumptions.None.withInt(0, 1L)) },
         )
         val invocation = FinitePipeline.portfolioExecutor(
-            source.bake(), scenario, objective, null, null, null,
+            source.bake(), scenario, objective, null,
             null, prepared, ExecutionControl.Never,
         )
 
@@ -121,7 +123,7 @@ class FinitePortfolioExecutorTest {
         val scenario = PortfolioScenario(cores = 1, arms = 1, kind = Kind.CSP, engine = EngineMix.BACKTRACK, seed = 17)
         val invocation = assertIs<PortfolioInvocation>(
             FinitePipeline.portfolioExecutor(
-                problem, scenario, null, null, null, null, null, prepared, ExecutionControl.Never,
+                problem, scenario, null, null, null, prepared, ExecutionControl.Never,
             ),
         )
 

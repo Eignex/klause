@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 
 // Per-pass read positions into a PresolveMatrix's append-only change logs.
@@ -12,9 +13,6 @@ internal class MatrixChangeCursor internal constructor(
     internal var realColPos: Int = -1,
 ) {
     val hasVisitedSlots: Boolean get() = slotPos >= 0
-    val hasVisitedBoolCols: Boolean get() = boolColPos >= 0
-    val hasVisitedIntCols: Boolean get() = intColPos >= 0
-    val hasVisitedRealCols: Boolean get() = realColPos >= 0
 
     fun reset() {
         slotPos = -1
@@ -44,10 +42,8 @@ internal class MatrixChangeLog(
     private val intColLog = IntArrayList(0)
     private val realColLog = IntArrayList(0)
 
-    private var slotStamp = IntArray(16)
-    private var slotStampGen = 0
-    private var colStamp = IntArray(maxOf(numBoolVars, numIntVars, numRealVars))
-    private var colStampGen = 0
+    private val slotMarks = GenerationMarks(16)
+    private val colMarks = GenerationMarks(maxOf(numBoolVars, numIntVars, numRealVars))
 
     val slotLogSize: Int get() = slotLog.size
     val boolColLogSize: Int get() = boolColLog.size
@@ -80,10 +76,7 @@ internal class MatrixChangeLog(
     fun growBoolVars(newCount: Int) {
         if (newCount <= numBoolVars) return
         numBoolVars = newCount
-        if (colStamp.size < newCount) {
-            colStamp = IntArray(maxOf(newCount, colStamp.size * 2))
-            colStampGen = 0
-        }
+        colMarks.ensureCapacity(newCount)
     }
 
     fun shrinkBoolVars(targetCount: Int) {
@@ -110,6 +103,18 @@ internal class MatrixChangeLog(
     fun hasPendingRealCols(cursor: MatrixChangeCursor): Boolean =
         cursor.realColPos < 0 || cursor.realColPos < realColLog.size
 
+    // Whether `cursor` has seen every slot change and every change to the selected column kinds. A cursor that has not
+    // visited one of those streams is never unchanged.
+    fun unchangedSince(
+        cursor: MatrixChangeCursor,
+        bools: Boolean = false,
+        ints: Boolean = false,
+        reals: Boolean = false,
+    ): Boolean = !hasPendingSlots(cursor) &&
+        !(bools && hasPendingBoolCols(cursor)) &&
+        !(ints && hasPendingIntCols(cursor)) &&
+        !(reals && hasPendingRealCols(cursor))
+
     fun drainSlots(cursor: MatrixChangeCursor, slotCount: Int, include: (Int) -> Boolean): IntArray =
         drainSlotLog(cursor, slotCount, include, include)
 
@@ -133,12 +138,13 @@ internal class MatrixChangeLog(
         }
         val start = cursor.slotPos
         if (start >= head) return EMPTY_INT_ARRAY
-        val stamp = nextSlotStamp(slotCount)
+        slotMarks.ensureCapacity(slotCount)
+        slotMarks.clear()
         val out = IntArrayList(head - start)
         for (i in start until head) {
             val slot = slotLog[i]
-            if (slot < slotCount && slotStamp[slot] != stamp && includeChanged(slot)) {
-                slotStamp[slot] = stamp
+            if (slot < slotCount && slot !in slotMarks && includeChanged(slot)) {
+                slotMarks.add(slot)
                 out.add(slot)
             }
         }
@@ -159,40 +165,13 @@ internal class MatrixChangeLog(
         if (start < 0) return IntArray(columnCount) { it }
         val head = log.size
         if (start >= head) return EMPTY_INT_ARRAY
-        val stamp = nextColStamp()
+        colMarks.clear()
         val out = IntArrayList(head - start)
         for (i in start until head) {
             val col = log[i]
-            if (colStamp[col] != stamp) {
-                colStamp[col] = stamp
-                out.add(col)
-            }
+            if (colMarks.add(col)) out.add(col)
         }
         return out.toIntArray()
-    }
-
-    private fun nextSlotStamp(slotCount: Int): Int {
-        if (slotStamp.size < slotCount) {
-            slotStamp = IntArray(maxOf(slotCount, slotStamp.size * 2))
-            slotStampGen = 0
-        }
-        var next = slotStampGen + 1
-        if (next == Int.MAX_VALUE) {
-            slotStamp.fill(0)
-            next = 1
-        }
-        slotStampGen = next
-        return next
-    }
-
-    private fun nextColStamp(): Int {
-        var next = colStampGen + 1
-        if (next == Int.MAX_VALUE) {
-            colStamp.fill(0)
-            next = 1
-        }
-        colStampGen = next
-        return next
     }
 
     companion object {

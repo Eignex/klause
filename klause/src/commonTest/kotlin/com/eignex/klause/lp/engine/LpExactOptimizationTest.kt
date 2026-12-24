@@ -159,8 +159,7 @@ class LpExactOptimizationTest {
     private val strictZero = ExactLpSide(nil, strict = true)
 
     private fun model(bounds: List<ExactLpBounds>, costs: List<ExactLpNumber>) =
-        ExactLpModel(List(bounds.size) { emptyList() }, emptyList(),
-            bounds.map { ExactLpColumn(it, integral = false) }, emptyList(), ExactLpObjective(costs))
+        exactModel(bounds.map { ExactLpColumn(it, integral = false) }, objective = ExactLpObjective(costs))
 
     private suspend fun optimize(
         source: ExactLpModel,

@@ -2,7 +2,6 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AffineLineEvaluation
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
@@ -12,7 +11,8 @@ import com.eignex.klause.theory.qfnra.PolynomialSigns.NEGATIVE_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.POSITIVE_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.ZERO_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.relationSigns
-import com.eignex.klause.util.resumeArithmetic
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.awaitResult
 import com.eignex.util.numbers.BigFraction
 
 internal class PolynomialSampleCheck(val assignment: QfNraAssignment?)
@@ -135,23 +135,43 @@ private suspend fun SequenceScope<PolynomialCellSearchResult?>.liftFrame(
         val specialized = algebraic.specialize(it.polynomial, variable, coordinates)
         // A lost leading degree violates this region's source nonzero premises.
         val roots = if (specialized.degree == it.degree) {
-            resumeArithmetic(algebraic.prepareRoots(specialized))
+            awaitResult(algebraic.prepareRoots(specialized))
         } else emptyList()
         return CadFrame(level, variable, roots, rootsOnly = true)
     }
+    return CadFrame(level, variable, distinctRoots(projection, level, variable, coordinates, algebraic, arithmetic))
+}
+
+// The ordered roots, without repeats, of the polynomials projected onto one level.
+internal suspend fun <R : Any> SequenceScope<R?>.distinctRoots(
+    projection: PolynomialProjection,
+    level: Int,
+    variable: Int,
+    coordinates: Map<Int, AlgebraicReal>,
+    algebraic: AlgebraicArithmetic,
+    arithmetic: PolynomialArithmetic,
+): List<AlgebraicReal> {
     val roots = mutableListOf<AlgebraicReal>()
     for (polynomial in projection.polynomials(level)) {
         arithmetic.step()
         val specialized = algebraic.specialize(polynomial, variable, coordinates)
-        if (!specialized.isZero) roots.addAll(resumeArithmetic(algebraic.prepareRoots(specialized)))
+        if (!specialized.isZero) roots.addAll(awaitResult(algebraic.prepareRoots(specialized)))
     }
+    return sortedDistinct(roots, algebraic, arithmetic)
+}
+
+internal fun sortedDistinct(
+    roots: MutableList<AlgebraicReal>,
+    algebraic: AlgebraicArithmetic,
+    arithmetic: PolynomialArithmetic,
+): List<AlgebraicReal> {
     roots.sortWith(Comparator { left, right -> algebraic.compare(left, right) })
     val distinct = mutableListOf<AlgebraicReal>()
     for (root in roots) {
         arithmetic.step()
         if (distinct.isEmpty() || algebraic.compare(distinct.last(), root) != 0) distinct.add(root)
     }
-    return CadFrame(level, variable, distinct)
+    return distinct
 }
 
 internal fun regionFeasible(

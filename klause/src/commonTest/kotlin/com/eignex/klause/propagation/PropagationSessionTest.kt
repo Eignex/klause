@@ -1,13 +1,18 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solver.*
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -359,12 +364,7 @@ class PropagationSessionTest {
             val problem = if (boolean) {
                 Problem(2, 0, emptyArray(), arrayOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))))
             } else {
-                Problem(
-                    0,
-                    2,
-                    Array(2) { IntDomain(0, 1) },
-                    arrayOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)),
-                )
+                intProblem(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1), *Array(2) { IntDomain(0, 1) })
             }
             var polls = 0
             val session = PropagationSession(problem, ExecutionControl { ++polls >= 3 }, propagationCancelFloor = 0)
@@ -390,14 +390,11 @@ class PropagationSessionTest {
     @Test
     fun `a late mixed clause implication should survive an asserting backjump`() {
         val session = PropagationSession(
-            Problem(
-                3,
-                2,
+            intProblem(
                 Array(2) { IntDomain(0, 2) },
-                arrayOf(
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false))),
-                ),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false))),
+                numBoolVars = 3,
             ),
         )
         assertIs<PropagationResult.Implied>(session.pinIntAtLeast(0, 1))
@@ -418,12 +415,7 @@ class PropagationSessionTest {
     @Test
     fun `integer probes should expose complete domains until popped`() {
         val session = PropagationSession(
-            Problem(
-                0,
-                2,
-                arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-                arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0)),
-            ),
+            intProblem(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0), IntDomain(0, 10), IntDomain(0, 10)),
         )
 
         assertIs<PropagationResult.Implied>(session.probeInt(1, 3L))
@@ -440,12 +432,7 @@ class PropagationSessionTest {
     @Test
     fun `Boolean probes should retain native deductions until popped`() {
         val session = PropagationSession(
-            Problem(
-                2,
-                0,
-                emptyArray(),
-                arrayOf(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
-            ),
+            boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
         )
 
         assertIs<PropagationResult.Implied>(session.probeBool(0, true))
@@ -482,40 +469,33 @@ class PropagationSessionTest {
 
             assertEquals(
                 if (upper) 3L else 6L,
-                if (upper) result.intMaxOrNullCompat(0) else result.intMinOrNullCompat(0),
+                if (upper) result.deductions.intMaxOrNull(0) else result.deductions.intMinOrNull(0),
             )
-            assertNull(if (upper) result.intMinOrNullCompat(0) else result.intMaxOrNullCompat(0))
+            assertNull(if (upper) result.deductions.intMinOrNull(0) else result.deductions.intMaxOrNull(0))
         }
     }
 
     @Test
     fun `endpoint publications should follow a new push after rollback`() {
         val session = PropagationSession(
-            Problem(
-                0,
-                2,
-                arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-                arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0)),
-            ),
+            intProblem(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0), IntDomain(0, 10), IntDomain(0, 10)),
         )
         assertIs<PropagationResult.Implied>(session.pinIntAtMost(1, 3L))
         session.popLast()
 
         val result = assertIs<PropagationResult.Implied>(session.pinIntAtMost(1, 7L))
 
-        assertEquals(7L, result.intMaxOrNullCompat(0))
-        assertNull(result.intMinOrNullCompat(0))
+        assertEquals(7L, result.deductions.intMaxOrNull(0))
+        assertNull(result.deductions.intMinOrNull(0))
     }
 
     @Test
     fun `incremental propagation should report changed non-singleton endpoints`() {
         for (upper in listOf(false, true)) {
             val session = PropagationSession(
-                Problem(
-                    0,
-                    3,
-                    arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
-                    arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0)),
+                intProblem(
+                    Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                    IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10),
                 ),
             )
 
@@ -525,22 +505,17 @@ class PropagationSessionTest {
 
             assertEquals(
                 if (upper) 3L else 5L,
-                if (upper) result.intMaxOrNullCompat(0) else result.intMinOrNullCompat(1),
+                if (upper) result.deductions.intMaxOrNull(0) else result.deductions.intMinOrNull(1),
             )
-            assertNull(if (upper) result.intMinOrNullCompat(0) else result.intMaxOrNullCompat(1))
-            assertNull(result.intMinOrNullCompat(2))
-            assertNull(result.intMaxOrNullCompat(2))
+            assertNull(if (upper) result.deductions.intMinOrNull(0) else result.deductions.intMaxOrNull(1))
+            assertNull(result.deductions.intMinOrNull(2))
+            assertNull(result.deductions.intMaxOrNull(2))
         }
     }
 
     @Test
     fun `the root domain should stay at the seed while the live domain follows the trail`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 9)),
-            factors = arrayOf<Factor>(),
-        )
+        val p = intColumns(IntDomain(0, 9))
         val s = PropagationSession(p)
         assertIs<PropagationResult.Implied>(s.seed(Assumptions.None))
         assertIs<PropagationResult.Implied>(s.pinIntAtLeast(0, 4L))
@@ -625,12 +600,7 @@ class PropagationSessionTest {
 
     @Test
     fun `undo should preserve spent work while restoring the propagated state`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
-        )
+        val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
         val session = PropagationSession(problem)
         val root = session.work
         session.pinBool(0, true)
@@ -646,12 +616,7 @@ class PropagationSessionTest {
 
     @Test
     fun `push then pop should restore the fresh state`() {
-        val p = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
-        )
+        val p = boolProblem(3, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
         val s = PropagationSession(p)
         s.seed(Assumptions.None)
         val firstPush = assertIs<PropagationResult.Implied>(s.pinBool(0, true))
@@ -682,12 +647,7 @@ class PropagationSessionTest {
 
     @Test
     fun `a conflict should leave the session at the pre-push level`() {
-        val p = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
-        )
+        val p = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
         val s = PropagationSession(p)
         s.seed(Assumptions.None)
         s.pinBool(0, false)
@@ -713,14 +673,11 @@ class PropagationSessionTest {
 
     @Test
     fun `reseedFrom should leave the session identical to a fresh seed of the same set`() {
-        fun problem() = Problem(
+        fun problem() = intProblem(
+            arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
             numBoolVars = 3,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
-            ),
         )
         val cases = listOf(
             Assumptions(bools = mapOf(0 to false)) to Assumptions(bools = mapOf(2 to true), ints = mapOf(0 to 3L)),
@@ -758,12 +715,7 @@ class PropagationSessionTest {
 
     @Test
     fun `reseedFrom onto an infeasible fragment should return Unsat`() {
-        val p = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
-        )
+        val p = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
         val s = PropagationSession(p)
         s.seed(Assumptions(bools = mapOf(0 to true)))
         assertIs<PropagationResult.Unsat>(s.reseedFrom(Assumptions(bools = mapOf(0 to false, 1 to false))))
@@ -771,12 +723,7 @@ class PropagationSessionTest {
 
     @Test
     fun `conflict levels should identify the responsible decisions`() {
-        val p = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
-        )
+        val p = boolProblem(3, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
         val s = PropagationSession(p)
         s.seed(Assumptions.None)
         assertIs<PropagationResult.Implied>(s.pinBool(0, false)) // level 1
@@ -789,12 +736,7 @@ class PropagationSessionTest {
 
     @Test
     fun `propagated implications should inherit the deepest contributing level`() {
-        val p = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
-        )
+        val p = boolProblem(3, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
         val s = PropagationSession(p)
         s.seed(Assumptions.None)
         assertIs<PropagationResult.Implied>(s.pinBool(0, true)) // level 1; forces y=true
@@ -805,12 +747,7 @@ class PropagationSessionTest {
 
     @Test
     fun `seed pins should occupy levels 1 through N`() {
-        val p = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
-        )
+        val p = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
         val u = assertIs<PropagationResult.Unsat>(
             p.propagate(Assumptions(bools = mapOf(0 to false, 1 to false))),
         )
@@ -843,13 +780,6 @@ class PropagationSessionTest {
         assertEquals(1, exported.size)
     }
 
-    private fun twoIntVars(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 2,
-        intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-        factors = emptyList(),
-    )
-
     @Test
     fun `exported int-atom literals should round-trip through import into another session`() {
         val src = PropagationSession(twoIntVars())
@@ -877,19 +807,14 @@ class PropagationSessionTest {
 
     @Test
     fun `a session over a baked root refutation should open unsat across native general and prepared modes`() {
-        val base = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
-        ).bake()
+        val base = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake()
         val roots = listOf(
             base.conditionedRoot(Assumptions(bools = mapOf(0 to false, 1 to false)), ExecutionControl.Never),
             BakedProblem(
                 numBoolVars = base.numBoolVars,
                 numIntVars = 0,
                 intDomains = emptyArray(),
-                factors = base.factors.toList(),
+                factors = base.factors,
                 seedDeductions = PropagationResult.Unsat(),
             ),
         )
@@ -914,12 +839,7 @@ class PropagationSessionTest {
     @Test
     fun `a session over a baked problem should install and propagate root Boolean pins at level zero`() {
         val cases = listOf(
-            Problem(
-                numBoolVars = 3,
-                numIntVars = 0,
-                intDomains = emptyArray(),
-                factors = listOf(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
-            ).bake() to false,
+            boolProblem(3, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))).bake() to false,
             Problem(
                 numBoolVars = 3,
                 numIntVars = 1,
@@ -932,7 +852,7 @@ class PropagationSessionTest {
                 numBoolVars = source.numBoolVars,
                 numIntVars = source.numIntVars,
                 intDomains = source.rootIntDomains(),
-                factors = source.factors.toList(),
+                factors = source.factors,
                 seedDeductions = PropagationResult.Implied(mapOf(0 to true), emptyMap()),
             )
             val sessions = buildList {

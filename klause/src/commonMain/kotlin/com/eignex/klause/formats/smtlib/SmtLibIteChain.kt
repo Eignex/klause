@@ -186,20 +186,8 @@ private fun Compiler.Builder.armVar(arm: LinComb): Int {
 
 private fun Compiler.Builder.widenToInclude(variable: Int, term: LinComb) {
     val (termLo, termHi) = linCombRange(term)
-    val curLo: Long?
-    val curHi: Long?
-    when (val current = intDomains[variable]) {
-        is PresolveDomain.Finite -> {
-            curLo = current.domain.min
-            curHi = current.domain.max
-        }
-
-        is PresolveDomain.Open -> {
-            curLo = current.lo
-            curHi = current.hi
-        }
-    }
-    intDomains[variable] = openOrFinite(nullableMin(curLo, termLo), nullableMax(curHi, termHi))
+    val current = intDomains[variable]
+    intDomains[variable] = openOrFinite(nullableMin(current.lo, termLo), nullableMax(current.hi, termHi))
 }
 
 // Null is infinity, so an open side stays open.

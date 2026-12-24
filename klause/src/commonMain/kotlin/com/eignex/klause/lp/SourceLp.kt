@@ -28,6 +28,8 @@ import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.cancelledWhen
+import com.eignex.klause.util.runAll
+import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.ComparableTimeMark
@@ -575,11 +577,7 @@ internal class SourceLp(
             }.also { if (it == null) failed = true }
         } catch (failure: Throwable) {
             failed = true
-            try {
-                close()
-            } catch (cleanup: Throwable) {
-                failure.addSuppressed(cleanup)
-            }
+            failure.suppressing { close() }
             throw failure
         } finally {
             recordPreparation()
@@ -718,18 +716,7 @@ internal fun sourceDescendingDirection(
     }
 }
 
-@Suppress("TooGenericExceptionCaught")
-internal fun closeSourceLpOwners(owners: List<AutoCloseable>) {
-    var primary: Throwable? = null
-    for (owner in owners) {
-        try {
-            owner.close()
-        } catch (failure: Throwable) {
-            if (primary == null) primary = failure else primary.addSuppressed(failure)
-        }
-    }
-    primary?.let { throw it }
-}
+internal fun closeSourceLpOwners(owners: List<AutoCloseable>) = owners.runAll { it.close() }
 
 private val UNIT_BOX = ExactLpBounds(
     ExactLpSide(ExactLpNumber.of(-1L)),

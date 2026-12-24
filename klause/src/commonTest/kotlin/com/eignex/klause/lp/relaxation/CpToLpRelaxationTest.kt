@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.relaxation
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
@@ -7,6 +8,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.scheduling.Diffn
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -17,7 +19,6 @@ import com.eignex.klause.lp.engine.LpSolution
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.solveLp
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.propagation.CpIntId
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -30,9 +31,7 @@ import kotlin.test.assertTrue
 class CpToLpRelaxationTest {
     @Test
     fun `completed assembly reports no discarded work`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
-        ))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3), IntDomain(0, 10))
         var discardCalls = 0
 
         CpToLpRelaxation(problem, null).build(RootDomains(problem), emptyList(), ExecutionControl.Never) {
@@ -85,21 +84,6 @@ class CpToLpRelaxationTest {
         }
     }
 
-    @Test
-    fun `typed LP handles should map back to the finite integer they represent`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 10)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3)),
-        )
-        val relaxation = CpToLpRelaxation(problem, null).build(PropagationSession(problem))
-
-        val column = checkNotNull(relaxation.column(CpIntId(0)))
-
-        assertEquals(CpIntId(0), relaxation.cpInteger(column))
-    }
-
     private val eps = 1e-9
 
     private fun solve(problem: Problem, objective: LinearObjective?): Pair<LpSolution, LpRelaxation> {
@@ -107,27 +91,18 @@ class CpToLpRelaxationTest {
         return solveLp(relaxation.model) to relaxation
     }
 
-    private fun intCol(r: LpRelaxation, v: Int): Int {
-        for (c in r.colVarId.indices) if (!r.colIsBool[c] && r.colVarId[c] == v) return c
-        return -1
-    }
-
     @Test
     fun `linear constraints should bound the objective`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 3),
-            ),
+        val p = intProblem(
+            arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 3),
         )
         val (sol, r) = solve(p, LinearObjective(intCoefficients = longArrayOf(1L, 0L)))
 
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
         assertEquals(2.0, sol.objectiveValue, eps)
-        assertEquals(2.0, sol.primal(intCol(r, 0)), eps)
+        assertEquals(2.0, sol.primal(r.intColOf[0]), eps)
     }
 
     @Test
@@ -142,65 +117,42 @@ class CpToLpRelaxationTest {
     }
 
     @Test
-    fun `free reification should not force its linear constraint`() {
-        val p = Problem(
-            numBoolVars = 1,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 10)),
-            factors = arrayOf<Factor>(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(0),
-                    op = LinearOp.GE,
-                    bound = 8,
+    fun `reification should enforce its linear constraint only when pinned`() {
+        for ((pinned, optimum) in listOf(false to 0.0, true to 8.0)) {
+            val p = Problem(
+                numBoolVars = 1,
+                numIntVars = 1,
+                intDomains = arrayOf(IntDomain(0, 10)),
+                factors = listOfNotNull<Factor>(
+                    Clause(intArrayOf(Lit.make(0, true))).takeIf { pinned },
+                    Linear.reified(
+                        activatorLit = Lit.make(0, true),
+                        coeffs = intArrayOf(1),
+                        vars = intArrayOf(0),
+                        op = LinearOp.GE,
+                        bound = 8,
+                    ),
                 ),
-            ),
-        )
-        val (sol, r) = solve(p, LinearObjective(intCoefficients = longArrayOf(1L)))
+            )
+            val (sol, r) = solve(p, LinearObjective(intCoefficients = longArrayOf(1L)))
 
-        assertEquals(FloatLpStatus.OPTIMAL, sol.status)
-        assertEquals(0.0, sol.primal(intCol(r, 0)), eps)
-    }
-
-    @Test
-    fun `pinned reification should enforce its linear constraint`() {
-        val p = Problem(
-            numBoolVars = 1,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 10)),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(0),
-                    op = LinearOp.GE,
-                    bound = 8,
-                ),
-            ),
-        )
-        val (sol, r) = solve(p, LinearObjective(intCoefficients = longArrayOf(1L)))
-
-        assertEquals(FloatLpStatus.OPTIMAL, sol.status)
-        assertEquals(8.0, sol.primal(intCol(r, 0)), eps)
+            assertEquals(FloatLpStatus.OPTIMAL, sol.status)
+            assertEquals(optimum, sol.primal(r.intColOf[0]), eps)
+        }
     }
 
     @Test
     fun `bool to 01 channel should relax to exactly v equals aux`() {
-        val p = Problem(
-            numBoolVars = 1,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1)),
-            factors = arrayOf<Factor>(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(0),
-                    op = LinearOp.EQ,
-                    bound = 1,
-                ),
+        val p = intProblem(
+            arrayOf(IntDomain(0, 1)),
+            Linear.reified(
+                activatorLit = Lit.make(0, true),
+                coeffs = intArrayOf(1),
+                vars = intArrayOf(0),
+                op = LinearOp.EQ,
+                bound = 1,
             ),
+            numBoolVars = 1,
         )
         for ((intC, boolW) in listOf(1L to -1L, -1L to 1L)) {
             val obj = LinearObjective(boolWeights = longArrayOf(boolW), intCoefficients = longArrayOf(intC))
@@ -236,11 +188,9 @@ class CpToLpRelaxationTest {
 
     private fun b(bits: BooleanArray, i: Int): Int = if (bits[i]) 1 else 0
 
-    private fun pbProblem(op: PbOp, lits: IntArray, weights: LongArray, aux: Int) = Problem(
-        numBoolVars = aux + 1,
-        numIntVars = 0,
-        intDomains = arrayOf(),
-        factors = arrayOf<Factor>(ReifiedPseudoBoolean(aux, weights, lits, op, 3L)),
+    private fun pbProblem(op: PbOp, lits: IntArray, weights: LongArray, aux: Int) = boolProblem(
+        aux + 1,
+        ReifiedPseudoBoolean(aux, weights, lits, op, 3L),
     )
 
     @Test
@@ -270,27 +220,19 @@ class CpToLpRelaxationTest {
 
     @Test
     fun `reified cardinality range should be sound`() {
-        val p = Problem(
-            numBoolVars = 4,
-            numIntVars = 0,
-            intDomains = arrayOf(),
-            factors = arrayOf<Factor>(
-                ReifiedCardinality(3, intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), 1, 2),
-            ),
+        val p = boolProblem(
+            4,
+            ReifiedCardinality(3, intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), 1, 2),
         )
         excludedInconsistent(p, 4, 3) { b(it, 0) + b(it, 1) + b(it, 2) in 1..2 }
     }
 
     @Test
     fun `RLT relaxation bound should stay below the integer optimum and no weaker than plain`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 1) },
-            arrayOf(
-                Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.LE, 3),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            ),
+            Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.LE, 3),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(-1, -1, -1))
         fun lpOptimum(rlt: Boolean): Double {

@@ -2,7 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
-import com.eignex.klause.solver.pipeline.SmtIncrementalQueryControls
+import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -738,7 +738,7 @@ class SmtLibSession private constructor(
         }
 
         /**
-         * Run commands incrementally on a persistent [com.eignex.klause.solver.pipeline.SmtTermSession]
+         * Run commands incrementally on a persistent [com.eignex.klause.theory.smt.SmtTermSession]
          * via the solver pipeline for supported ground EUF, linear arithmetic, and extensional array
          * scripts, falling back to [fallbackSolve] for unsupported logics, optimization, nonlinear,
          * or recursive scripts.

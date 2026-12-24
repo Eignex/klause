@@ -20,11 +20,10 @@ import kotlin.test.assertTrue
 class FloatEvidenceTest {
     @Test
     fun `a float deduction bound should not exceed the LP optimum and should stay within tolerance of it`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 9L, cost = 1L)
-            val y = addVar(0L, 9L, cost = 1L)
-            addRow(intArrayOf(x, y), longArrayOf(2L, 2L), Relation.GE, 3L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(2L, 2L), Relation.GE, 3L) {
+            addVar(0L, 9L, cost = 1L)
+            addVar(0L, 9L, cost = 1L)
+        }
         val result = assertNotNull(RevisedSimplex(model).solve())
 
         val bound = assertNotNull(FloatDeductionCertificate.of(model, result.duals)).lowerBound
@@ -44,11 +43,10 @@ class FloatEvidenceTest {
 
     @Test
     fun `float reduced-cost fixing should allow exactly the movement the objective gap pays for`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 9L, cost = 1L)
-            val y = addVar(0L, 9L, cost = 2L)
-            addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L, 1L), Relation.GE, 1L) {
+            addVar(0L, 9L, cost = 1L)
+            addVar(0L, 9L, cost = 2L)
+        }
         val result = assertNotNull(RevisedSimplex(model).solve())
         val certificate = assertNotNull(FloatDeductionCertificate.of(model, result.duals))
 
@@ -58,10 +56,7 @@ class FloatEvidenceTest {
 
     @Test
     fun `a stopped numerical proof supplies no refutation`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 5L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 6L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 6L) { addVar(0L, 5L) }
         val simplex = RevisedSimplex(model)
         assertNull(simplex.solve())
         var stopped = false
@@ -120,11 +115,11 @@ class FloatEvidenceTest {
         val tiny = ExactLpNumber.of(checkNotNull(BigFraction.ofDouble(Double.MIN_VALUE)))
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val equality = ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)))
+        val equality = exactColumn(0L, 0L)
         val source = ExactLpModel(
             listOf(List(3) { ExactLpEntry(it, one) }),
             List(3) { tiny },
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)))) + List(3) { equality },
+            listOf(exactColumn(0L, 1L)) + List(3) { equality },
             List(3) { ExactLpRow() },
             ExactLpObjective(List(4) { zero }),
         )
@@ -137,7 +132,7 @@ class FloatEvidenceTest {
     fun `a float ray should not refute through an implied bound whose row underflows`() {
         // a x + a y = 2^-1074 and 2^52 x = 1.5 hold at x = 3 * 2^-53 with y = -2^-53 and a = 2^-1022.
         fun number(value: Double) = ExactLpNumber.of(checkNotNull(BigFraction.ofDouble(value)))
-        fun fixed(value: Double) = number(value).let { ExactLpColumn(ExactLpBounds(ExactLpSide(it), ExactLpSide(it))) }
+        fun fixed(value: Double) = number(value).let { exactColumn(it, it) }
         val unit = 1.0 / (1L shl 53)
         val smallestNormal = 2.2250738585072014e-308
         val source = ExactLpModel(
@@ -146,7 +141,7 @@ class FloatEvidenceTest {
                 listOf(ExactLpEntry(0, number(smallestNormal))),
             ),
             listOf(number(Double.MIN_VALUE), number(1.5)),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(number(0.0)))), fixed(-unit), fixed(0.0), fixed(0.0)),
+            listOf(exactColumn(number(0.0)), fixed(-unit), fixed(0.0), fixed(0.0)),
             List(2) { ExactLpRow() },
             ExactLpObjective(List(4) { number(0.0) }),
         )
@@ -182,10 +177,7 @@ class FloatEvidenceTest {
 
     @Test
     fun `a float deduction bound at an integral optimum should not round up past it`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 9L, cost = 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 3L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 3L) { addVar(0L, 9L, cost = 1L) }
         val result = assertNotNull(RevisedSimplex(model).solve())
 
         val certificate = assertNotNull(FloatDeductionCertificate.of(model, result.duals))
@@ -244,11 +236,13 @@ class FloatEvidenceTest {
         val large = Long.MAX_VALUE
         val half = BigFraction.of(bigIntOf(1L), bigIntOf(2L))
         val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(List(3) { ExactLpEntry(it, ExactLpNumber.of(large)) } +
-                ExactLpEntry(3, ExactLpNumber.of(half))),
-            List(4) { zero }, List(5) { ExactLpColumn(ExactLpBounds()) }, List(4) { ExactLpRow() },
-            ExactLpObjective(listOf(zero) + List(4) { zero }),
+        val source = exactModel(
+            List(5) { exactColumn() },
+            matrix = listOf(
+                List(3) { ExactLpEntry(it, ExactLpNumber.of(large)) } + ExactLpEntry(3, ExactLpNumber.of(half)),
+            ),
+            rhs = LongArray(4),
+            objective = ExactLpObjective(listOf(zero) + List(4) { zero }),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val accumulator = Int128()
@@ -313,7 +307,7 @@ class FloatEvidenceTest {
 
     @Test
     fun `both floating child checks reuse the parent row intervals`() {
-        val state = LpExactState(assertNotNull(openColumnModel().authoritativeModel()))
+        val state = openColumnModel().authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         val meter = LpProjectionMeter(10_000L)
         val checker = FloatDeductionCertificate.ChildBounds(model, meter)
@@ -340,11 +334,10 @@ class FloatEvidenceTest {
 
     @Test
     fun `a float deduction certificate should derive direct objective integrality and round up`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 9L, cost = 1L)
-            val y = addVar(0L, 9L, cost = 1L)
-            addRow(intArrayOf(x, y), longArrayOf(2L, 2L), Relation.GE, 3L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(2L, 2L), Relation.GE, 3L) {
+            addVar(0L, 9L, cost = 1L)
+            addVar(0L, 9L, cost = 1L)
+        }
         val result = assertNotNull(RevisedSimplex(model).solve())
 
         val certificate = assertNotNull(FloatDeductionCertificate.of(model, result.duals))

@@ -1,15 +1,6 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.solver.Sample
-import com.eignex.kumulant.bandit.ContextualBandit
-import com.eignex.kumulant.bandit.contextual.RegressionContextualBandit
-import com.eignex.kumulant.bandit.contextual.RegressionContextualSpec
-import com.eignex.kumulant.bandit.materialize
-import com.eignex.kumulant.core.Concurrency
-import com.eignex.kumulant.schema.spec.BayesianRegression
-import com.eignex.kumulant.stat.regression.glm.MultivariateGaussian
-import com.eignex.util.linalg.DenseVector
-import kotlin.math.abs
+import com.eignex.klause.solution.Sample
 import kotlin.random.Random
 
 /**
@@ -34,15 +25,8 @@ class IteratedLocalSearchRestart(
     val populationSize: Int = 1,
     /** Probability per restart of building the anchor by crossover of two members; needs `populationSize >= 2`. */
     val crossoverRate: Double = 0.0,
-    /** How crossover picks each variable's parent. */
-    val crossoverBias: CrossoverBias = CrossoverBias.Uniform,
     /** Kick applied from a feasible anchor. */
     val perturbationKind: PerturbationKind = PerturbationKind.Uniform,
-    /** Crossover copies whole factor scopes, preserving co-adapted assignments. */
-    val linkageAware: Boolean = false,
-    // Replaces acceptance when set: arm 0 accepts, arm 1 rejects, rewarded when the population best improves by
-    // the next candidate anchor.
-    private val acceptanceBandit: ContextualBandit? = null,
 ) : RestartPolicy {
 
     init {
@@ -55,11 +39,6 @@ class IteratedLocalSearchRestart(
     var perturbationStrength: Int = initialPerturbationStrength
         private set
     private var stallCount: Int = 0
-
-    // Credited at the next candidate anchor; -1 when nothing is pending.
-    private var pendingArm: Int = -1
-    private var pendingContext: DoubleArray? = null
-    private var pendingBestBefore: Double = Double.POSITIVE_INFINITY
 
     /** Read-only view of the population. */
     val incumbents: List<Incumbent> get() = population
@@ -75,34 +54,26 @@ class IteratedLocalSearchRestart(
     override fun shouldRestart(stepsSinceLastRestart: Int): Boolean = stepsSinceLastRestart >= maxFlipsBeforeRestart
 
     /** Drops incumbents and adaptation state so a reused policy never indexes a stale sample against another
-     *  problem; learned bandit weights are kept. */
+     *  problem. */
     override fun reset() {
         population.clear()
         stallCount = 0
         perturbationStrength = initialPerturbationStrength
-        pendingArm = -1
-        pendingContext = null
-        pendingBestBefore = Double.POSITIVE_INFINITY
     }
 
     override fun onLocalOptimum(state: LocalSearchState, sample: Sample, objective: Double) =
-        retainAnchor(state, sample, objective)
+        retainAnchor(sample, objective)
 
     override fun onFeasibleStall(state: LocalSearchState, sample: Sample, objective: Double) =
-        retainAnchor(state, sample, objective)
+        retainAnchor(sample, objective)
 
-    private fun retainAnchor(state: LocalSearchState, sample: Sample, objective: Double) {
+    private fun retainAnchor(sample: Sample, objective: Double) {
         val worstObjective = if (population.size < populationSize) {
             Double.POSITIVE_INFINITY
         } else {
             population.last().objective
         }
-        val accept = if (acceptanceBandit != null) {
-            banditAccept(acceptanceBandit, objective, worstObjective)
-        } else {
-            population.isEmpty() || acceptance.accept(objective, worstObjective, state.rng)
-        }
-        if (accept) {
+        if (population.isEmpty() || acceptance.accept(objective, worstObjective)) {
             insertSortedByObjective(Incumbent(sample, objective))
             while (population.size > populationSize) population.removeAt(population.size - 1)
             stallCount = 0
@@ -118,39 +89,11 @@ class IteratedLocalSearchRestart(
         }
     }
 
-    // The first candidate is always accepted to seed the population.
-    private fun banditAccept(bandit: ContextualBandit, objective: Double, worstObjective: Double): Boolean {
-        val bestBefore = population.firstOrNull()?.objective ?: Double.POSITIVE_INFINITY
-        pendingContext?.let { ctx ->
-            val reward = if (bestBefore < pendingBestBefore) 1.0 else 0.0
-            bandit.update(pendingArm, DenseVector.of(ctx), reward, 1.0)
-        }
-        if (population.isEmpty()) {
-            pendingContext = null
-            return true
-        }
-        val ctx = acceptanceFeatures(objective, worstObjective, bestBefore)
-        val arm = bandit.choose(DenseVector.of(ctx))
-        pendingArm = arm
-        pendingContext = ctx
-        pendingBestBefore = bestBefore
-        return arm == ACCEPT_ARM
-    }
-
-    private fun acceptanceFeatures(objective: Double, worstObjective: Double, bestObjective: Double): DoubleArray {
-        val vsWorst = if (worstObjective.isFinite()) (worstObjective - objective) / (abs(worstObjective) + 1.0) else 1.0
-        val vsBest = if (bestObjective.isFinite()) (bestObjective - objective) / (abs(bestObjective) + 1.0) else 0.0
-        val stallFrac = (stallCount.toDouble() / adaptiveStallThreshold).coerceIn(0.0, 1.0)
-        return doubleArrayOf(vsWorst.coerceIn(-1.0, 1.0), vsBest.coerceIn(-1.0, 1.0), stallFrac)
-    }
-
     override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
         // Crossover itself diversifies, so it skips perturbation.
         if (population.size >= 2 && state.rng.nextDouble() < crossoverRate) {
             val (parentA, parentB) = pickTwoDistinct(state.rng)
-            val probA = crossoverBias.probParentA(parentA.objective, parentB.objective)
-            val child = biasedCrossover(state, parentA.sample, parentB.sample, probA, state.rng)
-            applyChild(state, child)
+            applyChild(state, crossover(state, parentA.sample, parentB.sample, state.rng))
             return
         }
         val anchor = pickAnchor(state) ?: bestSoFar
@@ -173,11 +116,10 @@ class IteratedLocalSearchRestart(
         return population[i] to population[j]
     }
 
-    private fun biasedCrossover(state: LocalSearchState, a: Sample, b: Sample, probA: Double, rng: Random): Sample {
-        if (linkageAware) return linkageAwareCrossover(state, a, b, probA, rng)
-        val bools = BooleanArray(state.problem.numBoolVars) { pickBool(a, b, it, probA, rng) }
-        val ints = LongArray(state.problem.numIntVars) { pickLong(a, b, it, probA, rng) }
-        val reals = DoubleArray(inheritedReals(state)) { pickReal(state, a, b, it, probA) }
+    private fun crossover(state: LocalSearchState, a: Sample, b: Sample, rng: Random): Sample {
+        val bools = BooleanArray(state.problem.numBoolVars) { pickBool(a, b, it, rng) }
+        val ints = LongArray(state.problem.numIntVars) { pickLong(a, b, it, rng) }
+        val reals = DoubleArray(inheritedReals(state)) { pickReal(state, a, b, it) }
         return Sample(bools, ints, reals)
     }
 
@@ -185,8 +127,8 @@ class IteratedLocalSearchRestart(
     private fun inheritedReals(state: LocalSearchState): Int =
         if (state.scoredGuide == null) 0 else state.problem.numRealVars
 
-    private fun pickReal(state: LocalSearchState, a: Sample, b: Sample, i: Int, probA: Double): Double {
-        val (first, second) = if (state.rng.nextDouble() < probA) a to b else b to a
+    private fun pickReal(state: LocalSearchState, a: Sample, b: Sample, i: Int): Double {
+        val (first, second) = if (state.rng.nextDouble() < 0.5) a to b else b to a
         return when {
             i < first.numRealVars -> first.approximateRealValue(i)
             i < second.numRealVars -> second.approximateRealValue(i)
@@ -195,8 +137,8 @@ class IteratedLocalSearchRestart(
     }
 
     // Incumbents captured at different arities can differ in length, so a short parent falls back to the other.
-    private fun pickBool(a: Sample, b: Sample, i: Int, probA: Double, rng: Random): Boolean {
-        val preferA = rng.nextDouble() < probA
+    private fun pickBool(a: Sample, b: Sample, i: Int, rng: Random): Boolean {
+        val preferA = rng.nextDouble() < 0.5
         return when {
             preferA && i < a.numBoolVars -> a.boolValue(i)
             !preferA && i < b.numBoolVars -> b.boolValue(i)
@@ -206,8 +148,8 @@ class IteratedLocalSearchRestart(
         }
     }
 
-    private fun pickLong(a: Sample, b: Sample, i: Int, probA: Double, rng: Random): Long {
-        val preferA = rng.nextDouble() < probA
+    private fun pickLong(a: Sample, b: Sample, i: Int, rng: Random): Long {
+        val preferA = rng.nextDouble() < 0.5
         return when {
             preferA && i < a.numIntVars -> a.intValue(i)
             !preferA && i < b.numIntVars -> b.intValue(i)
@@ -215,59 +157,6 @@ class IteratedLocalSearchRestart(
             i < b.numIntVars -> b.intValue(i)
             else -> 0L
         }
-    }
-
-    // A variable in several scopes takes the last factor's pick; one in no scope takes a per-variable coin flip.
-    private fun linkageAwareCrossover(
-        state: LocalSearchState,
-        a: Sample,
-        b: Sample,
-        probA: Double,
-        rng: Random,
-    ): Sample {
-        val bools = BooleanArray(state.problem.numBoolVars)
-        val ints = LongArray(state.problem.numIntVars)
-        val boolSet = BooleanArray(bools.size)
-        val intSet = BooleanArray(ints.size)
-        val reals = DoubleArray(inheritedReals(state))
-        val realSet = BooleanArray(reals.size)
-        for ((fid, _) in state.factors.withIndex()) {
-            val pickA = rng.nextDouble() < probA
-            val source = if (pickA) a else b
-            val scope = state.problem.factors[fid]
-            for (v in scope.boolVars) {
-                if (v in (0 until source.numBoolVars)) {
-                    bools[v] = source.boolValue(v)
-                    boolSet[v] = true
-                }
-            }
-            for (v in scope.intVars) {
-                if (v in (0 until source.numIntVars)) {
-                    ints[v] = source.intValue(v)
-                    intSet[v] = true
-                }
-            }
-            for (r in scope.variables.reals) {
-                if (r in reals.indices && r < source.numRealVars) {
-                    reals[r] = source.approximateRealValue(r)
-                    realSet[r] = true
-                }
-            }
-        }
-        for (i in bools.indices) {
-            if (!boolSet[i]) {
-                bools[i] = pickBool(a, b, i, probA, rng)
-            }
-        }
-        for (i in ints.indices) {
-            if (!intSet[i]) {
-                ints[i] = pickLong(a, b, i, probA, rng)
-            }
-        }
-        for (i in reals.indices) {
-            if (!realSet[i]) reals[i] = pickReal(state, a, b, i, probA)
-        }
-        return Sample(bools, ints, reals)
     }
 
     private fun applyChild(state: LocalSearchState, child: Sample) {
@@ -283,23 +172,5 @@ class IteratedLocalSearchRestart(
         var idx = 0
         while (idx < population.size && population[idx].objective <= item.objective) idx++
         population.add(idx, item)
-    }
-
-    /** Factory for the [acceptanceBandit] constructor argument. */
-    companion object {
-        private const val ACCEPT_ARM = 0
-        private const val ACCEPT_FEATURES = 3
-
-        /** Accept/reject contextual bandit: Bayesian linear regression with a [MultivariateGaussian] Thompson
-         *  posterior. */
-        fun acceptanceBandit(
-            seed: Long = 0L,
-            exploration: Double = 1.0,
-            priorVariance: Double = 1.0,
-        ): RegressionContextualBandit<*> {
-            val regression = BayesianRegression(ACCEPT_FEATURES, priorVariance)
-            val spec = RegressionContextualSpec(2, regression, MultivariateGaussian, exploration, regression)
-            return spec.materialize(Random(seed), Concurrency.None)
-        }
     }
 }

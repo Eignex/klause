@@ -4,13 +4,14 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -93,18 +94,15 @@ class OptionalFactorTest {
             }
         }
     } + listOf(
-        Problem(
-            2,
-            2,
+        intProblem(
             Array(2) { IntDomain(0, 1) },
-            arrayOf<Factor>(
-                AllDifferent(
-                    intArrayOf(0, 0, 1),
-                    0,
-                    2,
-                    presents = intArrayOf(Lit.make(0, true), Lit.make(0, false), Lit.make(1, false)),
-                ),
+            AllDifferent(
+                intArrayOf(0, 0, 1),
+                0,
+                2,
+                presents = intArrayOf(Lit.make(0, true), Lit.make(0, false), Lit.make(1, false)),
             ),
+            numBoolVars = 2,
         ) to { s: Sample -> if (!s.bools[1] && s.ints[0] == s.ints[1]) 1 else 0 },
     )
 
@@ -122,28 +120,24 @@ class OptionalFactorTest {
             abs(values.count { it == 0L } - 1) + if (closed) values.count { it != 0L } else 0
         }
     } + listOf(
-        Problem(
-            2,
-            3,
+        intProblem(
             arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
-            arrayOf<Factor>(
-                GlobalCardinality(
-                    intArrayOf(0, 1),
-                    longArrayOf(0),
-                    countVars = intArrayOf(2),
-                    presents = signedPresence(),
-                ),
+            GlobalCardinality(
+                intArrayOf(0, 1),
+                longArrayOf(0),
+                countVars = intArrayOf(2),
+                presents = signedPresence(),
             ),
+            numBoolVars = 2,
         ) to { s: Sample -> abs(presentValues(s).count { it == 0L } - s.ints[2].toInt()) },
     )
 
     private fun nValueCases(): List<Pair<Problem, (Sample) -> Int>> = NValue.Mode.entries.map { mode ->
         val factor = NValue(2, intArrayOf(0, 1), mode, signedPresence())
-        Problem(
-            2,
-            3,
+        intProblem(
             arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
-            arrayOf<Factor>(factor),
+            factor,
+            numBoolVars = 2,
         ) to { s: Sample ->
             val distinct = presentValues(s).distinct().size
             val target = s.ints[2].toInt()

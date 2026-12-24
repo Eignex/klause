@@ -1,9 +1,9 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.engine.PortfolioEvent
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.kumulant.core.StatState
@@ -19,22 +19,14 @@ class PortfolioAuxiliaryTrialTest {
     @Test
     fun `auxiliary trial should complete preparation after admitting every sibling`() {
         val reached = ArrayList<Int>()
-        val search = object : ResumableSearch {
-            var slices = 0
+        var slices = 0
+        val spend = { _: Long ->
+            reached += 1
+            slices++
+            5_000L
+        }
+        val search = object : ChargedSearch(spend) {
             override val preparationPending: Boolean get() = slices < 3
-            override val isDone: Boolean get() = false
-            override val stats: SolveStats get() = SolveStats.EMPTY
-            override val work: Long get() = slices.toLong() * 5_000
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                reached += 1
-                slices++
-                return null
-            }
         }
         val workers = listOf(
             trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { reached += 0 }),
@@ -55,24 +47,14 @@ class PortfolioAuxiliaryTrialTest {
     fun `auxiliary trial should retain search through plateau reseeding`() {
         var calls = 0
         var slices = 0
-        val search = object : ResumableSearch {
-            private var closed = false
-            private var spent = 0L
-            override val isDone: Boolean get() = false
-            override val stats: SolveStats get() = SolveStats.EMPTY
-            override val work: Long get() = spent
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                check(!closed)
-                calls++
-                slices++
-                spent += sliceNodes
-                return null
-            }
+        var closed = false
+        val spend = { sliceNodes: Long ->
+            check(!closed)
+            calls++
+            slices++
+            sliceNodes
+        }
+        val search = object : ChargedSearch(spend) {
             override fun close() {
                 closed = true
             }
@@ -100,21 +82,9 @@ class PortfolioAuxiliaryTrialTest {
         )) {
             val events = mutableListOf<PortfolioEvent>()
             val reached = ArrayList<Int>()
-            val search = object : ResumableSearch {
-                private var spent = 0L
-                override val isDone: Boolean get() = false
-                override val stats: SolveStats get() = SolveStats.EMPTY
-                override val work: Long get() = spent
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    reached += 1
-                    spent += charge
-                    return null
-                }
+            val search = ChargedSearch {
+                reached += 1
+                charge
             }
             val workers = listOf(
                 trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { reached += 0 }),
@@ -167,23 +137,13 @@ class PortfolioAuxiliaryTrialTest {
     fun `debt repayment should not retire pending preparation or search`() {
         for (preparing in listOf(false, true)) {
             val reached = ArrayList<Int>()
-            val search = object : ResumableSearch {
-                private var slices = 0
-                private var spent = 0L
+            var slices = 0
+            val spend = { sliceNodes: Long ->
+                reached += 1
+                if (slices++ >= 15) sliceNodes else 0L
+            }
+            val search = object : ChargedSearch(spend) {
                 override val preparationPending: Boolean get() = preparing && slices < 15
-                override val isDone: Boolean get() = false
-                override val stats: SolveStats get() = SolveStats.EMPTY
-                override val work: Long get() = spent
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    reached += 1
-                    if (slices++ >= 15) spent += sliceNodes
-                    return null
-                }
             }
             val workers = listOf(
                 trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { reached += 0 }),
@@ -267,19 +227,11 @@ class PortfolioAuxiliaryTrialTest {
             val reached = ArrayList<Int>()
             var finderVisited = false
             val probe = ScriptedSearch({ false }) {}
-            val trial = object : ResumableSearch by probe {
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    probe.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                    return if (continueTrial || !finderVisited) {
-                        null
-                    } else {
-                        MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
-                    }
+            val trial = ObservedSearch(probe) {
+                if (continueTrial || !finderVisited) {
+                    null
+                } else {
+                    MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
                 }
             }
             val finder = trackingWorker(
@@ -300,22 +252,11 @@ class PortfolioAuxiliaryTrialTest {
             if (withProof) {
                 var proofVisits = 0
                 val proofBase = ScriptedSearch({ false }) { proofVisits++ }
-                val proof = object : ResumableSearch by proofBase {
-                    override fun runSlice(
-                        global: ExecutionControl,
-                        sliceMillis: Long,
-                        sliceNodes: Long,
-                        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                    ): MinimizeResult? {
-                        proofBase.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                        return if (proofVisits == 3) MinimizeResult.Unknown(TerminationReason.BudgetExhausted) else null
-                    }
+                val proof = ObservedSearch(proofBase) {
+                    if (proofVisits == 3) MinimizeResult.Unknown(TerminationReason.BudgetExhausted) else null
                 }
                 workers.add(
-                    trackingWorker("proof", 3, proof).also {
-                        it.auxiliaryProof = true
-                        it.improvementOnly = true
-                    },
+                    proofWorker("proof", 3, proof),
                 )
             }
 
@@ -344,17 +285,7 @@ class PortfolioAuxiliaryTrialTest {
             val clock = TestTimeSource()
             val allowances = ArrayList<Long>()
             val finder = ScriptedSearch({ it == 0 }) {}
-            val observedFinder = object : ResumableSearch by finder {
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    allowances += sliceNodes
-                    return finder.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-                }
-            }
+            val observedFinder = ObservedSearch(finder, onOffer = { _, sliceNodes -> allowances += sliceNodes })
             val probe = ScriptedSearch({ false }) { clock += 1_000.milliseconds }
             val observedProbe = object : ResumableSearch by probe {
                 override val work: Long get() = if (charged) probe.work else 0L
@@ -384,17 +315,7 @@ class PortfolioAuxiliaryTrialTest {
         val allowances = ArrayList<Long>()
         var finderSlices = 0
         val probe = ScriptedSearch({ false }) {}
-        val observed = object : ResumableSearch by probe {
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                allowances += sliceNodes
-                return probe.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-            }
-        }
+        val observed = ObservedSearch(probe, onOffer = { _, sliceNodes -> allowances += sliceNodes })
         val workers = listOf(
             trackingWorker("finder", 0, ScriptedSearch({ it == 0 }) { finderSlices++ }),
             trackingWorker("probe", 1, observed),

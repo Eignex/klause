@@ -1,7 +1,7 @@
 package com.eignex.klause.count
 
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.ln

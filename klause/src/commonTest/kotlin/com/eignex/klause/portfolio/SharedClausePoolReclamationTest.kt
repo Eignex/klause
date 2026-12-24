@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
@@ -37,12 +38,7 @@ class SharedClausePoolReclamationTest {
 
     @Test
     fun `a stale cursor should re-drain the compacted pool without duplicate imports`() {
-        val problem = Problem(
-            numBoolVars = 200,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = emptyList(),
-        )
+        val problem = boolProblem(200)
         val pool = SharedClausePool(cap = 4)
         val exchange = PoolClauseExchange(pool)
         val session = PropagationSession(problem)
@@ -261,7 +257,7 @@ class SharedClausePoolReclamationTest {
             assertTrue(stats.getValue("seenDeclined") > 0L)
             assertTrue(stats.getValue("poolCompactions") > 1L)
             pool.publish(listOf(sharedPoolTestClause(0, 1)), origin = 2)
-            session.reseedFrom(com.eignex.klause.propagation.Assumptions.None.withBool(100, true))
+            session.reseedFrom(com.eignex.klause.solution.Assumptions.None.withBool(100, true))
 
             exchange.onSearchStart(session)
 

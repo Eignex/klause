@@ -1,9 +1,11 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Factor
@@ -11,7 +13,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Assumptions
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -75,15 +77,7 @@ class LiteralChannelRepairTest {
     @Test
     fun `Boolean predicate repairs should survive substituted integer pins`() {
         for ((initial, desired) in listOf(0L to true, 42L to false)) {
-            val source = Problem(
-                1,
-                2,
-                arrayOf(IntDomain(0, 89), IntDomain(0, 1)),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 42),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                ),
-            )
+            val source = indicatorChannelProblem(arrayOf(IntDomain(0, 89), IntDomain(0, 1)), source = 42, channel = 1)
             val lowered = Problem(
                 1,
                 2,
@@ -99,8 +93,7 @@ class LiteralChannelRepairTest {
             state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
             val move = state.moveSink.list.first()
             val before = state.cost
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            val predicted = state.predictAndApply(move)
 
             assertEquals(desired, state.assignment.intValue(0) == 42L)
             assertEquals(-before, predicted)
@@ -111,15 +104,7 @@ class LiteralChannelRepairTest {
     @Test
     fun `Boolean predicate repairs should respect source pins and owners`() {
         for (protection in listOf("source pin", "source owner", "Boolean pin")) {
-            val source = Problem(
-                1,
-                2,
-                arrayOf(IntDomain(0, 89), IntDomain(0, 1)),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 42),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                ),
-            )
+            val source = indicatorChannelProblem(arrayOf(IntDomain(0, 89), IntDomain(0, 1)), source = 42, channel = 1)
             val lowered = Problem(
                 1,
                 2,
@@ -148,27 +133,21 @@ class LiteralChannelRepairTest {
     @Test
     fun `equality index repairs should coordinate both inputs and their channels`() {
         for ((initial, target) in listOf(0L to 8L, 8L to 0L)) {
-            val problem = Problem(
-                1,
-                4,
+            val problem = intProblem(
                 arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 8), IntDomain(0, 1)),
-                arrayOf<Factor>(
-                    Linear(intArrayOf(6, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
-                ),
+                Linear(intArrayOf(6, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+                numBoolVars = 1,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(2, 3))).network(4, 1)
-            state.assignment.setInt(0, initial / 6)
-            state.assignment.setInt(1, initial % 6)
-            state.recompute()
+            state.assignAndRecompute(initial / 6, initial % 6)
 
             state.moveSink.addChannelingIntSet(state, 2, target)
             val move = state.moveSink.list.single()
             val before = state.cost
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            val predicted = state.predictAndApply(move)
 
             assertEquals(target, state.assignment.intValue(2))
             assertEquals(if (target == 8L) 1L else 0L, state.assignment.intValue(3))
@@ -180,15 +159,12 @@ class LiteralChannelRepairTest {
     @Test
     fun `equality index repairs should respect protected coordinates`() {
         for (protection in listOf("source pin", "source owner", "output pin", "output owner")) {
-            val problem = Problem(
-                1,
-                4,
+            val problem = intProblem(
                 arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 8), IntDomain(0, 1)),
-                arrayOf<Factor>(
-                    Linear(intArrayOf(6, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
-                ),
+                Linear(intArrayOf(6, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+                numBoolVars = 1,
             )
             val assumptions = when (protection) {
                 "source pin" -> Assumptions.None.withInt(0, 0)
@@ -199,9 +175,7 @@ class LiteralChannelRepairTest {
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(2, 3))).network(4, 1)
             if (protection == "source owner") state.moveSink.setOwners(intArrayOf(7, -1, -1, -1))
             if (protection == "output owner") state.moveSink.setOwners(intArrayOf(-1, -1, 7, -1))
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 0)
-            state.recompute()
+            state.assignAndRecompute(0, 0)
 
             state.moveSink.addChannelingIntSet(state, 2, 8)
 
@@ -211,20 +185,15 @@ class LiteralChannelRepairTest {
 
     @Test
     fun `equality index repairs should reject targets outside the output domain`() {
-        val problem = Problem(
-            1,
-            3,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 8)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(6, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
-            ),
+            Linear(intArrayOf(6, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 8),
+            numBoolVars = 1,
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(2))).network(3, 1)
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.recompute()
+        state.assignAndRecompute(0, 0)
 
         for (target in listOf(-1L, 9L)) state.moveSink.addChannelingIntSet(state, 2, target)
 
@@ -234,15 +203,11 @@ class LiteralChannelRepairTest {
     @Test
     fun `searched predicate choices should preserve protected coordinates`() {
         for (protection in listOf("source pin", "source owner", "output pin", "output owner", "Boolean pin")) {
-            val problem = Problem(
-                1,
-                2,
+            val problem = indicatorChannelProblem(
                 arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                    Clause(intArrayOf(Lit.make(0, true))),
-                ),
+                source = 0,
+                channel = 1,
+                Clause(intArrayOf(Lit.make(0, true))),
             )
             val assumptions = when (protection) {
                 "source pin" -> Assumptions.None.withInt(0, 0)
@@ -254,10 +219,7 @@ class LiteralChannelRepairTest {
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
             if (protection == "source owner") state.moveSink.setOwners(intArrayOf(7, -1))
             if (protection == "output owner") state.moveSink.setOwners(intArrayOf(-1, 7))
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 1)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(0, 1, bools = booleanArrayOf(true))
 
             state.moveSink.addChannelingIntSet(state, 1, 0)
 
@@ -275,30 +237,22 @@ class LiteralChannelRepairTest {
     @Test
     fun `searched predicates should coordinate bounded source choices`() {
         for (bound in listOf(0, 1)) {
-            val problem = Problem(
-                1,
-                2,
+            val problem = indicatorChannelProblem(
                 arrayOf(IntDomain(0, 8), IntDomain(0, 1)),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
-                    Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-                    Clause(intArrayOf(Lit.make(0, bound == 1))),
-                ),
+                source = 0,
+                channel = bound,
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+                Clause(intArrayOf(Lit.make(0, bound == 1))),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
-            state.assignment.setInt(0, if (bound == 1) 0L else 1L)
-            state.assignment.setInt(1, 1)
-            state.assignment.setBool(0, bound == 1)
-            state.recompute()
+            state.assignAndRecompute(if (bound == 1) 0L else 1L, 1, bools = booleanArrayOf(bound == 1))
             val before = state.cost
 
             state.factors[2].proposeRepairMoves(state, 2, state.moveSink)
             assertEquals(if (bound == 1) 4 else 1, state.moveSink.list.size)
             val move = state.moveSink.list.first()
-            val predicted = state.netDelta(move)
-            state.apply(move)
+            val predicted = state.predictAndApply(move)
 
             assertEquals(0L, state.assignment.intValue(1))
             assertEquals(0, state.factorDegree[2])
@@ -309,29 +263,20 @@ class LiteralChannelRepairTest {
 
     @Test
     fun `channel fanout should preserve independently owned outputs`() {
-        val problem = Problem(
-            1,
-            3,
+        val problem = indicatorChannelProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
-            ),
+            source = 0,
+            channel = 1,
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1, 2))).network(3, 1)
         state.moveSink.setOwners(intArrayOf(-1, -1, 7))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 1)
-        state.assignment.setInt(2, 1)
-        state.assignment.setBool(0, true)
-        state.recompute()
+        state.assignAndRecompute(0, 1, 1, bools = booleanArrayOf(true))
 
         state.moveSink.addChannelingIntSet(state, 1, 0)
         val move = state.moveSink.list.first()
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        val predicted = state.predictAndApply(move)
 
         assertEquals(0L, state.assignment.intValue(1))
         assertEquals(1L, state.assignment.intValue(2))
@@ -342,15 +287,7 @@ class LiteralChannelRepairTest {
     @Test
     fun `channel inverse repairs should preserve pinned and owned variables`() {
         for (protection in listOf("output pin", "source pin", "Boolean pin", "output owner", "source owner")) {
-            val problem = Problem(
-                1,
-                2,
-                arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                ),
-            )
+            val problem = indicatorChannelProblem(arrayOf(IntDomain(0, 2), IntDomain(0, 1)), source = 0, channel = 1)
             val assumptions = when (protection) {
                 "output pin" -> Assumptions.None.withInt(1, 1)
                 "source pin" -> Assumptions.None.withInt(0, 0)
@@ -361,10 +298,7 @@ class LiteralChannelRepairTest {
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
             if (protection == "output owner") state.moveSink.setOwners(intArrayOf(-1, 7))
             if (protection == "source owner") state.moveSink.setOwners(intArrayOf(7, -1))
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 1)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(0, 1, bools = booleanArrayOf(true))
 
             state.moveSink.addChannelingIntSet(state, 1, 0)
 
@@ -375,24 +309,17 @@ class LiteralChannelRepairTest {
     @Test
     fun `channel inverse repairs should reject absent target values`() {
         for (missing in listOf("channel", "source")) {
-            val problem = Problem(
-                1,
-                2,
+            val problem = indicatorChannelProblem(
                 arrayOf(
                     IntDomain(0, if (missing == "source") 0L else 2L),
                     IntDomain(if (missing == "channel") 1L else 0L, 1L),
                 ),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                ),
+                source = 0,
+                channel = 1,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 1)
-            state.assignment.setBool(0, true)
-            state.recompute()
+            state.assignAndRecompute(0, 1, bools = booleanArrayOf(true))
 
             state.moveSink.addChannelingIntSet(state, 1, 0)
 
@@ -402,31 +329,22 @@ class LiteralChannelRepairTest {
 
     @Test
     fun `channel inverse repairs should enter retained extrema`() {
-        val problem = Problem(
-            1,
-            4,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(2, 2), IntDomain(0, 2), IntDomain(0, 1)),
-            arrayOf<Factor>(
-                ArrayMinMax(2, intArrayOf(0, 1), false),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
-                Linear(intArrayOf(1), intArrayOf(3), LinearOp.EQ, 0),
-            ),
+            ArrayMinMax(2, intArrayOf(0, 1), false),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+            Linear(intArrayOf(1), intArrayOf(3), LinearOp.EQ, 0),
+            numBoolVars = 1,
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(2, 3))).network(4, 1)
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 2)
-        state.assignment.setInt(2, 0)
-        state.assignment.setInt(3, 1)
-        state.assignment.setBool(0, true)
-        state.recompute()
+        state.assignAndRecompute(0, 2, 0, 1, bools = booleanArrayOf(true))
         val before = state.cost
 
         state.factors[3].proposeRepairMoves(state, 3, state.moveSink)
         val move = state.moveSink.list.first()
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        val predicted = state.predictAndApply(move)
 
         assertEquals(0L, state.assignment.intValue(3))
         assertTrue(state.assignment.intValue(2) > 0L)
@@ -439,20 +357,17 @@ class LiteralChannelRepairTest {
         for (op in LinearOp.entries) {
             for (desired in listOf(false, true)) {
                 val domain = IntDomain(-3, 3).excludeValue(0)
-                val problem = Problem(
-                    1,
-                    2,
+                val problem = intProblem(
                     arrayOf(domain, IntDomain(0, 1)),
-                    arrayOf<Factor>(
-                        Linear.reified(
-                            Lit.make(0, true),
-                            intArrayOf(1),
-                            intArrayOf(0),
-                            op,
-                            if (op == LinearOp.LE || op == LinearOp.GE) 0 else 1,
-                        ),
-                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                    Linear.reified(
+                        Lit.make(0, true),
+                        intArrayOf(1),
+                        intArrayOf(0),
+                        op,
+                        if (op == LinearOp.LE || op == LinearOp.GE) 0 else 1,
                     ),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                    numBoolVars = 1,
                 )
                 val sweep = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1)))
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
@@ -470,8 +385,7 @@ class LiteralChannelRepairTest {
                 state.moveSink.addChannelingIntSet(state, 1, if (desired) 1L else 0L)
 
                 val move = state.moveSink.list.first()
-                val predicted = state.netDelta(move)
-                state.apply(move)
+                val predicted = state.predictAndApply(move)
 
                 assertEquals(desired, state.assignment.boolValue(0), "$op $desired")
                 assertTrue(state.assignment.intValue(0) in domain, "$op $desired")
@@ -484,16 +398,13 @@ class LiteralChannelRepairTest {
     @Test
     fun `conditional product inverses should follow retained unary predicates`() {
         for (op in LinearOp.entries) {
-            val problem = Problem(
-                1,
-                4,
+            val problem = intProblem(
                 arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3)),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), op, 1),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                    Product(1, 2, 3),
-                    Linear(intArrayOf(1), intArrayOf(3), LinearOp.EQ, 0),
-                ),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), op, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                Product(1, 2, 3),
+                Linear(intArrayOf(1), intArrayOf(3), LinearOp.EQ, 0),
+                numBoolVars = 1,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             val sweep = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1)))
@@ -528,14 +439,11 @@ class LiteralChannelRepairTest {
     @Test
     fun `ordered predicate complements should decline unreachable signed endpoints`() {
         for ((op, bound) in listOf(LinearOp.LE to Long.MAX_VALUE, LinearOp.GE to Long.MIN_VALUE)) {
-            val problem = Problem(
-                1,
-                2,
+            val problem = intProblem(
                 arrayOf(IntDomain(-1, 1), IntDomain(0, 1)),
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), op, bound),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                ),
+                Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), op, bound),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                numBoolVars = 1,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             val sweep = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1)))
@@ -553,13 +461,10 @@ class LiteralChannelRepairTest {
     @Test
     fun `multi-input conjunction fold over comparison predicates should propose a joint repair compound`() {
         // b0 <=> (x0 = x2), b1 <=> (x1 = x3), b2 <=> (op = 1), b3 <=> (b0 /\ b1 /\ b2); clause demands b3.
-        val problem = Problem(
+        val problem = intProblem(
+            arrayOf(IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3), IntDomain(0, 2)),
+            Clause(intArrayOf(Lit.make(3, true))),
             numBoolVars = 4,
-            numIntVars = 5,
-            intDomains = arrayOf(
-                IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3), IntDomain(0, 2),
-            ),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(3, true)))),
         )
         val hints = listOf(
             DefinitionHint.Comparison(
@@ -598,11 +503,7 @@ class LiteralChannelRepairTest {
         val sweep = assertNotNull(DefinitionalSweep.fromSource(problem, hints))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = sweep.network(5, 4)
-        state.assignment.setInt(0, 1)
-        state.assignment.setInt(1, 2)
-        state.assignment.setInt(2, 2)
-        state.assignment.setInt(3, 3)
-        state.assignment.setInt(4, 0)
+        state.assignInts(1, 2, 2, 3, 0)
         sweep.sweep(state.assignment, state.rootDomains)
         state.recompute()
         assertEquals(1L, state.cost)
@@ -611,8 +512,7 @@ class LiteralChannelRepairTest {
         val moves = state.moveSink.list
         assertTrue(moves.isNotEmpty())
         val move = moves.first()
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        val predicted = state.predictAndApply(move)
 
         assertEquals(-1L, predicted)
         assertEquals(0L, state.cost)
@@ -625,12 +525,7 @@ class LiteralChannelRepairTest {
     @Test
     fun `multi-input Boolean fold single-witness direction should repair a single input`() {
         // b2 <=> (b0 \/ b1); clause demands b2.
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(2, true)))),
-        )
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(2, true))))
         val sweep = assertNotNull(
             DefinitionalSweep.infer(
                 problem,
@@ -656,15 +551,12 @@ class LiteralChannelRepairTest {
     @Test
     fun `conjunction fold over implied linear activators should align integers with Boolean flips`() {
         // b0 -> (x0 = x2), b1 -> (x1 = x3), b2 <=> (b0 /\ b1); clause demands b2.
-        val problem = Problem(
+        val problem = intProblem(
+            Array(4) { IntDomain(1, 3) },
+            Linear.implied(Lit.make(0, true), longArrayOf(1, -1), intArrayOf(0, 2), LinearOp.EQ, 0L),
+            Linear.implied(Lit.make(1, true), longArrayOf(1, -1), intArrayOf(1, 3), LinearOp.EQ, 0L),
+            Clause(intArrayOf(Lit.make(2, true))),
             numBoolVars = 3,
-            numIntVars = 4,
-            intDomains = Array(4) { IntDomain(1, 3) },
-            factors = arrayOf<Factor>(
-                Linear.implied(Lit.make(0, true), longArrayOf(1, -1), intArrayOf(0, 2), LinearOp.EQ, 0L),
-                Linear.implied(Lit.make(1, true), longArrayOf(1, -1), intArrayOf(1, 3), LinearOp.EQ, 0L),
-                Clause(intArrayOf(Lit.make(2, true))),
-            ),
         )
         val sweep = assertNotNull(
             DefinitionalSweep.infer(
@@ -676,18 +568,14 @@ class LiteralChannelRepairTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = sweep.network(4, 3)
-        state.assignment.setInt(0, 1)
-        state.assignment.setInt(1, 2)
-        state.assignment.setInt(2, 2)
-        state.assignment.setInt(3, 3)
+        state.assignInts(1, 2, 2, 3)
         sweep.sweep(state.assignment, state.rootDomains)
         state.recompute()
         assertEquals(1L, state.cost)
 
         state.factors[2].proposeRepairMoves(state, 2, state.moveSink)
         val move = state.moveSink.list.first()
-        val predicted = state.netDelta(move)
-        state.apply(move)
+        val predicted = state.predictAndApply(move)
 
         assertEquals(-1L, predicted)
         assertEquals(0L, state.cost)
@@ -699,15 +587,12 @@ class LiteralChannelRepairTest {
     @Test
     fun `conjunction fold over implied linear row with zero coefficient should skip zero term safely`() {
         // b0 -> (0*x0 + x1 = 1), b1 -> (x1 = 1), b2 <=> (b0 /\ b1); clause demands b2.
-        val problem = Problem(
+        val problem = intProblem(
+            Array(2) { IntDomain(0, 2) },
+            Linear.implied(Lit.make(0, true), longArrayOf(0, 1), intArrayOf(0, 1), LinearOp.EQ, 1L),
+            Linear.implied(Lit.make(1, true), longArrayOf(1), intArrayOf(1), LinearOp.EQ, 1L),
+            Clause(intArrayOf(Lit.make(2, true))),
             numBoolVars = 3,
-            numIntVars = 2,
-            intDomains = Array(2) { IntDomain(0, 2) },
-            factors = arrayOf<Factor>(
-                Linear.implied(Lit.make(0, true), longArrayOf(0, 1), intArrayOf(0, 1), LinearOp.EQ, 1L),
-                Linear.implied(Lit.make(1, true), longArrayOf(1), intArrayOf(1), LinearOp.EQ, 1L),
-                Clause(intArrayOf(Lit.make(2, true))),
-            ),
         )
         val sweep = assertNotNull(
             DefinitionalSweep.infer(
@@ -719,8 +604,7 @@ class LiteralChannelRepairTest {
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
         state.invariants = sweep.network(2, 3)
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
+        state.assignInts(0, 0)
         sweep.sweep(state.assignment, state.rootDomains)
         state.recompute()
         assertEquals(1L, state.cost)
@@ -751,12 +635,7 @@ class LiteralChannelRepairTest {
         val topBase = (layers - 1) * width
         val rootOut = layers * width
         folds.add(BoolFoldDefinition(rootOut, IntArray(width) { Lit.make(topBase + it, true) }, isAnd = false))
-        val problem = Problem(
-            numBoolVars = totalBools,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(rootOut, true)))),
-        )
+        val problem = boolProblem(totalBools, Clause(intArrayOf(Lit.make(rootOut, true))))
         val sweep = assertNotNull(DefinitionalSweep.infer(problem, boolFolds = folds))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
         state.invariants = sweep.network(0, totalBools)

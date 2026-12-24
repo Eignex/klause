@@ -1,13 +1,14 @@
 package com.eignex.klause.bench.source
 
 import com.eignex.klause.bench.catalog.FetchMethod
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.tukaani.xz.LZMA2Options
 import org.tukaani.xz.XZOutputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.URI
-import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.zip.CRC32
@@ -22,7 +23,10 @@ import kotlin.test.assertTrue
 class CorpusZipSelectionTest {
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun `a selected member preserves original bytes without fetching unrelated member bodies`(xz: Boolean) {
+    fun `a selected member preserves original bytes without fetching unrelated member bodies`(
+        xz: Boolean,
+        @TempDir root: File,
+    ) {
         val bytes = "7 1 2 0\n11 -1 2 0\n".encodeToByteArray()
         val name = "source.wcnf" + if (xz) ".xz" else ""
         val packed = if (xz) ByteArrayOutputStream().also { out ->
@@ -49,20 +53,15 @@ class CorpusZipSelectionTest {
         val member = FetchMethod.ZipMember(
             name, HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)),
         )
-        val root = Files.createTempDirectory("corpuszipselection").toFile()
-        try {
-            CorpusZipSelection(downloader).fetch(URI("https://corpus.invalid/archive"), member, root)
+        CorpusZipSelection(downloader).fetch(URI("https://corpus.invalid/archive"), member, root)
 
-            assertContentEquals(bytes, root.resolve("source.wcnf").readBytes())
-            assertEquals(listOf("source.wcnf"), root.list()!!.toList())
-            assertTrue(transferred < archive.size / 2)
-        } finally {
-            root.deleteRecursively()
-        }
+        assertContentEquals(bytes, root.resolve("source.wcnf").readBytes())
+        assertEquals(listOf("source.wcnf"), root.list()!!.toList())
+        assertTrue(transferred < archive.size / 2)
     }
 
     @Test
-    fun `a source hash mismatch leaves the existing published member intact`() {
+    fun `a source hash mismatch leaves the existing published member intact`(@TempDir root: File) {
         val archive = ByteArrayOutputStream().also { out ->
             ZipOutputStream(out).use { zip ->
                 zip.putNextEntry(ZipEntry("source.wcnf"))
@@ -71,25 +70,20 @@ class CorpusZipSelectionTest {
             }
         }.toByteArray()
         val downloader = rangeDownload(archive)
-        val root = Files.createTempDirectory("corpuszipselection").toFile()
         root.resolve("source.wcnf").writeText("existing")
-        try {
-            assertFailsWith<IllegalArgumentException> {
-                CorpusZipSelection(downloader).fetch(
-                    URI("https://corpus.invalid/archive"), FetchMethod.ZipMember("source.wcnf", "0".repeat(64)), root,
-                )
-            }
-
-            assertEquals("existing", root.resolve("source.wcnf").readText())
-            assertEquals(listOf("source.wcnf"), root.list()!!.toList())
-        } finally {
-            root.deleteRecursively()
+        assertFailsWith<IllegalArgumentException> {
+            CorpusZipSelection(downloader).fetch(
+                URI("https://corpus.invalid/archive"), FetchMethod.ZipMember("source.wcnf", "0".repeat(64)), root,
+            )
         }
+
+        assertEquals("existing", root.resolve("source.wcnf").readText())
+        assertEquals(listOf("source.wcnf"), root.list()!!.toList())
     }
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun `missing or ambiguous member basenames do not publish a source`(ambiguous: Boolean) {
+    fun `missing or ambiguous member basenames do not publish a source`(ambiguous: Boolean, @TempDir root: File) {
         val archive = ByteArrayOutputStream().also { out ->
             ZipOutputStream(out).use { zip ->
                 for (parent in listOf("one", "two")) {
@@ -100,19 +94,14 @@ class CorpusZipSelectionTest {
             }
         }.toByteArray()
         val downloader = rangeDownload(archive)
-        val root = Files.createTempDirectory("corpuszipselection").toFile()
-        try {
-            val name = if (ambiguous) "other.wcnf" else "missing.wcnf"
+        val name = if (ambiguous) "other.wcnf" else "missing.wcnf"
 
-            assertFailsWith<IllegalArgumentException> {
-                CorpusZipSelection(downloader).fetch(
-                    URI("https://corpus.invalid/archive"), FetchMethod.ZipMember(name, "0".repeat(64)), root,
-                )
-            }
-
-            assertEquals(emptyList(), root.list()!!.toList())
-        } finally {
-            root.deleteRecursively()
+        assertFailsWith<IllegalArgumentException> {
+            CorpusZipSelection(downloader).fetch(
+                URI("https://corpus.invalid/archive"), FetchMethod.ZipMember(name, "0".repeat(64)), root,
+            )
         }
+
+        assertEquals(emptyList(), root.list()!!.toList())
     }
 }

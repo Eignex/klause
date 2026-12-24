@@ -9,7 +9,6 @@ import com.eignex.util.collections.IntHashSet
 
 private fun PropagationState.factorBoolVars(fid: Int): IntArray = when {
     fid < baseFactorCount -> problem.factors[fid].boolVars
-    incremental -> midlife.factors[fid - baseFactorCount].boolVars
     nativeEngine != null -> nativeEngine.literalsOf(fid - baseFactorCount).litVars()
     else -> {
         val prop = learned.store[fid - baseFactorCount]
@@ -18,10 +17,9 @@ private fun PropagationState.factorBoolVars(fid: Int): IntArray = when {
 }
 
 internal fun PropagationState.factorIntVars(fid: Int): IntArray = when {
-    fid < baseFactorCount && !incremental && nativeEngine == null ->
+    fid < baseFactorCount && nativeEngine == null ->
         (baseFactors[fid] as? CrossFactorPropagator)?.premiseIntVars ?: problem.factors[fid].intVars
     fid < baseFactorCount -> problem.factors[fid].intVars
-    incremental -> midlife.factors[fid - baseFactorCount].intVars
     nativeEngine != null -> emptyIntArray()
     else -> {
         val prop = learned.store[fid - baseFactorCount]
@@ -36,6 +34,10 @@ internal fun PropagationState.factorVarsConflictLevels(fid: Int): IntArray {
     return collectLevelsForVars(factorBoolVars(fid), factorIntVars(fid))
 }
 
+// A clause with atom literals lists atom-var ids among its boolVars.
+private fun PropagationState.levelForConflict(v: Int, reasons: BooleanReasons): Int =
+    if (v < problem.numBoolVars) reasons.levelAt(v) else atomLevelForConflict(v - problem.numBoolVars)
+
 internal fun PropagationState.maxLevelForVars(boolVars: IntArray, intVars: IntArray): Int {
     // No live level can exceed the number of decisions pushed so far; a stored level
     // above that is a stale advisory left by a pop and must be clamped, or it poisons
@@ -47,12 +49,7 @@ internal fun PropagationState.maxLevelForVars(boolVars: IntArray, intVars: IntAr
     val reasons = booleanReasons
     for (v in boolVars) {
         work++
-        // boolVars may include atom-var ids when a Clause has atom-lits.
-        val l = if (v < problem.numBoolVars) {
-            reasons.levelAt(v)
-        } else {
-            atomLevelForConflict(v - problem.numBoolVars)
-        }
+        val l = levelForConflict(v, reasons)
         if (l > max) {
             max = l
             if (max >= cap) return cap
@@ -77,8 +74,7 @@ internal fun PropagationState.maxLevelForClause(literals: IntArray): Int {
     val reasons = booleanReasons
     for (lit in literals) {
         work++
-        val v = Lit.variable(lit)
-        val l = if (v < problem.numBoolVars) reasons.levelAt(v) else atomLevelForConflict(v - problem.numBoolVars)
+        val l = levelForConflict(Lit.variable(lit), reasons)
         if (l > max) {
             max = l
             if (max >= cap) return cap
@@ -87,14 +83,13 @@ internal fun PropagationState.maxLevelForClause(literals: IntArray): Int {
     return max
 }
 
-// Used when a factor fails without setting conflictLevels. A learned clause's boolVars can hold atom-var ids.
+// Used when a factor fails without setting conflictLevels.
 internal fun PropagationState.collectLevelsForVars(boolVars: IntArray, intVars: IntArray): IntArray {
     levelScratch.clear()
-    val numBool = problem.numBoolVars
     val reasons = booleanReasons
     for (v in boolVars) {
         work++
-        val l = if (v < numBool) reasons.levelAt(v) else atomLevelForConflict(v - numBool)
+        val l = levelForConflict(v, reasons)
         if (l > 0) levelScratch.add(l)
     }
     for (v in intVars) {
@@ -105,24 +100,20 @@ internal fun PropagationState.collectLevelsForVars(boolVars: IntArray, intVars: 
     return levelScratch.toIntArray()
 }
 
-internal fun PropagationState.extractConflictBools(levels: IntArray): IntArray {
-    if (levels.isEmpty()) return emptyIntArray()
-    val out = IntHashSet(levels.size)
-    for (lvl in levels) {
-        if (lvl <= 0 || lvl > levelToDecisionVar.size) continue
-        val encoded = levelToDecisionVar[lvl - 1]
-        if (encoded < problem.numBoolVars) out.add(encoded)
-    }
-    return out.toIntArray()
-}
+internal fun PropagationState.extractConflictBools(levels: IntArray): IntArray =
+    collectDecisions(levels) { encoded, out -> if (encoded < problem.numBoolVars) out.add(encoded) }
 
-internal fun PropagationState.extractConflictInts(levels: IntArray): IntArray {
+internal fun PropagationState.extractConflictInts(levels: IntArray): IntArray =
+    collectDecisions(levels) { encoded, out ->
+        if (encoded >= problem.numBoolVars) out.add(encoded - problem.numBoolVars)
+    }
+
+private inline fun PropagationState.collectDecisions(levels: IntArray, collect: (Int, IntHashSet) -> Unit): IntArray {
     if (levels.isEmpty()) return emptyIntArray()
     val out = IntHashSet(levels.size)
     for (lvl in levels) {
         if (lvl <= 0 || lvl > levelToDecisionVar.size) continue
-        val encoded = levelToDecisionVar[lvl - 1]
-        if (encoded >= problem.numBoolVars) out.add(encoded - problem.numBoolVars)
+        collect(levelToDecisionVar[lvl - 1], out)
     }
     return out.toIntArray()
 }
@@ -143,15 +134,15 @@ internal fun PropagationState.extractConflictFactors(): IntArray {
         // Conflicts can name a learned clause as their failing factor; tail ids route like `factorBoolVars`.
         val fid = frontier.get(head++)
         val native = nativeEngine
-        if (fid >= baseFactorCount && !incremental && native == null &&
+        if (fid >= baseFactorCount && native == null &&
             learned.store[fid - baseFactorCount] is ObjectiveCutoffPropagator
         ) continue
-        if (fid < baseFactorCount && !incremental && native == null) {
+        if (fid < baseFactorCount && native == null) {
             (baseFactors[fid] as? CrossFactorPropagator)?.premiseFactors?.let { rows ->
                 for (row in rows) scratch.add(row)
             }
         }
-        if (fid >= baseFactorCount && !incremental && native != null) {
+        if (fid >= baseFactorCount && native != null) {
             val index = fid - baseFactorCount
             for (i in 0 until native.literalCountOf(index)) {
                 val r = reasons.factorAt(native.variableOf(index, i))

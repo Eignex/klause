@@ -2,8 +2,8 @@ package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.localsearch.INITIALIZATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.solution.Move
 
 /**
  * Greedy-repair restart initializer. Walks variables in randomized order; for each, commits the
@@ -81,28 +81,15 @@ class GreedyInit {
             var bestCost = state.cost
             var bestVal = cur
             val few = d.spanOrNull(maxTries.toLong())
-            if (few != null) {
-                for (idx in 0 until few.size) {
-                    val candidate = few.valueAt(idx)
-                    if (candidate == cur) continue
-                    state.apply(Move.IntSet(intId, candidate))
-                    if (state.cost < bestCost) {
-                        bestCost = state.cost
-                        bestVal = candidate
-                    }
-                    state.apply(Move.IntSet(intId, cur))
+            repeat(few?.size ?: maxTries) { idx ->
+                val candidate = few?.valueAt(idx) ?: state.randomIntValue(intId)
+                if (candidate == cur) return@repeat
+                state.apply(Move.IntSet(intId, candidate))
+                if (state.cost < bestCost) {
+                    bestCost = state.cost
+                    bestVal = candidate
                 }
-            } else {
-                repeat(maxTries) {
-                    val candidate = state.randomIntValue(intId)
-                    if (candidate == cur) return@repeat
-                    state.apply(Move.IntSet(intId, candidate))
-                    if (state.cost < bestCost) {
-                        bestCost = state.cost
-                        bestVal = candidate
-                    }
-                    state.apply(Move.IntSet(intId, cur))
-                }
+                state.apply(Move.IntSet(intId, cur))
             }
             if (bestVal != cur) state.apply(Move.IntSet(intId, bestVal))
         }

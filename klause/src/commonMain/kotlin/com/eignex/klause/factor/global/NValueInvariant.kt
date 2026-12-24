@@ -2,6 +2,7 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
+import com.eignex.klause.factor.violationChange
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ceilingOrNull
@@ -9,7 +10,9 @@ import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.localsearch.forEachCandidate
+import com.eignex.klause.localsearch.randomCandidate
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
 
@@ -52,8 +55,7 @@ internal class NValueInvariant(
         val before = nvDegree(s.distinctCount, state.assignment.intValue(n))
         val newDistinct = simulateDistinct(state, s, intVar, newValue)
         val newN = if (intVar == n) newValue else state.assignment.intValue(n)
-        return compressViolation(nvDegree(newDistinct, newN), state.violationSoftCap) -
-            compressViolation(before, state.violationSoftCap)
+        return state.violationChange(before = before, after = nvDegree(newDistinct, newN))
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
@@ -77,8 +79,7 @@ internal class NValueInvariant(
             s.counts.put(cur, newCount + occurrences)
         }
         val afterDeg = nvDegree(s.distinctCount, state.assignment.intValue(n))
-        return compressViolation(afterDeg, state.violationSoftCap) -
-            compressViolation(beforeDeg, state.violationSoftCap)
+        return state.violationChange(before = beforeDeg, after = afterDeg)
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -101,8 +102,7 @@ internal class NValueInvariant(
             if (cntBefore == 0 && cntAfter > 0 && value !in exceptValues) distinct++
             if (cntBefore > 0 && cntAfter == 0 && value !in exceptValues) distinct--
         }
-        return compressViolation(nvDegree(distinct, nVal), state.violationSoftCap) -
-            compressViolation(before, state.violationSoftCap)
+        return state.violationChange(before = before, after = nvDegree(distinct, nVal))
     }
 
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -130,8 +130,7 @@ internal class NValueInvariant(
             }
         }
         val afterDeg = nvDegree(s.distinctCount, state.assignment.intValue(n))
-        return compressViolation(afterDeg, state.violationSoftCap) -
-            compressViolation(beforeDeg, state.violationSoftCap)
+        return state.violationChange(before = beforeDeg, after = afterDeg)
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true
@@ -188,33 +187,20 @@ internal class NValueInvariant(
 
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val s = state.refPayload[factorId] as NValueState
-        var emitted = 0
-        var attempts = 0
-        while (emitted < GLOBAL_STRUCTURED_MOVE_CAP &&
-            attempts < GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE
-        ) {
-            attempts++
+        attemptMoves(GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) {
             val i = state.rng.nextInt(xs.size)
-            if (!presentNvInvFn(state, i)) continue
+            if (!presentNvInvFn(state, i)) return@attemptMoves false
             val v = state.assignment.intValue(xs[i])
             var occ = 0
             for (j in xs.indices) if (xs[j] == xs[i] && presentNvInvFn(state, j)) occ++
             val cv = s.counts.getOrDefault(v, 0)
             val vDies = v !in exceptValues && cv - occ == 0
-            val d = state.rootDomains[xs[i]]
-            var pick: Long? = null
-            var seen = 0
-            d.forEachCandidate(state.rng) { w ->
-                if (w != v) {
-                    val wBorn = w !in exceptValues && s.counts.getOrDefault(w, 0) == 0
-                    if (vDies == wBorn && (xs[i] != n || nvDegree(s.distinctCount, w) == 0L)) {
-                        seen++
-                        if (state.rng.nextInt(seen) == 0) pick = w
-                    }
-                }
+            val pick = state.rootDomains[xs[i]].randomCandidate(state.rng) { w ->
+                w != v && vDies == (w !in exceptValues && s.counts.getOrDefault(w, 0) == 0) &&
+                    (xs[i] != n || nvDegree(s.distinctCount, w) == 0L)
             }
-            sink.addChannelingIntSet(state, xs[i], pick ?: continue)
-            emitted++
+            sink.addChannelingIntSet(state, xs[i], pick ?: return@attemptMoves false)
+            true
         }
         eliminationMoves.propose(state, factorId, s.distinctCount, sink)
     }

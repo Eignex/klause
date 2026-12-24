@@ -1,8 +1,6 @@
 package com.eignex.klause.simplex.basis
 
 import com.eignex.util.linalg.SparseMatrix
-import kotlin.math.abs
-import kotlin.math.max
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -554,12 +552,11 @@ class KotlinBasisSolverTest {
 
             assertEquals(1, solver.updateCount)
             assertEquals(before, solver.nnz)
-            assertNull(solver.refactorizeReason)
             val rhs = doubleArrayOf(3.0, 4.0)
             for (transpose in listOf(false, true)) {
                 val solved = IndexedVector(2).also { it.scatter(rhs) }
                 if (transpose) solver.btran(solved) else solver.ftran(solved)
-                assertEquals(0.0, sourceResidual(source, intArrayOf(2, 1), rhs, solved, transpose))
+                assertEquals(0.0, ftResidual(source, intArrayOf(2, 1), rhs, solved, transpose))
             }
         }
     }
@@ -636,7 +633,7 @@ class KotlinBasisSolverTest {
             val vector = IndexedVector(1).also { it.store(0, 1e-200) }
             if (transpose) solver.btran(vector) else solver.ftran(vector)
             assertEquals(1.0, vector[0])
-            assertEquals(0.0, sourceResidual(source, intArrayOf(1), doubleArrayOf(1e-200), vector, transpose))
+            assertEquals(0.0, ftResidual(source, intArrayOf(1), doubleArrayOf(1e-200), vector, transpose))
         }
     }
 
@@ -778,7 +775,7 @@ class KotlinBasisSolverTest {
                         for (transpose in listOf(false, true)) {
                             val vector = IndexedVector(n).also { it.scatter(rhs) }
                             if (transpose) solver.btran(vector, hint) else solver.ftran(vector, hint)
-                            val residual = sourceResidual(source, basis, rhs, vector, transpose)
+                            val residual = ftResidual(source, basis, rhs, vector, transpose)
                             assertTrue(
                                 residual <= 1e-11,
                                 "$shape step=$step transpose=$transpose residual=$residual",
@@ -803,25 +800,5 @@ class KotlinBasisSolverTest {
             previousReports = reports
             solver.close()
         }
-    }
-
-    private fun sourceResidual(
-        source: SparseMatrix,
-        basis: IntArray,
-        rhs: DoubleArray,
-        solution: IndexedVector,
-        transpose: Boolean,
-    ): Double {
-        var error = 0.0
-        var scale = 1.0
-        for (i in basis.indices) {
-            var product = 0.0
-            for (j in basis.indices) {
-                product += (if (transpose) source[j, basis[i]] else source[i, basis[j]]) * solution[j]
-            }
-            error = max(error, abs(product - rhs[i]))
-            scale = max(scale, max(abs(product), abs(rhs[i])))
-        }
-        return error / scale
     }
 }

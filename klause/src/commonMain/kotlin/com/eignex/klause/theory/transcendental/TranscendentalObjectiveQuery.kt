@@ -1,12 +1,8 @@
 package com.eignex.klause.theory.transcendental
 
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
-import com.eignex.klause.arithmetic.real.ExactRealExpression
-import com.eignex.klause.arithmetic.real.ExactRealFunction
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.real.RealDomainInvalid
-import com.eignex.klause.arithmetic.real.inverseCircularZeroArgument
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRelation
@@ -15,6 +11,11 @@ import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.util.ExactRealExpression
+import com.eignex.klause.util.ExactRealFunction
+import com.eignex.klause.util.ExactRealValue
+import com.eignex.klause.util.evaluate
+import com.eignex.klause.util.inverseCircularZeroArgument
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.runtime.identityHash
 
@@ -111,44 +112,22 @@ internal class TranscendentalObjectiveQuery(
 }
 
 // Keep the checked value's structure so the relaxation can share applications and reduce monotone comparisons.
-private fun ExactRealExpression.closedExpression(step: () -> Unit): TranscendentalExpression {
-    val pending = ArrayDeque<Pair<ExactRealExpression, Boolean>>()
-    val values = HashMap<TranscendentalNodeIdentity, TranscendentalExpression>()
-    fun converted(node: ExactRealExpression) = values.getValue(TranscendentalNodeIdentity(node))
-    pending.addLast(this to false)
-    while (pending.isNotEmpty()) {
-        step()
-        val (node, ready) = pending.removeLast()
-        val key = TranscendentalNodeIdentity(node)
-        if (key in values) continue
-        val children = when (node) {
-            is ExactRealExpression.Function -> listOf(node.argument)
-            is ExactRealExpression.Sum -> node.operands
-            is ExactRealExpression.Product -> node.operands
-            is ExactRealExpression.Power -> listOf(node.base)
-            else -> emptyList()
-        }
-        if (!ready && children.isNotEmpty()) {
-            pending.addLast(node to true)
-            for (child in children.asReversed()) pending.addLast(child to false)
-            continue
-        }
-        values[key] = when (node) {
+private fun ExactRealExpression.closedExpression(step: () -> Unit): TranscendentalExpression =
+    evaluate(step) { node, operands ->
+        when (node) {
             is ExactRealExpression.Algebraic -> node.value.rational?.let {
                 TranscendentalExpression.Constant(PolynomialExpression.Constant.of(it.num, it.den))
             } ?: TranscendentalExpression.ExactValue(ExactRealValue(node))
             is ExactRealExpression.Root -> TranscendentalExpression.ExactValue(ExactRealValue(node, certified = false))
             ExactRealExpression.Pi -> TranscendentalExpression.Pi
             is ExactRealExpression.Function -> TranscendentalExpression.Function(
-                node.function.sourceFunction(), converted(node.argument),
+                node.function.sourceFunction(), operands.single(),
             )
-            is ExactRealExpression.Sum -> TranscendentalExpression.Sum(children.map(::converted))
-            is ExactRealExpression.Product -> TranscendentalExpression.Product(children.map(::converted))
-            is ExactRealExpression.Power -> TranscendentalExpression.Power(converted(node.base), node.exponent)
+            is ExactRealExpression.Sum -> TranscendentalExpression.Sum(operands)
+            is ExactRealExpression.Product -> TranscendentalExpression.Product(operands)
+            is ExactRealExpression.Power -> TranscendentalExpression.Power(operands.single(), node.exponent)
         }
     }
-    return converted(this)
-}
 
 // Node hashing must not traverse shared subexpressions outside the work meter.
 internal class TranscendentalNodeIdentity(private val node: Any) {

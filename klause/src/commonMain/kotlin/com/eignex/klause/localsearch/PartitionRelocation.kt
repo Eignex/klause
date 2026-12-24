@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -147,13 +148,8 @@ private class PartitionMove(
     }
 
     private fun addBinaryChannel(row: Linear, truth: Boolean): Boolean {
-        if (row.op != LinearOp.EQ || row.vars.size != 1) return true
-        val constants = row.integerConstants ?: return true
-        if (constants.coeff(0) != 1L || constants.bound !in 0L..1L) return true
+        val value = binaryChannelValue(state, row, truth) ?: return true
         val variable = row.vars[0]
-        val domain = state.rootDomains[variable]
-        if (domain.min < 0L || domain.max > 1L) return true
-        val value = if (truth) constants.bound else 1L - constants.bound
         if (plan.classByVariable.containsKey(variable) || prefixes.containsKey(variable)) {
             return finalValue(variable) == value
         }

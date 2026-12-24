@@ -1,10 +1,10 @@
 package com.eignex.klause.cli.output
 
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.pipeline.SourceIncumbentPublication
-import com.eignex.klause.solver.result.LinearOptimizationResult
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.stats.LpStats
 
 internal fun reportLinearOptimization(

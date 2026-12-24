@@ -30,6 +30,7 @@ import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.Vsids
+import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.localsearch.AdaptivePerturbationRestart
 import com.eignex.klause.localsearch.AspirationCriterion
 import com.eignex.klause.localsearch.FixedCadenceRestart
@@ -59,11 +60,6 @@ import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.edited
-
-/** Invalid solver-policy configuration. */
-class PipelineConfigException(message: String) : RuntimeException(message)
-
-fun pipelineConfigError(message: String): Nothing = throw PipelineConfigException(message)
 
 /**
  * Engine tuning knobs passed as repeatable `--param key=value` flags. Each engine consumes the keys it
@@ -132,20 +128,14 @@ class EngineParams(pairs: List<String>) {
     }
 }
 
-/** The backtrack override keys consumed by [backtrackOverride]; `seed` is owned by the caller. */
+/** The backtrack override keys an arm edit consumes; `seed` is owned by the caller. */
 val BACKTRACK_OVERRIDE_KEYS: List<String> = ExecutionOptionScope.BACKTRACK.keys.toList()
 
 private val BACKTRACK_SELECTOR_KEYS = ExecutionOptionScope.BACKTRACK_SELECTORS.keys
 
-/**
- * Reads the backtrack overrides in [BACKTRACK_OVERRIDE_KEYS] once into an edit applied to each arm of a
- * pool; arms keep their own seed and diversity. Selectors are rebuilt per worker, so parallel arms never
- * share mutable heuristic state. [allowSelectors] is false only while a source annotation selects the
- * heuristic. Null when no override key is present.
- */
-fun backtrackOverride(p: EngineParams, allowSelectors: Boolean): ((BacktrackParams) -> BacktrackParams)? =
-    backtrackOverride(p.reader(), allowSelectors)
-
+// Reads the overrides once into an edit applied to each arm of a pool; arms keep their own seed and diversity.
+// Selectors are rebuilt per worker, so parallel arms never share mutable heuristic state. `allowSelectors` is false
+// only while a source annotation selects the heuristic. Null when no override key is present.
 internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean): ((BacktrackParams) -> BacktrackParams)? {
     val maxDecisions = p[ExecutionOption.maxDecisions]
     val luby = p[ExecutionOption.luby]
@@ -283,19 +273,8 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
     }
 }
 
-/** Apply `--param` overrides for the annotation-following fixed backtrack solve on top of [base]. */
-fun applyBacktrackParams(base: BacktrackParams, p: EngineParams): BacktrackParams =
-    applyFixedBacktrackParams(base, p, allowSelectors = false)
-
 // `allowSelectors` is false only when a source annotation selects the heuristic; an unannotated model has
 // none to preserve, so its single fixed run accepts selector overrides.
-internal fun applyFixedBacktrackParams(
-    base: BacktrackParams,
-    p: EngineParams,
-    allowSelectors: Boolean,
-): BacktrackParams =
-    applyFixedBacktrackParams(base, p.reader(), allowSelectors)
-
 internal fun applyFixedBacktrackParams(
     base: BacktrackParams,
     p: ExecutionOptionReader,
@@ -585,28 +564,8 @@ private fun rejectIneffectiveNumerics(canonical: String, acceptanceValues: Set<S
     }
 }
 
-/**
- * Builds the [PortfolioScenario] from [cores] and `--param` overrides. `arms=N` sets the pool size with
- * the [defaultEngine] mix, clamped up to [cores]; `ls=N`/`bt=N` set both the count and the mix and exclude
- * `arms`; with neither, [defaultArms] arms of [defaultEngine] run.
- */
-fun buildPortfolioScenario(
-    p: EngineParams,
-    fallbackSeed: Long?,
-    cores: Int,
-    kind: Kind,
-    defaultEngine: EngineMix,
-    defaultArms: Int,
-    lpCeiling: LpConfig = LpConfig.AGGRESSIVE,
-    zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-    lsPool: List<() -> LocalSearchRecipe>? = null,
-    btPool: List<() -> BacktrackRecipe>? = null,
-    annotationArm: BacktrackParams? = null,
-    nodeBudget: NodeBudget? = null,
-    btEdit: ((BacktrackParams) -> BacktrackParams)? = null,
-): PortfolioScenario =
-    buildPortfolioScenario(p.reader(), fallbackSeed, cores, kind, defaultEngine, defaultArms, lpCeiling, zeroObjectivePricing, lsPool, btPool, annotationArm, nodeBudget, btEdit)
-
+// `arms=N` sets the pool size with the `defaultEngine` mix, clamped up to `cores`; `ls=N`/`bt=N` set both the count
+// and the mix and exclude `arms`; with neither, `defaultArms` arms of `defaultEngine` run.
 internal fun buildPortfolioScenario(
     p: ExecutionOptionReader,
     fallbackSeed: Long?,
@@ -733,9 +692,8 @@ class BtResolution(
 
 /**
  * Resolves the `cp`/`mixed` engine's backtrack arms from `--param`. `bt-arm=label,label` pins named
- * [BacktrackCatalog] arms, each validated for [kind]; the [BACKTRACK_OVERRIDE_KEYS] edit every arm
- * ([backtrackOverride]). A pinned pool is the set of arms; the worker count still comes from
- * `arms=`/`bt=` or the default.
+ * [BacktrackCatalog] arms, each validated for [kind]; the [BACKTRACK_OVERRIDE_KEYS] edit every arm. A pinned
+ * pool is the set of arms; the worker count still comes from `arms=`/`bt=` or the default.
  */
 fun resolveBtRecipes(p: EngineParams, kind: Kind): BtResolution =
     resolveBtRecipes(p.reader(), kind)

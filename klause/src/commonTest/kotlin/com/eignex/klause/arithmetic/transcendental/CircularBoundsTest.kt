@@ -1,5 +1,6 @@
 package com.eignex.klause.arithmetic.transcendental
 
+import com.eignex.klause.util.CircularFunction
 import kotlin.math.atan
 import kotlin.math.tan
 import kotlin.test.Test

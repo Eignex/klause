@@ -2,9 +2,6 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
-import com.eignex.klause.arithmetic.real.ExactRealExpression
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -14,7 +11,14 @@ import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.presolve.TransformationGuarantees
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.SourceCoordinateWitness
+import com.eignex.klause.solver.open.SourceRealCoordinate
+import com.eignex.klause.solver.open.SourceWitnessAssembler
+import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.symbolicRealValue
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.SearchBoolValue
 import com.eignex.klause.solver.search.SearchComponent
@@ -26,6 +30,9 @@ import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.TypedSearchValueKey
+import com.eignex.klause.util.ExactRealExpression
+import com.eignex.klause.util.ExactRealValue
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -37,11 +44,9 @@ import kotlin.test.assertNull
 class SourceWitnessAssemblerTest {
     @Test
     fun `missing source coordinates should withhold a witness`() {
-        val source = Problem(
+        val source = realProblem(
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
-            factors = emptyArray(),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -60,11 +65,8 @@ class SourceWitnessAssemblerTest {
 
     @Test
     fun `two exact representations of one real coordinate should withhold a witness`() {
-        val source = Problem(
-            numBoolVars = 0,
+        val source = realProblem(
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = emptyArray(),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -171,11 +173,8 @@ class SourceWitnessAssemblerTest {
 
     @Test
     fun `rational coordinates should keep their exact fraction`() {
-        val source = Problem(
-            numBoolVars = 0,
+        val source = realProblem(
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = emptyArray(),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -196,11 +195,8 @@ class SourceWitnessAssemblerTest {
     fun `algebraic contributions should keep the selected conjugate root`() {
         val arithmetic = AlgebraicArithmetic(PolynomialArithmetic())
         val root = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
-        val source = Problem(
-            numBoolVars = 0,
+        val source = realProblem(
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = emptyArray(),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )

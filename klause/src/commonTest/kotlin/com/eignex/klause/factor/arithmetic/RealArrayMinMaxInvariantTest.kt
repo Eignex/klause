@@ -1,10 +1,9 @@
 package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,12 +12,8 @@ class RealArrayMinMaxInvariantTest {
     @Test
     fun `real move deltas should preserve repeated operand and result aliases`() {
         for (max in listOf(false, true)) {
-            val source = Problem(
-                0,
-                0,
-                emptyArray(),
-                arrayOf<Factor>(ArrayMinMax.real(0, intArrayOf(0, 1, 0), max)),
-                numRealVars = 2,
+            val source = realProblem(
+                ArrayMinMax.real(0, intArrayOf(0, 1, 0), max),
                 realLower = doubleArrayOf(0.0, 0.0),
                 realUpper = doubleArrayOf(4.0, 4.0),
             )
@@ -40,12 +35,8 @@ class RealArrayMinMaxInvariantTest {
 
     @Test
     fun `a leaf enforced extremum should stay inert in local search`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(ArrayMinMax.real(0, intArrayOf(1, 2), true).leafEnforcedCopy()),
-            numRealVars = 3,
+        val source = realProblem(
+            ArrayMinMax.real(0, intArrayOf(1, 2), true).leafEnforcedCopy(),
             realLower = doubleArrayOf(0.0, 0.0, 0.0),
             realUpper = doubleArrayOf(4.0, 4.0, 4.0),
         )

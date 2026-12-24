@@ -19,8 +19,6 @@ import kotlin.test.assertTrue
 
 class MixedEchelonHermiteTest {
 
-    private fun vec(vararg v: Long) = Array(v.size) { bigIntOf(v[it]) }
-
     private fun dot(row: SparseIntRow, x: Array<BigInt>): BigInt {
         var acc = BIG_ZERO
         for (k in row.index.indices) acc += row.value[k] * x[row.index[k]]
@@ -40,7 +38,7 @@ class MixedEchelonHermiteTest {
         // 2x0 + 3x1 = 0 drives the basis; the inequality row must evaluate identically at x = V*y.
         val r = mixedEchelonHermite(sparseRows(longArrayOf(2, 3)), sparseRows(longArrayOf(1, 1)), 2)
         val y = vec(3, -2)
-        val x = r.recover(y)
+        val x = r.transform.recover(y)
         assertEquals(dot(sparseRows(longArrayOf(1, 1))[0], x), dot(r.inequalities[0], y))
     }
 
@@ -71,7 +69,7 @@ class MixedEchelonHermiteTest {
             for (y1 in -span..span) {
                 val y = vec(y0, y1)
                 if (!dot(r.equalities[0], y).isZero()) continue // not a solution of the rewritten row
-                val x = r.recover(y)
+                val x = r.transform.recover(y)
                 assertEquals(BIG_ZERO, dot(original[0], x))
                 for (i in x.indices) {
                     val lo = b.lo[i]

@@ -1,14 +1,15 @@
 package com.eignex.klause.theory.transcendental
 
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.real.RealDomainInvalid
-import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalDistinct
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
+import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.transcendentalDistinctEncoding
+import com.eignex.klause.util.ExactRealValue
+import com.eignex.klause.util.postOrder
 import com.eignex.util.numbers.BigFraction
 
 internal enum class SourceTruth { TRUE, FALSE, UNKNOWN, DOMAIN_INVALID, DOMAIN_UNKNOWN }
@@ -22,14 +23,9 @@ internal class TranscendentalSourceCheck(
     private val formulas = HashMap<TranscendentalFormula, SourceTruth>()
     private val distincts = HashMap<TranscendentalDistinct, TranscendentalFormula>()
 
-    fun evaluate(expression: TranscendentalExpression): ExactRealValue {
-        val pending = ArrayDeque<Pair<TranscendentalExpression, Boolean>>()
-        pending.addLast(expression to false)
-        while (pending.isNotEmpty()) {
-            arithmetic.transcendental.step()
-            val (node, combine) = pending.removeLast()
-            if (node in expressions) continue
-            val children = when (node) {
+    fun evaluate(expression: TranscendentalExpression): ExactRealValue =
+        expressions.postOrder(expression, { arithmetic.transcendental.step() }, { node ->
+            when (node) {
                 is TranscendentalExpression.Function -> listOf(node.argument)
                 is TranscendentalExpression.Sum -> node.operands
                 is TranscendentalExpression.Product -> node.operands
@@ -42,31 +38,50 @@ internal class TranscendentalSourceCheck(
                 }
                 else -> emptyList()
             }
-            if (!combine && children.isNotEmpty()) {
-                pending.addLast(node to true)
-                children.asReversed().forEach { pending.addLast(it to false) }
-                continue
-            }
-            expressions[node] = when (node) {
+        }) { node, operands ->
+            when (node) {
                 is TranscendentalExpression.ExactValue -> node.value
                 is TranscendentalExpression.Constant -> arithmetic.rational(
                     BigFraction.of(node.value.numerator, node.value.denominator),
                 )
                 is TranscendentalExpression.Variable -> coordinates[node.id.index]
                 TranscendentalExpression.Pi -> arithmetic.pi()
-                is TranscendentalExpression.Function -> arithmetic.function(
-                    node.function.exactFunction, expressions.getValue(node.argument),
-                )
-                is TranscendentalExpression.Sum -> arithmetic.add(children.map(expressions::getValue))
-                is TranscendentalExpression.Product -> arithmetic.multiply(children.map(expressions::getValue))
-                is TranscendentalExpression.Power -> arithmetic.power(expressions.getValue(node.base), node.exponent)
-                is TranscendentalExpression.Conditional -> expressions.getValue(children.single())
+                is TranscendentalExpression.Function ->
+                    arithmetic.function(node.function.exactFunction, operands.single())
+                is TranscendentalExpression.Sum -> arithmetic.add(operands)
+                is TranscendentalExpression.Product -> arithmetic.multiply(operands)
+                is TranscendentalExpression.Power -> arithmetic.power(operands.single(), node.exponent)
+                is TranscendentalExpression.Conditional -> operands.single()
             }
         }
-        return expressions.getValue(expression)
-    }
 
     fun check(formula: TranscendentalFormula): SourceTruth {
+        if (arithmetic.hasComparisonLimit) return checkPass(formula)
+        var passTerms = INITIAL_COMPARISON_TERMS
+        while (true) {
+            var truncated = false
+            val verdict = arithmetic.withComparisonLimit(passTerms, { truncated = true }) {
+                checkPass(formula)
+            }
+            if ((verdict != SourceTruth.UNKNOWN && verdict != SourceTruth.DOMAIN_UNKNOWN) ||
+                !truncated || passTerms > ExactRealArithmetic.MAX_ENCLOSURE_TERMS / 2
+            ) {
+                return verdict
+            }
+            clearUndecided()
+            passTerms *= 2
+        }
+    }
+
+    private fun clearUndecided() {
+        val iterator = formulas.entries.iterator()
+        while (iterator.hasNext()) {
+            val truth = iterator.next().value
+            if (truth == SourceTruth.UNKNOWN || truth == SourceTruth.DOMAIN_UNKNOWN) iterator.remove()
+        }
+    }
+
+    private fun checkPass(formula: TranscendentalFormula): SourceTruth {
         val pending = ArrayDeque<Pair<TranscendentalFormula, Boolean>>()
         pending.addLast(formula to false)
         while (pending.isNotEmpty()) {
@@ -131,15 +146,7 @@ internal class TranscendentalSourceCheck(
     private fun atom(atom: TranscendentalFormula.Atom): SourceTruth = try {
         val comparison = arithmetic.compare(evaluate(atom.left), evaluate(atom.right))
         if (comparison == null) SourceTruth.UNKNOWN else {
-            val holds = when (atom.relation) {
-                PolynomialRelation.EQ -> comparison == 0
-                PolynomialRelation.NE -> comparison != 0
-                PolynomialRelation.LT -> comparison < 0
-                PolynomialRelation.LE -> comparison <= 0
-                PolynomialRelation.GT -> comparison > 0
-                PolynomialRelation.GE -> comparison >= 0
-            }
-            if (holds) SourceTruth.TRUE else SourceTruth.FALSE
+            if (atom.relation.holds(comparison)) SourceTruth.TRUE else SourceTruth.FALSE
         }
     } catch (_: RealDomainInvalid) {
         SourceTruth.DOMAIN_INVALID

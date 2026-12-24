@@ -15,7 +15,7 @@ class CrashBasisTest {
         val zero = ExactLpNumber.of(0L)
         val zeroSide = ExactLpSide(zero)
         val model = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)), ExactLpEntry(1, ExactLpNumber.of(2L)))),
+            listOf(exactEntries(1L, 2L)),
             listOf(ExactLpNumber.ofIeee(1.5e308), ExactLpNumber.ofIeee(1e308)),
             listOf(
                 ExactLpColumn(ExactLpBounds(lower = zeroSide)),
@@ -41,7 +41,7 @@ class CrashBasisTest {
     @Test
     fun `forward repair should certify an opening point for coupled ranged rows`() {
         fun exact(value: Long) = ExactLpNumber.of(value)
-        fun column(upper: Long) = ExactLpColumn(ExactLpBounds(ExactLpSide(exact(0L)), ExactLpSide(exact(upper))))
+        fun column(upper: Long) = exactColumn(exact(0L), exact(upper))
         val one = exact(1L)
         val model = ExactLpModel(
             listOf(
@@ -136,19 +136,16 @@ class CrashBasisTest {
 
     @Test
     fun `free and upper only columns should retain native nonbasic seats`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val model = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one)), emptyList(), emptyList()),
-            listOf(one),
+        val model = exactModel(
             listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one))),
-                ExactLpColumn(ExactLpBounds(), integral = false),
-                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(one)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
+                exactColumn(0L, 1L),
+                exactColumn(integral = false),
+                exactColumn(upper = 1L, integral = false),
+                exactColumn(0L, integral = false),
             ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero, ExactLpNumber.of(-1L), zero)),
+            matrix = listOf(exactEntries(1L), emptyList(), emptyList()),
+            rhs = longArrayOf(1L),
+            costs = longArrayOf(0L, 0L, -1L, 0L),
         )
 
         val basis = assertNotNull(triangularCrashBasis(assertNotNull(LpExactState(model).toWorkingModel())).basis)
@@ -159,18 +156,11 @@ class CrashBasisTest {
 
     @Test
     fun `a missing reduced cost side should decline the whole proposal`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val model = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one)), emptyList()),
-            listOf(one),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one))),
-                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(one)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, one, zero)),
+        val model = exactModel(
+            listOf(exactColumn(0L, 1L), exactColumn(upper = 1L, integral = false), exactColumn(0L, integral = false)),
+            matrix = listOf(exactEntries(1L), emptyList()),
+            rhs = longArrayOf(1L),
+            costs = longArrayOf(0L, 1L, 0L),
         )
 
         val attempt = triangularCrashBasis(assertNotNull(LpExactState(model).toWorkingModel()))
@@ -181,18 +171,11 @@ class CrashBasisTest {
 
     @Test
     fun `nonzero retained logical cost should decline the proposal`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val model = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(one, one),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-            ),
-            listOf(ExactLpRow(), ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero, one)),
+        val model = exactModel(
+            listOf(exactColumn(0L, 1L), exactColumn(0L, integral = false), exactColumn(0L, integral = false)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(1L, 1L),
+            costs = longArrayOf(0L, 0L, 1L),
         )
 
         val attempt = triangularCrashBasis(assertNotNull(LpExactState(model).toWorkingModel()))
@@ -203,10 +186,7 @@ class CrashBasisTest {
 
     @Test
     fun `cancellation and work ceilings should decline without a partial basis`() {
-        val builder = LpBuilder()
-        val column = builder.addVar(0L, 10L)
-        builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 10L) }
 
         val cancelled = triangularCrashBasis(model, ExecutionControl { true })
         val exhausted = triangularCrashBasis(model, workLimit = 1L)

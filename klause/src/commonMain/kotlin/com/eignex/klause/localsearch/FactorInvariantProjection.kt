@@ -176,7 +176,7 @@ private fun Cumulative.cumulativeInvariantProjection(): Invariant {
         ::resPosOf,
     )
     return if (unary) {
-        DisjunctiveInvariant(starts, durations, presents, durationVars, cumulative)
+        DisjunctiveInvariant(presents, cumulative)
     } else {
         cumulative
     }

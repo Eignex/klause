@@ -423,6 +423,10 @@ internal object SolverInvocation {
         }
         fun recordStat(kv: String) = kv.split('=', limit = 2)
             .takeIf { it.size == 2 }?.let { stats[it[0].trim()] = it[1].trim() }
+        fun recordArm(line: String) {
+            val arm = parseArm(line.removePrefix(ARM_PREFIX)) ?: return
+            attribution.add(arm.copy(processElapsedMs = (System.nanoTime() - startNanos) / NANOS_PER_MILLI))
+        }
         fun smtResponse(status: String) {
             if (smtResponses++ > 0) {
                 objective = null
@@ -479,12 +483,7 @@ internal object SolverInvocation {
                         UNKNOWN, ERROR -> Unit
 
                         else -> when {
-                            line.startsWith(
-                                ARM_PREFIX,
-                            ) -> parseArm(line.removePrefix(ARM_PREFIX))?.let {
-                                val arrivedMs = (System.nanoTime() - startNanos) / NANOS_PER_MILLI
-                                attribution.add(it.copy(processElapsedMs = arrivedMs))
-                            }
+                            line.startsWith(ARM_PREFIX) -> recordArm(line)
 
                             line.startsWith(STAT_PREFIX) -> recordStat(line.removePrefix(STAT_PREFIX).trim())
 
@@ -539,10 +538,7 @@ internal object SolverInvocation {
                             }
                         }
 
-                        line.startsWith(ARM_PREFIX) -> parseArm(line.removePrefix(ARM_PREFIX))?.let {
-                            val arrivedMs = (System.nanoTime() - startNanos) / NANOS_PER_MILLI
-                            attribution.add(it.copy(processElapsedMs = arrivedMs))
-                        }
+                        line.startsWith(ARM_PREFIX) -> recordArm(line)
 
                         line.startsWith(XCSP_COMMENT_PREFIX) ->
                             recordStat(line.removePrefix(XCSP_COMMENT_PREFIX).trim())
@@ -756,6 +752,3 @@ internal data class Attribution(
     val elapsedMs: Long,
     val processElapsedMs: Long? = null,
 )
-
-internal fun solveTimeMs(stats: Map<String, String>): Long? = stats["solveTime"]?.toDoubleOrNull()
-    ?.takeIf { it.isFinite() && it >= 0 }?.let { (it * 1000).toLong() }

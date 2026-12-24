@@ -1,11 +1,11 @@
 package com.eignex.klause.compile
 
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.unaryMinus
@@ -26,7 +26,7 @@ class CompiledObjectivePairingTest {
         val original = assertNotNull(copied.sourcePairing).original(copied)
 
         assertEquals(QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(
-            QuadraticCoefficient.ofLong(9007199254740993L), source)), QuadraticCoefficient.ofLong(7)), original)
+            SemanticRational.ofLong(9007199254740993L), source)), SemanticRational.ofLong(7)), original)
     }
 
     @Test
@@ -39,7 +39,7 @@ class CompiledObjectivePairingTest {
         val negated = paired.negated()
         val original = assertNotNull(negated.sourcePairing).original(negated)
 
-        val positive = QuadraticCoefficient.of(-bigIntOf(Long.MIN_VALUE))
+        val positive = SemanticRational.of(-bigIntOf(Long.MIN_VALUE))
         assertEquals(QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(positive, source)), positive), original)
     }
 
@@ -66,7 +66,7 @@ class CompiledObjectivePairingTest {
         val copied = paired.copy(intCoefficients = longArrayOf(3))
         val original = assertNotNull(copied.sourcePairing).original(copied)
 
-        assertEquals(QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(3), source))),
+        assertEquals(QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ofLong(3), source))),
             original)
     }
 

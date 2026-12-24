@@ -1,8 +1,8 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 
 internal class OpenLinearPortfolioSearch(val native: LinearPortfolioSearch) : ResumableSearch by native {

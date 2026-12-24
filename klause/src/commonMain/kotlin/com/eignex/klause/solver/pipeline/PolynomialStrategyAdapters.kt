@@ -1,37 +1,32 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
+import com.eignex.klause.portfolio.PortfolioInvocation
+import com.eignex.klause.portfolio.PortfolioInvocationControls
+import com.eignex.klause.portfolio.PortfolioInvocationResources
+import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.SharedPolynomialModel
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.arm
+import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
-
-/** Finite strategy controls for polynomial satisfaction and finite-objective optimization. */
-data class PolynomialStrategyParams(
-    /** Complete finite traversal parameters; theory components are supplied by the pipeline. */
-    val backtrack: BacktrackParams = BacktrackParams(),
-    /** Finite heuristic walk parameters. Continuous completion is owned by the pipeline. */
-    val localSearch: LocalSearchParams = LocalSearchParams(),
-    /** Common finite pins captured for this invocation. */
-    val assumptions: Assumptions = Assumptions.None,
-    /** ALNS destroy/repair iteration cap; the maximum leaves it unlimited. */
-    val alnsIterations: Int = Int.MAX_VALUE,
-) {
-    init {
-        require(alnsIterations >= 0)
-    }
-}
 
 internal class PolynomialStrategyAdapters(
     private val plan: PreparedSourcePlan,
@@ -114,24 +109,17 @@ internal class PolynomialStrategyAdapters(
         val identity = ModelIdentity.of(model.source, objective)
         val binding = EngineInvocation(plan, identity, objective, sourceAssumptions = params.assumptions)
         val operation = if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE
-        val admitted = plan.capabilities.admission(engine, operation).arms
+        val admission = plan.capabilities.admission(engine, operation)
         // Heuristic arms only explore the finite projection; without free discrete variables they repeat
         // the complete arm's single polynomial check without resumable progress.
         val selected = if (engine == FiniteEngine.MIXED &&
-            ExecutionStrategy.COMPLETE in admitted &&
-            !hasFreeDiscreteVars()
+            ExecutionStrategy.COMPLETE in admission.arms &&
+            hasFreeDiscreteVars()
         ) {
-            listOf(ExecutionStrategy.COMPLETE)
-        } else {
-            admitted
-        }
+            admission.arms
+        } else admission.portfolioArms(engine)
         val factories = selected.map { strategy ->
-            val arm = when (strategy) {
-                ExecutionStrategy.COMPLETE -> 0
-                ExecutionStrategy.LOCAL_SEARCH -> 1
-                ExecutionStrategy.ALNS -> 2
-                ExecutionStrategy.MIXED -> error("admission supplies participating arms")
-            }
+            val arm = strategy.arm
             val family = NonlinearRealWorkerAdapter.armFamily(arm)
             val executionAssumptions = if (arm == 0) {
                 params.backtrack.withAssumptions(params.assumptions).assumptions

@@ -3,7 +3,8 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
+import com.eignex.klause.formats.smtlib.polynomialSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -18,17 +19,8 @@ import kotlin.test.assertTrue
 class PolynomialWitnessDefinitionsTest {
     @Test
     fun `prepared definitions reconstruct each proposal independently`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const y Real) (declare-const z Real) (declare-const unused Real)
-            (assert (and (= y (* x x)) (= z (+ y 1))))
-            """.trimIndent(),
-        )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
-        val plan = assertNotNull(PolynomialWitnessDefinitions(arithmetic, 2048, 8, 4096)
-            .prepare(atoms, source.realCount, emptyMap()))
+        val source = polynomialSource("(and (= y (* x x)) (= z (+ y 1)))", reals = "x y z unused")
+        val plan = assertNotNull(source.prepared())
 
         val first = assertNotNull(plan.point(0, BigFraction.ofLong(2)))
         val second = assertNotNull(plan.point(0, BigFraction.ofLong(3)))
@@ -43,31 +35,16 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `prepared proposals preserve fixed and dependent coordinates`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (declare-const fixed Real) (assert (= y (* x x)))",
-        )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
-        val plan = assertNotNull(PolynomialWitnessDefinitions(arithmetic, 2048, 8, 4096)
-            .prepare(atoms, source.realCount, mapOf(2 to BigFraction.ofLong(3))))
+        val source = polynomialSource("(= y (* x x))", reals = "x y fixed")
+        val plan = assertNotNull(source.prepared(fixed = mapOf(2 to BigFraction.ofLong(3))))
 
         for (variable in listOf(1, 2)) assertNull(plan.point(variable, BigFraction.ofLong(2)))
     }
 
     @Test
     fun `prepared axes decline coefficient growth before root isolation`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const y Real) (declare-const z Real)
-            (assert (and (= y (* x x)) (<= (* 2 x z) 1)))
-            """.trimIndent(),
-        )
-        val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
-        val plan = assertNotNull(PolynomialWitnessDefinitions(arithmetic, 2048, 8, 2)
-            .prepare(atoms, source.realCount, mapOf(2 to BigFraction.ofLong(3))))
+        val source = polynomialSource("(and (= y (* x x)) (<= (* 2 x z) 1))", reals = "x y z")
+        val plan = assertNotNull(source.prepared(fixed = mapOf(2 to BigFraction.ofLong(3)), bits = 2))
 
         val axis = plan.axis(plan.residualAtoms.single().polynomial, 0)
 
@@ -76,17 +53,13 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `boundary proposals retain complete Boolean and strict source obligations`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const y Real) (declare-const unused Real)
-            (assert (and (= y (* x x)) (< (* x x) 2) (or (= y (- 1)) (> x 1))))
-            """.trimIndent(),
+        val source = polynomialSource(
+            "(and (= y (* x x)) (< (* x x) 2) (or (= y (- 1)) (> x 1)))", reals = "x y unused",
         )
         val algebraic = AlgebraicArithmetic()
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val point = source.satisfyingAssignment()
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         val square = algebraic.power(point.realValue(0), 2)
         assertTrue(algebraic.compare(point.realValue(0), algebraic.rational(BigFraction.ONE)) > 0)
         assertTrue(algebraic.compare(square, algebraic.rational(BigFraction.ofLong(2))) < 0)
@@ -96,29 +69,18 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `a source boundary cannot satisfy a strict guarded alternative`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const y Real)
-            (assert (and (= y (* x x)) (<= (* x x) 2) (or (> y 2) (< y 0))))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= y (* x x)) (<= (* x x) 2) (or (> y 2) (< y 0)))", reals = "x y")
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val result = source.solve()
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
 
     @Test
     fun `completion reconstructs chained definitions and unused declarations`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const y Real) (declare-const z Real) (declare-const unused Real)
-            (assert (and (= x (* y y)) (= y (+ z 1)) (< z 0)))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= x (* y y)) (= y (+ z 1)) (< z 0))", reals = "x y z unused")
         val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
+        val atoms = source.conjunctiveAtoms(arithmetic)
 
         val point = assertNotNull(PolynomialWitnessDefinitions(arithmetic, 2048, 8, 4096)
             .point(atoms, source.realCount, emptyMap()))
@@ -136,13 +98,10 @@ class PolynomialWitnessDefinitionsTest {
             "(> x (/ 3 2))", "(< x (/ (- 3) 2))", "(>= (* (- 2) x) 1)",
             "(<= (+ (* (- 2) x) 1) 0)", "(= (+ (* 2 x) 1) 0)", "(distinct (+ (* 2 x) 1) 3)",
         )) {
-            val source = SmtLibPolynomial.parse(
-                "(declare-const x Real) (declare-const y Real) (assert (and (= y (* x x)) $comparison))",
-            )
+            val source = polynomialSource("(and (= y (* x x)) $comparison)", reals = "x y")
             val arithmetic = PolynomialArithmetic()
             val algebraic = AlgebraicArithmetic(arithmetic)
-            val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-                .conjunctiveAtoms(arithmetic, 128))
+            val atoms = source.conjunctiveAtoms(arithmetic)
 
             val point = assertNotNull(PolynomialWitnessDefinitions(arithmetic, 2048, 8, 4096)
                 .point(atoms, 2, emptyMap()))
@@ -154,12 +113,9 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `a nonconstant coefficient cannot define a coordinate`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (assert (= (* x y) 1))",
-        )
+        val source = polynomialSource("(= (* x y) 1)", reals = "x y")
         val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
+        val atoms = source.conjunctiveAtoms(arithmetic)
 
         val point = PolynomialWitnessDefinitions(arithmetic, 2048, 8, 4096).point(atoms, 2, emptyMap())
 
@@ -168,12 +124,9 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `fixed coordinates survive reconstruction`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (assert (= y (+ x 1)))",
-        )
+        val source = polynomialSource("(= y (+ x 1))", reals = "x y")
         val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
+        val atoms = source.conjunctiveAtoms(arithmetic)
         val fixed = mapOf(0 to BigFraction.ofLong(2))
 
         val point = assertNotNull(PolynomialWitnessDefinitions(arithmetic, 2048, 8, 4096).point(atoms, 2, fixed))
@@ -184,12 +137,9 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `admission decline supplies no partial point`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (assert (= x (* 3 y y)))",
-        )
+        val source = polynomialSource("(= x (* 3 y y))", reals = "x y")
         val arithmetic = PolynomialArithmetic()
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, arithmetic)
-            .conjunctiveAtoms(arithmetic, 128))
+        val atoms = source.conjunctiveAtoms(arithmetic)
 
         for ((terms, degree, bits) in listOf(Triple(1, 8, 4096), Triple(2048, 1, 4096), Triple(2048, 8, 1))) {
             assertNull(PolynomialWitnessDefinitions(arithmetic, terms, degree, bits).point(atoms, 2, emptyMap()))
@@ -198,25 +148,16 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `interruption supplies no partially reconstructed point`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (assert (= x (* y y)))",
-        )
-        val atoms = assertNotNull(PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
-            .conjunctiveAtoms(PolynomialArithmetic(), 128))
+        val source = polynomialSource("(= x (* y y))", reals = "x y")
+        val atoms = source.conjunctiveAtoms()
         var completedWork = 0L
-        val counter = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { completedWork += it }
-        }
+        val counter = ExecutionControl(accounting = WorkMeter { completedWork += it })
         assertNotNull(PolynomialWitnessDefinitions(PolynomialArithmetic(counter), 2048, 8, 4096)
             .point(atoms, 2, emptyMap()))
 
         for (limit in listOf(1L, completedWork / 2, completedWork - 1)) {
             var spent = 0L
-            val interrupted = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = spent >= limit
-                override val accounting: WorkMeter get() = WorkMeter { spent += it }
-            }
+            val interrupted = ExecutionControl({ spent >= limit }, WorkMeter { spent += it })
             assertFailsWith<PolynomialInterrupted> {
                 PolynomialWitnessDefinitions(PolynomialArithmetic(interrupted), 2048, 8, 4096)
                     .point(atoms, 2, emptyMap())
@@ -226,32 +167,32 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `guarded definitions leave a feasible alternative available`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const y Real)
-            (assert (or (and (= x (* y y)) (< x 0)) (and (= x 1) (= y 0))))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(or (and (= x (* y y)) (< x 0)) (and (= x 1) (= y 0)))", reals = "x y")
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val point = source.satisfyingAssignment()
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ONE, point.realValue(0).rational)
         assertEquals(BigFraction.ZERO, point.realValue(1).rational)
     }
 
     @Test
     fun `a rejected reconstructed point preserves complete source search`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (assert (and (= x (* y y)) (> x 2) (< y 0)))",
-        )
+        val source = polynomialSource("(and (= x (* y y)) (> x 2) (< y 0))", reals = "x y")
         val algebraic = AlgebraicArithmetic()
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val point = source.satisfyingAssignment()
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(0, algebraic.compare(point.realValue(0), algebraic.power(point.realValue(1), 2)))
         assertTrue(algebraic.sign(point.realValue(1)) < 0)
         assertTrue(algebraic.compare(point.realValue(0), algebraic.rational(BigFraction.ofLong(2))) > 0)
+    }
+
+    private fun SmtLibPolynomialProblem.prepared(
+        fixed: Map<Int, BigFraction> = emptyMap(),
+        bits: Int = 4096,
+    ): PolynomialWitnessDefinitions.Plan? {
+        val arithmetic = PolynomialArithmetic()
+        return PolynomialWitnessDefinitions(arithmetic, 2048, 8, bits)
+            .prepare(conjunctiveAtoms(arithmetic), realCount, fixed)
     }
 }

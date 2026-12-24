@@ -5,39 +5,39 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.backtrack.PreparingSatisfaction
 import com.eignex.klause.backtrack.ResumableSatisfaction
+import com.eignex.klause.engine.ReseedGuard
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.presolve.SeparableObjectiveView
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.RootWorkMeter
-import com.eignex.klause.solver.ReseedGuard
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SearchInitializationCancelled
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.isClausal
-import com.eignex.klause.solver.lifetimeCancellation
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.withSourceSemantics
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.solver.withLifetime
-import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.stats.CoreGuidedStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.cancelledWhen
+import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.withLifetime
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
@@ -94,7 +94,7 @@ internal class CoreGuidedSearch(
     private val retainedClauseLimit = minOf(params.maxLearnedClauses ?: 16, 16)
     private val queryLearning = if (retainQueryLearning && base.numIntVars == 0 &&
         !base.hasSymmetryBreaking && params.componentFactory == null && params.lpConfig == null &&
-        params.lpPlan.hasDefaultNumericalSettings() && !params.integerRowLearning &&
+        params.lpPlan.hasDefaultNumericalSettings() && params.integerRowLearning != true &&
         params.learnedMemoryBytes == null && retainedClauseLimit > 0
     ) CoreQueryLearning(retainedClauseLimit) else null
     private var factors = ArrayList<Factor>().apply {
@@ -494,7 +494,7 @@ internal class CoreGuidedSearch(
             val violation = if (params.assumptions.isFrozenBool(id)) {
                 // Private assumptions must not overwrite a caller's source pin.
                 val selector = nextBool++
-                factors.add(Oll.relaxerClause(preferred, selector))
+                factors.add(Clause(intArrayOf(preferred, Lit.make(selector, true))))
                 factors.add(Clause(intArrayOf(Lit.negate(preferred), Lit.make(selector, false))))
                 recordPreparation(6L)
                 Lit.make(selector, true)

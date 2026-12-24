@@ -18,6 +18,8 @@ internal class DualSimplexPhase(
     private val operations: DualBasisOperations,
     private val monitor: SimplexPhaseMonitor,
     private val pricing: LpPricingOptions,
+    private val tolerance: Double = SIMPLEX_TOLERANCE,
+    private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ) {
     private val basicVar = basis.basicVar
     private val status = basis.status
@@ -34,9 +36,11 @@ internal class DualSimplexPhase(
     private val work = control.work
     private val cancellation = control.cancellation
     private val progressTrace: SimplexProgressTrace? get() = monitor.trace
-    private val tolerance = 1e-7
-    private val feasibilityTolerance = 1e-6
-    private val leavingPricing = DualLeavingPricing(basicVar, gamma, artificialBounds, observations, tolerance)
+    private val recoveryViolationLimit = simplexRecoveryViolationLimit(feasibilityTolerance)
+    private val theoryPivotFloor = theoryPivotMagnitudeFloor(tolerance)
+    private val leavingPricing = DualLeavingPricing(
+        basicVar, gamma, artificialBounds, observations, feasibilityTolerance,
+    )
     private val reducedPricing = DualReducedCostPricing(
         basis, workspace, costPerturbation, operations, observations, work, tolerance,
     )
@@ -59,15 +63,6 @@ internal class DualSimplexPhase(
         publishStoppedBound = publishBound
         return DualPhaseResult.STOPPED
     }
-
-    private fun sideStatus(model: LpModel, column: Int, upper: Boolean): VarStatus =
-        if (model.exactState != null && model.fixed(column)) {
-            VarStatus.FIXED
-        } else if (upper) {
-            VarStatus.AT_UPPER
-        } else {
-            VarStatus.AT_LOWER
-        }
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount", "LongMethod", "LongParameterList")
     suspend fun run(
@@ -283,7 +278,7 @@ internal class DualSimplexPhase(
                 // An update chain can turn a tiny violation into a false infeasibility candidate even
                 // though β is recomputed every iteration. Rebuild the factors—not merely the RHS solve—
                 // and retry once per solve. A basis with no folded updates is already fresh.
-                if (!progress.dualNumericalRecoveryTried && worst <= feasibilityTolerance &&
+                if (!progress.dualNumericalRecoveryTried && worst <= recoveryViolationLimit &&
                     operations.updateCount > 0
                 ) {
                     progress.dualNumericalRecoveryTried = true
@@ -375,12 +370,12 @@ internal class DualSimplexPhase(
                 progress.dualStallPressure = maxOf(0, progress.dualStallPressure - DUAL_STALL_RELIEF)
             }
             val canCarryValues = carryValues && (choice.flipCount == 0 || flipDelta != null)
-            val enteringSeat = if (canCarryValues) seat(numerical, status[q], q) else Double.NaN
-            val leavingSide = sideStatus(model, leaving, upper = !belowLower)
+            val enteringSeat = if (canCarryValues) numerical.seat(status[q], q) else Double.NaN
+            val leavingSide = model.sideStatus(leaving, upper = !belowLower)
             val nextDrift = if (enteringSeat.isFinite()) {
                 carryPivotValues(
                     beta, spike, flipDelta, expectedFlipRow, pivotRowEntry[q], r,
-                    seat(numerical, leavingSide, leaving), enteringSeat, valueDrift,
+                    numerical.seat(leavingSide, leaving), enteringSeat, valueDrift,
                 )
             } else {
                 Double.NaN
@@ -423,12 +418,6 @@ internal class DualSimplexPhase(
         return stop(LpFloatTermination.PIVOTS, haveBeta)
     }
 
-    private fun seat(numerical: LpScalingView, side: VarStatus, column: Int): Double = when (side) {
-        VarStatus.AT_UPPER -> numerical.upperD(column)
-        VarStatus.AT_LOWER, VarStatus.FIXED -> numerical.lowerD(column)
-        VarStatus.BASIC, VarStatus.FREE -> 0.0
-    }
-
     private fun expectedFlipRowChange(
         numerical: LpScalingView,
         elig: IntArrayList,
@@ -465,7 +454,7 @@ internal class DualSimplexPhase(
         val driftAllowance = 0.25 * tolerance
         val remainingDrift = driftAllowance - accumulatedDrift
         if (!spikePivot.isFinite() || !alpha.isFinite() ||
-            pivotError > abs(alpha) * PIVOT_RELATIVE_ERROR || remainingDrift < 0.0
+            pivotError > abs(alpha) * pivotRelativeError(tolerance) || remainingDrift < 0.0
         ) return Double.NaN
         val relativePivotError = pivotError / abs(spikePivot)
         val flipRowDelta: Double
@@ -698,7 +687,7 @@ internal class DualSimplexPhase(
         theoryCandidates.clear()
         val canFinish = range == Double.MAX_VALUE || magnitude * range >= remaining - tolerance
         if (!canFinish) return -1
-        if (magnitude >= THEORY_PIVOT_MAGNITUDE_FLOOR) theoryCandidates.add(column)
+        if (magnitude >= theoryPivotFloor) theoryCandidates.add(column)
         return column
     }
 
@@ -732,7 +721,7 @@ internal class DualSimplexPhase(
                     bestRatio = ratio
                     best = cand
                 }
-                if (mag >= THEORY_PIVOT_MAGNITUDE_FLOOR) theoryCandidates.add(cand)
+                if (mag >= theoryPivotFloor) theoryCandidates.add(cand)
             }
         }
         return best
@@ -842,7 +831,7 @@ internal class DualSimplexPhase(
                     bestMag = mag
                     best = cand
                 }
-                if (mag >= THEORY_PIVOT_MAGNITUDE_FLOOR) theoryCandidates.add(cand)
+                if (mag >= theoryPivotFloor) theoryCandidates.add(cand)
             }
             k++
         }

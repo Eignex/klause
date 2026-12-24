@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisBuildWork
 import com.eignex.klause.simplex.basis.BasisFactorCopy
@@ -17,6 +16,7 @@ import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.suppressing
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.saturatedAdd
@@ -71,7 +71,8 @@ internal class RevisedSimplex(
     private val pricing: LpPricingOptions = LpPricingOptions(),
     private val reuseRationalOrder: Boolean = true,
     private val scalingOptions: LpScalingOptions = LpScalingOptions(),
-    private val primalPricingTolerance: Double = SIMPLEX_TOLERANCE,
+    private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    private val primalPricingTolerance: Double = simplexDualTolerance(feasibilityTolerance),
     private val syntheticWorkEnabled: Boolean = false,
     private val phaseOneLongSteps: Boolean = true,
     private val phaseOneIncrementalValues: Boolean = true,
@@ -166,8 +167,7 @@ internal class RevisedSimplex(
     internal val lastNumericalMetrics: SimplexNumericalMetrics get() = observations.numericalMetrics
     override val lastTermination: LpFloatTermination? get() = observations.termination
     private var numericalFailure = false
-    private val tolerance = SIMPLEX_TOLERANCE
-    private val feasibilityTolerance = SIMPLEX_FEASIBILITY_TOLERANCE
+    private val tolerance = simplexDualTolerance(feasibilityTolerance)
     private fun cost(column: Int): Double = numerical.costD(column)
     private val solveControl = SimplexSolveControl(model.m, model.numVars, iterationLimit, workLimit, cancellation)
     private val m = model.m
@@ -271,10 +271,11 @@ internal class RevisedSimplex(
     }
     private val primalPhases = PrimalSimplexPhases(
         basisLifecycle, workspace, solveControl, observations, primalOperations, phaseMonitor,
+        tolerance = tolerance, feasibilityTolerance = feasibilityTolerance,
     )
 
     private val artificialBounds = SimplexArtificialBounds(status, observations)
-    private val costPerturbation = SimplexCostPerturbation(status, observations, pricing.tieSeed)
+    private val costPerturbation = SimplexCostPerturbation(status, observations, pricing.tieSeed, tolerance)
     private val dualOperations = object : DualBasisOperations {
         override val updateCount: Int get() = solver().updateCount
         override fun basicValues(out: DoubleArray): DoubleArray = this@RevisedSimplex.basicValues(out)
@@ -304,6 +305,7 @@ internal class RevisedSimplex(
     private val dualPhase = DualSimplexPhase(
         basisLifecycle, workspace, pricingState, artificialBounds, costPerturbation, solveControl, observations,
         dualOperations, phaseMonitor, pricing,
+        tolerance = tolerance, feasibilityTolerance = feasibilityTolerance,
     )
 
     private val basicValueCache = SimplexBasicValues()
@@ -339,7 +341,6 @@ internal class RevisedSimplex(
     )
     private var pendingSolveQuality: BasisSolveQuality? = null
 
-    internal val lastBasisRepairMetrics: BasisRepairMetrics get() = basisRepairer.metrics
     internal val lastRefactorPolicyMetrics: RefactorPolicyMetrics get() = refactorPolicy.metrics
 
     override val exactBasisCache = ExactBasisCache(if (reuseRationalOrder) ::proposedRationalOrder else null)
@@ -471,7 +472,7 @@ internal class RevisedSimplex(
         var count = 0
         for (j in 0 until numVars) {
             if (status[j] == VarStatus.BASIC) continue
-            if (abs(cost(j) - products[j]) <= SIMPLEX_TOLERANCE) count++
+            if (abs(cost(j) - products[j]) <= tolerance) count++
         }
         observations.degenerateColumns = count
     }
@@ -1135,17 +1136,24 @@ internal class RevisedSimplex(
         }
     }
 
-    override fun openSolve(allowance: LpFloatAllowance?, retainFundingStop: Boolean): LpSolveCursor<FloatLpResult?> {
+    override fun openSolve(allowance: LpFloatAllowance?, retainFundingStop: Boolean): LpSolveCursor<FloatLpResult?> =
+        openSolve(allowance, retainFundingStop, warm = null)
+
+    override fun openSolve(
+        allowance: LpFloatAllowance?,
+        retainFundingStop: Boolean,
+        warm: Basis?,
+    ): LpSolveCursor<FloatLpResult?> {
         check(activeSolve == null) { "LP solve is suspended" }
         return LpSolveCursor<FloatLpResult?>(completed = { activeSolve = null }) {
             val previous = solveControl.floatAllowance
             solveControl.floatAllowance = allowance
             solveControl.retainFundingStop = retainFundingStop
-            val reuse = solveStarted
+            val reuse = warm == null && solveStarted
             val progress = SolveProgress()
             try {
                 runNumericalSolve(progress) { reset ->
-                    solveCore(null, reuse = reuse, reset = reset, progress = progress)
+                    solveCore(warm, reuse = reuse, reset = reset, progress = progress)
                 }
             } finally {
                 solveControl.floatAllowance = previous
@@ -1296,9 +1304,9 @@ internal class RevisedSimplex(
         return LpScalarFork {
             RevisedSimplex(next, token, refactorUpdateLimit, iterationLimit, remaining,
                 trackDegeneracy, basisSolverFactory, forkPricing, reuseRationalOrder, scalingOptions,
-                primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps, phaseOneIncrementalValues,
-                singletonStart, initialScaling = nextView, initialMatrix = matrix, allowUnscaledFallback = false,
-                initialFactorCopy = copy, reuseProbeValues = reuseProbeValues)
+                feasibilityTolerance, primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps,
+                phaseOneIncrementalValues, singletonStart, initialScaling = nextView, initialMatrix = matrix,
+                allowUnscaledFallback = false, initialFactorCopy = copy, reuseProbeValues = reuseProbeValues)
         }
     }
 
@@ -1613,11 +1621,7 @@ internal class RevisedSimplex(
             result
         } catch (primary: Throwable) {
             observations.termination = null
-            try {
-                close()
-            } catch (cleanup: Throwable) {
-                primary.addSuppressed(cleanup)
-            }
+            primary.suppressing { close() }
             throw primary
         }
     }
@@ -1682,21 +1686,13 @@ internal class RevisedSimplex(
             retireAfterArithmeticFailure(primary)
         }
     } catch (primary: Throwable) {
-        try {
-            close()
-        } catch (cleanup: Throwable) {
-            primary.addSuppressed(cleanup)
-        }
+        primary.suppressing { close() }
         throw primary
     }
 
     @Suppress("TooGenericExceptionCaught")
     private fun rethrowRepairCallback(primary: Throwable): Nothing {
-        try {
-            close()
-        } catch (cleanup: Throwable) {
-            primary.addSuppressed(cleanup)
-        }
+        primary.suppressing { close() }
         throw primary
     }
 
@@ -2088,21 +2084,6 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun seat(source: LpScalingView, side: VarStatus, column: Int): Double = when (side) {
-        VarStatus.AT_UPPER -> source.upperD(column)
-        VarStatus.AT_LOWER, VarStatus.FIXED -> source.lowerD(column)
-        VarStatus.FREE, VarStatus.BASIC -> 0.0
-    }
-
-    private fun sideStatus(column: Int, upper: Boolean): VarStatus =
-        if (model.exactState != null && model.fixed(column)) {
-            VarStatus.FIXED
-        } else if (upper) {
-            VarStatus.AT_UPPER
-        } else {
-            VarStatus.AT_LOWER
-        }
-
     // Reads an artificial side where one is installed.
     private fun currentSeat(side: VarStatus, column: Int): Double = when (side) {
         VarStatus.AT_UPPER -> upperAt(column)
@@ -2204,7 +2185,7 @@ internal class RevisedSimplex(
             spike(q)
             if (!resourcesRemain(progress)) return IterationResult.FAILED
             if (abs(spikeVec[row]) < tolerance) return IterationResult.CONTINUE
-            status[leaving] = sideStatus(leaving, upper = false)
+            status[leaving] = model.sideStatus(leaving, upper = false)
             basicVar[row] = q
             status[q] = VarStatus.BASIC
             pricingState.invalidateWeights()
@@ -2349,7 +2330,7 @@ internal class RevisedSimplex(
         var support = 0
         pricingSpikeVec.forEachStored { row, value ->
             addTheoryPricingWork(1L)
-            if (row != leavingRow && abs(value) >= THEORY_SUPPORT_TOLERANCE &&
+            if (row != leavingRow && abs(value) >= theorySupportTolerance(tolerance) &&
                 basicVariableIsNonFree(row, enforced)
             ) {
                 support++
@@ -2406,7 +2387,7 @@ internal class RevisedSimplex(
         var objective = model.objConstantD
         for (j in 0 until numVars) {
             val c = cost(j)
-            if (c != 0.0 && status[j] != VarStatus.BASIC) objective += c * seat(numerical, status[j], j)
+            if (c != 0.0 && status[j] != VarStatus.BASIC) objective += c * numerical.seat(status[j], j)
         }
         for (i in 0 until m) {
             val c = cost(basicVar[i])
@@ -2418,7 +2399,7 @@ internal class RevisedSimplex(
     private fun sourcePrimalPoint(beta: DoubleArray): DoubleArray {
         val primal = DoubleArray(n)
         for (j in 0 until n) {
-            primal[j] = model.loShiftD(j) + numerical.sourceCoordinate(j, seat(numerical, status[j], j))
+            primal[j] = model.loShiftD(j) + numerical.sourceCoordinate(j, numerical.seat(status[j], j))
         }
         for (i in 0 until m) {
             val v = basicVar[i]
@@ -2447,7 +2428,7 @@ internal class RevisedSimplex(
         val values = DoubleArray(numVars)
         for (j in 0 until numVars) {
             if (status[j] != VarStatus.BASIC) {
-                values[j] = numerical.sourceCoordinate(j, seat(numerical, status[j], j))
+                values[j] = numerical.sourceCoordinate(j, numerical.seat(status[j], j))
             }
         }
         for (i in 0 until m) values[basicVar[i]] = numerical.sourceCoordinate(basicVar[i], beta[i])
@@ -2560,7 +2541,7 @@ internal class RevisedSimplex(
         var objective = 0.0
         for (j in 0 until numVars) {
             if (j % 256 == 0 && token()) return null
-            if (status[j] != VarStatus.BASIC) objective += cost(j) * seat(numerical, status[j], j)
+            if (status[j] != VarStatus.BASIC) objective += cost(j) * numerical.seat(status[j], j)
         }
         for (i in 0 until m) {
             if (i % 256 == 0 && token()) return null
@@ -2651,11 +2632,19 @@ internal class RevisedSimplex(
         val parentObjective = probeObjective(token) ?: return decline(
             if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.NO_OPTIMUM,
         )
+        return directionalProbes(state, pointModel, basis, parentObjective, factorCopy, columns, token)
+            .run(columns, splits, allowance - scan, token, observe)
+    }
+
+    private fun directionalProbes(
+        state: LpExactState, point: LpModel, basis: Basis, parentObjective: Double?, factorCopy: BasisFactorCopy?,
+        columns: IntArray, token: ExecutionControl,
+    ): LpDirectionalProbes {
         val probeMatrix = matrixView()
         val copy = factorCopy?.takeIf { basis.basicVars.contentEquals(basicVar) }
         val orderWork = if (copy == null) probeOrderWork() else 0L
         val copyWork = copy?.let { it.additionalWork + 6L * m + 64L } ?: 0L
-        val valueWork = if (copy != null) probeValueWork(pointModel, basis, columns) else 0L
+        val valueWork = if (copy != null) probeValueWork(point, basis, columns) else 0L
         val sourceNumerical = numerical
         return LpDirectionalProbes(state, basis, parentObjective,
             sourceView = sourceNumerical, orderPreparation = orderWork, factorPreparation = copyWork,
@@ -2671,13 +2660,13 @@ internal class RevisedSimplex(
             RevisedSimplex(child, token, refactorUpdateLimit, iterationLimit, work, trackDegeneracy,
                 basisSolverFactory, pricing.copy(basisEntryLimit = minOf(pricing.basisEntryLimit, entries),
                     basisWorkLimit = minOf(pricing.basisWorkLimit, work)), reuseRationalOrder, scalingOptions,
-                primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps, phaseOneIncrementalValues,
-                singletonStart, initialScaling = view, initialMatrix = probeMatrix.takeIf { view != null },
-                allowUnscaledFallback = view == null, initialOrder = order, initialFactorCopy = factors,
-                reuseProbeValues = reuseProbeValues).also {
-                if (valueWork > 0L) it.seedProbeValues(this@RevisedSimplex, pointModel, sourceNumerical, basis)
+                feasibilityTolerance, primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps,
+                phaseOneIncrementalValues, singletonStart, initialScaling = view,
+                initialMatrix = probeMatrix.takeIf { view != null }, allowUnscaledFallback = view == null,
+                initialOrder = order, initialFactorCopy = factors, reuseProbeValues = reuseProbeValues).also {
+                if (valueWork > 0L) it.seedProbeValues(this@RevisedSimplex, point, sourceNumerical, basis)
             }
-        }.run(columns, splits, allowance - scan, token, observe)
+        }
     }
 
     internal fun boundProbeWork(allowance: Long) {
@@ -2717,93 +2706,36 @@ internal class RevisedSimplex(
         observe(LpProbeMetrics(scan, 0L, 0))
         if (token()) return decline(LpProbeDecline.CANCELLED)
         probeBasisDecline(source, token)?.let { return decline(it) }
-        val probeMatrix = matrixView()
-        val copy = factorCopy?.takeIf { pointBasis.basicVars.contentEquals(basicVar) }
-        val orderWork = if (copy == null) probeOrderWork() else 0L
-        val copyWork = copy?.let { it.additionalWork + 6L * m + 64L } ?: 0L
-        val valueWork = if (copy != null) probeValueWork(pointModel, pointBasis, columns) else 0L
-        val sourceNumerical = numerical
-        return LpDirectionalProbes(state, pointBasis, sourceView = sourceNumerical, orderPreparation = orderWork,
-            factorPreparation = copyWork, factorEntries = copy?.entries ?: 0L,
-            factorEntryLimit = pricing.basisEntryLimit,
-            parentValuePreparation = valueWork,
-            sharedBasisSource = copy?.sharesSource == true,
-            factory = { child, work, entries, view ->
-                val order = if (orderWork > 0L) basisLifecycle.current?.orderHint() else null
-                val factors = copy?.let {
-                    SimplexFactorCopy(probeMatrix.columns, it, pointBasis.basicVars,
-                        basisLifecycle.columns, basisLifecycle.unitRows, pricingState.exportWeights())
-                }
-                RevisedSimplex(child, token, refactorUpdateLimit, iterationLimit, work, trackDegeneracy,
-                    basisSolverFactory, pricing.copy(basisEntryLimit = minOf(pricing.basisEntryLimit, entries),
-                        basisWorkLimit = minOf(pricing.basisWorkLimit, work)), reuseRationalOrder, scalingOptions,
-                    primalPricingTolerance, syntheticWorkEnabled, phaseOneLongSteps, phaseOneIncrementalValues,
-                    singletonStart, initialScaling = view, initialMatrix = probeMatrix.takeIf { view != null },
-                    allowUnscaledFallback = view == null, initialOrder = order, initialFactorCopy = factors,
-                    reuseProbeValues = reuseProbeValues).also {
-                    if (valueWork > 0L) it.seedProbeValues(this@RevisedSimplex, pointModel, sourceNumerical, pointBasis)
-                }
-            }).runValues(columns, splits, allowance - scan, token, observe)
+        return directionalProbes(state, pointModel, pointBasis, parentObjective = null, factorCopy, columns, token)
+            .runValues(columns, splits, allowance - scan, token, observe)
     }
-
-    override fun directionalBounds(
-        source: LpProbeSource, column: Int, split: Long, allowance: Long, minimumGain: Double?,
-        limits: ReconstructionLimits, policy: LpCertificationPolicy, token: ExecutionControl,
-        observe: (LpProbeMetrics) -> Unit,
-    ): LpDirectionalBounds? =
-        directionalBoundProposals(source, column, split, allowance, minimumGain, limits.maxAllocation > 0L,
-            token, observe) { state, down, up, work ->
-            certifyRetainedDualPair(state, column, split, checkNotNull(down), checkNotNull(up),
-                LpCertificationGrant(work, limits.maxAllocation), limits, policy, token, observe)
-        }
 
     override fun numericalDirectionalBounds(
         point: LpModel, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         token: ExecutionControl, directions: LpProbeDirections, retainDeductions: Boolean,
         observe: (LpProbeMetrics) -> Unit,
     ): LpNumericalDirectionalBounds? {
-        val basis = optimalBasis ?: run {
-            observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.NO_OPTIMUM))
-            return null
-        }
-        return directionalBoundProposals(LpProbeSource(point, basis), column, split, allowance, minimumGain, true,
-            token, observe, meterSorts = true, directions = directions) { _, down, up, work ->
-            checkNumericalDualPair(point, column, split, down, up, work, token, retainDeductions, observe)
-        }
-    }
-
-    private fun <T> directionalBoundProposals(
-        source: LpProbeSource, column: Int, split: Long, allowance: Long, minimumGain: Double?,
-        hasAllocation: Boolean, token: ExecutionControl, observe: (LpProbeMetrics) -> Unit,
-        meterSorts: Boolean = false,
-        directions: LpProbeDirections = LpProbeDirections.BOTH,
-        check: (LpExactState, LpRetainedDualLine.Proposal?, LpRetainedDualLine.Proposal?, Long) -> T?,
-    ): T? {
-        fun decline(reason: LpProbeDecline): T? {
+        fun decline(reason: LpProbeDecline): LpNumericalDirectionalBounds? {
             observe(LpProbeMetrics(0L, 0L, 0, reason))
             return null
         }
+        val basis = optimalBasis ?: return decline(LpProbeDecline.NO_OPTIMUM)
         if (token()) return decline(LpProbeDecline.CANCELLED)
         val state = model.exactState ?: return decline(LpProbeDecline.OWNER)
-        if (source.model.exactState !== state || solvedExactState !== state) return decline(LpProbeDecline.STALE_POINT)
-        val basis = optimalBasis ?: return decline(LpProbeDecline.NO_OPTIMUM)
-        val point = optimalPrimal ?: return decline(LpProbeDecline.NO_POINT)
+        if (point.exactState !== state || solvedExactState !== state) return decline(LpProbeDecline.STALE_POINT)
+        val primal = optimalPrimal ?: return decline(LpProbeDecline.NO_POINT)
         val factors = basisLifecycle.current ?: return decline(LpProbeDecline.BUSY)
         if (activeSolve != null || !basisLifecycle.factorized) return decline(LpProbeDecline.BUSY)
-        if (column !in 0 until n || split == Long.MAX_VALUE ||
-            !basis.basicVars.contentEquals(source.basis.basicVars) || !basis.status.contentEquals(source.basis.status)
-        ) return decline(LpProbeDecline.SPLIT)
+        if (column !in 0 until n || split == Long.MAX_VALUE) return decline(LpProbeDecline.SPLIT)
         val slot = basis.basicVars.indexOf(column)
-        val value = point[column]
+        val value = primal[column]
         if (slot < 0 || !(split.toDouble() < value && value < (split + 1L).toDouble())) {
             return decline(LpProbeDecline.SPLIT)
         }
-        val sortPasses = Int.SIZE_BITS - numVars.countLeadingZeroBits()
         val transposeWork = 8L * m + maxOf(nnzB, factors.nnz).toLong() + factors.updateCount.toLong() * m
-        val sortWork = if (meterSorts) 0L else 4L * sortPasses * numVars
-        val pricingWork = 2L * colVal.size + 16L * numVars + sortWork
+        val pricingWork = 2L * colVal.size + 16L * numVars
         val charge = transposeWork + pricingWork
-        if (charge >= allowance || !hasAllocation) return decline(LpProbeDecline.ALLOWANCE)
+        if (charge >= allowance) return decline(LpProbeDecline.ALLOWANCE)
         observe(LpProbeMetrics(transposeWork, 0L, 0))
         return try {
             val row = IndexedVector(m)
@@ -2823,12 +2755,12 @@ internal class RevisedSimplex(
                 if (zeroGain) return decline(LpProbeDecline.ZERO_LOGICAL_GAIN)
             }
             observe(LpProbeMetrics(pricingWork, 0L, 0))
-            val line = LpRetainedDualLine(numerical, basis, dualValues, row, slot, tolerance, token)
+            val line = LpRetainedDualLine(numerical, basis, dualValues, row, tolerance, token)
             if (!line.price()) return decline(if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.NO_OPTIMUM)
             // Most columns do not enter either breakpoint list.
             var certificateWork = allowance - charge - if (screen) screeningWork else 0L
             var sortDeclined = false
-            val fundSort: ((Int) -> Boolean)? = if (meterSorts) { count ->
+            val fundSort: (Int) -> Boolean = { count ->
                 val passes = Int.SIZE_BITS - (count - 1).countLeadingZeroBits()
                 val work = 2L * count * passes
                 val funded = work <= certificateWork
@@ -2839,13 +2771,12 @@ internal class RevisedSimplex(
                     observe(LpProbeMetrics(work, 0L, 0))
                 }
                 funded
-            } else null
+            }
             fun proposalDecline(): LpProbeDecline =
                 if (sortDeclined) LpProbeDecline.ALLOWANCE else LpProbeDecline.CERTIFICATE
             val down = if (directions == LpProbeDirections.UP) null else line.proposal(true, downViolation, fundSort)
-            if (down == null && !meterSorts) return decline(proposalDecline())
             val up = if (directions == LpProbeDirections.DOWN) null else line.proposal(false, upViolation, fundSort)
-            if (up == null && (!meterSorts || down == null)) return decline(proposalDecline())
+            if (up == null && down == null) return decline(proposalDecline())
             if (sortDeclined) observe(LpProbeMetrics(0L, 0L, 0, LpProbeDecline.ALLOWANCE))
             if (minimumGain != null) {
                 val objectiveScale = state.model.objective.scale.approximation
@@ -2855,7 +2786,10 @@ internal class RevisedSimplex(
                     maxOf(downGain, upGain) / objectiveScale < minimumGain
                 ) return decline(LpProbeDecline.GAIN)
             }
-            check(state, down, up, certificateWork)
+            checkNumericalDualPair(
+                point, column, split, down, up, certificateWork, token, retainDeductions, observe,
+                feasibilityTolerance,
+            )
         } catch (_: ArithmeticException) {
             decline(LpProbeDecline.CHILD)
         }
@@ -2980,7 +2914,9 @@ internal class RevisedSimplex(
         val basis = optimalBasis ?: return TableauCuts.EMPTY
         val primal = optimalPrimal ?: return TableauCuts.EMPTY
         if (request.empty) return TableauCuts.EMPTY
-        return integerTableauCuts(model, basis, primal, request) { charge -> liveTableauRows(basis, charge) }
+        return integerTableauCuts(model, basis, primal, request, feasibilityTolerance) { charge ->
+            liveTableauRows(basis, charge)
+        }
     }
 
     // The retained factors serve the optimum's rows only while they still factor its basis in its slot order;
@@ -3076,7 +3012,7 @@ internal class RevisedSimplex(
             basicVar[i] = model.slackCol(i)
             status[model.slackCol(i)] = VarStatus.BASIC
         }
-        for (j in 0 until n) status[j] = if (model.hasFiniteLower(j)) sideStatus(j, false) else defaultStatus(j)
+        for (j in 0 until n) status[j] = if (model.hasFiniteLower(j)) model.sideStatus(j, false) else defaultStatus(j)
     }
 
     private fun basicValues(out: DoubleArray): DoubleArray {

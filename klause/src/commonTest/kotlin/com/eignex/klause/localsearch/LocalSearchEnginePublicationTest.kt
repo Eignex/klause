@@ -2,7 +2,6 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -11,15 +10,17 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.portfolio.Portfolio
 import com.eignex.klause.portfolio.PortfolioWorker
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -162,12 +163,9 @@ class LocalSearchEnginePublicationTest {
 
     @Test
     fun `finite source checks should preserve exact real completion`() {
-        val problem = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(factor),
-            numRealVars = 1,
+        val problem = realProblem(
+            factor,
+            numBoolVars = 2,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         ).bake()
@@ -233,24 +231,9 @@ class LocalSearchEnginePublicationTest {
     @Test
     fun `an uncovered continuous constraint should explicitly decline execution`() {
         val real = object :
-            Factor by Linear(
-                intArrayOf(),
-                doubleArrayOf(),
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                LinearOp.LE,
-                1.0,
-            ),
+            Factor by realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
             Propagator {}
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(real),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        ).bake()
+        val problem = realProblem(real, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         var completed = false
         val solver = LocalSearchSolver(
             problem,

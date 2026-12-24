@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.UNASSIGNED
+import com.eignex.klause.util.awaitResult
 
 internal class PolynomialBooleanSigns(
     private val nodes: List<FormulaNode>,
@@ -31,14 +32,10 @@ internal class PolynomialBooleanSigns(
                 yield(false)
                 return@sequence
             }
-            val required = requirements()
+            val required = state.assignedAtoms(atoms)
             var domains: PolynomialSignDomains? = null
             val preparing = preparePolynomialSignPropagation(required, realCount, arithmetic) { domains = it }
-            var conflict: Boolean? = null
-            while (conflict == null) {
-                conflict = preparing.next()
-                if (conflict == null) yield(null)
-            }
+            val conflict = awaitResult(preparing)
             if (conflict) {
                 yield(false)
                 return@sequence
@@ -82,18 +79,5 @@ internal class PolynomialBooleanSigns(
             arithmetic.step()
             visited[index] = true
         }
-    }
-
-    private fun requirements(): List<PolynomialAtom> {
-        val required = ArrayList<PolynomialAtom>()
-        for ((index, node) in nodes.withIndex()) {
-            arithmetic.step()
-            if (node !is FormulaNode.Atom) continue
-            val value = state.value(index)
-            if (value == UNASSIGNED) continue
-            val atom = atoms[node.atom]
-            required.add(if (value == TRUE) atom else atom.complemented())
-        }
-        return required
     }
 }

@@ -4,15 +4,12 @@ import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.LinearSourceOutput
 import com.eignex.klause.cli.mode.MpsMode
-import com.eignex.klause.cli.output.ForwardingOutput
-import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -40,27 +37,25 @@ class LinearSourceAttributionTest(
 
     @Test
     fun `finite source attribution should follow accepted publication in original units`() {
-        val source = File.createTempFile("linear-source-attribution", ".mps").apply {
-            writeText(
-                """
-                OBJSENSE
-                 ${if (maximize) "MAX" else "MIN"}
-                ROWS
-                 N COST
-                COLUMNS
-                 M0 'MARKER' 'INTORG'
-                 n COST 0.3
-                 M1 'MARKER' 'INTEND'
-                RHS
-                 RHS COST -0.1
-                BOUNDS
-                 LO B n 1
-                 UP B n 2
-                ENDATA
-                """.trimIndent(),
-            )
-            deleteOnExit()
-        }
+        val source = sourceFile(
+            ".mps",
+            """
+            OBJSENSE
+             ${if (maximize) "MAX" else "MIN"}
+            ROWS
+             N COST
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             n COST 0.3
+             M1 'MARKER' 'INTEND'
+            RHS
+             RHS COST -0.1
+            BOUNDS
+             LO B n 1
+             UP B n 2
+            ENDATA
+            """.trimIndent(),
+        )
         val context = RunContext(
             CliOptions(
                 engine = "cp",
@@ -76,8 +71,7 @@ class LinearSourceAttributionTest(
         val solvable = MpsMode.newSession().load(source.absolutePath, context)
         val points = mutableListOf<BigFraction>()
         val attributed = mutableListOf<BigFraction>()
-        var retained: SourceExecutionResult? = null
-        val output = object : ForwardingOutput(LinearSourceOutput()) {
+        val output = object : RecordingOutput(LinearSourceOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 points += assertIs<SourceValue.Rational>(objective).value
                 return accepted
@@ -90,16 +84,12 @@ class LinearSourceAttributionTest(
                 attributed += objective
             }
 
-            override fun onLinearSourceResult(result: SourceExecutionResult) {
-                retained = result
-            }
-            override fun onComplete(verdict: Verdict) = Unit
             override fun onStatistics(stats: SolveStats, solveTimeMs: Long, solutions: Long) = Unit
         }
 
         SolveCore.solve(solvable, context, output)
 
-        assertIs<SourceExecutionResult.Finite>(retained)
+        assertIs<SourceExecutionResult.Finite>(output.sourceResult)
         assertTrue(points.isNotEmpty())
         assertEquals(if (statistics && accepted) points.distinct() else emptyList(), attributed)
         assertTrue(points.all {

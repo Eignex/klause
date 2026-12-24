@@ -226,7 +226,7 @@ class RevisedSimplexTest {
             }
             val built = builder.build(Sense.MINIMIZE)
             val model = if (exact) {
-                assertNotNull(LpExactState(assertNotNull(built.authoritativeModel())).ownerWorkingModel())
+                assertNotNull(built.authorityState().ownerWorkingModel())
             } else built
             RevisedSimplex(model).use { solver ->
                 assertNotNull(solver.solve())
@@ -267,7 +267,7 @@ class RevisedSimplexTest {
             }
             val built = builder.build(Sense.MINIMIZE)
             val model = if (exact) {
-                assertNotNull(LpExactState(assertNotNull(built.authoritativeModel())).ownerWorkingModel())
+                assertNotNull(built.authorityState().ownerWorkingModel())
             } else built
             RevisedSimplex(model).use { solver ->
                 assertNotNull(solver.solve())
@@ -340,7 +340,7 @@ class RevisedSimplexTest {
     @Test
     fun `sliced solves should preserve the numerical path and certified result`() {
         for (original in listOf(coverModel(), infeasibleModel(), halfIntegralModel())) {
-            val model = assertNotNull(LpExactState(assertNotNull(original.authoritativeModel())).ownerWorkingModel())
+            val model = assertNotNull(original.authorityState().ownerWorkingModel())
             RevisedSimplex(model).use { cold ->
                 val expected = cold.solve()
                 val expectedMetrics = cold.lastMetrics
@@ -489,10 +489,7 @@ class RevisedSimplexTest {
 
     @Test
     fun `deferred diagnostics should retain scaled source arithmetic validation`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 2L, cost = -1L)
-            addRow(intArrayOf(x), longArrayOf(1_000_000L), Relation.LE, 1_500_000L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1_000_000L), Relation.LE, 1_500_000L) { addVar(0L, 2L, cost = -1L) }
 
         RevisedSimplex(model).use { solver ->
             solver.deferUnscaledSourceDiagnostics()
@@ -507,11 +504,10 @@ class RevisedSimplexTest {
 
     @Test
     fun `a persistent reused basis should record a warm attempt before its hit`() {
-        val b = LpBuilder()
-        val x = b.addVar(0L, 4L, cost = 1L)
-        val y = b.addVar(0L, 4L, cost = 2L)
-        b.addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 3L)
-        val solver = newPersistentLpSolver(b.build(Sense.MINIMIZE))
+        val solver = newPersistentLpSolver(singleRowLp(longArrayOf(1L, 1L), Relation.GE, 3L) {
+            addVar(0L, 4L, cost = 1L)
+            addVar(0L, 4L, cost = 2L)
+        })
 
         assertNotNull(solver.resolveBounds())
         assertEquals(1, solver.lastMetrics.warmAttempts)
@@ -547,7 +543,7 @@ class RevisedSimplexTest {
 
     @Test
     fun `complete child values remain available after a bound only parent iterate`() {
-        val model = assertNotNull(LpExactState(assertNotNull(coverModel().authoritativeModel())).ownerWorkingModel())
+        val model = assertNotNull(coverModel().authorityState().ownerWorkingModel())
         RevisedSimplex(model).use { owner ->
             val point = owner.openSolve(LpFloatAllowance(1_000_000L, 1)).use { cursor ->
                 assertNotNull(assertIs<LpSolveStep.Completed<FloatLpResult?>>(cursor.advance()).value)
@@ -636,19 +632,6 @@ class RevisedSimplexTest {
         val y = b.addVar(0L, 5L, cost = 1L)
         b.addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 8L)
         b.addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.LE, 7L)
-        return b.build(Sense.MINIMIZE)
-    }
-
-    private fun coverModel(): LpModel {
-        val b = LpBuilder()
-        val x1 = b.addVar(0L, 10L, cost = 1L)
-        val x2 = b.addVar(0L, 10L, cost = 1L)
-        val x3 = b.addVar(0L, 10L, cost = 1L)
-        val x4 = b.addVar(0L, 10L, cost = 1L)
-        b.addRow(intArrayOf(x1, x2), longArrayOf(1L, 1L), Relation.GE, 3L)
-        b.addRow(intArrayOf(x2, x3), longArrayOf(1L, 1L), Relation.GE, 4L)
-        b.addRow(intArrayOf(x3, x4), longArrayOf(1L, 1L), Relation.GE, 5L)
-        b.addRow(intArrayOf(x1, x4), longArrayOf(1L, 1L), Relation.GE, 2L)
         return b.build(Sense.MINIMIZE)
     }
 

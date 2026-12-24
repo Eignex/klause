@@ -119,12 +119,7 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
                 .let { if (it < 0) commands.size else it }
             commands.addAll(start, prelude)
         }
-        val query = commands.indexOfFirst {
-            it is SExpr.SList && it.polynomialHead() in setOf(
-                "check-sat", "check-sat-assuming", "get-model", "get-value", "exit")
-        }
-            .let { if (it < 0) commands.size else it }
-        commands.addAll(query, obligations.map { form("assert", it) })
+        commands.addAll(commands.firstQueryPosition(), obligations.map { form("assert", it) })
         val checks = sourceChecks + listOf(SmtArithmeticCongruenceCheck(integerChecks.toList(), false),
             SmtArithmeticCongruenceCheck(realChecks.toList(), true))
         return input.copy(commands = commands, checks = input.checks + checks, privateBindings = interpretations)
@@ -428,14 +423,10 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
         return result
     }
 
-    private fun freshName(): String {
-        var name: String
-        do {
-            step()
-            name = "klause!arithmetic${identity++}"
-        } while (!used.add(name))
-        return name
-    }
+    private fun freshName(): String = generateSequence {
+        step()
+        "klause!arithmetic${identity++}"
+    }.first(used::add)
 
     private fun analyticFunction(function: String): String {
         val existing = if (function == "exp") exponentialName else logarithmName

@@ -12,123 +12,61 @@ import kotlin.test.assertTrue
 
 class RootLearnedRetirementTest {
     @Test
-    fun `an earlier publication should not authorize a later selection`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-            val retirement = RootLearnedRetirement()
-            val spending = InprocessingSpending(InprocessingKind.Root)
-            val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 256L)
-            spending.run(session, params, null) { budget ->
-                assertEquals(LearnedRetirementStatus.Captured,
-                    retirement.capture(session, 0, session.learnedRetirementGeneration, params, budget))
-            }
-            retirement.rootPublished()
-            retirement.markSelected()
+    fun `an earlier publication should not authorize a later selection`() = onEachStore(intArrayOf(4, 6)) {
+        capture(0, LearnedRetirementStatus.Captured)
+        retirement.rootPublished()
+        retirement.markSelected()
 
-            spending.run(session, params, null) { budget ->
-                assertFalse(retirement.prepare(session, params, budget))
-                retirement.advance(session, params, budget)
-            }
-
-            assertTrue(session.isLearnedClause(0))
-            retirement.rootPublished()
-            spending.run(session, params, null) { budget ->
-                assertTrue(retirement.prepare(session, params, budget))
-                retirement.advance(session, params, budget)
-            }
-            assertFalse(session.isLearnedClause(0))
+        spend {
+            assertFalse(retirement.prepare(session, params, it))
+            retirement.advance(session, params, it)
         }
+
+        assertTrue(session.isLearnedClause(0))
+        retirement.rootPublished()
+        spend {
+            assertTrue(retirement.prepare(session, params, it))
+            retirement.advance(session, params, it)
+        }
+        assertFalse(session.isLearnedClause(0))
     }
 
     @Test
-    fun `protected continuation should wait through observer work`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(1)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-            val retirement = RootLearnedRetirement()
-            val spending = InprocessingSpending(InprocessingKind.Root)
-            val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 256L)
-            spending.run(session, params, null) { budget ->
-                assertEquals(LearnedRetirementStatus.Captured,
-                    retirement.capture(session, 0, session.learnedRetirementGeneration, params, budget))
-            }
-            retirement.markSelected()
-            retirement.rootPublished()
-            repeat(2) {
-                spending.run(session, params, null) { budget ->
-                    retirement.prepare(session, params, budget)
-                    retirement.advance(session, params, budget)
-                    retirement.finishSlice(session)
-                }
-            }
-            assertFalse(retirement.hasContinuation(session))
+    fun `protected continuation should wait through observer work`() = onEachStore(intArrayOf(1)) {
+        captureAndPublish(0)
+        repeat(2) { runSlice() }
+        assertFalse(retirement.hasContinuation(session))
 
-            assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
+        assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
 
-            assertFalse(retirement.hasContinuation(session))
-            assertTrue(session.hasLearnedRetirementContinuation)
-            assertTrue(session.isLearnedClause(0))
-            assertEquals(true, session.boolValue(1))
-        }
+        assertFalse(retirement.hasContinuation(session))
+        assertTrue(session.hasLearnedRetirementContinuation)
+        assertTrue(session.isLearnedClause(0))
+        assertEquals(true, session.boolValue(1))
     }
 
     @Test
-    fun `a protected owner should permit a later eligible retirement`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(1)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-            session.addLearnedClause(Clause(intArrayOf(4, 6)), 9)
-            val retirement = RootLearnedRetirement()
-            val spending = InprocessingSpending(InprocessingKind.Root)
-            val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 256L)
-            for (index in 0..1) {
-                spending.run(session, params, null) { budget ->
-                    assertEquals(LearnedRetirementStatus.Captured,
-                        retirement.capture(session, index, session.learnedRetirementGeneration, params, budget))
-                }
-                retirement.markSelected()
-                retirement.rootPublished()
-                spending.run(session, params, null) { budget ->
-                    retirement.prepare(session, params, budget)
-                    retirement.advance(session, params, budget)
-                    retirement.finishSlice(session)
-                }
-            }
-
-            repeat(2) {
-                spending.run(session, params, null) { budget -> retirement.advance(session, params, budget) }
-            }
-
-            assertTrue(session.isLearnedClause(0))
-            assertFalse(session.isLearnedClause(1))
-            assertEquals(true, session.boolValue(1))
+    fun `a protected owner should permit a later eligible retirement`() = onEachStore(intArrayOf(1)) {
+        session.addLearnedClause(Clause(intArrayOf(4, 6)), 9)
+        for (index in 0..1) {
+            captureAndPublish(index)
+            runSlice()
         }
+
+        repeat(2) { advance() }
+
+        assertTrue(session.isLearnedClause(0))
+        assertFalse(session.isLearnedClause(1))
+        assertEquals(true, session.boolValue(1))
     }
 
     @Test
     fun `an unfundable class grant should leave capture ownership unchanged`() {
-        for (native in listOf(false, true)) {
-            for (grant in listOf(1L, 10L)) {
-                val session = PropagationSession(Problem(4, 0, emptyArray(),
-                    arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-                assertEquals(native, session.usesNativeSat)
-                session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-                val retirement = RootLearnedRetirement()
-                val spending = InprocessingSpending(InprocessingKind.Root)
-                val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = grant)
+        for (grant in listOf(1L, 10L)) {
+            onEachStore(intArrayOf(4, 6), grant) {
                 val before = session.work
 
-                spending.run(session, params, null) { budget ->
-                    assertEquals(LearnedRetirementStatus.Deferred,
-                        retirement.capture(session, 0, session.learnedRetirementGeneration, params, budget))
-                }
+                capture(0, LearnedRetirementStatus.Deferred)
 
                 assertEquals(before, session.work)
                 assertFalse(retirement.hasCapture)
@@ -139,102 +77,96 @@ class RootLearnedRetirementTest {
     }
 
     @Test
-    fun `an unfunded request should prevent parking a protected cycle`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(1)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-            session.addLearnedClause(Clause(intArrayOf(4, 6)), 9)
-            val retirement = RootLearnedRetirement()
-            val spending = InprocessingSpending(InprocessingKind.Root)
-            val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 256L)
-            for (index in 0..1) {
-                spending.run(session, params, null) { budget ->
-                    assertEquals(LearnedRetirementStatus.Captured,
-                        retirement.capture(session, index, session.learnedRetirementGeneration, params, budget))
-                }
-                retirement.markSelected()
-                retirement.rootPublished()
-                spending.run(session, params, null) { budget ->
-                    retirement.prepare(session, params, budget)
-                    retirement.advance(session, params, budget)
-                    retirement.finishSlice(session)
-                }
-            }
-            val limited = params.copy(inprocessingRootWork = 48L)
-            spending.run(session, limited, null) { budget ->
-                retirement.advance(session, limited, budget)
-                retirement.finishSlice(session)
-            }
-            assertTrue(session.isLearnedClause(1))
-
-            spending.run(session, params, null) { budget ->
-                retirement.advance(session, params, budget)
-                retirement.finishSlice(session)
-            }
-
-            assertTrue(retirement.hasContinuation(session))
-            spending.run(session, params, null) { budget -> retirement.advance(session, params, budget) }
-            assertFalse(session.isLearnedClause(1))
+    fun `an unfunded request should prevent parking a protected cycle`() = onEachStore(intArrayOf(1)) {
+        session.addLearnedClause(Clause(intArrayOf(4, 6)), 9)
+        for (index in 0..1) {
+            captureAndPublish(index)
+            runSlice()
         }
+        val limited = params.copy(inprocessingRootWork = 48L)
+        spend(limited) {
+            retirement.advance(session, limited, it)
+            retirement.finishSlice(session)
+        }
+        assertTrue(session.isLearnedClause(1))
+
+        spend {
+            retirement.advance(session, params, it)
+            retirement.finishSlice(session)
+        }
+
+        assertTrue(retirement.hasContinuation(session))
+        advance()
+        assertFalse(session.isLearnedClause(1))
     }
 
     @Test
-    fun `capture should respect the containing remainder inside a larger class grant`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-            val retirement = RootLearnedRetirement()
-            val spending = InprocessingSpending(InprocessingKind.Root)
-            val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 256L)
+    fun `capture should respect the containing remainder inside a larger class grant`() =
+        onEachStore(intArrayOf(4, 6)) {
             val before = session.work
 
-            spending.run(session, params, null, containingWork = 10L) { budget ->
-                assertEquals(LearnedRetirementStatus.Deferred,
-                    retirement.capture(session, 0, session.learnedRetirementGeneration, params, budget))
-            }
+            capture(0, LearnedRetirementStatus.Deferred, containingWork = 10L)
 
             assertEquals(before, session.work)
             assertFalse(retirement.hasCapture)
             assertTrue(session.isLearnedClause(0))
         }
-    }
 
     @Test
-    fun `a cancelled owner should defer recapture until its funded unlink completes`() {
-        for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-            val retirement = RootLearnedRetirement()
-            val spending = InprocessingSpending(InprocessingKind.Root)
-            val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 256L)
-            spending.run(session, params, null) { budget ->
-                assertEquals(LearnedRetirementStatus.Captured,
-                    retirement.capture(session, 0, session.learnedRetirementGeneration, params, budget))
-            }
+    fun `a cancelled owner should defer recapture until its funded unlink completes`() =
+        onEachStore(intArrayOf(4, 6)) {
+            capture(0, LearnedRetirementStatus.Captured)
             retirement.abandon()
-            spending.run(session, params, null) { budget -> retirement.prepare(session, params, budget) }
+            spend { retirement.prepare(session, params, it) }
 
-            spending.run(session, params, null) { budget ->
-                assertEquals(LearnedRetirementStatus.Deferred,
-                    retirement.capture(session, 0, session.learnedRetirementGeneration, params, budget))
-            }
+            capture(0, LearnedRetirementStatus.Deferred)
 
             assertFalse(retirement.hasCapture)
             assertTrue(session.isLearnedClause(0))
-            repeat(2) {
-                spending.run(session, params, null) { budget -> retirement.advance(session, params, budget) }
-            }
-            spending.run(session, params, null) { budget ->
-                assertEquals(LearnedRetirementStatus.Captured,
-                    retirement.capture(session, 0, session.learnedRetirementGeneration, params, budget))
-            }
+            repeat(2) { advance() }
+            capture(0, LearnedRetirementStatus.Captured)
             assertTrue(retirement.hasCapture)
+        }
+
+    private fun onEachStore(base: IntArray, grant: Long = 256L, test: RetirementRun.() -> Unit) {
+        for (native in listOf(false, true)) RetirementRun(native, base, grant).test()
+    }
+
+    private class RetirementRun(native: Boolean, base: IntArray, grant: Long) {
+        val session = PropagationSession(Problem(4, 0, emptyArray(), arrayOf(Clause(base))), nativeSat = native)
+        val retirement = RootLearnedRetirement()
+        val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = grant)
+        private val spending = InprocessingSpending(InprocessingKind.Root)
+
+        init {
+            assertEquals(native, session.usesNativeSat)
+            session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
+        }
+
+        fun spend(
+            params: BacktrackParams = this.params,
+            containingWork: Long = Long.MAX_VALUE,
+            operation: (InprocessingBudget) -> Unit,
+        ) = spending.run(session, params, null, containingWork = containingWork, operation = operation)
+
+        fun capture(index: Int, expected: LearnedRetirementStatus, containingWork: Long = Long.MAX_VALUE) =
+            spend(containingWork = containingWork) {
+                assertEquals(expected,
+                    retirement.capture(session, index, session.learnedRetirementGeneration, params, it))
+            }
+
+        fun captureAndPublish(index: Int) {
+            capture(index, LearnedRetirementStatus.Captured)
+            retirement.markSelected()
+            retirement.rootPublished()
+        }
+
+        fun advance() = spend { retirement.advance(session, params, it) }
+
+        fun runSlice() = spend {
+            retirement.prepare(session, params, it)
+            retirement.advance(session, params, it)
+            retirement.finishSlice(session)
         }
     }
 }

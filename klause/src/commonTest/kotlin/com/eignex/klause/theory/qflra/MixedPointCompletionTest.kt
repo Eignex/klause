@@ -5,6 +5,7 @@ import com.eignex.klause.lp.exactColumnLower
 import com.eignex.klause.lp.exactColumnUpper
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -19,58 +20,18 @@ import kotlin.test.assertTrue
 class MixedPointCompletionTest {
     @Test
     fun `source prefixes should satisfy rows outside the difference fragment`() {
-        val rows = listOf(
-            ExactRationalInequality(
-                intArrayOf(0, 1, 2),
-                listOf(BigFraction.ONE, BigFraction.ONE, BigFraction.ONE.negated()),
-                BigFraction.ZERO,
-            ),
-            ExactRationalInequality(
-                intArrayOf(0, 1, 2),
-                listOf(BigFraction.ONE.negated(), BigFraction.ONE.negated(), BigFraction.ONE),
-                BigFraction.ZERO,
-            ),
-        )
+        val rows = opposedRows(intArrayOf(0, 1, 2), longArrayOf(1, 1, -1), 0)
 
-        val point = assertNotNull(
-            completeMixedPoint(
-                3,
-                1,
-                doubleArrayOf(0.5, 0.5, 1.0, 1.0),
-                rows,
-                ExecutionControl.Never,
-                realCompletion = { columns, residual, stop ->
-                    completeMixedRealComponents(columns, residual, SourceLpBudget(), stop)
-                },
-            ),
-        )
+        val point = completedPoint(3, 1, doubleArrayOf(0.5, 0.5, 1.0, 1.0), rows)
 
         assertTrue(point.satisfiesSourceRows(rows))
     }
 
     @Test
     fun `rational reconstruction of source reals should require exact full row agreement`() {
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0, 1, 2), List(3) { BigFraction.ONE }, BigFraction.ONE),
-            ExactRationalInequality(
-                intArrayOf(0, 1, 2),
-                List(3) { BigFraction.ONE.negated() },
-                BigFraction.ONE.negated(),
-            ),
-        )
+        val rows = opposedRows(intArrayOf(0, 1, 2), longArrayOf(1, 1, 1), 1)
 
-        val point = assertNotNull(
-            completeMixedPoint(
-                3,
-                1,
-                doubleArrayOf(1.0 / 3, 1.0 / 3, 1.0 / 3, 1.0),
-                rows,
-                ExecutionControl.Never,
-                realCompletion = { columns, residual, stop ->
-                    completeMixedRealComponents(columns, residual, SourceLpBudget(), stop)
-                },
-            ),
-        )
+        val point = completedPoint(3, 1, doubleArrayOf(1.0 / 3, 1.0 / 3, 1.0 / 3, 1.0), rows)
 
         assertTrue(point.satisfiesSourceRows(rows))
     }
@@ -78,17 +39,7 @@ class MixedPointCompletionTest {
     @Test
     fun `opposite source rows should repair coupled real equalities before full validation`() {
         val third = BigFraction.ofLong(3).reciprocal()
-        val rows = listOf(
-            ExactRationalInequality(
-                intArrayOf(0, 1, 2),
-                listOf(BigFraction.ONE, BigFraction.ONE, BigFraction.MINUS_ONE),
-                BigFraction.ZERO,
-            ),
-            ExactRationalInequality(
-                intArrayOf(0, 1, 2),
-                listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE, BigFraction.ONE),
-                BigFraction.ZERO,
-            ),
+        val rows = opposedRows(intArrayOf(0, 1, 2), longArrayOf(1, 1, -1), 0) + listOf(
             exactColumnLower(0, third),
             exactColumnUpper(0, third),
             exactColumnLower(1, third),
@@ -96,18 +47,7 @@ class MixedPointCompletionTest {
             ExactRationalInequality(intArrayOf(2), listOf(BigFraction.ONE), BigFraction.ONE, strict = true),
         )
 
-        val point = assertNotNull(
-            completeMixedPoint(
-                3,
-                1,
-                doubleArrayOf(1.0 / 3, 1.0 / 3, 0.7, 1.0),
-                rows,
-                ExecutionControl.Never,
-                realCompletion = { columns, residual, stop ->
-                    completeMixedRealComponents(columns, residual, SourceLpBudget(), stop)
-                },
-            ),
-        )
+        val point = completedPoint(3, 1, doubleArrayOf(1.0 / 3, 1.0 / 3, 0.7, 1.0), rows)
 
         assertEquals(third + third, point[2])
         assertTrue(point.satisfiesSourceRows(rows))
@@ -115,35 +55,14 @@ class MixedPointCompletionTest {
 
     @Test
     fun `eliminated source equations should permit strict completion of free real coordinates`() {
-        val rows = listOf(
-            ExactRationalInequality(
-                intArrayOf(0, 1, 2),
-                listOf(BigFraction.ONE, BigFraction.ONE, BigFraction.MINUS_ONE),
-                BigFraction.ZERO,
-            ),
-            ExactRationalInequality(
-                intArrayOf(0, 1, 2),
-                listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE, BigFraction.ONE),
-                BigFraction.ZERO,
-            ),
+        val rows = opposedRows(intArrayOf(0, 1, 2), longArrayOf(1, 1, -1), 0) + listOf(
             exactColumnLower(1, BigFraction.ZERO),
             exactColumnUpper(1, BigFraction.ZERO),
             ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true),
             ExactRationalInequality(intArrayOf(2), listOf(BigFraction.ONE), BigFraction.ONE, strict = true),
         )
 
-        val point = assertNotNull(
-            completeMixedPoint(
-                3,
-                1,
-                doubleArrayOf(0.0, 0.0, 0.0, 1.0),
-                rows,
-                ExecutionControl.Never,
-                realCompletion = { columns, residual, stop ->
-                    completeMixedRealComponents(columns, residual, SourceLpBudget(), stop)
-                },
-            ),
-        )
+        val point = completedPoint(3, 1, doubleArrayOf(0.0, 0.0, 0.0, 1.0), rows)
 
         assertTrue(point[0] > BigFraction.ZERO && point[0] < BigFraction.ONE)
         assertTrue(point.satisfiesSourceRows(rows))
@@ -151,17 +70,7 @@ class MixedPointCompletionTest {
 
     @Test
     fun `small general residuals should complete under the retained source allowance`() {
-        val rows = listOf(
-            ExactRationalInequality(
-                intArrayOf(0, 1, 2),
-                listOf(BigFraction.ONE, BigFraction.ONE, BigFraction.MINUS_ONE),
-                BigFraction.ZERO,
-            ),
-            ExactRationalInequality(
-                intArrayOf(0, 1, 2),
-                listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE, BigFraction.ONE),
-                BigFraction.ZERO,
-            ),
+        val rows = opposedRows(intArrayOf(0, 1, 2), longArrayOf(1, 1, -1), 0) + listOf(
             exactColumnLower(1, BigFraction.ZERO), exactColumnUpper(1, BigFraction.ZERO),
             exactColumnLower(2, BigFraction.ZERO), exactColumnUpper(2, BigFraction.ONE),
             exactColumnLower(3, BigFraction.ZERO), exactColumnUpper(3, BigFraction.ONE),
@@ -174,35 +83,14 @@ class MixedPointCompletionTest {
         )
         val budget = SourceLpBudget()
 
-        val point = assertNotNull(
-            completeMixedPoint(
-                4,
-                1,
-                doubleArrayOf(0.0, 0.0, 0.0, 0.0, 1.0),
-                rows,
-                ExecutionControl.Never,
-                realCompletion = { columns, residual, stop ->
-                    completeMixedRealComponents(columns, residual, budget, stop)
-                },
-            ),
-        )
+        val point = completedPoint(4, 1, doubleArrayOf(0.0, 0.0, 0.0, 0.0, 1.0), rows, budget)
 
         assertTrue(point.satisfiesSourceRows(rows))
     }
 
     @Test
     fun `repaired equalities should not bypass real inequalities`() {
-        val rows = listOf(
-            ExactRationalInequality(
-                intArrayOf(0, 1, 2),
-                listOf(BigFraction.ONE, BigFraction.ONE, BigFraction.MINUS_ONE),
-                BigFraction.ZERO,
-            ),
-            ExactRationalInequality(
-                intArrayOf(0, 1, 2),
-                listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE, BigFraction.ONE),
-                BigFraction.ZERO,
-            ),
+        val rows = opposedRows(intArrayOf(0, 1, 2), longArrayOf(1, 1, -1), 0) + listOf(
             exactColumnLower(0, BigFraction.ONE),
             exactColumnUpper(0, BigFraction.ONE),
             exactColumnLower(1, BigFraction.ONE),
@@ -230,18 +118,7 @@ class MixedPointCompletionTest {
             ),
         )
 
-        val point = assertNotNull(
-            completeMixedPoint(
-                2,
-                1,
-                doubleArrayOf(0.0, 0.0, 1.0),
-                rows,
-                ExecutionControl.Never,
-                realCompletion = { columns, residual, stop ->
-                    completeMixedRealComponents(columns, residual, SourceLpBudget(), stop)
-                },
-            ),
-        )
+        val point = completedPoint(2, 1, doubleArrayOf(0.0, 0.0, 1.0), rows)
 
         assertEquals(BigFraction.ONE, point[2])
         assertTrue(point.satisfiesSourceRows(rows))
@@ -306,10 +183,7 @@ class MixedPointCompletionTest {
     @Test
     fun `stopped completion should retain caller work without publishing a point`() {
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged > 0L
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged > 0L }, WorkMeter { charged += it })
 
         val point = completeMixedPoint(1, 1, doubleArrayOf(0.0, 1.0), emptyList(), stop)
 
@@ -359,16 +233,7 @@ class MixedPointCompletionTest {
         rows += exactColumnLower(1, third)
         rows += exactColumnUpper(1, third)
         for (column in 2 until realColumns) {
-            rows += ExactRationalInequality(
-                intArrayOf(0, 1, column),
-                listOf(BigFraction.ONE, BigFraction.ONE, BigFraction.MINUS_ONE),
-                BigFraction.ZERO,
-            )
-            rows += ExactRationalInequality(
-                intArrayOf(0, 1, column),
-                listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE, BigFraction.ONE),
-                BigFraction.ZERO,
-            )
+            rows += opposedRows(intArrayOf(0, 1, column), longArrayOf(1, 1, -1), 0)
         }
         rows += ExactRationalInequality(
             intArrayOf(realColumns - 1),
@@ -397,16 +262,7 @@ class MixedPointCompletionTest {
         rows += exactColumnLower(1, BigFraction.ZERO)
         rows += exactColumnUpper(1, BigFraction.ZERO)
         for (column in 2 until realColumns) {
-            rows += ExactRationalInequality(
-                intArrayOf(0, 1, column),
-                listOf(BigFraction.ONE, BigFraction.ONE, BigFraction.MINUS_ONE),
-                BigFraction.ZERO,
-            )
-            rows += ExactRationalInequality(
-                intArrayOf(0, 1, column),
-                listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE, BigFraction.ONE),
-                BigFraction.ZERO,
-            )
+            rows += opposedRows(intArrayOf(0, 1, column), longArrayOf(1, 1, -1), 0)
         }
         rows += ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true)
         rows += ExactRationalInequality(
@@ -417,18 +273,7 @@ class MixedPointCompletionTest {
         )
         val primal = DoubleArray(realColumns + 1) { if (it == realColumns) 1.0 else 0.0 }
 
-        val point = assertNotNull(
-            completeMixedPoint(
-                realColumns,
-                1,
-                primal,
-                rows,
-                ExecutionControl.Never,
-                realCompletion = { columns, residual, stop ->
-                    completeMixedRealComponents(columns, residual, SourceLpBudget(), stop)
-                },
-            ),
-        )
+        val point = completedPoint(realColumns, 1, primal, rows)
 
         assertTrue(point[0] > BigFraction.ZERO && point[0] < BigFraction.ONE)
         assertEquals(point[0], point[realColumns - 1])
@@ -492,4 +337,26 @@ class MixedPointCompletionTest {
             assertEquals(guess == 4L, consequence.coefficients.single() > BigFraction.ZERO)
         }
     }
+
+    private fun completedPoint(
+        realColumns: Int,
+        integerColumns: Int,
+        primal: DoubleArray,
+        rows: List<ExactRationalInequality>,
+        budget: SourceLpBudget? = null,
+    ): List<BigFraction> = assertNotNull(
+        completeMixedPoint(
+            realColumns, integerColumns, primal, rows, ExecutionControl.Never,
+            realCompletion = { columns, residual, stop ->
+                completeMixedRealComponents(columns, residual, budget ?: SourceLpBudget(), stop)
+            },
+        ),
+    )
+
+    private fun opposedRows(columns: IntArray, coefficients: LongArray, bound: Long): List<ExactRationalInequality> =
+        listOf(1L, -1L).map { sign ->
+            ExactRationalInequality(
+                columns, coefficients.map { BigFraction.ofLong(sign * it) }, BigFraction.ofLong(sign * bound),
+            )
+        }
 }

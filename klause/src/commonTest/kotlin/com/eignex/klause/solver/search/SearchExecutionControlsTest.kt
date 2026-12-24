@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.klause.solver.pipeline.OpenTheoryExecutionAccounting
+import com.eignex.klause.solver.open.OpenTheoryExecutionAccounting
 import com.eignex.klause.stats.OpenTheoryWorkSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -19,12 +19,10 @@ class SearchExecutionControlsTest {
         for (cause in SearchStopCause.entries) {
             var cancelled = false
             val controls = SearchExecutionControlAdapter(ExecutionControl { cancelled })
-            val component = object : SearchComponent {
-                override fun check(context: SearchContext): ComponentCheck {
-                    controls.reportStop(cause)
-                    cancelled = cause == SearchStopCause.Cancelled
-                    return ComponentCheck.Feasible
-                }
+            val component = leafCheck {
+                controls.reportStop(cause)
+                cancelled = cause == SearchStopCause.Cancelled
+                ComponentCheck.Feasible
             }
             val session = SearchSession(listOf(component), executionControls = controls)
 
@@ -40,14 +38,12 @@ class SearchExecutionControlsTest {
             var cancelled = false
             var checks = 0
             val controls = SearchExecutionControlAdapter(ExecutionControl { cancelled })
-            val component = object : SearchComponent {
-                override fun check(context: SearchContext): ComponentCheck {
-                    if (++checks == 2) {
-                        controls.reportStop(cause)
-                        cancelled = cause == SearchStopCause.Cancelled
-                    }
-                    return ComponentCheck.Infeasible()
+            val component = leafCheck {
+                if (++checks == 2) {
+                    controls.reportStop(cause)
+                    cancelled = cause == SearchStopCause.Cancelled
                 }
+                ComponentCheck.Infeasible()
             }
             val run = SearchSession(listOf(component), executionControls = controls).openRun(1)
 
@@ -97,9 +93,8 @@ class SearchExecutionControlsTest {
     @Test
     fun `check exhaustion should be distinct from work exhaustion`() {
         val work = OpenTheoryWorkSink()
-        val component = object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck =
-                if (context.consumeCheck()) ComponentCheck.Feasible else ComponentCheck.Indeterminate
+        val component = leafCheck { context ->
+            if (context.consumeCheck()) ComponentCheck.Feasible else ComponentCheck.Indeterminate
         }
         val controls = SearchExecutionControlAdapter(accounting = OpenTheoryExecutionAccounting(work))
         val session = SearchSession(listOf(component), maxChecks = 0, executionControls = controls)
@@ -123,12 +118,7 @@ class SearchExecutionControlsTest {
     @Test
     fun `representation decline should not imply resource exhaustion`() {
         val controls = SearchExecutionControlAdapter()
-        val session = SearchSession(
-            listOf(object : SearchComponent {
-                override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Indeterminate
-            }),
-            executionControls = controls,
-        )
+        val session = SearchSession(listOf(leafCheck { ComponentCheck.Indeterminate }), executionControls = controls)
 
         assertIs<SearchResult.Indeterminate>(session.solve(0))
 
@@ -162,8 +152,8 @@ class SearchExecutionControlsTest {
     fun `an unresolved branch should retain its cause after a later complete check`() {
         val controls = SearchExecutionControlAdapter()
         val session = SearchSession(
-            listOf(object : SearchComponent {
-                override fun check(context: SearchContext): ComponentCheck = if (context.boolValue(0) == true) {
+            listOf(leafCheck { context ->
+                if (context.boolValue(0) == true) {
                     controls.reportStop(SearchStopCause.OperationAllowance)
                     ComponentCheck.Indeterminate
                 } else {
@@ -185,25 +175,18 @@ class SearchExecutionControlsTest {
         var firstCheck = true
         val checked = ArrayList<Boolean>()
         val controls = SearchExecutionControlAdapter(ExecutionControl { cancelled })
-        val component = object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                checked += checkNotNull(context.boolValue(0))
-                return if (firstCheck) {
-                    firstCheck = false
-                    cancelled = true
-                    ComponentCheck.Indeterminate
-                } else {
-                    ComponentCheck.Infeasible()
-                }
+        val component = leafCheck { context ->
+            checked += checkNotNull(context.boolValue(0))
+            if (firstCheck) {
+                firstCheck = false
+                cancelled = true
+                ComponentCheck.Indeterminate
+            } else {
+                ComponentCheck.Infeasible()
             }
         }
         val session = SearchSession(listOf(component), executionControls = controls)
-        val run = session.openRun(
-            1,
-            lifecycle = object : SearchRunLifecycle {
-                override fun onCancellation(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Pause
-            },
-        )
+        val run = session.openRun(1, lifecycle = pauseOnCancellation)
         assertIs<SearchRunEvent.Paused>(run.next())
         cancelled = false
 
@@ -216,12 +199,7 @@ class SearchExecutionControlsTest {
     @Test
     fun `a fresh traversal should clear only its own decision diagnostic`() {
         val controls = SearchExecutionControlAdapter()
-        val session = SearchSession(
-            listOf(object : SearchComponent {
-                override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Indeterminate
-            }),
-            executionControls = controls,
-        )
+        val session = SearchSession(listOf(leafCheck { ComponentCheck.Indeterminate }), executionControls = controls)
         assertIs<SearchResult.Indeterminate>(session.solve(1, SearchSolveParams(maxDecisions = 0)))
         assertEquals(SearchStopCause.DecisionAllowance, controls.stopCause)
 
@@ -241,8 +219,7 @@ class SearchExecutionControlsTest {
 
     @Test
     fun `controls should not be replaceable after component initialization`() {
-        val session = SearchSession(emptyList())
-        session.initialize()
+        val session = initializedSession()
 
         assertFailsWith<IllegalStateException> {
             session.attachExecutionControls(SearchExecutionControlAdapter())

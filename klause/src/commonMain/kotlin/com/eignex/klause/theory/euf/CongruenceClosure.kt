@@ -1,5 +1,8 @@
 package com.eignex.klause.theory.euf
 
+import com.eignex.klause.theory.LateEntry
+import com.eignex.klause.theory.retractLate
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
@@ -27,8 +30,7 @@ internal class CongruenceClosure {
     private val proofEdgeP = IntArrayList()
     private val proofEdgeQ = IntArrayList()
 
-    private var lcaStamp = IntArray(16)
-    private var lcaGeneration = 0
+    private val lcaMarks = GenerationMarks(16)
 
     private val pendingA = IntArrayList()
     private val pendingB = IntArrayList()
@@ -45,10 +47,12 @@ internal class CongruenceClosure {
 
     val nodeCount: Int get() = rep.size
 
-    fun addConstant(): Int {
+    fun addConstant(): Int = addNode(-1, -1)
+
+    private fun addNode(func: Int, arg: Int): Int {
         val id = rep.size
-        left.add(-1)
-        right.add(-1)
+        left.add(func)
+        right.add(arg)
         rep.add(id)
         classMembers.add(IntArrayList(1).apply { add(id) })
         useList.add(IntArrayList(2))
@@ -64,16 +68,7 @@ internal class CongruenceClosure {
         val key = packPair(func, arg)
         val existing = appIntern.getOrDefault(key, -1)
         if (existing >= 0) return existing
-        val id = rep.size
-        left.add(func)
-        right.add(arg)
-        rep.add(id)
-        classMembers.add(IntArrayList(1).apply { add(id) })
-        useList.add(IntArrayList(2))
-        proofParent.add(-1)
-        proofEdgeLiteral.add(-1)
-        proofEdgeP.add(-1)
-        proofEdgeQ.add(-1)
+        val id = addNode(func, arg)
         appIntern.put(key, id)
         indexAppAtLevel(id, currentLevel)
         if (currentLevel > 0) lateApps.add(LateApp(id, currentLevel))
@@ -90,11 +85,15 @@ internal class CongruenceClosure {
 
     fun enqueueEquality(a: Int, b: Int, literal: Int) {
         if (rep[a] == rep[b]) return
+        enqueueMerge(a, b, literal, -1, -1)
+    }
+
+    private fun enqueueMerge(a: Int, b: Int, literal: Int, p: Int, q: Int) {
         pendingA.add(a)
         pendingB.add(b)
         pendingLit.add(literal)
-        pendingP.add(-1)
-        pendingQ.add(-1)
+        pendingP.add(p)
+        pendingQ.add(q)
     }
 
     fun setLevel(level: Int) {
@@ -163,11 +162,7 @@ internal class CongruenceClosure {
                 val existing = signatureTable.getOrDefault(newSig, -1)
                 if (existing >= 0) {
                     if (rep[app] != rep[existing]) {
-                        pendingA.add(app)
-                        pendingB.add(existing)
-                        pendingLit.add(CONGRUENCE_REASON)
-                        pendingP.add(app)
-                        pendingQ.add(existing)
+                        enqueueMerge(app, existing, CONGRUENCE_REASON, app, existing)
                     }
                 } else {
                     signatureTable.put(newSig, app)
@@ -208,18 +203,7 @@ internal class CongruenceClosure {
             }
         }
         currentLevel = targetLevel
-        if (lateApps.isNotEmpty()) {
-            var write = 0
-            for (index in lateApps.indices) {
-                val late = lateApps[index]
-                if (late.minSeenLevel > targetLevel) {
-                    late.minSeenLevel = targetLevel
-                    indexAppAtLevel(late.node, targetLevel)
-                }
-                if (late.minSeenLevel > 0) lateApps[write++] = late
-            }
-            while (lateApps.size > write) lateApps.removeAt(lateApps.lastIndex)
-        }
+        lateApps.retractLate(targetLevel) { indexAppAtLevel(it.node, targetLevel) }
     }
 
     /**
@@ -262,11 +246,7 @@ internal class CongruenceClosure {
         if (existing >= 0) {
             insertedSig = -1L
             if (rep[id] != rep[existing]) {
-                pendingA.add(id)
-                pendingB.add(existing)
-                pendingLit.add(CONGRUENCE_REASON)
-                pendingP.add(id)
-                pendingQ.add(existing)
+                enqueueMerge(id, existing, CONGRUENCE_REASON, id, existing)
             }
         } else {
             signatureTable.put(sig, id)
@@ -347,18 +327,18 @@ internal class CongruenceClosure {
     }
 
     private fun lowestCommonAncestor(x: Int, y: Int, charge: (Long) -> Unit): Int {
-        ensureLcaCapacity(nodeCount)
-        val stamp = nextLcaStamp()
+        lcaMarks.ensureCapacity(nodeCount)
+        lcaMarks.clear()
         var cursor = x
         while (cursor >= 0) {
             charge(1L)
-            lcaStamp[cursor] = stamp
+            lcaMarks.add(cursor)
             cursor = proofParent[cursor]
         }
         cursor = y
         while (cursor >= 0) {
             charge(1L)
-            if (lcaStamp[cursor] == stamp) return cursor
+            if (cursor in lcaMarks) return cursor
             cursor = proofParent[cursor]
         }
         error("nodes $x and $y are in the same equivalence class without a common proof-forest root")
@@ -388,20 +368,6 @@ internal class CongruenceClosure {
             }
             cursor = proofParent[cursor]
         }
-    }
-
-    private fun ensureLcaCapacity(required: Int) {
-        if (required <= lcaStamp.size) return
-        lcaStamp = lcaStamp.copyOf(maxOf(required, lcaStamp.size * 2))
-    }
-
-    private fun nextLcaStamp(): Int {
-        lcaGeneration++
-        if (lcaGeneration == Int.MAX_VALUE) {
-            lcaStamp.fill(0)
-            lcaGeneration = 1
-        }
-        return lcaGeneration
     }
 
     private fun clearPending() {
@@ -436,7 +402,7 @@ internal class CongruenceClosure {
         ) : UndoEntry
     }
 
-    private class LateApp(val node: Int, var minSeenLevel: Int)
+    private class LateApp(val node: Int, override var minSeenLevel: Int) : LateEntry
 
     companion object {
         const val ROOT_REASON = -1

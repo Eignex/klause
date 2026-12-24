@@ -3,12 +3,11 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.OpenIntBounds
-import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.EngineConstruction
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpFloatTermination
@@ -18,9 +17,11 @@ import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
+import com.eignex.klause.lp.engine.UnsolvedLp
 import com.eignex.klause.lp.tightenOpenIntBounds
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -39,13 +40,10 @@ class LpEngineContextTest {
         workOps: Long = 0L,
         termination: LpFloatTermination? = null,
         pivots: Int = 0,
-    ): LpSolver = object : LpSolver {
-        override val infeasibleRay: DoubleArray? = null
+    ): LpSolver = object : UnsolvedLp() {
         override val lastWorkOps: Long = workOps
         override val lastTermination = termination
         override val lastPivots = pivots
-        override fun solve(warm: Basis?) = null
-        override fun solvePrimal(warm: Basis?) = null
     }
 
     private fun budgetedEngine(
@@ -343,12 +341,7 @@ class LpEngineContextTest {
 
     @Test
     fun `root bound should use the injected tableau factory and policy`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(5, 9)),
-            factors = emptyArray(),
-        )
+        val problem = intColumns(IntDomain(5, 9))
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
         val factory = RecordingLpEngineFactory()
         val engine = LpEngine(
@@ -376,12 +369,7 @@ class LpEngineContextTest {
 
     @Test
     fun `root infeasibility should not bypass the injected policy`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1)),
-            factors = arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2), IntDomain(0, 1))
         val objective = LinearObjective(intCoefficients = longArrayOf(0L))
         val factory = RecordingLpEngineFactory()
         val rejecting = LpEngine(
@@ -395,12 +383,7 @@ class LpEngineContextTest {
             SolveStatsSink(backend = "rejecting"),
             LpSolveContext(factory, decline),
         )
-        val production = LpEngine(
-            problem,
-            objective,
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink(backend = "production"),
-        )
+        val production = boundingEngine(problem, objective, SolveStatsSink(backend = "production"))
 
         assertFalse(rejecting.rootLpInfeasibleNoBake(ExecutionControl.Never))
         assertTrue(production.rootLpInfeasibleNoBake(ExecutionControl.Never))
@@ -413,14 +396,8 @@ class LpEngineContextTest {
     @Test
     fun `leaf certification should report unbounded only with a ray the factors keep`() {
         // r >= 0 with no row above it: minimizing -r descends without limit, minimizing nothing does not.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 1L),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 1L),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -442,12 +419,8 @@ class LpEngineContextTest {
 
     @Test
     fun `leaf certification should accept numerical refutations only for tolerance requests`() {
-        val problem = Problem(
-            0, 0, emptyArray(),
-            arrayOf<Factor>(
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.GE, 4L),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.GE, 4L),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -466,14 +439,8 @@ class LpEngineContextTest {
     @Test
     fun `leaf certification should report an accepted float optimum as a tolerance optimum`() {
         // 3x = 1 with x in [0, 2], minimizing x; every exact certifier is vetoed, so only float evidence can decide.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 1L),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 1L),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )

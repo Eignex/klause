@@ -6,6 +6,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.mirrored
 import com.eignex.klause.presolve.BinaryColumnSubstitution
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
@@ -54,14 +55,8 @@ internal object ComparisonClauseFold {
         control: ExecutionControl = ExecutionControl.Never,
         foldImplied: Boolean = true,
     ): ComparisonClauseFoldResult {
-        if (matrix.infeasible || matrix.numBoolVars == 0 || matrix.numIntVars == 0) {
-            matrix.syncCursor(cursor)
-            return ComparisonClauseFoldResult(changed = false, interrupted = false)
-        }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingIntCols(cursor)
-        ) {
+        val empty = matrix.infeasible || matrix.numBoolVars == 0 || matrix.numIntVars == 0
+        if (matrix.idleSince(cursor, empty, ints = true)) {
             return ComparisonClauseFoldResult(changed = false, interrupted = false)
         }
         if (control()) return ComparisonClauseFoldResult(changed = false, interrupted = true)
@@ -279,7 +274,7 @@ internal object ComparisonClauseFold {
         return when {
             freeVar < 0 -> null
             freeCoeff == 1L -> Triple(freeVar, factor.op, bound)
-            freeCoeff == -1L && bound != Long.MIN_VALUE -> Triple(freeVar, factor.op.flipSign(), -bound)
+            freeCoeff == -1L && bound != Long.MIN_VALUE -> Triple(freeVar, factor.op.mirrored(), -bound)
             else -> null
         }
     }
@@ -330,16 +325,9 @@ internal object ComparisonClauseFold {
         return when {
             freeVar < 0 -> null
             freeCoeff == 1L -> Triple(freeVar, op, bound)
-            freeCoeff == -1L && bound != Long.MIN_VALUE -> Triple(freeVar, op.flipSign(), -bound)
+            freeCoeff == -1L && bound != Long.MIN_VALUE -> Triple(freeVar, op.mirrored(), -bound)
             else -> null
         }
-    }
-
-    private fun LinearOp.flipSign(): LinearOp = when (this) {
-        LinearOp.LE -> LinearOp.GE
-        LinearOp.GE -> LinearOp.LE
-        LinearOp.EQ -> LinearOp.EQ
-        LinearOp.NE -> LinearOp.NE
     }
 
     private fun negate(lit: Triple<Int, LinearOp, Long>): Triple<Int, LinearOp, Long>? {

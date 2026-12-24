@@ -7,12 +7,14 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.toBacktrackParams
-import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.config.pipelineConfigError
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SearchEvent
+import com.eignex.klause.engine.terminationReason
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchHints
-import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
@@ -23,39 +25,46 @@ import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
+import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.portfolio.AttributedImprovement
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
+import com.eignex.klause.portfolio.FiniteObjectiveBound
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
+import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.ResumableBlockSearch
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
+import com.eignex.klause.portfolio.finiteObjectiveBound
+import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.objective.IncrementalObjective
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.neighborhood.JointRepairObservation
+import com.eignex.klause.solver.neighborhood.NumericalRepairValidation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.solver.problemProfileOf
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.solver.result.terminationReason
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
+import com.eignex.klause.util.runAll
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration
 import kotlin.time.TimeMark
@@ -67,8 +76,6 @@ internal class FiniteExecutionRequest(
     val engine: FiniteEngine,
     val optimize: Boolean,
     val objective: LinearObjective?,
-    val localSearchObjective: IncrementalObjective?,
-    val definitionalSweep: DefinitionalSweep?,
     val searchHints: SearchHints?,
     // Ignored by the fixed route.
     val cores: Int,
@@ -93,6 +100,7 @@ internal class FiniteExecutionRequest(
     val toleranceCheck: ((Sample) -> Boolean)? = null,
     val sourceInvocation: PreparedSourceInvocation? = null,
     val sourceMapping: SourceMapping? = null,
+    val sourceBlockHints: ProjectedDefinitionHints? = null,
     val sourceControls: SourceFiniteControls? = null,
     val numericalCompanionParams: TheoryParams? = null,
     val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
@@ -164,52 +172,6 @@ internal enum class FiniteExecutionVerdict {
     UNBOUNDED,
 }
 
-internal class ResumableBlockSearch(
-    val handle: ResumableSearch,
-    val workerLabel: String,
-    val completeSearchAdmitted: Boolean,
-    private val statsProvider: () -> SolveStats,
-    private val nativeBoundProvider: () -> FiniteObjectiveBound?,
-    private val closeOwner: () -> Unit,
-    val boundsDecisionsDirectly: Boolean = false,
-) : AutoCloseable {
-    private var closed = false
-    private var cachedStats: SolveStats? = null
-    private var cachedNativeBound: FiniteObjectiveBound? = null
-
-    val stats: SolveStats get() = cachedStats ?: statsProvider()
-    val nativeObjectiveBound: FiniteObjectiveBound?
-        get() = if (closed) cachedNativeBound else nativeBoundProvider()
-
-    @Suppress("TooGenericExceptionCaught")
-    override fun close() {
-        if (closed) return
-        closed = true
-        var failure: Throwable? = null
-        try {
-            cachedNativeBound = nativeBoundProvider()
-        } catch (caught: Throwable) {
-            failure = caught
-        }
-        try {
-            handle.close()
-        } catch (caught: Throwable) {
-            if (failure == null) failure = caught else failure.addSuppressed(caught)
-        }
-        try {
-            cachedStats = statsProvider()
-        } catch (caught: Throwable) {
-            if (failure == null) failure = caught else failure.addSuppressed(caught)
-        }
-        try {
-            closeOwner()
-        } catch (caught: Throwable) {
-            if (failure == null) failure = caught else failure.addSuppressed(caught)
-        }
-        failure?.let { throw it }
-    }
-}
-
 internal class ResumableBlockSolve(
     val handle: ResumableSolve,
     val completeSearchAdmitted: Boolean,
@@ -221,27 +183,10 @@ internal class ResumableBlockSolve(
 
     val stats: SolveStats get() = cachedStats ?: statsProvider()
 
-    @Suppress("TooGenericExceptionCaught")
     override fun close() {
         if (closed) return
         closed = true
-        var failure: Throwable? = null
-        try {
-            handle.close()
-        } catch (caught: Throwable) {
-            failure = caught
-        }
-        try {
-            cachedStats = statsProvider()
-        } catch (caught: Throwable) {
-            if (failure == null) failure = caught else failure.addSuppressed(caught)
-        }
-        try {
-            closeOwner()
-        } catch (caught: Throwable) {
-            if (failure == null) failure = caught else failure.addSuppressed(caught)
-        }
-        failure?.let { throw it }
+        runAll(handle::close, { cachedStats = statsProvider() }, closeOwner)
     }
 }
 
@@ -255,19 +200,7 @@ internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionReques
             val options = if (request.problem.fixedCumulativeScheduling()) {
                 ExecutionOptions(ExecutionOption.costAwarePropagation(true)).overriddenBy(request.executionOptions)
             } else request.executionOptions
-            val plan = planFixedBacktrack(
-                FixedBacktrackPlanRequest(
-                    annotatedParams = request.fixedAnnotation(),
-                    executionOptions = options,
-                    randomSeed = request.randomSeed,
-                    cancellation = request.cancellation,
-                    nodeBudget = request.nodeBudget,
-                    solveBudgetMillis = request.solveBudgetMillis,
-                    lpConfig = request.lpConfig,
-                    zeroObjectivePricing = request.zeroObjectivePricing,
-                    onEvent = request.onEvent,
-                ),
-            )
+            val plan = planFixedBacktrack(request.fixedPlan(options))
             if (plan.dryRun) return null
             val params = plan.params.copy(
                 toleranceCheck = request.toleranceCheck,
@@ -290,7 +223,7 @@ internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionReques
             try {
                 executor.openResumableBlockSearch(request.cancellation)
             } catch (failure: Throwable) {
-                runCatching { executor.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+                failure.suppressing { executor.close() }
                 throw failure
             }
         }
@@ -304,19 +237,7 @@ internal fun FinitePipeline.openResumableSolve(request: FiniteExecutionRequest):
     ) return null
     return when (request.engine) {
         FiniteEngine.FIXED -> {
-            val plan = planFixedBacktrack(
-                FixedBacktrackPlanRequest(
-                    annotatedParams = request.fixedAnnotation(),
-                    executionOptions = request.executionOptions,
-                    randomSeed = request.randomSeed,
-                    cancellation = request.cancellation,
-                    nodeBudget = request.nodeBudget,
-                    solveBudgetMillis = request.solveBudgetMillis,
-                    lpConfig = request.lpConfig,
-                    zeroObjectivePricing = request.zeroObjectivePricing,
-                    onEvent = request.onEvent,
-                ),
-            )
+            val plan = planFixedBacktrack(request.fixedPlan())
             if (plan.dryRun) return null
             val params = plan.params.copy(toleranceCheck = request.toleranceCheck)
             val handle = BacktrackSolver(request.problem, request.lpSolveContext).resumableSolve(params)
@@ -340,7 +261,7 @@ internal fun FinitePipeline.openResumableSolve(request: FiniteExecutionRequest):
                     closeOwner = executor::close,
                 )
             } catch (failure: Throwable) {
-                runCatching { executor.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+                failure.suppressing { executor.close() }
                 throw failure
             }
         }
@@ -524,19 +445,7 @@ private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteExecu
     val options = if (request.optimize && request.problem.fixedCumulativeScheduling()) {
         ExecutionOptions(ExecutionOption.costAwarePropagation(true)).overriddenBy(request.executionOptions)
     } else request.executionOptions
-    val plan = FinitePipeline.planFixedBacktrack(
-        FixedBacktrackPlanRequest(
-            annotatedParams = request.fixedAnnotation(),
-            executionOptions = options,
-            randomSeed = request.randomSeed,
-            cancellation = request.cancellation,
-            nodeBudget = request.nodeBudget,
-            solveBudgetMillis = request.solveBudgetMillis,
-            lpConfig = request.lpConfig,
-            zeroObjectivePricing = request.zeroObjectivePricing,
-            onEvent = request.onEvent,
-        ),
-    )
+    val plan = FinitePipeline.planFixedBacktrack(request.fixedPlan(options))
     val solver = BacktrackSolver(relaxation?.problem ?: request.problem, request.lpSolveContext)
     if (plan.dryRun) return FiniteExecutionResult.DryRun("solver dry-run:", solver.describe(plan.params).lines())
 
@@ -821,8 +730,6 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         request.problem,
         scenario,
         objective = request.objective,
-        lsObjective = request.localSearchObjective,
-        definitionalSweep = request.definitionalSweep,
         onEvent = request.onPortfolioEvent,
         onFault = request.onPortfolioFault,
         preparedPlan = request.preparedPlan,
@@ -850,12 +757,12 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
                     strategies,
                     request.preparedPlan.capabilities,
                     clausesOnly = profile.problemClass == ProblemClass.Sat,
+                    blockHints = request.sourceBlockHints,
                 )
             }
         },
         improvementProofShare = proofShare ?: 0.5,
         booleanProofTasks = booleanProofTasks,
-        automaticIntegerRows = request.admitsAutomaticIntegerRows(scenario, profile),
         weightedSource = request.preparedPlan.weightedClauses,
         scorer = request.scorer,
     )
@@ -899,24 +806,6 @@ private fun executePortfolio(
             completed.withCompleteSearch(it.completeSearchAdmitted)
         }
     }
-}
-
-private fun FiniteExecutionRequest.admitsAutomaticIntegerRows(
-    scenario: PortfolioScenario,
-    profile: ProblemProfile,
-): Boolean {
-    if (!optimize || objective == null || scenario.engine != EngineMix.BACKTRACK || scenario.cores != 1 ||
-        scenario.explicitArms || scenario.arms != PortfolioScenario.DEFAULT_ARMS ||
-        scenario.btPool != null || scenario.annotationArm != null || scenario.diagnosticWorkLimit != null ||
-        profile.problemClass != ProblemClass.FiniteCp || problem.numBoolVars != 0
-    ) return false
-    if (preparedPlan.sourceIntCount == 0 || preparedPlan.sourceBoolCount != 0 ||
-        preparedPlan.sourceRealCount != 0
-    ) return false
-    if (executionOptions.bound[ExecutionOption.integerRowLearning] != null) return false
-    val source = preparedPlan.sourceModel ?: return false
-    return source.factors.isNotEmpty() &&
-        source.factors.all { it is Linear && it.isUnconditional }
 }
 
 internal fun clausalDefaultScenario(
@@ -1039,3 +928,15 @@ private fun AttributedImprovement.toFiniteImprovement(preamble: Duration): Finit
         improvement.sample, workerLabel, (elapsed + preamble).inWholeMilliseconds, improvement.objective,
     )
 }
+
+private fun FiniteExecutionRequest.fixedPlan(options: ExecutionOptions = executionOptions) = FixedBacktrackPlanRequest(
+    annotatedParams = fixedAnnotation(),
+    executionOptions = options,
+    randomSeed = randomSeed,
+    cancellation = cancellation,
+    nodeBudget = nodeBudget,
+    solveBudgetMillis = solveBudgetMillis,
+    lpConfig = lpConfig,
+    zeroObjectivePricing = zeroObjectivePricing,
+    onEvent = onEvent,
+)

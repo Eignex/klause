@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.mps.mpsSemantics
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -18,10 +19,7 @@ import com.eignex.klause.presolve.linear.LinearSubSumAggregation
 import com.eignex.klause.presolve.linear.SingletonInequalityProjection
 import com.eignex.klause.presolve.structural.DuplicateColumns
 import com.eignex.klause.presolve.structural.SubsetDomination
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
@@ -33,19 +31,15 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class MatrixLinearPassesTest {
-
     @Test
     fun `incremental cursors skip unchanged rounds with zero row visits across all matrix passes`() {
-        val problem = Problem(
+        val problem = intProblem(
+            Array(5) { IntDomain(0, 5) },
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 8),
+            Linear(intArrayOf(2, 3, 1), intArrayOf(1, 2, 3), LinearOp.EQ, 7),
+            Linear(intArrayOf(1, -1), intArrayOf(3, 4), LinearOp.GE, -2),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
             numBoolVars = 2,
-            numIntVars = 5,
-            intDomains = Array(5) { IntDomain(0, 5) },
-            factors = listOf(
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 8),
-                Linear(intArrayOf(2, 3, 1), intArrayOf(1, 2, 3), LinearOp.EQ, 7),
-                Linear(intArrayOf(1, -1), intArrayOf(3, 4), LinearOp.GE, -2),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            ),
         )
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val budget = PresolveBudget(Long.MAX_VALUE)
@@ -200,15 +194,11 @@ class MatrixLinearPassesTest {
 
     @Test
     fun `multi-pass matrix session preserves witness reconstruction across affine and singleton projection`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = Array(4) { IntDomain(0, 10) },
-            factors = listOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 2),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.LE, 9),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 8),
-            ),
+        val problem = intProblem(
+            Array(4) { IntDomain(0, 10) },
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 2),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.LE, 9),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 8),
         )
         val config = PresolveConfig.parse("off,+subsume,+affine,+singleton-column")
         val res = Presolver.runSource(problem, config)
@@ -217,9 +207,7 @@ class MatrixLinearPassesTest {
         assertTrue(res.passesFired.isNotEmpty())
         val ints = longArrayOf(0L, 2L, 0L, 0L)
         res.rebuild.rebuildInto(BooleanArray(0), ints)
-        var a = Assumptions.None
-        for (v in ints.indices) a = a.withInt(v, ints[v])
-        assertFalse(problem.propagate(a) is PropagationResult.Unsat)
+        assertTrue(isFeasible(problem, ints))
     }
 
     @Test
@@ -232,13 +220,10 @@ class MatrixLinearPassesTest {
             packedOpenLo = null,
             packedOpenHi = null,
         )
-        val problem = Problem.of(
-            numBoolVars = 0,
-            intBounds = bounds,
-            factors = arrayOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 6),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 20),
-            ),
+        val problem = intProblem(
+            bounds,
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 6),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 20),
         )
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val result = SingletonInequalityProjection.projectOnMatrix(

@@ -1,9 +1,0 @@
-# smt-fp-v1: 8 self-authored Apache-2.0 IEEE 754 floating-point SMT-LIB controls across QF_FP, QF_BVFP, QF_FPLRA and combined logics
-smtlib-core/fp-rounding-sat
-smtlib-core/fp-arithmetic-sat
-smtlib-core/fp-nan-unsat
-smtlib-core/fp-real-interval-sat
-smtlib-core/fp-real-interval-unsat
-smtlib-core/fp-bv-congruence-unsat
-smtlib-core/fp-array-dt-uf-sat
-smtlib-core/fp-subnormal-div-sat

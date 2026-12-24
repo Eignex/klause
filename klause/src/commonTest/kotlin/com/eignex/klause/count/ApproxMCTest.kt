@@ -1,13 +1,15 @@
 package com.eignex.klause.count
 
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -52,15 +54,7 @@ class ApproxMCTest {
 
     @Test
     fun `unsat instance should count zero`() {
-        val p = Problem(
-            numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(0, false))),
-            ),
-        )
+        val p = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false))))
         val r = BacktrackSolver(p.bake()).approximateCount(ApproxCountConfig(seed = 0L))
         assertEquals(0L, r.estimate)
         assertTrue(r.exact)
@@ -69,12 +63,9 @@ class ApproxMCTest {
     @Test
     fun `unconstrained reals should be existential in projected counting`() {
         for (max in listOf(1L, 2L)) {
-            val model = Problem(
+            val model = realProblem(
                 numBoolVars = 1,
-                numIntVars = 1,
                 intDomains = arrayOf(IntDomain(1, max)),
-                factors = emptyArray(),
-                numRealVars = 2,
                 realLower = doubleArrayOf(2.0, Double.NEGATIVE_INFINITY),
                 realUpper = doubleArrayOf(3.0, Double.POSITIVE_INFINITY),
             )
@@ -103,12 +94,8 @@ class ApproxMCTest {
     @Test
     fun `empty real interval should have zero projected models`() {
         for (max in listOf(1L, 2L)) {
-            val model = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(1, max)),
-                emptyArray(),
-                numRealVars = 1,
+            val model = realProblem(
+                intDomains = arrayOf(IntDomain(1, max)),
                 realLower = doubleArrayOf(2.0),
                 realUpper = doubleArrayOf(1.0),
             )
@@ -122,12 +109,9 @@ class ApproxMCTest {
 
     @Test
     fun `conditioned mixed counts should restore Boolean pins and integer holes`() {
-        val model = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            emptyArray(),
-            numRealVars = 1,
+        val model = realProblem(
+            numBoolVars = 1,
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(2.0),
             realUpper = doubleArrayOf(3.0),
         ).bake()

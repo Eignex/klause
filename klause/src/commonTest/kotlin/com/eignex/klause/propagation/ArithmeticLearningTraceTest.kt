@@ -1,16 +1,11 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.SearchAtomRegistry
-import com.eignex.klause.solver.search.SearchConflictResolution
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
-import com.eignex.klause.solver.search.SearchSession
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -46,8 +41,7 @@ class ArithmeticLearningTraceTest {
     @Test
     fun `focused capture should retain a derivation and later consumers within its allowance`() {
         val state = PropagationState(Problem(0, 1, arrayOf(IntDomain(0, 6)), emptyArray()), Assumptions.None)
-        val row = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0),
-            longArrayOf(1), intArrayOf(0), LinearOp.LE, 6), useLo = true))
+        val row = atMostRow(intArrayOf(0), longArrayOf(1), 6)
         val trace = ArithmeticLearningTrace().apply { captureFirstInteger = true }
         trace.record("prefix", 1)
         trace.beginConflict(0, 1, 0)
@@ -93,24 +87,16 @@ class ArithmeticLearningTraceTest {
     fun `bounded capture should preserve conflict fallback and later row deduction`() {
         val work = mutableListOf<Long>()
         for (capture in 0..3) {
-            val native = PropagationSession(Problem(0, 3,
-                arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
-                    Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                    Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                )), pbLearning = false).apply { enableIntegerRowLearning() }
+            val native = PropagationSession(doublingProblem(), pbLearning = false).apply { enableIntegerRowLearning() }
             val trace = ArithmeticLearningTrace().apply {
                 captureFirstInteger = capture >= 2
                 captureFirstIntegerAttachment = capture == 3
             }
             if (capture != 0) native.explanationState.arithmeticLearningTrace = trace
             val cp = CpSearchComponent(native)
-            val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(shared.initialize())
-            assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(2, 7)))
+            val shared = startedSession(0, cp, decisions = listOf(SearchDecision.IntAtMost(2, 7)))
             assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 2)))
-            val learned = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(shared)).conflict
-            shared.popTo(learned.decisionLevel)
-            assertIs<SearchLearnedConflictResult.Resume>(learned.apply(shared))
+            assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
             shared.popTo(0)
 
             assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(2, 11)))

@@ -95,11 +95,6 @@ internal enum class BasisUpdate {
     SINGULAR,
 }
 
-internal enum class RefactorizeReason {
-    FACTOR_ASKED,
-    UPDATES_WORN,
-}
-
 internal data class BasisKernel(val dimension: Int, val entries: Int)
 internal data class BasisSolveQuality(val residualInfinityNorm: Double, val relativeResidual: Double)
 internal class BasisRepair(columns: IntArray, unitRows: IntArray) {
@@ -139,7 +134,6 @@ internal interface BasisSolver : AutoCloseable {
     val updateCount: Int
     val singular: Boolean
     val rcond: Double
-    val refactorizeReason: RefactorizeReason? get() = null
     val kernel: BasisKernel? get() = null
     val basisWork: BasisWork? get() = null
     val basisOperationWork: BasisOperationWork? get() = null

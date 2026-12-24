@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,8 +35,7 @@ class LocalSearchStateOverflowTest {
     fun `Linear running sum should not overflow Int`() {
         val factor = Linear(intArrayOf(BIG), intArrayOf(0), LinearOp.LE, bound = 1000)
         val state = stateFor(0, arrayOf(IntDomain(0, WIDE.toLong())), factor)
-        state.assignment.setInt(0, WIDE.toLong())
-        state.recompute()
+        state.assignAndRecompute(WIDE.toLong())
         assertEquals(PRODUCT, state.longPayload[0])
         assertTrue(state.factors[0].isViolated(state, 0))
         assertTrue(state.factors[0].violationDegree(state, 0) > 0)
@@ -45,8 +45,7 @@ class LocalSearchStateOverflowTest {
     fun `Linear deltaIfIntSet should predict the unwrapped degree change`() {
         val factor = Linear(intArrayOf(BIG), intArrayOf(0), LinearOp.EQ, bound = 0)
         val state = stateFor(0, arrayOf(IntDomain(0, WIDE.toLong())), factor)
-        state.assignment.setInt(0, 0)
-        state.recompute()
+        state.assignAndRecompute(0)
         assertFalse(state.factors[0].isViolated(state, 0))
 
         val predicted = state.factors[0].deltaIfIntSet(state, 0, 0, WIDE.toLong())
@@ -66,9 +65,7 @@ class LocalSearchStateOverflowTest {
             bound = 1000,
         )
         val state = stateFor(1, arrayOf(IntDomain(0, WIDE.toLong())), factor)
-        state.assignment.setBool(0, true)
-        state.assignment.setInt(0, WIDE.toLong())
-        state.recompute()
+        state.assignAndRecompute(WIDE.toLong(), bools = booleanArrayOf(true))
         assertEquals(PRODUCT, state.longPayload[0])
         assertTrue(state.factors[0].isViolated(state, 0))
     }
@@ -113,10 +110,7 @@ class LocalSearchStateOverflowTest {
             arrayOf(IntDomain(0, BIG.toLong()), IntDomain(0, BIG.toLong()), IntDomain(0, 0)),
             factor,
         )
-        state.assignment.setInt(0, BIG.toLong())
-        state.assignment.setInt(1, BIG.toLong())
-        state.assignment.setInt(2, 0)
-        state.recompute()
+        state.assignAndRecompute(BIG.toLong(), BIG.toLong(), 0)
         assertTrue(state.factors[0].isViolated(state, 0))
     }
 }

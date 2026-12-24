@@ -1,13 +1,12 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Assumptions
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -19,15 +18,11 @@ class ImplicitSeedingTest {
 
     @Test
     fun `suspended implicit seeding should preserve pins and publish owners after every global`() {
-        val problem = Problem(
-            0,
-            5,
+        val problem = intProblem(
             Array(5) { IntDomain(0, 2) },
-            arrayOf<Factor>(
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-                AllDifferent(intArrayOf(0, 1, 2), 0, 3),
-                AllDifferent(intArrayOf(3, 4), 0, 3),
-            ),
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            AllDifferent(intArrayOf(0, 1, 2), 0, 3),
+            AllDifferent(intArrayOf(3, 4), 0, 3),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(7), Assumptions(ints = mapOf(0 to 2L)))
         state.randomizeAssignment()
@@ -44,23 +39,6 @@ class ImplicitSeedingTest {
         assertEquals(0L, state.cost)
         state.moveSink.addIntSet(1, state.assignment.intValue(0))
         assertTrue(state.moveSink.list.isEmpty())
-    }
-
-    private fun twoForksProblem(): Problem = Problem(
-        numBoolVars = 4,
-        numIntVars = 0,
-        intDomains = arrayOf(),
-        factors = arrayOf<Factor>(
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, false), Lit.make(3, true))),
-        ),
-    )
-
-    @Test
-    fun `probing past the candidate cap should harvest no implications`() {
-        val graph = ImplicitSeeding(twoForksProblem(), maxImplicationCandidates = 1).implicationGraph
-        assertTrue(Lit.make(1, true) in graph[Lit.make(0, true)], "x0 within the cap is probed")
-        assertTrue(graph[Lit.make(2, true)].isEmpty(), "x2 past the cap is never probed")
     }
 
     private fun row(a: Int, b: Int) = AllDifferent(vars = intArrayOf(a, b), domainMin = 0, domainSize = 2)
@@ -87,17 +65,12 @@ class ImplicitSeedingTest {
 
     @Test
     fun `only the owner should move an owned var`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
-            factors = arrayOf<Factor>(AllDifferent(intArrayOf(0, 1, 2), 0, 3)),
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1, 2), 0, 3),
+            IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
         )
         val state = LocalSearchState(problem.bake(), Random(5))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 0)
-        state.assignment.setInt(2, 0)
-        state.recompute()
+        state.assignAndRecompute(0, 0, 0)
         state.seedImplicitFeasible()
         state.recompute()
         assertTrue(state.cost == 0L, "seeding leaves the all-different satisfied")

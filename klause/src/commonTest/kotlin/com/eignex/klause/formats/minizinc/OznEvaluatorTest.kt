@@ -315,4 +315,49 @@ class OznEvaluatorTest {
             assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
         }
     }
+
+    @Test
+    fun `boolean equivalence and xor should evaluate with MiniZinc precedence`() {
+        val cases = listOf(
+            "true xor false" to "true",
+            "true xor true" to "false",
+            "true <-> true" to "true",
+            "true <-> false" to "false",
+            "false -> false <-> false" to "false",
+            "true xor false /\\ false" to "true",
+        )
+        for ((expression, expected) in cases) {
+            assertEquals("$expected\n", render("output [show($expression)];"), expression)
+        }
+    }
+
+    @Test
+    fun `set binary operators should evaluate with intersection tighter than union and diff`() {
+        val cases = listOf(
+            "1..3 diff {2}" to "{1, 3}",
+            "1..2 union 3..4" to "{1, 2, 3, 4}",
+            "{1, 2} union {2, 4}" to "{1, 2, 4}",
+            "1..3 intersect 2..4" to "{2, 3}",
+            "{1, 2} symdiff {2, 3}" to "{1, 3}",
+            "{1} union 1..3 intersect 2..4" to "{1, 2, 3}",
+        )
+        for ((expression, expected) in cases) {
+            assertEquals("$expected\n", render("output [show($expression)];"), expression)
+        }
+    }
+
+    @Test
+    fun `set relations and equality should bind with relations tighter than equality`() {
+        val cases = listOf(
+            "{1, 2} subset 1..3" to "true",
+            "1..3 superset {1, 4}" to "false",
+            "true = {1} subset {1, 2}" to "true",
+            "true = 2 in 1..3" to "true",
+            "1..3 diff {2} = {1, 3}" to "true",
+            "1..3 diff {2} != {1, 2}" to "true",
+        )
+        for ((expression, expected) in cases) {
+            assertEquals("$expected\n", render("output [show($expression)];"), expression)
+        }
+    }
 }

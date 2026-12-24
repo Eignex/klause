@@ -15,4 +15,19 @@ internal enum class ClauseTier {
 
     // Aggressively deleted; promoted to `MID` on reuse.
     LOCAL,
+    ;
+
+    // The tier a row enters a reduction with, assigned from its LBD on the first one.
+    fun resolved(lbd: Int, glueThreshold: Int, midThreshold: Int): ClauseTier = when {
+        this != UNSET -> this
+        lbd <= glueThreshold -> CORE
+        lbd <= midThreshold -> MID
+        else -> LOCAL
+    }
+
+    fun afterReduction(used: Boolean): ClauseTier = when (this) {
+        CORE -> CORE
+        MID, LOCAL -> if (used) MID else LOCAL
+        UNSET -> error("tier was not resolved")
+    }
 }

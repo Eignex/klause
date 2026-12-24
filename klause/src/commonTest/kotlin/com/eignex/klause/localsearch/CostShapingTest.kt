@@ -3,10 +3,11 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.Move.BoolFlip
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Assignment
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Move.BoolFlip
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
@@ -16,13 +17,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class CostShapingTest {
-
-    @Test
-    fun `saturating shaping should cap the violation contribution`() {
-        val s = CostShaping.saturating(lambda = 1.0, cap = 3.0)
-        assertEquals(3.0 + 10.0, s.shape(100, 10.0))
-        assertEquals(1.0 + 10.0, s.shape(1, 10.0))
-    }
 
     @Test
     fun `shaped break score should include the linear objective delta when shaping is on`() {

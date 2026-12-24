@@ -1,9 +1,11 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
@@ -59,14 +61,9 @@ class PresolveInvocationTest {
                 val problem = if (lane == PresolveLane.FINITE) source.bake() else source
                 reads = 0
                 val budget = PresolveBudget(8L)
-                val token = budget.orSpent(ExecutionControl.Never)
-                val context = PresolveContext(presolveBudget = budget)
-                val config = PresolveConfig.parse(if (lane == PresolveLane.SOURCE) "off,+$id" else "off,+$id,+bce")
+                val passes = if (lane == PresolveLane.SOURCE) "off,+$id" else "off,+$id,+bce"
 
-                when (lane) {
-                    PresolveLane.SOURCE -> Presolver.runSource(problem, config, context, token)
-                    PresolveLane.FINITE -> Presolver.run(assertIs<BakedProblem>(problem), config, context, token)
-                }
+                budget.presolveIn(lane, problem, passes)
 
                 assertEquals(0, reads, "$id $lane")
                 val call = budget.invocations.first { it.pass == id }
@@ -104,7 +101,7 @@ class PresolveInvocationTest {
                     }
                 }
                 val problem = BakedProblem(
-                    0, 2, Array(2) { IntDomain(0, 10) }, List(128) { factor }, alreadyFolded = true,
+                    0, 2, Array(2) { IntDomain(0, 10) }, Array(128) { factor }, alreadyFolded = true,
                 )
                 reads = 0
                 val budget = PresolveBudget(200L)
@@ -160,7 +157,9 @@ class PresolveInvocationTest {
                     override val structuralKeyWeight: Int get() = 256
                     override val linearForm = LinearForm.Conjunction(listOf(row))
                 }
-                val problem = BakedProblem(0, 256, Array(256) { IntDomain(0, 2) }, listOf(factor), alreadyFolded = true)
+                val problem = BakedProblem(
+                    0, 256, Array(256) { IntDomain(0, 2) }, arrayOf(factor), alreadyFolded = true,
+                )
                 val allowance = 350L
                 val budget = PresolveBudget(allowance)
                 val context = PresolveContext(cancellation = budget.orSpent(ExecutionControl.Never))
@@ -179,7 +178,7 @@ class PresolveInvocationTest {
     fun `row scans should poll a live token once per stride without changing their charged work`() {
         val count = 1_000
         val problem = BakedProblem(0, count, Array(count) { IntDomain(0, 10) },
-            List(count) { Linear(intArrayOf(1, 1), intArrayOf(it, (it + 1) % count), LinearOp.LE, 10) },
+            Array(count) { Linear(intArrayOf(1, 1), intArrayOf(it, (it + 1) % count), LinearOp.LE, 10) },
             alreadyFolded = true)
         for (pass in listOf(PresolvePass.MERGE_DUPLICATE_COLUMNS, PresolvePass.REMOVE_REDUNDANT)) {
             for (lane in PresolveLane.entries) {
@@ -206,7 +205,7 @@ class PresolveInvocationTest {
         for (pass in listOf(PresolvePass.MERGE_DUPLICATE_COLUMNS, PresolvePass.REMOVE_REDUNDANT)) {
             for (lane in PresolveLane.entries) {
                 var reads = 0
-                val factors = List(4096) {
+                val factors = Array<Factor>(4096) {
                     val row = Linear(intArrayOf(1, 1), intArrayOf(it, it + 1), LinearOp.LE, 10)
                     object : Factor by row, Propagator by row.propagatorProjection() {
                         override val linearForm: LinearForm? get() {
@@ -232,11 +231,11 @@ class PresolveInvocationTest {
         val upper = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3)
         val cases = listOf(
             PresolvePass.MERGE_DUPLICATE_COLUMNS to BakedProblem(0, 2, Array(2) { IntDomain(0, 2) },
-                listOf(upper), openIntHi = booleanArrayOf(true, false), alreadyFolded = true),
+                arrayOf(upper), openIntHi = booleanArrayOf(true, false), alreadyFolded = true),
             PresolvePass.REMOVE_REDUNDANT to BakedProblem(0, 2, Array(2) { IntDomain(0, 2) },
-                listOf(upper, Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3)), alreadyFolded = true),
+                arrayOf(upper, Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3)), alreadyFolded = true),
             PresolvePass.REDUCE_STRUCTURAL to BakedProblem(0, 2, arrayOf(IntDomain(2, 2), IntDomain(0, 100)),
-                listOf(Element(idx = 0, result = 1, arr = longArrayOf(10, 20, 30), arrIsVars = false)),
+                arrayOf(Element(idx = 0, result = 1, arr = longArrayOf(10, 20, 30), arrIsVars = false)),
                 alreadyFolded = true),
         )
         for ((pass, problem) in cases) {
@@ -260,13 +259,8 @@ class PresolveInvocationTest {
         for (lane in PresolveLane.entries) {
             for (config in listOf("off,+dual-fix", "off,+dual-fix,+bce")) {
                 val budget = PresolveBudget(Long.MAX_VALUE)
-                val context = PresolveContext(objectiveBoolCoeffs = costs, presolveBudget = budget)
-                val token = budget.orSpent(ExecutionControl.Never)
 
-                when (lane) {
-                    PresolveLane.SOURCE -> Presolver.runSource(problem, PresolveConfig.parse(config), context, token)
-                    PresolveLane.FINITE -> Presolver.run(problem.bake(), PresolveConfig.parse(config), context, token)
-                }
+                budget.presolveIn(lane, problem, config, PresolveContext(objectiveBoolCoeffs = costs))
 
                 val call = budget.invocations.first { it.pass == "dual-fix" }
                 assertEquals(pairs, call.fixedColumns, "$lane $config")
@@ -282,14 +276,10 @@ class PresolveInvocationTest {
         val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(0, 2))))
         for (lane in PresolveLane.entries) {
             val budget = PresolveBudget(32L)
-            val context = PresolveContext(objectiveBoolCoeffs = mapOf(0 to 2L, 1 to 1L), presolveBudget = budget)
-            val token = budget.orSpent(ExecutionControl.Never)
-            val config = PresolveConfig.parse("off,+dual-fix")
 
-            when (lane) {
-                PresolveLane.SOURCE -> Presolver.runSource(problem, config, context, token)
-                PresolveLane.FINITE -> Presolver.run(problem.bake(), config, context, token)
-            }
+            budget.presolveIn(
+                lane, problem, "off,+dual-fix", PresolveContext(objectiveBoolCoeffs = mapOf(0 to 2L, 1 to 1L)),
+            )
 
             val call = budget.invocations.single()
             assertEquals(PresolveInvocationOutcome.INTERRUPTED, call.outcome)
@@ -303,14 +293,8 @@ class PresolveInvocationTest {
         val problem = Problem(3, 0, emptyArray(), List(8) { Clause(intArrayOf(0, 2, 4)) })
         for (lane in PresolveLane.entries) {
             val budget = PresolveBudget(Long.MAX_VALUE)
-            val token = budget.orSpent(ExecutionControl.Never)
-            val config = PresolveConfig.parse("off,+probe-open,+dependent-rows,+sparsify")
-            val context = PresolveContext(presolveBudget = budget)
 
-            when (lane) {
-                PresolveLane.SOURCE -> Presolver.runSource(problem, config, context, token)
-                PresolveLane.FINITE -> Presolver.run(problem.bake(), config, context, token)
-            }
+            budget.presolveIn(lane, problem, "off,+probe-open,+dependent-rows,+sparsify")
 
             assertEquals(if (lane == PresolveLane.SOURCE) 3 else 2, budget.invocations.size)
             assertTrue(budget.invocations.all { it.outcome == PresolveInvocationOutcome.ELIGIBILITY_SKIP })
@@ -321,12 +305,10 @@ class PresolveInvocationTest {
 
     @Test
     fun `closed integer source probing should skip before entry accounting`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)),
-            listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7)))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7), IntDomain(0, 10))
         val budget = PresolveBudget(Long.MAX_VALUE)
 
-        Presolver.runSource(problem, PresolveConfig.parse("off,+probe-open"),
-            PresolveContext(presolveBudget = budget), budget.orSpent(ExecutionControl.Never))
+        budget.presolveSource(problem, "off,+probe-open")
 
         assertEquals(PresolveInvocationOutcome.ELIGIBILITY_SKIP, budget.invocations.single().outcome)
         assertEquals(0L, budget.spent())
@@ -344,14 +326,8 @@ class PresolveInvocationTest {
             )
             for (lane in PresolveLane.entries) {
                 val budget = PresolveBudget(Long.MAX_VALUE)
-                val context = PresolveContext(presolveBudget = budget)
-                val token = budget.orSpent(ExecutionControl.Never)
-                val config = PresolveConfig.parse("off,+comparison-clause")
 
-                when (lane) {
-                    PresolveLane.SOURCE -> Presolver.runSource(source, config, context, token)
-                    PresolveLane.FINITE -> Presolver.run(source.bake(), config, context, token)
-                }
+                budget.presolveIn(lane, source, "off,+comparison-clause")
 
                 val invocation = budget.invocations.single()
                 assertEquals(PresolveInvocationOutcome.ELIGIBILITY_SKIP, invocation.outcome, "$lane $reals")
@@ -383,14 +359,8 @@ class PresolveInvocationTest {
             )
             for (lane in PresolveLane.entries) {
                 val budget = PresolveBudget(Long.MAX_VALUE)
-                val context = PresolveContext(presolveBudget = budget)
-                val token = budget.orSpent(ExecutionControl.Never)
-                val config = PresolveConfig.parse("off,+comparison-clause")
 
-                val reduced = when (lane) {
-                    PresolveLane.SOURCE -> Presolver.runSource(source, config, context, token).problem
-                    PresolveLane.FINITE -> Presolver.run(source.bake(), config, context, token).problem
-                }
+                val reduced = budget.presolveIn(lane, source, "off,+comparison-clause")
 
                 val invocation = budget.invocations.first()
                 assertEquals(PresolveInvocationOutcome.CHANGED, invocation.outcome, "$lane $reals")
@@ -423,14 +393,8 @@ class PresolveInvocationTest {
             for (lane in PresolveLane.entries) {
                 val problem = Problem(0, 3, Array(3) { IntDomain(0, 10) }, factors)
                 val budget = PresolveBudget(Long.MAX_VALUE)
-                val context = PresolveContext(presolveBudget = budget)
-                val token = budget.orSpent(ExecutionControl.Never)
-                val config = PresolveConfig.parse("off,+$pass")
 
-                when (lane) {
-                    PresolveLane.SOURCE -> Presolver.runSource(problem, config, context, token)
-                    PresolveLane.FINITE -> Presolver.run(problem.bake(), config, context, token)
-                }
+                budget.presolveIn(lane, problem, "off,+$pass")
 
                 val primary = budget.invocations.first { it.pass == pass }
                 assertEquals(PresolveInvocationOutcome.CHANGED, primary.outcome, "$pass $lane")
@@ -441,13 +405,10 @@ class PresolveInvocationTest {
 
     @Test
     fun `probing without integer columns should retain constant row refutation`() {
-        val problem = Problem(0, 0, emptyArray(), listOf(
-            Linear.exact(intArrayOf(), emptyList(), LinearOp.LE, BigFraction.ONE.negated()),
-        ))
+        val problem = boolProblem(0, Linear.exact(intArrayOf(), emptyList(), LinearOp.LE, BigFraction.ONE.negated()))
         val budget = PresolveBudget(Long.MAX_VALUE)
 
-        val result = Presolver.runSource(problem, PresolveConfig.parse("off,+probe"),
-            PresolveContext(presolveBudget = budget), budget.orSpent(ExecutionControl.Never))
+        val result = budget.presolveSource(problem, "off,+probe")
 
         assertTrue(result.infeasible)
         assertEquals(PresolveInvocationOutcome.REFUTED, budget.invocations.single().outcome)
@@ -456,12 +417,10 @@ class PresolveInvocationTest {
     @Test
     fun `finite clause subsumption should read clauses retained by earlier reductions`() {
         val shorter = Clause(intArrayOf(0, 2))
-        val problem = Problem(3, 0, emptyArray(),
-            listOf(shorter, Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 2, 4))))
+        val problem = boolProblem(3, shorter, Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 2, 4)))
         val budget = PresolveBudget(Long.MAX_VALUE)
 
-        val result = Presolver.run(problem.bake(), PresolveConfig.parse("off,+subsume,+clause-subsume"),
-            PresolveContext(presolveBudget = budget), budget.orSpent(ExecutionControl.Never))
+        val result = budget.presolveFinite(problem.bake(), "off,+subsume,+clause-subsume")
 
         assertEquals(1, result.problem.factors.size)
         val call = budget.invocations.first { it.pass == "clause-subsume" }
@@ -478,14 +437,8 @@ class PresolveInvocationTest {
                     listOf(Clause(IntArray(3) { Lit.make(it, true) })),
                 )
                 val budget = PresolveBudget(Long.MAX_VALUE)
-                val context = PresolveContext(presolveBudget = budget)
-                val config = PresolveConfig.parse("off,+aggregate")
-                val token = budget.orSpent(ExecutionControl.Never)
 
-                when (lane) {
-                    PresolveLane.SOURCE -> Presolver.runSource(problem, config, context, token)
-                    PresolveLane.FINITE -> Presolver.run(problem.bake(), config, context, token)
-                }
+                budget.presolveIn(lane, problem, "off,+aggregate")
 
                 val invocation = budget.invocations.single()
                 assertEquals(PresolveInvocationOutcome.ELIGIBILITY_SKIP, invocation.outcome)
@@ -502,12 +455,8 @@ class PresolveInvocationTest {
             List(2_048) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7) },
         )
         val budget = PresolveBudget(1L)
-        val token = budget.orSpent(ExecutionControl.Never)
 
-        val result = Presolver.runSource(
-            problem, PresolveConfig.parse("off,+bve,+bce,+impl-graph"),
-            PresolveContext(presolveBudget = budget), token,
-        )
+        val result = budget.presolveSource(problem, "off,+bve,+bce,+impl-graph")
 
         assertSame(problem, result.problem)
         assertEquals(3, budget.invocations.size)
@@ -535,14 +484,8 @@ class PresolveInvocationTest {
                 val problem = if (lane == PresolveLane.FINITE) source.bake() else source
                 reads = 0
                 val budget = PresolveBudget(1L)
-                val context = PresolveContext(presolveBudget = budget)
-                val config = PresolveConfig.parse("off,+$id")
-                val token = budget.orSpent(ExecutionControl.Never)
 
-                when (lane) {
-                    PresolveLane.SOURCE -> Presolver.runSource(problem, config, context, token)
-                    PresolveLane.FINITE -> Presolver.run(assertIs<BakedProblem>(problem), config, context, token)
-                }
+                budget.presolveIn(lane, problem, "off,+$id")
 
                 assertEquals(0, reads, "$id $lane")
                 val invocation = budget.invocations.single()
@@ -576,16 +519,10 @@ class PresolveInvocationTest {
 
     @Test
     fun `budget interruption should retain an empty analysis and its charge`() {
-        val problem = Problem(
-            0, 1, arrayOf(IntDomain(0, 10)),
-            listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7), IntDomain(0, 10))
         val budget = PresolveBudget(1L)
 
-        Presolver.runSource(
-            problem, PresolveConfig.parse("off,+strengthen"), PresolveContext(presolveBudget = budget),
-            budget.orSpent(ExecutionControl.Never),
-        )
+        budget.presolveSource(problem, "off,+strengthen")
 
         val invocation = budget.invocations.single()
         assertEquals(PresolveInvocationOutcome.INTERRUPTED, invocation.outcome)
@@ -662,10 +599,7 @@ class PresolveInvocationTest {
         val problem = Problem(258, 0, emptyArray(), listOf(longClause, clause, clause))
         val budget = PresolveBudget(4_000L)
 
-        val result = Presolver.runSource(
-            problem, PresolveConfig.parse("off,+subsume"), PresolveContext(presolveBudget = budget),
-            budget.orSpent(ExecutionControl.Never),
-        )
+        val result = budget.presolveSource(problem, "off,+subsume")
 
         assertContentEquals(arrayOf(longClause, clause), result.problem.factors)
     }
@@ -678,10 +612,7 @@ class PresolveInvocationTest {
             List(2) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7) },
         )
 
-        Presolver.runSource(
-            problem, PresolveConfig.parse("off,+subsume"), PresolveContext(presolveBudget = budget),
-            budget.orSpent(ExecutionControl.Never),
-        )
+        budget.presolveSource(problem, "off,+subsume")
 
         val changed = budget.invocations.first { it.pass == "subsume" }
         assertEquals(PresolveInvocationOutcome.CHANGED, changed.outcome)
@@ -694,18 +625,13 @@ class PresolveInvocationTest {
     @Test
     fun `an affine rerun without touched equality shapes should charge only candidate visits`() {
         val budget = PresolveBudget(Long.MAX_VALUE)
-        val problem = Problem(
-            0, 3, Array(3) { IntDomain(0, 2) },
-            listOf(
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 5),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.NE, 1),
-            ),
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 2) },
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 5),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.NE, 1),
         ).bake()
 
-        Presolver.run(
-            problem, PresolveConfig.parse("off,+affine,+singleton-column"), PresolveContext(presolveBudget = budget),
-            budget.orSpent(ExecutionControl.Never),
-        )
+        budget.presolveFinite(problem, "off,+affine,+singleton-column")
 
         val calls = budget.invocations.filter { it.pass == "affine" }
         assertEquals(listOf(

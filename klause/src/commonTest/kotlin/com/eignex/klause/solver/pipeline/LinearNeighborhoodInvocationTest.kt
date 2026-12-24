@@ -1,12 +1,18 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.openBounds
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.util.collections.Bits
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
@@ -18,32 +24,13 @@ import kotlin.test.assertTrue
 class LinearNeighborhoodInvocationTest {
     @Test
     fun `linear real strategies should keep the same exact source witness`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(3.0),
-                    LinearOp.EQ,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
+        val source = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
         val request = OpenTheoryRequest(source)
         val params = TheoryParams(openWorkLimit = 1000, maxFlips = 20, randomSeed = 17, alnsIterations = 2)
 
         val engines = listOf(FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS, FiniteEngine.MIXED)
         for (engine in engines) {
-            val result = assertIs<OpenTheoryExecution.Satisfy>(
-                OpenTheoryPipeline.execute(request, params, engine),
-            ).result
+            val result = request.satisfy(params, engine)
 
             assertEquals("1/3", assertIs<OpenTheoryResult.Sat>(result, "$engine: $result").assignment.realValue(0))
             if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
@@ -54,22 +41,16 @@ class LinearNeighborhoodInvocationTest {
 
     @Test
     fun `open integer repair should search coupled coordinates without changing source domains`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 4)),
         )
         val request = OpenTheoryRequest(source)
         val params = TheoryParams(openWorkLimit = 1000, maxFlips = 30, randomSeed = 17)
 
         for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
-            val result = assertIs<OpenTheoryExecution.Satisfy>(
-                OpenTheoryPipeline.execute(request, params, engine),
-            ).result
+            val result = request.satisfy(params, engine)
 
             val witness = assertIs<OpenTheoryResult.Sat>(result, "$engine: $result").assignment
             assertEquals(parseBigInt("4"), parseBigInt(witness.intValue(0)) + parseBigInt(witness.intValue(1)))
@@ -81,10 +62,9 @@ class LinearNeighborhoodInvocationTest {
     @Test
     fun `wide integer objectives should keep exact values across strategy families`() {
         val value = parseBigInt("9223372036854775808")
-        val open = Bits(1).also { it.set(0) }
         val source = Problem(
             0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
+            intBounds = openBounds(),
             factors = arrayOf(Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, value)),
         )
         val request = OpenTheoryRequest(source, LinearObjective(intCoefficients = longArrayOf(1)))
@@ -92,9 +72,7 @@ class LinearNeighborhoodInvocationTest {
 
         val engines = listOf(FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS, FiniteEngine.MIXED)
         for (engine in engines) {
-            val result = assertIs<OpenTheoryExecution.Optimize>(
-                OpenTheoryPipeline.execute(request, params, engine),
-            ).result
+            val result = request.optimize(params, engine).result
 
             when (engine) {
                 FiniteEngine.BACKTRACK, FiniteEngine.MIXED ->
@@ -111,15 +89,7 @@ class LinearNeighborhoodInvocationTest {
 
     @Test
     fun `exhausted heuristic allowances should perform no completion`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val controls = listOf(
             TheoryParams(maxFlips = 0),
             TheoryParams(maxInstructions = 0),
@@ -128,13 +98,7 @@ class LinearNeighborhoodInvocationTest {
 
         for (params in controls) {
             for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
-                val result = assertIs<OpenTheoryExecution.Satisfy>(
-                    OpenTheoryPipeline.execute(
-                        OpenTheoryRequest(source),
-                        params,
-                        engine,
-                    ),
-                ).result
+                val result = OpenTheoryRequest(source).satisfy(params, engine)
 
                 assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(result).reason)
                 assertEquals(0.0, result.stats.ls.completions.sum)

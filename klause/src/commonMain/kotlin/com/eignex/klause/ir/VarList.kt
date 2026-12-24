@@ -27,9 +27,6 @@ sealed interface VarList {
     val reals: IntArray get() = emptyIntArray()
 }
 
-/** No variables at all. */
-data object NoVars : VarList
-
 /** Integer columns read through their bounds. */
 class IntVars(override val ints: IntArray) : VarList
 

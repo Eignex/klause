@@ -1,9 +1,9 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -100,12 +100,7 @@ class NativeSatStateTest {
     }
 
     private fun session(numVars: Int, vararg clauses: IntArray): PropagationSession = PropagationSession(
-        Problem(
-            numBoolVars = numVars,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = clauses.map<IntArray, Factor> { Clause(it) }.toTypedArray(),
-        ),
+        boolProblem(numVars, *Array<Factor>(clauses.size) { Clause(clauses[it]) }),
         nativeSat = true,
     )
 

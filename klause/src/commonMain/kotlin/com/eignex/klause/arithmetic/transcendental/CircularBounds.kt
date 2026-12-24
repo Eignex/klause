@@ -1,5 +1,6 @@
 package com.eignex.klause.arithmetic.transcendental
 
+import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.FloatInterval
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.klause.util.outwardProduct

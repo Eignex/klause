@@ -33,8 +33,7 @@ class UndoLogTest {
 
     @Test
     fun `Boolean replay and repinning keep trail positions across a page boundary`() {
-        val state = PropagationState(Problem(1_032, 0, emptyArray(), emptyList()), Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(Problem(1_032, 0, emptyArray(), emptyList()))
         repeat(1_000) { assertTrue(state.pinBool(it, true)) }
         assertNull(state.runToFixpoint(allFactors = false))
         val before = state.mark()
@@ -56,8 +55,7 @@ class UndoLogTest {
 
     @Test
     fun `mixed journal reads preserve bound and hole rollback`() {
-        val state = PropagationState(Problem(1, 1, arrayOf(IntDomain(0, 5)), emptyList()), Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(Problem(1, 1, arrayOf(IntDomain(0, 5)), emptyList()))
         val before = state.mark()
         assertTrue(state.pinBool(0, true))
         assertTrue(state.tightenIntMin(0, 1))

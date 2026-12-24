@@ -71,25 +71,6 @@ internal fun SmtLibPolynomialProblem.realSource(semantics: EffectiveSourceSemant
 }
 
 internal object SmtLibPolynomial {
-    // Reflection-based diagnostics bind the four-argument source entries.
-    fun parse(
-        text: String,
-        cancellation: ExecutionControl,
-        allowIntegers: Boolean,
-        allowFunctions: Boolean,
-    ): SmtLibPolynomialProblem = parse(
-        text, cancellation, allowIntegers, allowFunctions, smtLibSemantics.resolve(),
-    )
-
-    fun parse(
-        source: CharSource,
-        cancellation: ExecutionControl,
-        allowIntegers: Boolean,
-        allowFunctions: Boolean,
-    ): SmtLibPolynomialProblem = parse(
-        source, cancellation, allowIntegers, allowFunctions, smtLibSemantics.resolve(),
-    )
-
     fun parse(
         text: String,
         cancellation: ExecutionControl = ExecutionControl.Never,
@@ -347,6 +328,23 @@ internal fun SExpr.SList.polynomialAtom(index: Int): String =
         ?: smtUnsupported("malformed polynomial atom")
 
 internal fun SExpr.SList.polynomialHead(): String = polynomialAtom(0)
+
+// Where a command must go to precede every query.
+internal fun List<SExpr>.firstQueryPosition(): Int = indexOfFirst {
+    (it as? SExpr.SList)?.polynomialHead() in setOf("check-sat", "check-sat-assuming", "get-model", "get-value", "exit")
+}.let { if (it < 0) size else it }
+
+// Visits the atoms below every expression, calling [checkpoint] once per node.
+internal inline fun List<SExpr>.forEachAtom(checkpoint: () -> Unit, visit: (SExpr.Atom) -> Unit) {
+    val pending = ArrayDeque(this)
+    while (pending.isNotEmpty()) {
+        checkpoint()
+        when (val node = pending.removeLast()) {
+            is SExpr.Atom -> visit(node)
+            is SExpr.SList -> pending.addAll(node.items)
+        }
+    }
+}
 
 internal fun SExpr.SList.polynomialSize(expected: Int) {
     if (items.size != expected) smtUnsupported("${polynomialHead()} expects ${expected - 1} arguments")

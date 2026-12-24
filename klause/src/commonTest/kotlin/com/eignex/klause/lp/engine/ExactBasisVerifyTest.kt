@@ -20,15 +20,15 @@ class ExactBasisVerifyTest {
         val zero = ExactLpNumber.of(0L)
         val third = ExactLpNumber.of(BigFraction.ofLong(3L).reciprocal())
         val twoFifths = BigFraction.ofLong(2L) * BigFraction.ofLong(5L).reciprocal()
-        val fixed = ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)))
+        val fixed = exactColumn(0L, 0L)
         val source = ExactLpModel(
             List(n) { j ->
                 listOf(ExactLpEntry(j, third)) + if (j == 0) listOf(ExactLpEntry(n, ExactLpNumber.of(twoFifths)))
                 else emptyList()
             },
             List(n) { third } + ExactLpNumber.of(BigFraction.ONE + twoFifths),
-            List(n) { ExactLpColumn(ExactLpBounds()) } + List(n) { fixed } +
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
+            List(n) { exactColumn() } + List(n) { fixed } +
+                exactColumn(0L),
             List(n + 1) { ExactLpRow() },
             ExactLpObjective(List(n) { ExactLpNumber.of(1L) } + List(n) { zero } + ExactLpNumber.of(5L)),
         )
@@ -68,10 +68,7 @@ class ExactBasisVerifyTest {
 
     @Test
     fun `transient entry stops should take precedence over structural rejection and permit retry`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 1L) }
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         val cache = ExactBasisCache()
         val cases = listOf(
@@ -123,18 +120,16 @@ class ExactBasisVerifyTest {
     @Test
     fun `verification should treat logical basic cost and source objective units as authoritative`() {
         val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(2L)))),
-            listOf(ExactLpNumber.of(10L)),
+        val source = exactModel(
             listOf(
                 ExactLpColumn(
-                    ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(3L))),
-                    origin = ExactLpNumber.of(4L),
+                    ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(3L))), origin = ExactLpNumber.of(4L),
                 ),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
+                exactColumn(0L),
             ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(
+            matrix = listOf(exactEntries(2L)),
+            rhs = longArrayOf(10L),
+            objective = ExactLpObjective(
                 listOf(ExactLpNumber.of(5L), ExactLpNumber.of(2L)),
                 constant = ExactLpNumber.of(7L),
                 scale = ExactLpNumber.of(3L),
@@ -153,19 +148,13 @@ class ExactBasisVerifyTest {
 
     @Test
     fun `free upper only and fixed nonbasic seats should contribute exact rhs`() {
-        val zero = ExactLpNumber.of(0L)
         val three = ExactLpSide(ExactLpNumber.of(3L))
-        val source = ExactLpModel(
-            List(3) { listOf(ExactLpEntry(0, ExactLpNumber.of(1L))) },
-            listOf(ExactLpNumber.of(5L)),
+        val source = exactModel(
             listOf(
-                ExactLpColumn(ExactLpBounds()),
-                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(ExactLpNumber.of(-2L)))),
-                ExactLpColumn(ExactLpBounds(three, three)),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
+                exactColumn(), exactColumn(upper = -2L), ExactLpColumn(ExactLpBounds(three, three)), exactColumn(0L),
             ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(List(4) { zero }),
+            matrix = List(3) { exactEntries(1L) },
+            rhs = longArrayOf(5L),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val basis = Basis(intArrayOf(3), arrayOf(VarStatus.FREE, VarStatus.AT_UPPER, VarStatus.FIXED, VarStatus.BASIC))
@@ -188,12 +177,7 @@ class ExactBasisVerifyTest {
                 listOf(ExactLpEntry(0, ExactLpNumber.of(large + one)), ExactLpEntry(1, ExactLpNumber.of(large))),
             ),
             listOf(ExactLpNumber.of(large + large + one), ExactLpNumber.of(large + large - one)),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(2L)))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(2L)))),
-                ExactLpColumn(fixed),
-                ExactLpColumn(fixed),
-            ),
+            listOf(exactColumn(0L, 2L), exactColumn(0L, 2L), ExactLpColumn(fixed), ExactLpColumn(fixed)),
             List(2) { ExactLpRow() },
             ExactLpObjective(listOf(ExactLpNumber.of(1L), ExactLpNumber.of(1L), zero, zero)),
         )
@@ -211,13 +195,8 @@ class ExactBasisVerifyTest {
 
     @Test
     fun `BTRAN with nonzero free column residue should not prove infeasibility`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)))),
-            listOf(ExactLpNumber.of(2L)),
-            listOf(ExactLpColumn(ExactLpBounds()), ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero)),
+        val source = exactModel(
+            listOf(exactColumn(), exactColumn(0L)), matrix = listOf(exactEntries(1L)), rhs = longArrayOf(2L),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
 
@@ -235,11 +214,10 @@ class ExactBasisVerifyTest {
 
     @Test
     fun `bound status rhs and cost edits should reuse factors and recompute proofs`() {
-        val model = LpBuilder().apply {
+        val model = singleRowLp(longArrayOf(1L, 1L), Relation.EQ, 5L) {
             addVar(0L, 10L, cost = 1L)
             addVar(0L, 2L)
-            addRow(intArrayOf(0, 1), longArrayOf(1L, 1L), Relation.EQ, 5L)
-        }.build(Sense.MINIMIZE)
+        }
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_UPPER, VarStatus.FIXED))
         val cache = ExactBasisCache()
         val first = verifyExactBasis(model, basis, cache = cache)
@@ -323,10 +301,7 @@ class ExactBasisVerifyTest {
 
     @Test
     fun `dimension work time and cancellation declines should publish no proof`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 1L) }
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         val variants = listOf(
             RationalBasisLimits(dimension = 0) to ExactBasisDecline.DIMENSION,
@@ -348,10 +323,7 @@ class ExactBasisVerifyTest {
 
     @Test
     fun `cancellation at publication should retain work and withhold checked claims`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 1L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.EQ, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 1L, cost = 1L) }
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         var polls = 0
         val countPoll = ExecutionControl {
@@ -373,18 +345,13 @@ class ExactBasisVerifyTest {
 
     @Test
     fun `logical support should retain local row premises even with zero dual`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
         val premises = ExactLpPremises(emptyList(), listOf(17))
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(one),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow(global = false, premises = premises)),
-            ExactLpObjective(listOf(zero, one)),
+        val source = exactModel(
+            listOf(exactColumn(0L, 1L), exactColumn(0L)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(1L),
+            rows = listOf(ExactLpRow(global = false, premises = premises)),
+            costs = longArrayOf(0L, 1L),
         )
         val state = LpExactState(source)
         val checked = verifyExactBasis(
@@ -403,15 +370,10 @@ class ExactBasisVerifyTest {
     @Test
     fun `a strict selected side should prove contradiction with zero surplus`() {
         val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)))),
-            listOf(zero),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true))),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, zero)),
+        val source = exactModel(
+            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true))), exactColumn(0L)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(0L),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val checked = verifyExactBasis(
@@ -427,14 +389,8 @@ class ExactBasisVerifyTest {
 
     @Test
     fun `repair requests should reject stale authority and invalidate only matching owner state`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 2L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 1L)
-        }.build(Sense.MINIMIZE)
-        val foreign = LpBuilder().apply {
-            addVar(0L, 2L, cost = 1L)
-            addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 2L, cost = 1L) }
+        val foreign = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 2L, cost = 1L) }
         RevisedSimplex(model).use { solver ->
             val result = assertNotNull(solver.solve())
             assertEquals(1, verifyExactBasis(model, result.basis, cache = solver.exactBasisCache).metrics.factoryCalls)

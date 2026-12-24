@@ -29,14 +29,7 @@ internal object OriginalClauseSubsumption {
         if (matrix.infeasible) {
             return ClauseSubsumptionResult(changed = false, infeasible = true, interrupted = false)
         }
-        if (matrix.numBoolVars == 0) {
-            matrix.syncCursor(cursor)
-            return ClauseSubsumptionResult(changed = false, infeasible = false, interrupted = false)
-        }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingBoolCols(cursor)
-        ) {
+        if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)) {
             return ClauseSubsumptionResult(changed = false, infeasible = false, interrupted = false)
         }
         if (control() || !control.fitsPresolveEntry(matrix.slotCount.toLong())) {
@@ -86,23 +79,17 @@ internal object OriginalClauseSubsumption {
         }
 
         val queue = IntArrayList()
-        if (!cursor.hasVisitedSlots) {
-            for (slot in 0 until matrix.slotCount) {
-                if (!work.visit()) {
-                    cursor.restoreFrom(savedCursor)
-                    return ClauseSubsumptionResult(changed = false, infeasible = false, interrupted = true)
-                }
-                if (ensureSignature(slot) != 0L) queue.add(slot)
-            }
+        val slots = if (cursor.hasVisitedSlots) {
+            matrix.drainChangedSlots(cursor, control)
         } else {
-            val dirtySlots = matrix.drainChangedSlots(cursor, control)
-            for (slot in dirtySlots) {
-                if (!work.visit()) {
-                    cursor.restoreFrom(savedCursor)
-                    return ClauseSubsumptionResult(changed = false, infeasible = false, interrupted = true)
-                }
-                if (ensureSignature(slot) != 0L) queue.add(slot)
+            IntArray(matrix.slotCount) { it }
+        }
+        for (slot in slots) {
+            if (!work.visit()) {
+                cursor.restoreFrom(savedCursor)
+                return ClauseSubsumptionResult(changed = false, infeasible = false, interrupted = true)
             }
+            if (ensureSignature(slot) != 0L) queue.add(slot)
         }
 
         var changed = false
@@ -130,11 +117,6 @@ internal object OriginalClauseSubsumption {
 
                     val forward = match(clause, peer, slotSig, peerSig, work)
                     if (forward != null && work.active()) {
-                        if (peer.size == 1 && forward != NO_FLIP) {
-                            matrix.markInfeasible()
-                            matrix.syncCursor(cursor)
-                            return ClauseSubsumptionResult(changed = true, infeasible = true, interrupted = false)
-                        }
                         if (!applyMatrixReplacement(matrix, other, peer, forward, queue, sigs, checked)) {
                             matrix.syncCursor(cursor)
                             return ClauseSubsumptionResult(changed = true, infeasible = true, interrupted = false)
@@ -145,11 +127,6 @@ internal object OriginalClauseSubsumption {
 
                     val reverse = match(peer, clause, peerSig, slotSig, work)
                     if (reverse != null && work.active()) {
-                        if (clause.size == 1 && reverse != NO_FLIP) {
-                            matrix.markInfeasible()
-                            matrix.syncCursor(cursor)
-                            return ClauseSubsumptionResult(changed = true, infeasible = true, interrupted = false)
-                        }
                         if (!applyMatrixReplacement(matrix, slot, clause, reverse, queue, sigs, checked)) {
                             matrix.syncCursor(cursor)
                             return ClauseSubsumptionResult(changed = true, infeasible = true, interrupted = false)

@@ -55,12 +55,20 @@ internal fun PropagationState.undoVarAt(i: Int): Int = undo.variableAt(i)
 
 internal fun PropagationState.undoIsBoolAt(i: Int): Boolean = undo.tagAt(i) == 0
 
+internal fun PropagationState.mark(): PropagationState.LevelMark = captureMark {}
+
+internal fun PropagationState.prepareMark(): Iterator<PropagationState.LevelMark?> = sequence {
+    var visits = 0
+    yield(captureMark { if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null) })
+}.iterator()
+
 // The payload map is allocated only when a snapshottable payload exists, so the common case never allocates.
-internal fun PropagationState.mark(): PropagationState.LevelMark {
+private inline fun PropagationState.captureMark(visit: () -> Unit): PropagationState.LevelMark {
     @Suppress("DoubleMutabilityForCollection") // lazily allocated when a snapshot is taken
     var payloads: MutableIntObjectMap<PropagationState.SnapshottablePayload>? = null
     // Only the tracked snapshottable slots need copying — no per-pin scan of every factor.
     snapshottableIndices.forEach { i ->
+        visit()
         val p = refPayloadStore[i]
         if (p is PropagationState.SnapshottablePayload) {
             val m = payloads ?: MutableIntObjectMap<PropagationState.SnapshottablePayload>().also {
@@ -78,32 +86,6 @@ internal fun PropagationState.mark(): PropagationState.LevelMark {
         atomUndoSize = atoms.undoAtomId.size,
     )
 }
-
-internal fun PropagationState.prepareMark(): Iterator<PropagationState.LevelMark?> = sequence {
-    var visits = 0
-
-    @Suppress("DoubleMutabilityForCollection") // lazily allocated when a snapshot is taken
-    var payloads: MutableIntObjectMap<PropagationState.SnapshottablePayload>? = null
-    // Only the tracked snapshottable slots need copying — no per-pin scan of every factor.
-    snapshottableIndices.forEach { i ->
-        if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-        val p = refPayloadStore[i]
-        if (p is PropagationState.SnapshottablePayload) {
-            val m = payloads ?: MutableIntObjectMap<PropagationState.SnapshottablePayload>().also {
-                payloads = it
-            }
-            m.put(i, p.snapshotCopy())
-        }
-    }
-    yield(PropagationState.LevelMark(
-        undoSize = undo.size,
-        ltdvSize = levelToDecisionVar.size,
-        pinOrderSize = boolPinOrder.size,
-        snapshottablePayloads = payloads ?: emptyPayloads,
-        revSize = undo.revTrail.size,
-        atomUndoSize = atoms.undoAtomId.size,
-    ))
-}.iterator()
 
 // Replays in reverse so a var narrowed several times since the mark lands on its mark-time value. Transient
 // bookkeeping is cleared: callers mark and undo only between propagation cycles, when it is idle.

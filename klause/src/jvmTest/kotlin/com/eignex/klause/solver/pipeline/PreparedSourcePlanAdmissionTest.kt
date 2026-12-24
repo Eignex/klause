@@ -1,23 +1,35 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.realSource
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
-import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.plan.ExecutionClaimAuthority
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.stats.SolveStats
-import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.parseBigInt
@@ -41,30 +53,23 @@ class PreparedSourcePlanAdmissionTest(private val engine: FiniteEngine) {
 
     @Test
     fun `admitted strategy should solve a finite source`() {
-        val source = Problem(
-            0,
-            2,
+        val source = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-                Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
-            ),
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
         )
         val plan = source.prepareExecutionPlan(preferFinite = true)
         var sample: Sample? = null
 
         val execution = FinitePipeline.solve(
-            FiniteSolveRequest(
-                shape = FiniteSolveShape(
-                    source, false, false, null, null, null, null,
+            finiteRequest(
+                FiniteSolveShape(
+                    source, false, false, null,
                     componentPlan = assertNotNull(plan.componentPlan), preparedPlan = plan,
                 ),
-                engine = engine, presolveConfig = PresolveConfig.NONE, explicitPresolveConfig = true,
-                solutionSetSensitive = false, cancellation = ExecutionControl.Never, presolveBudget = null,
-                cores = 1, executionOptions = ExecutionOptions(), randomSeed = 17, defaultArms = 1,
-                lpConfig = LpConfig(), zeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
-                nodeBudget = null, solveBudgetMillis = null, allSolutions = false, solutionCap = null,
-                deadlineExceeded = { false }, onEvent = null, onPortfolioEvent = null,
+                engine,
+                explicitPresolveConfig = true,
+                lpConfig = LpConfig(),
             ),
             FiniteSolveCallbacks(onSample = { sample = it }, onImprovement = { sample = it.sample }),
         )
@@ -120,16 +125,10 @@ class PreparedSourcePlanAdmissionTest(private val engine: FiniteEngine) {
     fun `admitted strategy should solve a mixed wide integer and real source`() {
         val open = Bits(1).also { it.set(0) }
         val wide = parseBigInt("9223372036854775808")
-        val source = Problem(
-            0,
+        val source = realProblem(
+            Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide),
+            realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0),
             intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
-            factors = arrayOf(
-                Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
         val request = OpenTheoryRequest(source)
 

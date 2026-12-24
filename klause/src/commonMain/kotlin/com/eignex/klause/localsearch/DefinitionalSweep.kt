@@ -13,10 +13,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.holds
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.Assignment
-import com.eignex.klause.solver.objective.BooleanObjectiveDelta
-import com.eignex.klause.solver.objective.FunctionalObjective
+import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -683,66 +681,6 @@ class DefinitionalSweep internal constructor(
                 domains[node.out].clamp(node.compute { id -> assignment.intValue(id) })
         }
 
-        /** `out ↔ (Σ coeffs·vars ⟨op⟩ rhs)` — every `int_*_reif` / `int_lin_*_reif` shape as a
-         *  linear comparison over int vars; strict forms are normalized into LE/GE at build. */
-        class CmpReif(
-            /** The defined output var id. */
-            override val out: Int,
-            internal val coeffs: LongArray,
-            internal val vars: IntArray,
-            internal val rhs: Long,
-            internal val op: LinearOp,
-        ) : SweepNode {
-            override val outIsBool: Boolean get() = true
-            override val intInputs: IntArray get() = vars
-            override val boolInputs: IntArray get() = emptyIntArray()
-            override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long {
-                var sum = 0L
-                for (k in vars.indices) sum += coeffs[k] * assignment.intValue(vars[k])
-                return if (op.holds(sum, rhs)) 1L else 0L
-            }
-        }
-
-        /** `out ↔ (x ∈ values)` for a constant literal set ([values] sorted ascending). */
-        class SetInReif(
-            /** The defined output var id. */
-            override val out: Int,
-            internal val x: Int,
-            internal val values: LongArray,
-        ) : SweepNode {
-            override val outIsBool: Boolean get() = true
-            override val intInputs: IntArray = intArrayOf(x)
-            override val boolInputs: IntArray get() = emptyIntArray()
-            override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long {
-                val v = assignment.intValue(x)
-                var lo = 0
-                var hi = values.size - 1
-                while (lo <= hi) {
-                    val mid = (lo + hi) ushr 1
-                    val m = values[mid]
-                    when {
-                        m == v -> return 1L
-                        m < v -> lo = mid + 1
-                        else -> hi = mid - 1
-                    }
-                }
-                return 0L
-            }
-        }
-
-        /** `out = bool2int(b)`. */
-        class Bool2Int(
-            /** The defined output var id. */
-            override val out: Int,
-            private val b: Int,
-        ) : SweepNode {
-            override val outIsBool: Boolean get() = false
-            override val intInputs: IntArray get() = emptyIntArray()
-            override val boolInputs: IntArray = intArrayOf(b)
-            override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long =
-                domains[out].clamp(if (assignment.boolValue(b)) 1L else 0L)
-        }
-
         /** `out ↔ ⋀ ins` or `out ↔ ⋁ ins` over polarity-encoded [Lit] literals. */
         class BoolFold internal constructor(internal val definition: BoolFoldDefinition) : SweepNode {
             /** A fold with output [out] and signed inputs [ins]. */
@@ -826,10 +764,9 @@ class DefinitionalSweep internal constructor(
         val retained = ArrayList<SweepNode>(nodes.size)
         for (node in nodes) {
             if (cancellation.definitionStopped()) return null
-            val valueChannel = node is LiteralIntDefinition || node is SweepNode.Bool2Int ||
-                node is ElementResultDefinition || node is SweepNode.ElementDef
-            val predicateChannel = node is CapturedBooleanDefinition || node is UnaryPredicateDefinition ||
-                node is SweepNode.CmpReif || node is SweepNode.SetInReif
+            val valueChannel = node is LiteralIntDefinition || node is ElementResultDefinition ||
+                node is SweepNode.ElementDef
+            val predicateChannel = node is CapturedBooleanDefinition || node is UnaryPredicateDefinition
             if (!((values && valueChannel) || (predicates && predicateChannel))) retained += node
         }
         return if (cancellation() || retained.isEmpty()) null else DefinitionalSweep(retained)

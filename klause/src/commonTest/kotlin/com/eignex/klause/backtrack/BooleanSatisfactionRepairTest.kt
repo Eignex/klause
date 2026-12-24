@@ -2,17 +2,19 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
+import com.eignex.klause.boolProblem
+import com.eignex.klause.engine.RepairSearchStep
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.BooleanProofScheduler
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.BooleanProofContext
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -24,32 +26,24 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BooleanSatisfactionRepairTest {
-    private val problem = Problem(2, 0, emptyArray(), arrayOf(
-        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-    )).bake()
+    private val guarded = Problem(5, 0, emptyArray(), Array(8) { mask ->
+        Clause(intArrayOf(Lit.make(0, true)) +
+            IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
+    }).bake()
+
+    private val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake()
 
     @Test
     fun `sibling queries should preserve their scope across restarts`() {
-        val guarded = Problem(5, 0, emptyArray(), Array(8) { mask ->
-            Clause(intArrayOf(Lit.make(0, true)) +
-                IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
-        }).bake()
         for (native in listOf(false, true)) {
-            val params = BacktrackParams(randomSeed = 0L, nativeSat = native, lubyRestartBase = 1L,
-                variableSelector = InputOrder,
-                valueSelector = IndomainMin)
-            BacktrackSolver(guarded).openBooleanProof(params).use { search ->
-                search.begin(Assumptions(bools = mapOf(0 to false)), Long.MAX_VALUE,
-                    Double.POSITIVE_INFINITY, ExecutionControl.Never)
-                val refuted = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
+            BacktrackSolver(guarded).openBooleanProof(restartingParams(native)).use { search ->
+                val refuted = search.query(mapOf(0 to false))
                 assertNull(refuted.sample)
                 assertEquals(TerminationReason.SearchExhausted, refuted.reason)
                 assertTrue(search.stats.search.restarts.sum > 0.0)
 
                 for (value in listOf(false, true)) {
-                    search.begin(Assumptions(bools = mapOf(0 to true, 2 to value)), Long.MAX_VALUE,
-                        Double.POSITIVE_INFINITY, ExecutionControl.Never)
-                    val sibling = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
+                    val sibling = search.query(mapOf(0 to true, 2 to value))
 
                     val sample = assertNotNull(sibling.sample)
                     assertTrue(sample.boolValue(0))
@@ -61,14 +55,8 @@ class BooleanSatisfactionRepairTest {
 
     @Test
     fun `a retained task root should preserve a feasible sibling after scoped refutation`() {
-        val guarded = Problem(5, 0, emptyArray(), Array(8) { mask ->
-            Clause(intArrayOf(Lit.make(0, true)) +
-                IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
-        }).bake()
         for (native in listOf(false, true)) {
-            val params = BacktrackParams(randomSeed = 0L, nativeSat = native, lubyRestartBase = 1L,
-                variableSelector = InputOrder, valueSelector = IndomainMin)
-            BacktrackSolver(guarded).openBooleanProof(params).use { search ->
+            BacktrackSolver(guarded).openBooleanProof(restartingParams(native)).use { search ->
                 search.begin(Assumptions(bools = mapOf(1 to true)), Long.MAX_VALUE,
                     Double.POSITIVE_INFINITY, ExecutionControl.Never)
                 assertNull(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L).reason)
@@ -78,9 +66,7 @@ class BooleanSatisfactionRepairTest {
                 assertEquals(TerminationReason.SearchExhausted, refuted.reason)
                 assertTrue(search.stats.search.restarts.sum > 0.0)
 
-                search.begin(Assumptions(bools = mapOf(0 to true, 1 to true, 2 to false)), Long.MAX_VALUE,
-                    Double.POSITIVE_INFINITY, ExecutionControl.Never)
-                val sibling = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
+                val sibling = search.query(mapOf(0 to true, 1 to true, 2 to false))
 
                 val sample = assertNotNull(sibling.sample)
                 assertTrue(sample.boolValue(0))
@@ -97,14 +83,11 @@ class BooleanSatisfactionRepairTest {
                 randomSeed = 0L,
                 nativeSat = native,
             )).use { search ->
-                search.begin(Assumptions.None, Long.MAX_VALUE, Double.POSITIVE_INFINITY, ExecutionControl.Never)
-                val first = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
+                val first = search.query(emptyMap())
                 val sample = assertNotNull(first.sample)
                 assertTrue(sample.boolValue(0) || sample.boolValue(1))
 
-                search.begin(Assumptions(bools = mapOf(0 to false, 1 to false)), Long.MAX_VALUE,
-                    Double.POSITIVE_INFINITY, ExecutionControl.Never)
-                val refuted = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
+                val refuted = search.query(mapOf(0 to false, 1 to false))
 
                 assertNull(refuted.sample)
                 assertEquals(TerminationReason.SearchExhausted, refuted.reason)
@@ -118,9 +101,7 @@ class BooleanSatisfactionRepairTest {
             val budget = NodeBudget(0L)
             val params = BacktrackParams(randomSeed = 0L, nativeSat = native, nodeBudget = budget)
             BacktrackSolver(problem).openBooleanProof(params).use { search ->
-                search.begin(Assumptions(bools = mapOf(0 to true, 1 to false)), Long.MAX_VALUE,
-                    Double.POSITIVE_INFINITY, ExecutionControl.Never)
-                val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
+                val result = search.query(mapOf(0 to true, 1 to false))
 
                 assertTrue(assertNotNull(result.sample).boolValue(0))
                 assertEquals(0L, budget.spent)
@@ -135,9 +116,7 @@ class BooleanSatisfactionRepairTest {
             val root = search.stats.search.rootPropagationWork.sum
             assertTrue(root > 0.0)
             for (value in listOf(false, true)) {
-                search.begin(Assumptions(bools = mapOf(0 to value)), Long.MAX_VALUE,
-                    Double.POSITIVE_INFINITY, ExecutionControl.Never)
-                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
+                search.query(mapOf(0 to value))
             }
 
             assertEquals(root, search.stats.search.rootPropagationWork.sum)
@@ -154,9 +133,7 @@ class BooleanSatisfactionRepairTest {
             val params = BacktrackParams(randomSeed = 0L, nativeSat = native, nodeBudget = budget)
             BacktrackSolver(contradiction).openBooleanProof(params).use { search ->
                 for (value in listOf(false, true)) {
-                    search.begin(Assumptions(bools = mapOf(0 to value)), Long.MAX_VALUE,
-                        Double.POSITIVE_INFINITY, ExecutionControl.Never)
-                    val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
+                    val result = search.query(mapOf(0 to value))
 
                     assertNull(result.sample)
                     assertEquals(TerminationReason.BudgetExhausted, result.reason)
@@ -174,15 +151,11 @@ class BooleanSatisfactionRepairTest {
                 randomSeed = 0L,
                 nativeSat = native,
             )).use { search ->
-                search.begin(Assumptions(bools = mapOf(0 to false)), Long.MAX_VALUE,
-                    Double.POSITIVE_INFINITY, ExecutionControl { true })
-                val cancelled = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
+                val cancelled = search.query(mapOf(0 to false), ExecutionControl { true })
                 assertNull(cancelled.sample)
                 assertEquals(TerminationReason.Cancelled, cancelled.reason)
 
-                search.begin(Assumptions(bools = mapOf(0 to true, 1 to false)), Long.MAX_VALUE,
-                    Double.POSITIVE_INFINITY, ExecutionControl.Never)
-                val sibling = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
+                val sibling = search.query(mapOf(0 to true, 1 to false))
 
                 assertTrue(assertNotNull(sibling.sample).boolValue(0))
             }
@@ -233,5 +206,16 @@ class BooleanSatisfactionRepairTest {
             assertEquals(1, scheduler.completed)
             assertFalse(scheduler.nativeCoverageComplete)
         }
+    }
+
+    private fun restartingParams(native: Boolean) = BacktrackParams(randomSeed = 0L, nativeSat = native,
+        lubyRestartBase = 1L, variableSelector = InputOrder, valueSelector = IndomainMin)
+
+    private fun BooleanSatisfactionRepair.query(
+        pins: Map<Int, Boolean>,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ): RepairSearchStep {
+        begin(Assumptions(bools = pins), Long.MAX_VALUE, Double.POSITIVE_INFINITY, cancellation)
+        return runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L)
     }
 }

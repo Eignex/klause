@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -13,13 +14,11 @@ import kotlin.test.assertTrue
 class BooleanProbeCandidatesTest {
     @Test
     fun `both polarities should retain their own edges when other literals are unprobed`() {
-        val problem = Problem(
-            32, 0, emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(3, false), Lit.make(8, true))),
-                Clause(intArrayOf(Lit.make(3, false), Lit.make(6, false))),
-                Clause(intArrayOf(Lit.make(3, true), Lit.make(5, true))),
-            ),
+        val problem = boolProblem(
+            32,
+            Clause(intArrayOf(Lit.make(3, false), Lit.make(8, true))),
+            Clause(intArrayOf(Lit.make(3, false), Lit.make(6, false))),
+            Clause(intArrayOf(Lit.make(3, true), Lit.make(5, true))),
         )
 
         val graph = problem.propagatedImplicationGraph(1)
@@ -44,13 +43,11 @@ class BooleanProbeCandidatesTest {
 
     @Test
     fun `unused and root fixed columns should leave the cap for live candidates`() {
-        val source = Problem(
-            8, 0, emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(4, true))),
-                Clause(intArrayOf(Lit.make(4, false), Lit.make(5, true))),
-                Clause(intArrayOf(Lit.make(6, false), Lit.make(7, true))),
-            ),
+        val source = boolProblem(
+            8,
+            Clause(intArrayOf(Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(4, false), Lit.make(5, true))),
+            Clause(intArrayOf(Lit.make(6, false), Lit.make(7, true))),
         )
         for (problem in listOf(source, source.bake())) {
             val graph = problem.propagatedImplicationGraph(1)

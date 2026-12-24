@@ -1,10 +1,11 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Table
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -87,10 +88,9 @@ class CpSearchComponentTest {
                 val cp = CpSearchComponent(native, mapping)
                 var observed: PropagationResult.Implied? = null
                 cp.propagationObserver = {
-                    if (it.intMinKeys.isNotEmpty() || it.intMaxKeys.isNotEmpty()) observed = it
+                    if (it.deductions.intMinKeys.isNotEmpty() || it.deductions.intMaxKeys.isNotEmpty()) observed = it
                 }
-                val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
-                assertIs<ComponentResult.Consistent>(shared.initialize())
+                val shared = startedSession(0, cp)
                 observed = null
                 assertIs<ComponentResult.Consistent>(shared.push(if (lower)
                     SearchDecision.IntAtLeast(mapping.first(), 3) else SearchDecision.IntAtMost(mapping.last(), 7)))
@@ -101,7 +101,7 @@ class CpSearchComponentTest {
                     assertIs<ComponentResult.Consistent>(shared.publish(bound, SearchAtomPremise.Unavailable))
                 }
                 val budget = result.boolKeys.size + result.intKeys.size +
-                    result.intMinKeys.size + result.intMaxKeys.size
+                    result.deductions.intMinKeys.size + result.deductions.intMaxKeys.size
                 val before = native.work
 
                 val publication = cp.publish(result, shared)
@@ -121,12 +121,12 @@ class CpSearchComponentTest {
         val cp = CpSearchComponent(native)
         var observed: PropagationResult.Implied? = null
         cp.propagationObserver = { if (it.intKeys.isNotEmpty()) observed = it }
-        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(1))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
+        val shared = startedSession(1, cp)
         observed = null
         assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
         val result = assertNotNull(observed)
-        val budget = result.boolKeys.size + result.intKeys.size + result.intMinKeys.size + result.intMaxKeys.size
+        val budget = result.boolKeys.size + result.intKeys.size +
+            result.deductions.intMinKeys.size + result.deductions.intMaxKeys.size
         val before = native.work
 
         val publication = cp.publish(result, shared)
@@ -210,10 +210,7 @@ class CpSearchComponentTest {
     @Test
     fun `a shared assertion allowance should interrupt native filtering and allow a retry after retraction`() {
         val native = PropagationSession(
-            Problem(
-                0, 2, Array(2) { IntDomain(0, 255) },
-                arrayOf(Table(intArrayOf(0, 1), LongArray(512) { (it / 2).toLong() })),
-            ),
+            intProblem(Table(intArrayOf(0, 1), LongArray(512) { (it / 2).toLong() }), *Array(2) { IntDomain(0, 255) }),
         )
         val cp = CpSearchComponent(native)
         var armed = false
@@ -275,23 +272,19 @@ class CpSearchComponentTest {
     fun `shared native bound chains should preserve source coordinates and their Boolean premise`() {
         val mapping = intArrayOf(4, 7, 9, 12, 14)
         val native = PropagationSession(
-            Problem(
-                1,
-                5,
+            intProblem(
                 Array(5) { IntDomain(0, 10) },
-                arrayOf(
-                    Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                    Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
-                    Linear(intArrayOf(1, -1), intArrayOf(2, 3), LinearOp.LE, 0),
-                    Linear(intArrayOf(1, -1), intArrayOf(3, 4), LinearOp.LE, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(4), LinearOp.LE, 3),
-                ),
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(1, -1), intArrayOf(2, 3), LinearOp.LE, 0),
+                Linear(intArrayOf(1, -1), intArrayOf(3, 4), LinearOp.LE, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(4), LinearOp.LE, 3),
+                numBoolVars = 1,
             ),
         )
         val cp = CpSearchComponent(native, mapping)
         cp.rebase()
-        val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(1))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(1, cp)
 
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
 
@@ -308,25 +301,20 @@ class CpSearchComponentTest {
     fun `a repeated native bound should explain through the new sibling Boolean premise`() {
         val cp = CpSearchComponent(
             PropagationSession(
-                Problem(
-                    2,
-                    4,
+                intProblem(
                     Array(4) { IntDomain(0, 10) },
-                    arrayOf(
-                        Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                        Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
-                        Linear(intArrayOf(1, -1), intArrayOf(1, 3), LinearOp.LE, 0),
-                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.LE, 5),
-                        Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(3), LinearOp.LE, 5),
-                    ),
+                    Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                    Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
+                    Linear(intArrayOf(1, -1), intArrayOf(1, 3), LinearOp.LE, 0),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.LE, 5),
+                    Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(3), LinearOp.LE, 5),
+                    numBoolVars = 2,
                 ),
             ),
             intArrayOf(4, 7, 9, 12),
         )
         cp.rebase()
-        val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(2))
-        assertIs<ComponentResult.Consistent>(session.initialize())
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        val session = startedSession(2, cp, decisions = listOf(SearchDecision.Bool(Lit.make(0, true))))
         assertContentEquals(
             intArrayOf(Lit.make(0, false)),
             session.explainAtoms(session.intUpperBoundPremise(4))?.literals,
@@ -345,24 +333,18 @@ class CpSearchComponentTest {
     @Test
     fun `a learned assertion should report its cascading native conflict`() {
         for (nativeSat in listOf(false, true)) {
-            val problem = Problem(
+            val problem = boolProblem(
                 4,
-                0,
-                emptyArray(),
-                arrayOf(
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, false))),
-                ),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, false))),
             )
             val cp = CpSearchComponent(PropagationSession(problem, nativeSat = nativeSat))
             val conflicts = ArrayList<PropagationResult.Unsat>()
             cp.cascadeConflictObserver = conflicts::add
             cp.rebase()
-            val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(4))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            val session = startedSession(4, cp, decisions = listOf(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
             val resolution = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(session))
             session.popTo(resolution.conflict.decisionLevel)
@@ -378,23 +360,9 @@ class CpSearchComponentTest {
 
     @Test
     fun `a backjump after a root model block should be applied`() {
-        val native = PropagationSession(Problem(0, 3, arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)),
-            arrayOf(
-                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            )), pbLearning = false)
+        val native = PropagationSession(doublingProblem(), pbLearning = false)
         var modelReturned = false
-        val cp = CpSearchComponent(native, branching = CpBranching { session, sourceIntId ->
-            val target = session.intDomain(2)
-            val x = session.intDomain(0)
-            when {
-                modelReturned && target.min <= 7 && target.max > 7 ->
-                    listOf(SearchDecision.IntAtMost(2, 7), SearchDecision.IntAtLeast(2, 8))
-                modelReturned && x.min < 2 && x.max >= 2 ->
-                    listOf(SearchDecision.IntAtLeast(0, 2), SearchDecision.IntAtMost(0, 1))
-                else -> CpBranching.Middle.alternatives(session, sourceIntId)
-            }
-        })
+        val cp = CpSearchComponent(native, branching = doublingConflictBranching { modelReturned })
         val appliedLevels = ArrayList<Int>()
         val run = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0)).openRun(0,
             modelContinuation = SearchModelContinuation.BlockAtRoot,
@@ -413,24 +381,10 @@ class CpSearchComponentTest {
 
     @Test
     fun `a cancellation while applying a conflict after a root model block should end indeterminate`() {
-        val native = PropagationSession(Problem(0, 3, arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)),
-            arrayOf(
-                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            )), pbLearning = false)
+        val native = PropagationSession(doublingProblem(), pbLearning = false)
         var modelReturned = false
         var armed = false
-        val cp = CpSearchComponent(native, branching = CpBranching { session, sourceIntId ->
-            val target = session.intDomain(2)
-            val x = session.intDomain(0)
-            when {
-                modelReturned && target.min <= 7 && target.max > 7 ->
-                    listOf(SearchDecision.IntAtMost(2, 7), SearchDecision.IntAtLeast(2, 8))
-                modelReturned && x.min < 2 && x.max >= 2 ->
-                    listOf(SearchDecision.IntAtLeast(0, 2), SearchDecision.IntAtMost(0, 1))
-                else -> CpBranching.Middle.alternatives(session, sourceIntId)
-            }
-        })
+        val cp = CpSearchComponent(native, branching = doublingConflictBranching { modelReturned })
         val run = SearchSession(listOf(cp), cancellation = ExecutionControl { armed },
             atoms = SearchAtomRegistry(0)).openRun(0,
             modelContinuation = SearchModelContinuation.BlockAtRoot,
@@ -547,17 +501,15 @@ class CpSearchComponentTest {
         for (value in listOf(false, true)) {
             val cp = CpSearchComponent(
                 PropagationSession(
-                    Problem(
-                        1,
-                        1,
+                    intProblem(
                         arrayOf(IntDomain(0, 10)),
-                        arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 5)),
+                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
+                        numBoolVars = 1,
                     ),
                 ),
             )
             cp.rebase()
-            val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(1, cp)
             val bound = if (value) SearchDecision.IntAtMost(0, 5L) else SearchDecision.IntAtLeast(0, 6L)
             assertIs<ComponentResult.Consistent>(session.push(bound))
             val boundLiteral = assertNotNull(session.atomLiteral(bound))
@@ -575,11 +527,9 @@ class CpSearchComponentTest {
     fun `an unnameable native antecedent should decline its shared proof`() {
         val cp = CpSearchComponent(
             PropagationSession(
-                Problem(
-                    0,
-                    2,
-                    arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-                    arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0)),
+                intProblem(
+                    Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                    IntDomain(0, 10), IntDomain(0, 10),
                 ),
             ),
         )
@@ -596,17 +546,11 @@ class CpSearchComponentTest {
     @Test
     fun `native bound proofs should preserve source integer remapping and rollback`() {
         val native = PropagationSession(
-            Problem(
-                0,
-                2,
-                arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-                arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0)),
-            ),
+            intProblem(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0), IntDomain(0, 10), IntDomain(0, 10)),
         )
         val cp = CpSearchComponent(native, intArrayOf(4, 7))
         cp.rebase()
-        val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, cp)
         val bound = SearchDecision.IntAtMost(7, 3L)
         assertIs<ComponentResult.Consistent>(session.push(bound))
         val literal = assertNotNull(session.atomLiteral(bound))
@@ -637,8 +581,7 @@ class CpSearchComponentTest {
         )
         val cp = CpSearchComponent(native)
         cp.rebase()
-        val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(1))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(1, cp)
         val reserved = assertNotNull(SearchIntegerBound.of(SearchDecision.IntAtMost(0, 0L)))
         assertNotNull(session.registerAtom(reserved, reserved.complement()))
         val bound = SearchDecision.IntAtLeast(0, 5L)
@@ -668,9 +611,7 @@ class CpSearchComponentTest {
             val native = PropagationSession(Problem(1, 1, arrayOf(domain), emptyArray()))
             val cp = CpSearchComponent(native, intArrayOf(7))
             cp.rebase()
-            val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<ComponentResult.Consistent>(session.push(establishing))
+            val session = startedSession(1, cp, decisions = listOf(establishing))
             val equality = native.equalityLit(0, excluded, positive = true)
             val consequence = if (atLeast) {
                 native.boundGeLit(0, later, positive = true)
@@ -696,8 +637,7 @@ class CpSearchComponentTest {
                 PropagationSession(Problem(0, 1, arrayOf(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE)), emptyArray())),
             )
             cp.rebase()
-            val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, cp)
             val bound = if (upper) {
                 SearchDecision.IntAtMost(0, Long.MAX_VALUE)
             } else {
@@ -757,12 +697,7 @@ class CpSearchComponentTest {
     @Test
     fun `CP should explain a Boolean it published when the shared analyzer asks`() {
         val propagation = PropagationSession(
-            Problem(
-                2,
-                0,
-                emptyArray(),
-                arrayOf(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
-            ),
+            boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true)))),
         )
         val component = CpSearchComponent(propagation)
         val session = SearchSession(listOf(component))
@@ -835,14 +770,10 @@ class CpSearchComponentTest {
     @Test
     fun `a learned clause a peer cannot decide should leave the run unknown`() {
         val propagation = PropagationSession(
-            Problem(
+            boolProblem(
                 2,
-                0,
-                emptyArray(),
-                arrayOf(
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-                ),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
             ),
         )
         val peer = object : SearchComponent {
@@ -860,14 +791,10 @@ class CpSearchComponentTest {
     @Test
     fun `a Boolean CP conflict should not be duplicated into the shared database`() {
         val propagation = PropagationSession(
-            Problem(
+            boolProblem(
                 2,
-                0,
-                emptyArray(),
-                arrayOf(
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-                ),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
             ),
         )
         val session = SearchSession(listOf(CpSearchComponent(propagation)))
@@ -881,21 +808,17 @@ class CpSearchComponentTest {
 
     @Test
     fun `a cancelled conflict analysis should pause before exploring chronological siblings`() {
-        val problem = Problem(
-            numBoolVars = 7,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, false))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false), Lit.make(3, false))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true), Lit.make(3, false))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, false))),
-                Cardinality(intArrayOf(Lit.make(4, true), Lit.make(5, true), Lit.make(6, true)), min = 1, max = 2),
-            ),
+        val problem = boolProblem(
+            7,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false), Lit.make(3, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true), Lit.make(3, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, false))),
+            Cardinality(intArrayOf(Lit.make(4, true), Lit.make(5, true), Lit.make(6, true)), min = 1, max = 2),
         )
         var cancelled = false
         var attempts = 0

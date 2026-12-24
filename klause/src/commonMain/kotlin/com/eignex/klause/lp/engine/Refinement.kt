@@ -841,7 +841,6 @@ internal fun refineLp(
         candidate?.boundUsesBasis == true,
         candidate?.conflictUsesBasis == true,
         run?.unboundednessUsesBasis == true,
-        candidate?.luAttempted == true,
         run?.sourceSingularBasis,
         metrics,
     )

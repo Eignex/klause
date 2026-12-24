@@ -7,6 +7,9 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider
@@ -50,8 +53,7 @@ class PreparedEncoderTargetsTest(language: String, private val engine: FiniteEng
                 Encoder(builtin.support) { _, encoding -> builtin.install(row, encoding) }
             }
         })
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source),
-            ExecutionOperation.SATISFY, engine, providers = providers))
+        val invocation = prepareSource(SourceAttachment(source), engine = engine, providers = providers)
         assertTrue(requireNotNull(invocation.admission).runnable)
 
         val controls = ExecutionOptions(ExecutionOption.maxFlips(16L), ExecutionOption.maxInstructions(100000L),

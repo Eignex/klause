@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch.strategy
 
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.ScoredObjectiveGuide
 import com.eignex.klause.localsearch.TabuFilter
@@ -10,12 +9,11 @@ import com.eignex.klause.localsearch.confChangedAt
 import com.eignex.klause.localsearch.filterSink
 import com.eignex.klause.localsearch.movesource.ConfiguredSource
 import com.eignex.klause.localsearch.movesource.Pool
-import com.eignex.klause.localsearch.schedule.NoiseSchedule
-import com.eignex.klause.localsearch.schedule.RoundAccumulator
 import com.eignex.klause.localsearch.schedule.ScheduleBundle
 import com.eignex.klause.localsearch.schedule.StallSchedule
 import com.eignex.klause.localsearch.scoreCandidate
 import com.eignex.klause.localsearch.scoring.MoveScoring
+import com.eignex.klause.solution.Move
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntArrayList
@@ -64,8 +62,7 @@ class SourceDrivenStrategy(
     val acceptance: AcceptanceRule = AcceptanceRule.Greedy,
     /** The schedule axis: the [ScheduleBundle] of tempo policies — temperature, violation weights,
      *  diversification noise, restart cadence. Each member is driven at its native cadence (weights
-     *  per step; temperature per pick + per round; restart by the engine). The default leaves every
-     *  dimension off. */
+     *  per step; temperature per pick; restart by the engine). The default leaves every dimension off. */
     val schedule: ScheduleBundle = ScheduleBundle(),
     /** Tabu filter applied to the combined candidate pool before selection. */
     val tabu: TabuFilter = TabuFilter.Disabled,
@@ -112,16 +109,6 @@ class SourceDrivenStrategy(
         feasibleAcceptance = feasibleAcceptance,
         feasibleResampleCap = feasibleResampleCap,
     ).also { it.prioritizePrimaryRepairs = prioritizePrimaryRepairs }
-
-    /** Whether round feedback retunes the temperature schedule; off when no temperature schedule is present. */
-    val wantsRoundFeedback: Boolean get() = schedule.temperature != null
-
-    /** Feed a completed round of move statistics to the temperature schedule, the round ending at
-     *  engine [step]. A no-op unless [wantsRoundFeedback]. */
-    fun observeRound(acc: RoundAccumulator, step: Long) {
-        val temperature = schedule.temperature ?: return
-        temperature.observe(acc.snapshot(temperature.temperature, step))
-    }
 
     internal var prioritizePrimaryRepairs: Boolean = false
 
@@ -300,9 +287,9 @@ class SourceDrivenStrategy(
                 }
             }
         }
-        // A NoiseSchedule retunes its level and steers the acceptance rule (WalkSAT noise / probSAT cb);
+        // The noise schedule retunes its level and steers the acceptance rule (WalkSAT noise / probSAT cb);
         // noise-free rules ignore the level.
-        val noiseSchedule = schedule.noise as? NoiseSchedule
+        val noiseSchedule = schedule.noise
         val hasCandidates = noisePool.size > 0 || scoreAdmitted.size > 0 || extraScore.size > 0
         val effectiveAcceptance = when {
             state.cost == 0L && feasibleAcceptance != null -> feasibleAcceptance

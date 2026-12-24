@@ -2,16 +2,17 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -54,12 +55,7 @@ class PowerTest {
 
     @Test
     fun `even inverse filtering should preserve both roots and domain holes`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(-5, 5).excludeValue(-2), IntDomain(4, 4)),
-            arrayOf<Factor>(Power(0, 2, 1)),
-        )
+        val problem = intProblem(Power(0, 2, 1), IntDomain(-5, 5).excludeValue(-2), IntDomain(4, 4))
         val session = PropagationSession(problem)
 
         assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
@@ -69,12 +65,7 @@ class PowerTest {
 
     @Test
     fun `nonpowers should be rejected without enumerating a wide operand domain`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE), IntDomain(5, 5)),
-            arrayOf<Factor>(Power(0, 2, 1)),
-        )
+        val problem = intProblem(Power(0, 2, 1), IntDomain(Long.MIN_VALUE, Long.MAX_VALUE), IntDomain(5, 5))
 
         val result = PropagationSession(problem).seed(Assumptions.None)
 
@@ -116,14 +107,10 @@ class PowerTest {
 
     @Test
     fun `overflowing powers should not satisfy a saturated endpoint`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(
-                IntDomain(3037000500L, 3037000500L),
-                IntDomain(Long.MAX_VALUE, Long.MAX_VALUE),
-            ),
-            arrayOf<Factor>(Power(0, 2, 1)),
+        val problem = intProblem(
+            Power(0, 2, 1),
+            IntDomain(3037000500L, 3037000500L),
+            IntDomain(Long.MAX_VALUE, Long.MAX_VALUE),
         )
 
         val result = BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 0))

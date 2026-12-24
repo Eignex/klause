@@ -1,28 +1,14 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.RescoredInvariant
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.proposeRandomSwaps
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
 
-internal class SortInvariant(private val xs: IntArray, private val ys: IntArray) : Invariant {
-
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean = mismatches(state, ov = -1, nv = 0L) > 0
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        compressViolation(mismatches(state, ov = -1, nv = 0L).toLong(), state.violationSoftCap)
-
-    override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
-        val before = mismatches(state, ov = -1, nv = 0L)
-        val after = mismatches(state, ov = intVar, nv = newValue)
-        return compressViolation(after.toLong(), state.violationSoftCap) -
-            compressViolation(before.toLong(), state.violationSoftCap)
-    }
-
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int = 0
+internal class SortInvariant(private val xs: IntArray, private val ys: IntArray) : RescoredInvariant() {
 
     override val providesImplicitNeighbourhood: Boolean get() = true
 
@@ -73,12 +59,13 @@ internal class SortInvariant(private val xs: IntArray, private val ys: IntArray)
         return true
     }
 
-    private fun mismatches(state: LocalSearchState, ov: Int, nv: Long): Int {
-        val xsVals = LongArray(xs.size) { i -> if (xs[i] == ov) nv else state.assignment.intValue(xs[i]) }
+    // The positions of `ys` that differ from sorted `xs`.
+    override fun score(state: LocalSearchState, changed: Int, value: Long): Int {
+        val xsVals = LongArray(xs.size) { i -> if (xs[i] == changed) value else state.assignment.intValue(xs[i]) }
             .also { it.sort() }
-        val ysVals = LongArray(ys.size) { i -> if (ys[i] == ov) nv else state.assignment.intValue(ys[i]) }
+        val ysVals = LongArray(ys.size) { i -> if (ys[i] == changed) value else state.assignment.intValue(ys[i]) }
         var m = 0
         for (i in ysVals.indices) if (ysVals[i] != xsVals[i]) m++
-        return m
+        return compressViolation(m.toLong(), state.violationSoftCap)
     }
 }

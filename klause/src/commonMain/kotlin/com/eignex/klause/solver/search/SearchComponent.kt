@@ -90,6 +90,13 @@ sealed interface ComponentCheck {
     data object Paused : ComponentCheck
 }
 
+// The check result of a component whose last action at the leaf was a propagation or a lemma.
+internal fun ComponentResult.toCheck(): ComponentCheck = when (this) {
+    ComponentResult.Consistent -> ComponentCheck.Feasible
+    is ComponentResult.Conflict -> ComponentCheck.Infeasible(explanation)
+    ComponentResult.Indeterminate -> ComponentCheck.Indeterminate
+}
+
 /**
  * The common incremental lifecycle for finite and arithmetic participants in [SearchSession].
  *

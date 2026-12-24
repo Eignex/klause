@@ -22,9 +22,9 @@ import com.eignex.klause.model.SetRef
 import com.eignex.klause.model.SetSpec
 import com.eignex.klause.model.SetUnion
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.IntSetHandle
 import com.eignex.klause.schema.NominalSetHandle
-import com.eignex.klause.solver.SolveResult
 import com.eignex.skema.SchemaDef
 import kotlin.test.Test
 import kotlin.test.assertEquals

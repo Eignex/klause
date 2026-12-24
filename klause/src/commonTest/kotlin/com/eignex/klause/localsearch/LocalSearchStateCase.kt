@@ -8,6 +8,8 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.reifiedIntCompare
+import com.eignex.klause.intProblem
+import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -16,6 +18,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.values
 import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 
 internal data class LocalSearchStateCase(val name: String, val problem: Problem)
@@ -25,6 +28,21 @@ internal fun localSearchStateCases(): List<LocalSearchStateCase> = listOf(
     intHeavyCase(),
     mixedReifiedCase(),
     permutationCase(),
+)
+
+// Boolean 0 holds exactly when integer 0 is `source`, and exactly when integer 1 is `channel`.
+// Factors 0 and 1 state that, in this order, and `extra` follows them.
+internal fun indicatorChannelProblem(
+    domains: Array<IntDomain>,
+    source: Int,
+    channel: Int,
+    vararg extra: Factor,
+): Problem = intProblem(
+    domains,
+    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, source),
+    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, channel),
+    *extra,
+    numBoolVars = 1,
 )
 
 internal fun randomPrimitiveLocalSearchMove(problem: Problem, state: LocalSearchState, rng: Random): Move? {
@@ -51,6 +69,33 @@ internal fun randomPrimitiveLocalSearchMove(problem: Problem, state: LocalSearch
         }
         if (target == cur) null else Move.IntSet(v, target)
     }
+}
+
+internal fun LocalSearchState.assignInts(vararg ints: Long) {
+    for ((id, value) in ints.withIndex()) assignment.setInt(id, value)
+}
+
+internal fun LocalSearchState.assignAndRecompute(vararg ints: Long, bools: BooleanArray = BooleanArray(0)) {
+    assignInts(*ints)
+    for ((id, value) in bools.withIndex()) assignment.setBool(id, value)
+    recompute()
+}
+
+internal fun equalityDefinition(out: Int, vars: IntArray, value: Long): DefinitionalSweep.SweepNode =
+    CapturedBooleanDefinition(
+        DefinitionHint.Comparison(
+            out,
+            LongArray(vars.size) { 1L },
+            Array<DefinitionHint.Operand>(vars.size) { DefinitionHint.Operand.Variable(vars[it]) },
+            value,
+            LinearOp.EQ,
+        ),
+    )
+
+internal fun LocalSearchState.predictAndApply(move: Move): Long {
+    val predicted = netDelta(move)
+    apply(move)
+    return predicted
 }
 
 internal fun copyLocalSearchAssignment(src: LocalSearchState, dst: LocalSearchState) {

@@ -5,17 +5,18 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -60,8 +61,7 @@ class RepairScopeTest {
         for (factor in listOf<Factor>(AllDifferent(intArrayOf(0, 1)),
             Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
             Diffn(intArrayOf(0, 1), intArrayOf(2, 2), longArrayOf(1, 1), longArrayOf(1, 1)))) {
-            val problem = Problem(0, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 0)),
-                arrayOf(factor)).bake()
+            val problem = intProblem(factor, IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 0)).bake()
             for ((requested, expected) in listOf(intArrayOf(0) to 1.0, intArrayOf(1) to 1.0,
                 intArrayOf(0, 1) to 0.0)) {
                 val freed = assertNotNull(RepairScope.effective(FreedVars(intArrayOf(), requested),

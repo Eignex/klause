@@ -1,5 +1,7 @@
 package com.eignex.klause.bench.source
 
+import com.eignex.klause.bench.withSystemProperties
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -52,120 +54,82 @@ class CorpusFilesTest {
 
     @ParameterizedTest
     @ValueSource(ints = [8192, 65536])
-    fun `bounded staging chunks preserve all source bytes`(bufferBytes: Int) {
-        val root = Files.createTempDirectory("corpusfiles").toFile()
-        try {
-            val body = ByteArray(130_003) { (it % 251).toByte() }
-            val packed = CorpusFiles.compress(File(root, "inst.cnf").apply { writeBytes(body) })
+    fun `bounded staging chunks preserve all source bytes`(bufferBytes: Int, @TempDir root: File) {
+        val body = ByteArray(130_003) { (it % 251).toByte() }
+        val packed = CorpusFiles.compress(File(root, "inst.cnf").apply { writeBytes(body) })
 
-            val observed = CorpusFiles.withPlainFile(packed, stagingDirectory = File(root, "staging"),
-                bufferBytes = bufferBytes) { it.readBytes() }
+        val observed = CorpusFiles.withPlainFile(packed, stagingDirectory = File(root, "staging"),
+            bufferBytes = bufferBytes) { it.readBytes() }
 
-            assertContentEquals(body, observed)
-        } finally {
-            root.deleteRecursively()
-        }
+        assertContentEquals(body, observed)
     }
 
     @Test
-    fun `failed cleanup observation still releases the staged source`() {
-        val root = Files.createTempDirectory("corpusfiles").toFile()
-        try {
-            val packed = CorpusFiles.compress(File(root, "inst.cnf").apply { writeText("p cnf 0 0\n") })
-            val staging = File(root, "staging")
+    fun `failed cleanup observation still releases the staged source`(@TempDir root: File) {
+        val packed = CorpusFiles.compress(File(root, "inst.cnf").apply { writeText("p cnf 0 0\n") })
+        val staging = File(root, "staging")
 
-            CorpusFiles.withPlainFile(packed, stagingDirectory = staging,
-                onCleanupStart = { error("observation unavailable") }) { assertTrue(it.isFile) }
+        CorpusFiles.withPlainFile(packed, stagingDirectory = staging,
+            onCleanupStart = { error("observation unavailable") }) { assertTrue(it.isFile) }
 
-            assertTrue(staging.listFiles().orEmpty().isEmpty())
-        } finally {
-            root.deleteRecursively()
-        }
+        assertTrue(staging.listFiles().orEmpty().isEmpty())
     }
 
     @Test
-    fun `failed decoding removes the staging directory`() {
-        val root = Files.createTempDirectory("corpusfiles").toFile()
-        try {
-            val packed = File(root, "inst.cnf.zst").apply { writeText("invalid zstd") }
-            val staging = File(root, "staging")
+    fun `failed decoding removes the staging directory`(@TempDir root: File) {
+        val packed = File(root, "inst.cnf.zst").apply { writeText("invalid zstd") }
+        val staging = File(root, "staging")
 
-            assertFailsWith<IOException> {
-                CorpusFiles.withPlainFile(packed, stagingDirectory = staging) { error("invalid source") }
-            }
-
-            assertTrue(staging.listFiles().orEmpty().isEmpty())
-        } finally {
-            root.deleteRecursively()
+        assertFailsWith<IOException> {
+            CorpusFiles.withPlainFile(packed, stagingDirectory = staging) { error("invalid source") }
         }
+
+        assertTrue(staging.listFiles().orEmpty().isEmpty())
     }
 
     @Test
-    fun `failed consumers release their staged source`() {
-        val root = Files.createTempDirectory("corpusfiles").toFile()
-        try {
-            val packed = CorpusFiles.compress(File(root, "inst.cnf").apply { writeText("p cnf 0 0\n") })
-            val staging = File(root, "staging")
+    fun `failed consumers release their staged source`(@TempDir root: File) {
+        val packed = CorpusFiles.compress(File(root, "inst.cnf").apply { writeText("p cnf 0 0\n") })
+        val staging = File(root, "staging")
 
-            assertFailsWith<IllegalStateException> {
-                CorpusFiles.withPlainFile(packed, stagingDirectory = staging) { error("consumer failed") }
-            }
-
-            assertTrue(staging.listFiles().orEmpty().isEmpty())
-        } finally {
-            root.deleteRecursively()
+        assertFailsWith<IllegalStateException> {
+            CorpusFiles.withPlainFile(packed, stagingDirectory = staging) { error("consumer failed") }
         }
+
+        assertTrue(staging.listFiles().orEmpty().isEmpty())
     }
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun `unpacking can retain the original compressed cache object`(keepPacked: Boolean) {
-        val root = Files.createTempDirectory("corpusfiles").toFile()
-        try {
-            val body = "p cnf 2 1\n1 -2 0\n"
-            val packed = CorpusFiles.compress(File(root, "inst.cnf").apply { writeText(body) })
+    fun `unpacking can retain the original compressed cache object`(keepPacked: Boolean, @TempDir root: File) {
+        val body = "p cnf 2 1\n1 -2 0\n"
+        val packed = CorpusFiles.compress(File(root, "inst.cnf").apply { writeText(body) })
 
-            val plain = CorpusFiles.unpack(packed, keepPacked)
+        val plain = CorpusFiles.unpack(packed, keepPacked)
 
-            assertEquals(body, plain.readText())
-            assertEquals(keepPacked, packed.exists())
-        } finally {
-            root.deleteRecursively()
-        }
+        assertEquals(body, plain.readText())
+        assertEquals(keepPacked, packed.exists())
     }
 
     @Test
-    fun `a truncated compressed instance fails instead of returning partial source`() {
-        val root = Files.createTempDirectory("corpusfiles").toFile()
-        try {
-            val packed = CorpusFiles.compress(File(root, "inst.cnf").apply { writeText("p cnf 2 1\n1 -2 0\n") })
-            RandomAccessFile(packed, "rw").use { it.setLength(packed.length() - 1) }
+    fun `a truncated compressed instance fails instead of returning partial source`(@TempDir root: File) {
+        val packed = CorpusFiles.compress(File(root, "inst.cnf").apply { writeText("p cnf 2 1\n1 -2 0\n") })
+        RandomAccessFile(packed, "rw").use { it.setLength(packed.length() - 1) }
 
-            assertFailsWith<IOException> { CorpusFiles.readText(packed) }
-        } finally {
-            root.deleteRecursively()
-        }
+        assertFailsWith<IOException> { CorpusFiles.readText(packed) }
     }
 
     @Test
-    fun `readText should return the plain text of a compressed instance`() {
-        val root = Files.createTempDirectory("corpusfiles").toFile()
-        try {
-            val body = "p cnf 2 1\n1 -2 0\n"
-            val packed = CorpusFiles.compress(File(root, "inst.cnf").apply { writeText(body) })
+    fun `readText should return the plain text of a compressed instance`(@TempDir root: File) {
+        val body = "p cnf 2 1\n1 -2 0\n"
+        val packed = CorpusFiles.compress(File(root, "inst.cnf").apply { writeText(body) })
 
-            assertEquals(body, CorpusFiles.readText(packed))
-        } finally {
-            root.deleteRecursively()
-        }
+        assertEquals(body, CorpusFiles.readText(packed))
     }
 
     @Test
-    fun `compressTree should compress instances in place and leave MiniZinc sources plain`() {
-        val root = Files.createTempDirectory("corpusfiles").toFile()
-        val saved = System.getProperty("klause.bench.corpusCache")
-        try {
-            System.setProperty("klause.bench.corpusCache", root.path)
+    fun `compressTree should compress instances in place and leave MiniZinc sources plain`(@TempDir root: File) {
+        withSystemProperties("klause.bench.corpusCache" to root.path) {
             File(root, "fam").mkdirs()
             File(root, "fam/inst.mps").writeText("NAME inst\nROWS\n N obj\nCOLUMNS\nRHS\nENDATA\n")
             File(root, "fam/model.mzn").writeText("var 1..3: x;\nsolve satisfy;\n")
@@ -181,10 +145,6 @@ class CorpusFilesTest {
             assertTrue(File(root, "fam/model.mzn").isFile)
             assertTrue(File(root, "fam/data.dzn").isFile)
             assertTrue(File(root, ".portable/hash/input-model.opb").isFile)
-        } finally {
-            if (saved == null) System.clearProperty("klause.bench.corpusCache")
-            else System.setProperty("klause.bench.corpusCache", saved)
-            root.deleteRecursively()
         }
     }
 }

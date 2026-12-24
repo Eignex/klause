@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -21,8 +22,6 @@ import com.eignex.klause.lp.engine.CutProofFact
 import com.eignex.klause.lp.engine.CutProvenance
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
-import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpModel
@@ -33,6 +32,8 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.TableauCutProvenance
 import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.authoritativeModel
+import com.eignex.klause.lp.engine.exactColumn
+import com.eignex.klause.lp.engine.exactModel
 import com.eignex.klause.lp.engine.integerCertify
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -40,10 +41,11 @@ import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
@@ -65,8 +67,7 @@ class CpLpAdapterTest {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
         ))
-        LpEngine(problem, LinearObjective(),
-            LpParams(lpPlan = LpPlan(bounding = true)), SolveStatsSink(backend = "fixed-layout")).use { engine ->
+        boundingEngine(problem, LinearObjective(), SolveStatsSink(backend = "fixed-layout")).use { engine ->
             val session = PropagationSession(problem)
             assertNotNull(engine.nodeRelaxation(assertNotNull(engine.lpRelaxer), session))
 
@@ -79,8 +80,7 @@ class CpLpAdapterTest {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
         ))
-        LpEngine(problem, LinearObjective(),
-            LpParams(lpPlan = LpPlan(bounding = true)), SolveStatsSink(backend = "source-work")).use { engine ->
+        boundingEngine(problem, LinearObjective(), SolveStatsSink(backend = "source-work")).use { engine ->
             val session = PropagationSession(problem)
             assertNotNull(engine.cpAdapter.relaxation(assertNotNull(engine.lpRelaxer), session))
             assertTrue(engine.cpAdapter.hasFixedNodeLayout(session))
@@ -90,7 +90,7 @@ class CpLpAdapterTest {
                 assertNotNull(propagator.state).rows.lastId + 1L,
                 listOf(0 to ExactLpNumber.of(1L)),
                 ExactLpNumber.of(7L),
-                ExactLpColumn(ExactLpBounds()),
+                exactColumn(),
             )
             assertTrue(propagator.append(row, scoped = true))
 
@@ -103,8 +103,9 @@ class CpLpAdapterTest {
     @Test
     fun `cut source refresh should debit pending and containing work`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyList())
-        LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1)),
-            LpParams(lpPlan = LpPlan(bounding = true)), SolveStatsSink(backend = "source-work")).use { engine ->
+        boundingEngine(
+            problem, LinearObjective(intCoefficients = longArrayOf(1)), SolveStatsSink(backend = "source-work"),
+        ).use { engine ->
             val session = PropagationSession(problem)
             val base = assertNotNull(engine.nodeRelaxation(assertNotNull(engine.lpRelaxer), session))
             val beforeTotal = engine.totalSolveWork()
@@ -121,16 +122,11 @@ class CpLpAdapterTest {
     @Test
     fun `LP pass should catch up skipped CP scopes and restore ancestor bounds`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 9)), emptyArray())
-        LpEngine(
-            problem,
-            LinearObjective(intCoefficients = longArrayOf(1)),
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink(backend = "deferred-scopes"),
+        boundingEngine(
+            problem, LinearObjective(intCoefficients = longArrayOf(1)), SolveStatsSink(backend = "deferred-scopes"),
         ).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
             shared.push(SearchDecision.IntAtLeast(0, 3))
@@ -156,14 +152,11 @@ class CpLpAdapterTest {
 
     @Test
     fun `source nodes should reclaim discarded rows and restore fresh bounds on nested pop`() {
-        val problem = Problem(
-            1,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 128) },
-            arrayOf(
-                ArrayMinMax(result = 0, xs = intArrayOf(1, 2), max = true),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
-            ),
+            ArrayMinMax(result = 0, xs = intArrayOf(1, 2), max = true),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
+            numBoolVars = 1,
         )
         LpEngine(
             problem,
@@ -172,9 +165,7 @@ class CpLpAdapterTest {
             SolveStatsSink(backend = "source-compaction"),
         ).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             val root = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
             val rootRows = root.model.m
@@ -219,11 +210,9 @@ class CpLpAdapterTest {
 
     @Test
     fun `retained cut infeasibility should be certified and explained against the augmented model`() {
-        val problem = Problem(
-            0,
-            4,
+        val problem = intProblem(
             Array(4) { IntDomain(2, 3) },
-            arrayOf(AllDifferent(intArrayOf(0, 1, 2, 3), domainMin = 2, domainSize = 2)),
+            AllDifferent(intArrayOf(0, 1, 2, 3), domainMin = 2, domainSize = 2),
         )
         val sink = SolveStatsSink(backend = "retained-cut-conflict")
         LpEngine(
@@ -240,16 +229,7 @@ class CpLpAdapterTest {
             assertEquals(Relation.LE, cut.rel)
             assertTrue(engine.cutPool.add(cut, base))
 
-            val outcome = engine.sparseSafePrune(
-                relaxer,
-                session,
-                12.0,
-                sink,
-                ExecutionControl.Never,
-                -1,
-                true,
-                learn = true,
-            )
+            val outcome = engine.safePrune(session, 12.0, sink, learn = true)
 
             assertTrue(outcome.prune)
             assertContentEquals(
@@ -262,16 +242,13 @@ class CpLpAdapterTest {
 
     @Test
     fun `retained local cut bound reasons should cite their source interval premises`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             Array(2) { IntDomain(2, 6) },
-            arrayOf(AllDifferent(intArrayOf(0, 1), domainMin = 2, domainSize = 5)),
+            AllDifferent(intArrayOf(0, 1), domainMin = 2, domainSize = 5),
         )
-        LpEngine(
+        boundingEngine(
             problem,
             LinearObjective(intCoefficients = longArrayOf(1, 1)),
-            LpParams(lpPlan = LpPlan(bounding = true)),
             SolveStatsSink(backend = "retained-cut-proof"),
         ).use { engine ->
             val session = PropagationSession(problem)
@@ -298,22 +275,16 @@ class CpLpAdapterTest {
 
     @Test
     fun `live source rows should match fresh bounds through same level edits and nested pops`() {
-        val problem = Problem(
-            1,
-            1,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 10)),
-            arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8)),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8),
+            numBoolVars = 1,
         )
-        LpEngine(
-            problem,
-            LinearObjective(intCoefficients = longArrayOf(1L)),
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink(backend = "source-rows"),
+        boundingEngine(
+            problem, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink(backend = "source-rows"),
         ).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             assertFalse(relaxer.build(cp.session).persistentEligible)
             var owners = 0L
@@ -359,35 +330,15 @@ class CpLpAdapterTest {
 
     @Test
     fun `real activation should extend the retained layout and keep strict sibling certificates valid`() {
-        val problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            numBoolVars = 1,
             realLower = doubleArrayOf(-2.0),
             realUpper = doubleArrayOf(5.0),
         )
-        LpEngine(
-            problem,
-            LinearObjective(),
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink(backend = "real-source-rows"),
-        ).use { engine ->
+        boundingEngine(problem, LinearObjective(), SolveStatsSink(backend = "real-source-rows")).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             val root = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
             assertEquals(0, root.model.n)
@@ -414,21 +365,16 @@ class CpLpAdapterTest {
 
     @Test
     fun `mixed integer real tableau route should decline both cut families`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(1, 5), IntDomain(1, 5)),
-            arrayOf(
-                Linear(
-                    intArrayOf(0, 1),
-                    doubleArrayOf(2.0, 2.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    7.0,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0, 1),
+                doubleArrayOf(2.0, 2.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.LE,
+                7.0,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(1, 5), IntDomain(1, 5)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -457,11 +403,9 @@ class CpLpAdapterTest {
 
     @Test
     fun `local tableau cut should follow its source bound through pop and sibling`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 5) },
-            arrayOf(Linear(intArrayOf(2, 2, 1), intArrayOf(0, 1, 2), LinearOp.LE, 9)),
+            Linear(intArrayOf(2, 2, 1), intArrayOf(0, 1, 2), LinearOp.LE, 9),
         )
         LpEngine(
             problem,
@@ -470,9 +414,7 @@ class CpLpAdapterTest {
             SolveStatsSink(backend = "local-tableau"),
         ).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val search = SearchSession(listOf(cp, engine.propagator))
-            search.initialize()
+            val search = engine.initializedSearch(cp)
             search.push(SearchDecision.IntAtLeast(2, 2))
             val relaxer = assertNotNull(engine.lpRelaxer)
             val local = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
@@ -589,7 +531,7 @@ class CpLpAdapterTest {
             val metrics = engine.propagator.metrics
             cancelled = true
 
-            val outcome = engine.sparseSafePrune(relaxer, native, -1.0, sink, token, -1, true)
+            val outcome = engine.safePrune(native, -1.0, sink, cancellation = token)
 
             assertFalse(outcome.prune)
             assertNull(outcome.basis)
@@ -605,16 +547,9 @@ class CpLpAdapterTest {
     fun `pooled local cuts should retain guards absent from their columns through siblings`() {
         val problem = Problem(1, 1, arrayOf(IntDomain(0, 2)), emptyArray())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        LpEngine(
-            problem,
-            objective,
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink(backend = "guards"),
-        ).use { engine ->
+        boundingEngine(problem, objective, SolveStatsSink(backend = "guards")).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             shared.push(SearchDecision.Bool(0))
             shared.push(SearchDecision.IntAtLeast(0, 1))
             val relaxer = assertNotNull(engine.lpRelaxer)
@@ -672,16 +607,13 @@ class CpLpAdapterTest {
 
     @Test
     fun `cancelled column should retain its live M guard through recursive cuts and siblings`() {
-        val problem = Problem(
-            1,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 2) },
-            arrayOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-                Linear.reified(Lit.make(0, true), intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 1),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 1),
+            numBoolVars = 1,
         )
         val objective = LinearObjective(intCoefficients = LongArray(3))
         LpEngine(
@@ -691,9 +623,7 @@ class CpLpAdapterTest {
             SolveStatsSink(backend = "live-guard"),
         ).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             for (variable in 0..2) shared.push(SearchDecision.IntAtMost(variable, 1))
             val relaxer = assertNotNull(engine.lpRelaxer)
             val live = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
@@ -848,9 +778,7 @@ class CpLpAdapterTest {
             projections = FactorProjectionProviders.Default.prepare(problem),
         ).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             assertTrue(relaxer.persistentLayoutCandidate)
             assertTrue(relaxer.build(RootDomains(problem)).persistentEligible)
@@ -919,12 +847,8 @@ class CpLpAdapterTest {
 
     @Test
     fun `split negative real columns should keep their root bounds in the fixed adapter`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val problem = realProblem(
             intDomains = arrayOf(IntDomain(0, 5)),
-            factors = emptyArray(),
-            numRealVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(2.0),
         )
@@ -946,11 +870,8 @@ class CpLpAdapterTest {
             colRealSign = intArrayOf(1, 1, -1),
         )
         val session = PropagationSession(problem)
-        LpEngine(
-            problem,
-            LinearObjective(intCoefficients = longArrayOf(1L)),
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink(backend = "split-real-fixed"),
+        boundingEngine(
+            problem, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink(backend = "split-real-fixed"),
         ).use { engine ->
             val root = assertNotNull(engine.cpAdapter.relaxation(base, session))
             session.pinIntAtLeast(0, 2L)
@@ -989,12 +910,7 @@ class CpLpAdapterTest {
             openIntHi = booleanArrayOf(true),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1L), realCoefficients = doubleArrayOf(0.5))
-        LpEngine(
-            problem,
-            objective,
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink(backend = "mixed-open-int"),
-        ).use { engine ->
+        boundingEngine(problem, objective, SolveStatsSink(backend = "mixed-open-int")).use { engine ->
             val relaxer = assertNotNull(engine.lpRelaxer)
             val root = assertNotNull(engine.sourceRootRelaxation(relaxer, emptyList(), ExecutionControl.Never))
             val xCol = root.intColOf[0]
@@ -1003,9 +919,7 @@ class CpLpAdapterTest {
             assertEquals(BigFraction.ZERO, assertNotNull(rootExact.column(xCol).bounds.lower).number.value)
 
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val node0 = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
             val obj0Init = assertNotNull(
                 engine.solveNode(node0.model, null, ExecutionControl.Never)?.second,
@@ -1031,30 +945,19 @@ class CpLpAdapterTest {
     @Test
     fun `wide exact integer rows should use the fixed persistent layout`() {
         val wide = BigFraction.ofLong(Long.MAX_VALUE) + BigFraction.ONE
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-            factors = arrayOf(
-                Linear.exact(
-                    intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
-                    listOf(wide, wide),
-                    LinearOp.GE,
-                    wide * BigFraction.ofLong(3L),
-                ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
+            Linear.exact(
+                intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
+                listOf(wide, wide),
+                LinearOp.GE,
+                wide * BigFraction.ofLong(3L),
             ),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L))
-        LpEngine(
-            problem,
-            objective,
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink(backend = "wide-exact-fixed"),
-        ).use { engine ->
+        boundingEngine(problem, objective, SolveStatsSink(backend = "wide-exact-fixed")).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
 
             val root = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
@@ -1085,19 +988,15 @@ class CpLpAdapterTest {
 
     @Test
     fun `mixed product factors should stay off the fixed persistent layout`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val problem = realProblem(
+            Product.mixed(result = 0, intOperand = 0, realOperand = 1),
             intDomains = arrayOf(IntDomain(0, 5)),
-            factors = arrayOf(Product.mixed(result = 0, intOperand = 0, realOperand = 1)),
-            numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(10.0, 2.0),
         )
-        LpEngine(
+        boundingEngine(
             problem,
             LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0)),
-            LpParams(lpPlan = LpPlan(bounding = true)),
             SolveStatsSink(backend = "mixed-product-nonpersistent"),
         ).use { engine ->
             val relaxer = assertNotNull(engine.lpRelaxer)
@@ -1108,22 +1007,18 @@ class CpLpAdapterTest {
 
     @Test
     fun `mixed integer region emission should record no template preparation declines`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 10)),
-            factors = arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    2.0,
-                ),
+        val problem = realProblem(
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
+            Linear(
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.GE,
+                2.0,
             ),
-            numRealVars = 1,
+            numBoolVars = 1,
+            intDomains = arrayOf(IntDomain(0, 10)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(5.0),
         )

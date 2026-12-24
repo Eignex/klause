@@ -83,15 +83,11 @@ class LpWorkingModelTest {
         val source = boxedSource()
         var metered = 0L
         var invocations = 0
-        val declared = object : LpCertificationObserver {
+        val declared = object : SilentCertificationObserver() {
             override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
                 invocations++
                 if (cost is LpCertifierCost.Metered) metered += cost.work
             }
-
-            override fun observeExactInput(accepted: Boolean) = Unit
-
-            override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
         }
         LpScopedSolver(source).use { owner ->
             owner.withWorkingModel(LpWorkingModel.overrides(source)) { scope -> scope.solve(observer = declared) }
@@ -106,15 +102,13 @@ class LpWorkingModelTest {
 
     @Test
     fun `an auxiliary row should not become source infeasibility or spoil the original factors`() {
-        val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val source = LpExactState(
-            ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, one))),
-                listOf(one),
-                List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one))) },
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(one, zero)),
+            exactModel(
+                List(2) { exactColumn(0L, 1L) },
+                matrix = listOf(exactEntries(1L)),
+                rhs = longArrayOf(1L),
+                costs = longArrayOf(1L, 0L),
             ),
         )
         LpScopedSolver(source).use { owner ->
@@ -130,7 +124,7 @@ class LpWorkingModelTest {
                         1L,
                         listOf(0 to one),
                         ExactLpNumber.of(2L),
-                        ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero))),
+                        exactColumn(0L, 0L),
                         ExactLpRow(global = false, premises = ExactLpPremises(emptyList(), listOf(7))),
                     ),
                 ),
@@ -149,16 +143,8 @@ class LpWorkingModelTest {
 
     @Test
     fun `failed working preparation and solve should retain costs and restore the parent`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
         val source = LpExactState(
-            ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
-                listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)))),
-                emptyList(),
-                ExactLpObjective(listOf(one)),
-            ),
+            exactModel(listOf(exactColumn(0L, 1L)), costs = longArrayOf(1L)),
         )
         for (preparation in listOf(true, false)) {
             val primary = IllegalStateException("operation")
@@ -202,15 +188,9 @@ class LpWorkingModelTest {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val source = LpExactState(
-            ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
-                listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(3L))))),
-                emptyList(),
-                ExactLpObjective(listOf(one)),
-            ),
+            exactModel(listOf(exactColumn(0L, 3L)), costs = longArrayOf(1L)),
         )
-        val slack = ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))
+        val slack = exactColumn(0L)
         fun localRow(id: Long, rhs: ExactLpNumber) =
             LpScopedRow(id, listOf(0 to one), rhs, slack, ExactLpRow(global = false))
         LpScopedSolver(source).use { owner ->
@@ -231,15 +211,8 @@ class LpWorkingModelTest {
 
     @Test
     fun `working scopes should not replenish source continuation work`() {
-        val zero = ExactLpNumber.of(0L)
         val source = LpExactState(
-            ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
-                listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(2L))))),
-                emptyList(),
-                ExactLpObjective(listOf(zero)),
-            ),
+            exactModel(listOf(exactColumn(0L, 2L))),
         )
         val factory = persistentEngineFactory { request ->
             val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
@@ -265,18 +238,12 @@ class LpWorkingModelTest {
         }
     }
 
-    private fun boxedSource(): LpExactState {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val three = ExactLpNumber.of(3L)
-        return LpExactState(
-            ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, one))),
-                listOf(three),
-                List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(three))) },
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(one, zero)),
-            ),
-        )
-    }
+    private fun boxedSource() = LpExactState(
+        exactModel(
+            List(2) { exactColumn(0L, 3L) },
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(3L),
+            costs = longArrayOf(1L, 0L),
+        ),
+    )
 }

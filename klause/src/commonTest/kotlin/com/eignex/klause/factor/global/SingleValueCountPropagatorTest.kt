@@ -2,14 +2,15 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.setIntMinAsDecision
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -50,9 +51,7 @@ class SingleValueCountPropagatorTest {
     @Test
     fun `a weighted deduction cites the exclusion that reduced the possible count`() {
         val factor = GlobalCardinality(intArrayOf(0, 0, 1, 2), longArrayOf(1), countVars = intArrayOf(3))
-        val problem = Problem(
-            0, 4, arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(2, 3)), arrayOf(factor),
-        )
+        val problem = intProblem(factor, IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(2, 3))
 
         val outcome = PropagationReasonOracle.assertReasonsImply(problem, "weighted count") { state ->
             state.excludeIntValue(1, 1)

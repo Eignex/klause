@@ -6,6 +6,7 @@ import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
@@ -307,6 +308,7 @@ private fun solveProjectedAndCertify(
     pricing,
     workLimit,
     numericalDeductions = context.numericalDeductions,
+    feasibilityTolerance = context.feasibilityTolerance,
 ).use { solver ->
     solver.deferUnscaledSourceDiagnostics()
     val result = try {
@@ -316,7 +318,7 @@ private fun solveProjectedAndCertify(
     }
     if (cancellation()) return@use CertifiedLpResult(null, null, null, null, null, false, { null })
     if (context.numericalDeductions && acceptFloatInfeasibility) {
-        numericalLpRefutation(model, solver, result, cancellation, observer)
+        numericalLpRefutation(model, solver, result, cancellation, observer, context.feasibilityTolerance)
             ?.let { return@use it }
     }
     var sourceRefused = false
@@ -388,6 +390,7 @@ private fun certifyAuthoritativeSolve(
     pricing,
     workLimit,
     numericalDeductions = context.numericalDeductions,
+    feasibilityTolerance = context.feasibilityTolerance,
 ).use { solver ->
     solver.deferUnscaledSourceDiagnostics()
     val result = try {
@@ -450,15 +453,7 @@ internal fun certifyLpResult(
         throw primary
     } finally {
         val primary = failure
-        if (primary == null) {
-            pairing?.report(requireNotNull(observer), completed)
-        } else {
-            try {
-                pairing?.report(requireNotNull(observer), completed)
-            } catch (observation: Throwable) {
-                primary.addSuppressed(observation)
-            }
-        }
+        primary.suppressing { pairing?.report(requireNotNull(observer), completed) }
     }
 }
 

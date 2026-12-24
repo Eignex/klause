@@ -6,20 +6,18 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.values
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -37,17 +35,16 @@ class BinaryColumnSubstitutionTest {
         assertEquals(3, result.columns)
         assertEquals(1, result.problem.factors.count { it is Clause })
         val sample = result.reconstruct(Sample(booleanArrayOf(true, false, false), longArrayOf(0, 0, 0)))
-        assertTrue(satisfies(model, sample.bools, sample.ints))
+        assertTrue(isFeasible(model, sample))
     }
 
     @Test
     fun `binary channel reconstruction should preserve either indicator polarity`() {
         for (bound in listOf(0, 1)) {
-            val model = Problem(
+            val model = intProblem(
+                binary(1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, bound),
                 numBoolVars = 1,
-                numIntVars = 1,
-                intDomains = binary(1),
-                factors = listOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, bound)),
             )
 
             val result = checkNotNull(substitute(model))
@@ -67,19 +64,16 @@ class BinaryColumnSubstitutionTest {
             Triple(LinearOp.NE, 2L, 2L),
             Triple(LinearOp.EQ, Long.MIN_VALUE, Long.MIN_VALUE),
         )) {
-            val model = Problem(
+            val model = intProblem(
+                binary(1),
+                Linear.reified(Lit.make(0, true), longArrayOf(coefficient), intArrayOf(0), op, bound),
                 numBoolVars = 1,
-                numIntVars = 1,
-                intDomains = binary(1),
-                factors = listOf(
-                    Linear.reified(Lit.make(0, true), longArrayOf(coefficient), intArrayOf(0), op, bound),
-                ),
             )
             val result = checkNotNull(substitute(model))
             val expected = buildSet {
                 for (indicator in listOf(false, true)) {
                     for (value in 0L..1L) {
-                        if (satisfies(model, booleanArrayOf(indicator), longArrayOf(value))) add(indicator to value)
+                        if (isFeasible(model, longArrayOf(value), booleanArrayOf(indicator))) add(indicator to value)
                     }
                 }
             }
@@ -94,14 +88,11 @@ class BinaryColumnSubstitutionTest {
 
     @Test
     fun `multiple binary indicators should retain their shared integer meaning`() {
-        val model = Problem(
+        val model = intProblem(
+            binary(1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
             numBoolVars = 2,
-            numIntVars = 1,
-            intDomains = binary(1),
-            factors = listOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-            ),
         )
 
         val result = checkNotNull(substitute(model))
@@ -114,21 +105,18 @@ class BinaryColumnSubstitutionTest {
     @Test
     fun `signed binary rows should preserve source assignments with reused and fresh literals`() {
         for (bound in listOf(0, 1)) {
-            val model = Problem(
+            val model = intProblem(
+                binary(2),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, bound),
+                Linear(longArrayOf(3, -2), intArrayOf(0, 1), LinearOp.LE, 1L),
                 numBoolVars = 1,
-                numIntVars = 2,
-                intDomains = binary(2),
-                factors = listOf(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, bound),
-                    Linear(longArrayOf(3, -2), intArrayOf(0, 1), LinearOp.LE, 1L),
-                ),
             )
             val result = checkNotNull(substitute(model))
             val expected = buildSet {
                 for (indicator in listOf(false, true)) {
                     for (x in 0L..1L) {
                         for (y in 0L..1L) {
-                            if (satisfies(model, booleanArrayOf(indicator), longArrayOf(x, y))) {
+                            if (isFeasible(model, longArrayOf(x, y), booleanArrayOf(indicator))) {
                                 add(listOf(indicator) to listOf(x, y))
                             }
                         }
@@ -147,15 +135,12 @@ class BinaryColumnSubstitutionTest {
     @Test
     fun `columns sharing an indicator should preserve cardinality multiplicity and source assignments`() {
         for (bound in listOf(0, 1)) {
-            val model = Problem(
+            val model = intProblem(
+                binary(2),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
+                Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 1L),
                 numBoolVars = 1,
-                numIntVars = 2,
-                intDomains = binary(2),
-                factors = listOf(
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
-                    Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 1L),
-                ),
             )
             val result = checkNotNull(substitute(model))
 
@@ -174,11 +159,10 @@ class BinaryColumnSubstitutionTest {
 
     @Test
     fun `a binary indicator should not replace an objective integer column`() {
-        val model = Problem(
+        val model = intProblem(
+            binary(1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
             numBoolVars = 1,
-            numIntVars = 1,
-            intDomains = binary(1),
-            factors = listOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)),
         )
 
         assertNull(substitute(model, objectiveIntVars = setOf(0)))
@@ -214,13 +198,6 @@ class BinaryColumnSubstitutionTest {
         )
         val lift = matrix.composedRebuilds().asSampleLift() ?: { it }
         return Substituted(transformed, res.substitutedColumns, lift)
-    }
-
-    private fun satisfies(problem: Problem, bools: BooleanArray, ints: LongArray): Boolean {
-        var a = Assumptions.None
-        for (b in 0 until problem.numBoolVars) a = a.withBool(b, bools[b])
-        for (v in 0 until problem.numIntVars) a = a.withInt(v, ints[v])
-        return problem.propagate(a) !is PropagationResult.Unsat
     }
 
     @Test
@@ -285,14 +262,11 @@ class BinaryColumnSubstitutionTest {
     fun `implied linear rows over binary columns should substitute into clauses and pseudo booleans`() {
         for (positive in listOf(true, false)) {
             val guard = Lit.make(0, positive)
-            val model = Problem(
+            val model = intProblem(
+                binary(2),
+                Linear.implied(guard, longArrayOf(1L), intArrayOf(0), LinearOp.EQ, 1L),
+                Linear.implied(guard, longArrayOf(2L, 1L), intArrayOf(0, 1), LinearOp.LE, 2L),
                 numBoolVars = 1,
-                numIntVars = 2,
-                intDomains = binary(2),
-                factors = listOf(
-                    Linear.implied(guard, longArrayOf(1L), intArrayOf(0), LinearOp.EQ, 1L),
-                    Linear.implied(guard, longArrayOf(2L, 1L), intArrayOf(0, 1), LinearOp.LE, 2L),
-                ),
             )
 
             val sub = checkNotNull(substitute(model))
@@ -307,7 +281,7 @@ class BinaryColumnSubstitutionTest {
                 for (g in listOf(false, true)) {
                     for (x in 0L..1L) {
                         for (y in 0L..1L) {
-                            if (satisfies(model, booleanArrayOf(g), longArrayOf(x, y))) {
+                            if (isFeasible(model, longArrayOf(x, y), booleanArrayOf(g))) {
                                 add(Triple(g, x, y))
                             }
                         }

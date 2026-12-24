@@ -173,9 +173,7 @@ internal object BinaryColumnSubstitution {
                 matrix.tightenIntUpper(v, 0L, control)
             }
             matrix.objective?.let { obj ->
-                if (obj.boolWeightValues.size < matrix.numBoolVars) {
-                    matrix.setObjective(obj.copy(boolWeights = obj.boolWeightValues.copyOf(matrix.numBoolVars)))
-                }
+                finalizeSubstitutedObjective(matrix, obj)?.let(matrix::setObjective)
             }
             val steps = List(columns.size) { k ->
                 val v = columns[k]
@@ -185,6 +183,29 @@ internal object BinaryColumnSubstitution {
             MatrixBinarySubResult(changed = true, substitutedColumns = columns.size, interrupted = false)
         }
         return outcome ?: interrupted
+    }
+
+    private fun finalizeSubstitutedObjective(
+        matrix: PresolveMatrix,
+        objective: LinearObjective,
+    ): LinearObjective? {
+        val resized = if (objective.boolWeightValues.size < matrix.numBoolVars) {
+            objective.copy(boolWeights = objective.boolWeightValues.copyOf(matrix.numBoolVars))
+        } else {
+            objective
+        }
+        val updated = if (resized.binaryIntegerSource == null &&
+            matrix.numRealVars == 0 &&
+            resized.realCoefficientValues.none { it != 0.0 } &&
+            resized.intCoefficientValues.none { it != 0L } &&
+            resized.boolWeightValues.none { it != 0L }
+        ) {
+            (if (resized === objective) resized.copy() else resized)
+                .captureBinaryIntegerView(matrix.source, objective)
+        } else {
+            resized
+        }
+        return updated.takeIf { it !== objective }
     }
 
     private fun ingestLowered(
@@ -401,6 +422,20 @@ internal object BinaryColumnSubstitution {
         }
     }
 
+    // Appends one row term as a positive weight, negating the literal of a term whose sign is negative.
+    private fun addLiteralTerm(
+        coeff: Long,
+        value: Int,
+        flip: Boolean,
+        weights: LongArrayList,
+        literals: IntArrayList,
+    ) {
+        val a = if (flip) -coeff else coeff
+        if (a == 0L) return
+        weights.add(if (a < 0L) -a else a)
+        literals.add(if (a > 0L) value else Lit.negate(value))
+    }
+
     private fun lowerImpliedSide(
         vars: IntArray,
         coeffs: LongArray,
@@ -414,14 +449,7 @@ internal object BinaryColumnSubstitution {
         val negGuard = Lit.negate(guard)
         val weights = LongArrayList(vars.size + 1)
         val literals = IntArrayList(vars.size + 1)
-        for (i in vars.indices) {
-            val raw = coeffs[i]
-            val a = if (flip) -raw else raw
-            if (a == 0L) continue
-            weights.add(if (a < 0L) -a else a)
-            val value = valueLiterals[vars[i]]
-            literals.add(if (a > 0L) value else Lit.negate(value))
-        }
+        for (i in vars.indices) addLiteralTerm(coeffs[i], valueLiterals[vars[i]], flip, weights, literals)
         if (literals.isEmpty()) return listOf(Clause(intArrayOf(negGuard)))
         var unit = true
         for (i in 0 until weights.size) {
@@ -493,12 +521,7 @@ internal object BinaryColumnSubstitution {
         val weights = LongArrayList(refs.size)
         val literals = IntArrayList(refs.size)
         for (i in refs.indices) {
-            val raw = coeffs[i]
-            val a = if (flip) -raw else raw
-            if (a == 0L) continue
-            weights.add(if (a < 0L) -a else a)
-            val value = valueLiterals[Term.intVar(refs[i])]
-            literals.add(if (a > 0L) value else Lit.negate(value))
+            addLiteralTerm(coeffs[i], valueLiterals[Term.intVar(refs[i])], flip, weights, literals)
         }
         if (literals.isEmpty()) return emptyList()
         val lits = literals.toIntArray()

@@ -7,7 +7,8 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.source
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -47,10 +48,7 @@ class SmtLibProductsTest {
 
     @Test
     fun `bounded product lowering should preserve the complete source solution set`() {
-        val parsed = admitSmt(
-            "(declare-const x Int) (declare-const y Int) " +
-                "(assert (and (<= 1 x 3) (<= 1 y 3) (= (* x y) 6)))",
-        )
+        val parsed = admitAssertions("(and (<= 1 x 3) (<= 1 y 3) (= (* x y) 6))", ints = "x y")
 
         val values = BacktrackSolver(parsed.model.bake()).enumerate(BacktrackParams(
             randomSeed = 0L,
@@ -64,10 +62,7 @@ class SmtLibProductsTest {
 
     @Test
     fun `bounded integer real products should use the shared mixed product factor`() {
-        val parsed = admitSmt(
-            "(declare-const x Int) (declare-const y Real) " +
-                "(assert (and (<= 1 x 3) (= (* (to_real x) y) 6)))",
-        )
+        val parsed = admitAssertions("(and (<= 1 x 3) (= (* (to_real x) y) 6))", ints = "x", reals = "y")
 
         assertTrue(parsed.model.factors.any { it is Product && it.isMixed })
     }
@@ -82,11 +77,11 @@ class SmtLibProductsTest {
 
     @Test
     fun `compound operand range checks should preserve sign reversal beyond word bounds`() {
-        val source = "(declare-const x Int) (declare-const y Int) " +
-            "(assert (= x (- 9223372036854775808))) (assert (<= 1 y 2)) " +
-            "(assert (= (* (+ (- x) 1) y) 1))"
+        val source = admitAssertions(
+            "(= x (- 9223372036854775808))", "(<= 1 y 2)", "(= (* (+ (- x) 1) y) 1)", ints = "x y",
+        )
 
-        val result = BacktrackSolver.source(admitSmt(source).model).solve(BacktrackParams(randomSeed = 0L))
+        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -95,9 +90,7 @@ class SmtLibProductsTest {
     fun `an unrestricted square should reconstruct its signed root`() {
         val source = admitSmt("(declare-const x Int) (assert (= (* x x) 4))")
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
-
-        val x = assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(source.intVarNames.getValue("x"))
+        val x = source.satisfyingAssignment().intValue(source.intVarNames.getValue("x"))
         assertTrue(x == "2" || x == "-2")
     }
 

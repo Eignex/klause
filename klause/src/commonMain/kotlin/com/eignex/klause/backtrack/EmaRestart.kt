@@ -13,7 +13,7 @@ internal class EmaRestart(
     private val restartMargin: Double = 0.8,
     private val blockingFactor: Double = 1.4,
     private val warmup: Int = 50,
-) {
+) : RestartDetector {
     init {
         require(restartMargin > 0.0) { "restartMargin must be positive, got $restartMargin" }
         require(blockingFactor > 0.0) { "blockingFactor must be positive, got $blockingFactor" }
@@ -25,7 +25,7 @@ internal class EmaRestart(
     private val globalTrail = EwmaMeanStat(alpha = slowAlpha)
     private var conflicts = 0L
 
-    fun recordConflict(lbd: Int, trailSize: Int): Boolean {
+    override fun recordConflict(lbd: Int, trailSize: Int): Boolean {
         conflicts++
         recentLbd.update(lbd.toDouble(), timestampNanos = 0L, weight = 1.0)
         globalLbd.update(lbd.toDouble(), timestampNanos = 0L, weight = 1.0)

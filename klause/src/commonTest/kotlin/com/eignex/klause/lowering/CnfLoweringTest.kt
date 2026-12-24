@@ -7,11 +7,11 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.OpenTheoryEngine
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.ProblemPipeline
-import com.eignex.klause.solver.pipeline.componentPlan
 import com.eignex.klause.solver.pipeline.sourceRoute
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
@@ -29,6 +29,15 @@ class CnfLoweringTest {
 
         override fun newBool(): Int = nextBool++
     }
+
+    private fun openPair(sink: Sink) = Problem(
+        sink.numBoolVars,
+        2,
+        Array(2) { IntDomain(Long.MIN_VALUE, Long.MAX_VALUE) },
+        sink.factors.toTypedArray(),
+        openIntLo = BooleanArray(2) { true },
+        openIntHi = BooleanArray(2) { true },
+    )
 
     @Test
     fun `conjunction lowering should construct its backward clause`() {
@@ -63,14 +72,7 @@ class CnfLoweringTest {
                     val expected = if (op == LinearOp.EQ) offset == bound else offset != bound
                     sink.factors.add(Clause(intArrayOf(if (expected) literal else Lit.negate(literal))))
                     sink.factors.add(Linear(longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.EQ, offset))
-                    val problem = Problem(
-                        sink.numBoolVars,
-                        2,
-                        Array(2) { IntDomain(Long.MIN_VALUE, Long.MAX_VALUE) },
-                        sink.factors.toTypedArray(),
-                        openIntLo = BooleanArray(2) { true },
-                        openIntHi = BooleanArray(2) { true },
-                    )
+                    val problem = openPair(sink)
 
                     val result = OpenTheoryEngine(problem, problem.componentPlan().theoryPipeline).solve()
 
@@ -88,14 +90,7 @@ class CnfLoweringTest {
         val literal = sink.reifyDifferenceLinear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 3)
         sink.factors.add(Clause(intArrayOf(Lit.negate(literal))))
         sink.factors.add(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 3))
-        val problem = Problem(
-            sink.numBoolVars,
-            2,
-            Array(2) { IntDomain(Long.MIN_VALUE, Long.MAX_VALUE) },
-            sink.factors.toTypedArray(),
-            openIntLo = BooleanArray(2) { true },
-            openIntHi = BooleanArray(2) { true },
-        )
+        val problem = openPair(sink)
 
         val result = OpenTheoryEngine(problem, problem.componentPlan().theoryPipeline).solve()
 
@@ -117,14 +112,7 @@ class CnfLoweringTest {
                 sink.reifyLinear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.EQ, 3)
             }
             sink.factors.add(Clause(intArrayOf(literal)))
-            val problem = Problem(
-                sink.numBoolVars,
-                2,
-                Array(2) { IntDomain(Long.MIN_VALUE, Long.MAX_VALUE) },
-                sink.factors.toTypedArray(),
-                openIntLo = BooleanArray(2) { true },
-                openIntHi = BooleanArray(2) { true },
-            )
+            val problem = openPair(sink)
 
             assertEquals(ProblemPipeline.EXACT_LIRA, problem.sourceRoute())
         }
@@ -136,14 +124,7 @@ class CnfLoweringTest {
             val sink = Sink()
             val literal = sink.reifyDifferenceLinear(longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.EQ, bound)
             sink.factors.add(Clause(intArrayOf(literal)))
-            val problem = Problem(
-                sink.numBoolVars,
-                2,
-                Array(2) { IntDomain(Long.MIN_VALUE, Long.MAX_VALUE) },
-                sink.factors.toTypedArray(),
-                openIntLo = BooleanArray(2) { true },
-                openIntHi = BooleanArray(2) { true },
-            )
+            val problem = openPair(sink)
 
             assertEquals(ProblemPipeline.EXACT_LIRA, problem.sourceRoute())
         }

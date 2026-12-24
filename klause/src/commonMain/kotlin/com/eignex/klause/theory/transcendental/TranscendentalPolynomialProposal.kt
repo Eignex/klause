@@ -1,7 +1,5 @@
 package com.eignex.klause.theory.transcendental
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
-import com.eignex.klause.arithmetic.real.ExactRealValue
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.ir.PolynomialDistinct
@@ -15,6 +13,9 @@ import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.algebraicFixing
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.ExactRealValue
+import com.eignex.klause.util.foldGraph
 import com.eignex.util.numbers.BigFraction
 
 internal fun polynomialProposal(
@@ -142,33 +143,22 @@ private fun polynomial(
     arithmetic: TranscendentalArithmetic,
     exactValue: ((ExactRealValue) -> PolynomialExpression?)? = null,
 ): PolynomialExpression? {
-    val values = HashMap<TranscendentalExpression, PolynomialExpression>()
-    val pending = ArrayDeque<Pair<TranscendentalExpression, Boolean>>()
-    pending.addLast(expression to false)
-    while (pending.isNotEmpty()) {
-        arithmetic.step()
-        val (node, combine) = pending.removeLast()
-        if (node in values) continue
-        val children = when (node) {
+    return foldGraph<TranscendentalExpression, PolynomialExpression>(expression, { arithmetic.step() }, { node ->
+        when (node) {
             is TranscendentalExpression.Sum -> node.operands
             is TranscendentalExpression.Product -> node.operands
             is TranscendentalExpression.Power -> listOf(node.base)
             else -> emptyList()
         }
-        if (!combine && children.isNotEmpty()) {
-            pending.addLast(node to true)
-            children.asReversed().forEach { pending.addLast(it to false) }
-            continue
-        }
-        values[node] = when (node) {
+    }) { node, operands ->
+        when (node) {
             is TranscendentalExpression.Constant -> node.value
             is TranscendentalExpression.Variable -> PolynomialExpression.Variable(node.id)
             is TranscendentalExpression.ExactValue -> exactValue?.invoke(node.value) ?: return null
-            is TranscendentalExpression.Sum -> PolynomialExpression.Sum(children.map(values::getValue))
-            is TranscendentalExpression.Product -> PolynomialExpression.Product(children.map(values::getValue))
-            is TranscendentalExpression.Power -> PolynomialExpression.Power(values.getValue(node.base), node.exponent)
+            is TranscendentalExpression.Sum -> PolynomialExpression.Sum(operands)
+            is TranscendentalExpression.Product -> PolynomialExpression.Product(operands)
+            is TranscendentalExpression.Power -> PolynomialExpression.Power(operands.single(), node.exponent)
             else -> return null
         }
     }
-    return values.getValue(expression)
 }

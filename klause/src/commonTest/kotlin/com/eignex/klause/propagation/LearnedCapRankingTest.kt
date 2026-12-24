@@ -74,27 +74,7 @@ class LearnedCapRankingTest {
         val alive = BooleanArray(3) { true }
         val classified = IntArray(3)
         var budget = ReclamationPreparation(0L, 64L, { false }, {})
-        val policy = object : LearnedCapPolicy {
-            override fun alive(index: Int): Boolean = alive[index]
-            override fun lbd(index: Int): Int {
-                budget.visit()
-                return 9 - index
-            }
-            override fun prepare(index: Int): Boolean {
-                budget.visit(CAP_ROW_POLICY_WORK)
-                return true
-            }
-            override fun keep(index: Int): Boolean {
-                classified[index]++
-                return false
-            }
-            override fun retire(index: Int): Boolean {
-                budget.visit(8L)
-                alive[index] = false
-                return true
-            }
-            override fun visited() = Unit
-        }
+        val policy = BudgetedPolicy(alive, { budget }, rank = { 9 - it }, onKeep = { classified[it]++ })
         var slices = 0
 
         while (ranking.passes == 0L && slices++ < 32) {
@@ -117,24 +97,7 @@ class LearnedCapRankingTest {
         val ranking = LearnedCapRanking(candidates)
         val alive = BooleanArray(2) { true }
         var budget = ReclamationPreparation(32L, 64L, { false }, {})
-        val policy = object : LearnedCapPolicy {
-            override fun alive(index: Int): Boolean = alive[index]
-            override fun lbd(index: Int): Int {
-                budget.visit()
-                return 9 - index
-            }
-            override fun prepare(index: Int): Boolean {
-                budget.visit(CAP_ROW_POLICY_WORK)
-                return true
-            }
-            override fun keep(index: Int): Boolean = false
-            override fun retire(index: Int): Boolean {
-                budget.visit(8L)
-                alive[index] = false
-                return true
-            }
-            override fun visited() = Unit
-        }
+        val policy = BudgetedPolicy(alive, { budget }, rank = { 9 - it })
         assertFailsWith<ReclamationPreparation.Deferred> { ranking.advance(1, 0, budget, policy) }
         budget = ReclamationPreparation(32L, 64L, { false }, {})
         assertFailsWith<ReclamationPreparation.Deferred> { ranking.advance(1, 0, budget, policy) }
@@ -158,24 +121,7 @@ class LearnedCapRankingTest {
         val ranking = LearnedCapRanking(candidates)
         val alive = BooleanArray(4) { true }
         var budget = ReclamationPreparation(120L, 256L, { false }, {})
-        val policy = object : LearnedCapPolicy {
-            override fun alive(index: Int): Boolean = alive[index]
-            override fun lbd(index: Int): Int {
-                budget.visit()
-                return index + 1
-            }
-            override fun prepare(index: Int): Boolean {
-                budget.visit(CAP_ROW_POLICY_WORK)
-                return true
-            }
-            override fun keep(index: Int): Boolean = false
-            override fun retire(index: Int): Boolean {
-                budget.visit(8L)
-                alive[index] = false
-                return true
-            }
-            override fun visited() = Unit
-        }
+        val policy = BudgetedPolicy(alive, { budget }, rank = { it + 1 })
         assertFailsWith<ReclamationPreparation.Deferred> { ranking.advance(4, 0, budget, policy) }
         alive[0] = false
         ranking.invalidateRetiredHandles()
@@ -191,5 +137,33 @@ class LearnedCapRankingTest {
         ranking.advance(4, 0, budget, policy)
         assertEquals(1L, ranking.passes)
         assertEquals(listOf(1, 2, 3), candidates.toIntArray().sorted())
+    }
+
+    // Retires every row it is asked about, charging each step to the budget of the current slice.
+    private class BudgetedPolicy(
+        private val alive: BooleanArray,
+        private val budget: () -> ReclamationPreparation,
+        private val rank: (Int) -> Int,
+        private val onKeep: (Int) -> Unit = {},
+    ) : LearnedCapPolicy {
+        override fun alive(index: Int): Boolean = alive[index]
+        override fun lbd(index: Int): Int {
+            budget().visit()
+            return rank(index)
+        }
+        override fun prepare(index: Int): Boolean {
+            budget().visit(CAP_ROW_POLICY_WORK)
+            return true
+        }
+        override fun keep(index: Int): Boolean {
+            onKeep(index)
+            return false
+        }
+        override fun retire(index: Int): Boolean {
+            budget().visit(8L)
+            alive[index] = false
+            return true
+        }
+        override fun visited() = Unit
     }
 }

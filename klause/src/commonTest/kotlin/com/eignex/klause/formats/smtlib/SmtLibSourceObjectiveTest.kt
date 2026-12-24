@@ -2,13 +2,12 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.prepareSource
+import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -23,8 +22,7 @@ class SmtLibSourceObjectiveTest {
         val source = admitSmt("(declare-const x Real) (define-fun cost ((v Real)) Real (+ v 7)) " +
             "(assert (= x 2)) (assert (= (* x x) 4)) (minimize (cost x))")
         val objective = assertNotNull(source.objective).toLinearObjective()
-        val invocation = SourceSetup.prepare(SourceSetupRequest(source.source,
-            ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK, objective))
+        val invocation = prepareSource(source.source, ExecutionOperation.OPTIMIZE, objective = objective)
 
         val execution = assertIs<SourceExecutionResult.Quadratic>(
             SourceSetup.execute(SourceExecutionRequest(invocation)))

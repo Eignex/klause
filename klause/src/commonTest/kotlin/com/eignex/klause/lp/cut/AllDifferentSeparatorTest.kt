@@ -2,6 +2,7 @@ package com.eignex.klause.lp.cut
 
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.SymmetricAllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -105,12 +106,7 @@ class AllDifferentSeparatorTest {
 
     @Test
     fun `symmetric all different should feed the Hall cut`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 4) },
-            factors = arrayOf<Factor>(SymmetricAllDifferent(intArrayOf(0, 1, 2))),
-        )
+        val p = intProblem(Array(3) { IntDomain(0, 4) }, SymmetricAllDifferent(intArrayOf(0, 1, 2)))
         val relaxation = CpToLpRelaxation(p, LinearObjective(intCoefficients = LongArray(3) { 1L }))
             .build(PropagationSession(p))
         val solution = requireNotNull(RevisedSimplex(relaxation.model).solve())

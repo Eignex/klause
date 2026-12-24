@@ -35,9 +35,9 @@ internal class ContinuationPolicy(
     fun priority(eligible: List<Int>, segmentIndex: Long): Int? {
         val preparing = continuingPreparation
         if (preparing >= 0 && !roster.busy(preparing)) {
-            if (!roster.retired(preparing) && preparing in eligible &&
-                (roster[preparing].canContinuePreparation || roster[preparing].incumbentTrialPending)
-            ) return preparing
+            if (!roster.retired(preparing) && preparing in eligible && roster[preparing].canContinuePreparation) {
+                return preparing
+            }
             continuingPreparation = -1
         }
         val continuation = numericalContinuationArm

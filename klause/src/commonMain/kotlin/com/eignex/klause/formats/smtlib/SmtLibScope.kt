@@ -3,6 +3,7 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.foldTree
 import com.eignex.util.runtime.identityHash
 
 internal class SmtExpressionIdentity(val expression: SExpr) {
@@ -425,27 +426,20 @@ internal class SmtLibScope(
                     "Real" -> SmtSort.Real
                     else -> {
                         val name = polynomialSymbol(node.text)
-                        smtFloatingPointAtomSort(name) ?: run {
-                            val alias = sortAliases[name]
-                            when {
-                                name in localBindings -> localBindings.getValue(name)
-                                name in localParameters || (allowGlobalParameters && name in globalSortParameters) ->
-                                    SmtSort.Uninterpreted(name)
-                                alias != null && alias.parameters.isEmpty() -> alias.body
-                                freeSorts[name] == 0 -> SmtSort.Uninterpreted(freeSortNames.getValue(name))
-                                else -> smtUnsupported("unsupported sort '$name'")
-                            }
+                        val alias = sortAliases[name]
+                        when {
+                            name in localBindings -> localBindings.getValue(name)
+                            name in localParameters || (allowGlobalParameters && name in globalSortParameters) ->
+                                SmtSort.Uninterpreted(name)
+                            alias != null && alias.parameters.isEmpty() -> alias.body
+                            freeSorts[name] == 0 -> SmtSort.Uninterpreted(freeSortNames.getValue(name))
+                            else -> smtUnsupported("unsupported sort '$name'")
                         }
                     }
                 })
                 is SExpr.SList -> {
                     val head = node.polynomialHead()
                     if ((node.items.firstOrNull() as? SExpr.Atom)?.text == "_") {
-                        val fpSort = smtFloatingPointIndexedSort(node)
-                        if (fpSort != null) {
-                            values.addLast(fpSort)
-                            continue
-                        }
                         node.polynomialSize(3)
                         if (node.polynomialAtom(1) != "BitVec") smtUnsupported("unsupported indexed source sort")
                         val widthText = (node.items[2] as? SExpr.Atom)?.text
@@ -483,14 +477,10 @@ internal class SmtLibScope(
         return values.single()
     }
 
-    private fun aliasParameter(): SmtSort.Uninterpreted {
-        var name: String
-        do {
-            cancellation.polynomialSourceCheckpoint(1)
-            name = ".klause.alias.parameter.${sortParameterIdentity++}"
-        } while (name in freeSorts || name in sortAliases || name in globalSortParameters)
-        return SmtSort.Uninterpreted(name)
-    }
+    private fun aliasParameter() = SmtSort.Uninterpreted(generateSequence {
+        cancellation.polynomialSourceCheckpoint(1)
+        ".klause.alias.parameter.${sortParameterIdentity++}"
+    }.first { it !in freeSorts && it !in sortAliases && it !in globalSortParameters })
 
     private fun theorySort(name: String): Boolean = name in setOf("Bool", "Int", "Real", "Array", "BitVec")
 
@@ -548,9 +538,7 @@ internal class SmtLibScope(
                             if (node.items.size != 3) return null
                             val selectedIndex = node.items[1] as? SExpr.SList
                             if (selectedIndex != null) {
-                                val type = smtIndexedBitVectorSort(selectedIndex, emptyList())
-                                    ?: smtIndexedFloatingPointSort(selectedIndex, emptyList())
-                                    ?: return null
+                                val type = smtIndexedBitVectorSort(selectedIndex, emptyList()) ?: return null
                                 if (type != sourceSort(node.items[2])) return null
                                 val key = selectedIndex.items.map { (it as? SExpr.Atom)?.text ?: return null }
                                     .joinToString(" ")
@@ -563,9 +551,7 @@ internal class SmtLibScope(
                                 instantiateSmtRank(it.parameters, it.result, globalSortParameters, emptyList(),
                                     sourceSort(node.items[2]), cancellation)?.second
                             }
-                                ?: literalSort(name)?.takeIf {
-                                    name == "true" || name == "false" || it == SmtSort.RoundingMode
-                                }
+                                ?: literalSort(name)?.takeIf { name == "true" || name == "false" }
                                 ?: datatypes.resolve(name, emptyList(), sourceSort(node.items[2]))?.result
                                 ?: if (name == "pi") SmtSort.Real else return null
                             if (result != sourceSort(node.items[2])) return null
@@ -574,9 +560,7 @@ internal class SmtLibScope(
                                 ?: term(if (signature == null) name else "symbol:${signature.identity}:$name",
                                     emptyList(), result))
                         } else if (syntax == "_") {
-                            val type = smtIndexedBitVectorSort(node, emptyList())
-                                ?: smtIndexedFloatingPointSort(node, emptyList())
-                                ?: return null
+                            val type = smtIndexedBitVectorSort(node, emptyList()) ?: return null
                             val key = node.items.map { (it as? SExpr.Atom)?.text ?: return null }.joinToString(" ")
                             values.addLast(term("($key)", emptyList(), type))
                         } else if (syntax == "!") {
@@ -688,7 +672,7 @@ internal class SmtLibScope(
                             val index = (indexed.items[2] as? SExpr.Atom)?.text ?: return null
                             if (index.isNotEmpty() && index.any { it != '0' } && index.all { it in '0'..'9' })
                                 SmtSort.Bool else null
-                        } else smtIndexedBitVectorSort(indexed, args) ?: smtIndexedFloatingPointSort(indexed, args)
+                        } else smtIndexedBitVectorSort(indexed, args)
                     } else if (signature == null) datatype?.result
                         ?: if (frame.tester) null else operator(polynomialSymbol(frame.head), args) else {
                         instantiateSmtRank(signature.parameters, signature.result, globalSortParameters, args,
@@ -711,7 +695,6 @@ internal class SmtLibScope(
         val name = polynomialSymbol(text)
         if (name == "true" || name == "false") return SmtSort.Bool
         smtBitVectorLiteralSort(text)?.let { return it }
-        smtFloatingPointLiteralSort(name)?.let { return it }
         if (text.isNotEmpty() && text.all { it in '0'..'9' }) return SmtSort.Int
         val dot = text.indexOf('.')
         return if (dot > 0 && dot < text.lastIndex && text.indices.all { it == dot || text[it] in '0'..'9' }) {
@@ -750,7 +733,7 @@ internal class SmtLibScope(
         "store" -> (args.firstOrNull() as? SmtSort.Array)?.let {
             if (args.size == 3 && args[1] == it.index && args[2] == it.element) it else null
         }
-        else -> smtBitVectorOperatorSort(head, args) ?: smtFloatingPointOperatorSort(head, args)
+        else -> smtBitVectorOperatorSort(head, args)
     }
 
     private fun numeric(sort: SmtSort): Boolean = sort == SmtSort.Int || sort == SmtSort.Real
@@ -772,11 +755,7 @@ private val smtReservedTheoryFunctions = setOf(
     "bvcomp", "bvadd", "bvsub", "bvmul", "bvudiv", "bvurem", "bvsdiv", "bvsrem", "bvsmod", "bvshl",
     "bvlshr", "bvashr", "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge",
     "ubv_to_int", "sbv_to_int", "bvnego", "bvuaddo", "bvsaddo", "bvumulo", "bvsmulo", "bvusubo", "bvssubo",
-    "bvsdivo", "RNE", "roundNearestTiesToEven", "RNA", "roundNearestTiesToAway", "RTP", "roundTowardPositive",
-    "RTN", "roundTowardNegative", "RTZ", "roundTowardZero", "fp", "fp.abs", "fp.neg", "fp.add", "fp.sub",
-    "fp.mul", "fp.div", "fp.fma", "fp.sqrt", "fp.rem", "fp.roundToIntegral", "fp.min", "fp.max", "fp.leq",
-    "fp.lt", "fp.geq", "fp.gt", "fp.eq", "fp.isNormal", "fp.isSubnormal", "fp.isZero", "fp.isInfinite",
-    "fp.isNaN", "fp.isNegative", "fp.isPositive", "fp.to_real",
+    "bvsdivo",
 )
 
 internal fun factorSourceSymbol(text: String): String {
@@ -788,26 +767,17 @@ internal fun factorSourceSymbol(text: String): String {
 }
 
 internal fun SExpr.factorSourceSymbols(cancellation: ExecutionControl): SExpr {
-    val work = ArrayDeque<Pair<SExpr, Boolean>>()
-    val values = ArrayDeque<SExpr>()
-    work.addLast(this to false)
-    while (work.isNotEmpty()) {
-        cancellation.polynomialSourceCheckpoint(1)
-        val (node, combine) = work.removeLast()
+    val step = { cancellation.polynomialSourceCheckpoint(1) }
+    return foldTree(this, step, { (it as? SExpr.SList)?.items.orEmpty() }) { node, operands ->
         when (node) {
             is SExpr.Atom -> {
                 val name = factorSourceSymbol(node.text)
-                values.addLast(if (name != node.text) SExpr.Atom(name) else node)
+                if (name != node.text) SExpr.Atom(name) else node
             }
-            is SExpr.SList -> if (combine) {
-                val children = List(node.items.size) { values.removeLast() }.reversed()
-                val unchanged = children.indices.all { children[it] === node.items[it] }
-                values.addLast(if (unchanged) node else SExpr.SList(children))
-            } else {
-                work.addLast(node to true)
-                for (child in node.items.asReversed()) work.addLast(child to false)
+            is SExpr.SList -> {
+                val unchanged = operands.indices.all { operands[it] === node.items[it] }
+                if (unchanged) node else SExpr.SList(operands)
             }
         }
     }
-    return values.single()
 }

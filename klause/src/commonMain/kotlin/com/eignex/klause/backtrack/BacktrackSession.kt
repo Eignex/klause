@@ -1,22 +1,24 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.configKey
+import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.cut.CutExchange
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.StatelessSession
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.withSourceSemantics
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSource
-import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.runAll
+import com.eignex.klause.util.suppressing
 import kotlin.time.ComparableTimeMark
 
 /**
@@ -38,21 +40,7 @@ class BacktrackSession(override val solver: BacktrackSolver) : StatelessSession<
     }
 
     /** Release the active owner and retained search state; idempotent. */
-    @Suppress("TooGenericExceptionCaught") // close must attempt both owner and retained state cleanup
-    override fun close() {
-        var primary: Throwable? = null
-        try {
-            super.close()
-        } catch (failure: Throwable) {
-            primary = failure
-        }
-        try {
-            releaseRetained()
-        } catch (failure: Throwable) {
-            if (primary == null) primary = failure else if (primary !== failure) primary.addSuppressed(failure)
-        }
-        primary?.let { throw it }
-    }
+    override fun close() = runAll({ super.close() }, { releaseRetained() })
 
     override fun solve(params: BacktrackParams): SolveResult = super.solve(params)
 
@@ -133,19 +121,10 @@ class BacktrackSession(override val solver: BacktrackSolver) : StatelessSession<
         )
     }
 
-    @Suppress("TooGenericExceptionCaught")
     private fun releaseRetained(primary: Throwable? = null) {
         val current = retained ?: return
         retained = null
-        try {
-            current.traversal.close()
-        } catch (closeFailure: Throwable) {
-            if (primary != null) {
-                if (primary !== closeFailure) primary.addSuppressed(closeFailure)
-            } else {
-                throw closeFailure
-            }
-        }
+        primary.suppressing { current.traversal.close() }
     }
 }
 
@@ -221,7 +200,7 @@ private data class RetainedSearchConfig(
     val pooledIncumbents: IncumbentSource<Sample, Double>?,
     val nativeSat: Boolean?,
     val pbLearning: Boolean?,
-    val integerRowLearning: Boolean,
+    val integerRowLearning: Boolean?,
     val integerRowAdmission: Boolean,
     val integerRowReuse: Boolean,
     val arithmeticLearningWork: Long,

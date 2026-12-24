@@ -61,82 +61,90 @@ internal class KnapsackCoverSeparator : CutSeparator {
                 xstar[i] = ctx.primalOf(col)
             }
             if (!ok) continue
-            val order = argsortBy(k) { left, right -> xstar[right].compareTo(xstar[left]) }
-            val inCover = BooleanArray(k)
-            var coverCount = 0
-            var wsum = 0L
-            for (i in order) {
-                inCover[i] = true
-                coverCount++
-                wsum = addExact(wsum, factor.weights[i])
-                if (wsum > b) break
-            }
-            if (wsum <= b) continue
-            // Drop the lightest members while the sum still exceeds the bound.
-            run {
-                var cw = wsum
-                val cover = IntArrayList(coverCount)
-                for (i in 0 until k) if (inCover[i]) cover.add(i)
-                val coverOrder = argsortBy(cover.size) { left, right ->
-                    factor.weights[cover[left]].compareTo(factor.weights[cover[right]])
-                }
-                for (position in coverOrder) {
-                    val i = cover[position]
-                    if (cw - factor.weights[i] > b) {
-                        inCover[i] = false
-                        coverCount--
-                        cw -= factor.weights[i]
-                    }
-                }
-            }
-            val r = (coverCount - 1).toLong()
-            // αₖ = r − max{ Σ aᵢxᵢ : Σ wᵢxᵢ ≤ b − wₖ over lifted items, at most one per clique }. A capacity too
-            // large for the DP emits the bare minimal cover.
-            val liftedPos = IntArrayList(coverCount)
-            val liftedCoeff = LongArrayList(coverCount)
-            for (i in 0 until k) {
-                if (inCover[i]) {
-                    liftedPos.add(i)
-                    liftedCoeff.add(1L)
-                }
-            }
-            if (b <= MAX_COVER_LIFT_CAPACITY && coverCount < k) {
-                val groupOf = conflict.cliquePartition(factor.literals)
-                val nonCover = IntArrayList(k - coverCount)
-                for (i in 0 until k) if (!inCover[i]) nonCover.add(i)
-                val nonCoverOrder = argsortBy(nonCover.size) { left, right ->
-                    factor.weights[nonCover[right]].compareTo(factor.weights[nonCover[left]])
-                }
-                for (position in nonCoverOrder) {
-                    val kk = nonCover[position]
-                    val cap = b - factor.weights[kk]
-                    val maxv = if (cap < 0) {
-                        0L
-                    } else {
-                        gubKnapsackMax(
-                            liftedPos,
-                            liftedCoeff,
-                            factor.weights,
-                            groupOf,
-                            cap.toInt(),
-                        )
-                    }
-                    val alpha = r - maxv
-                    if (alpha > 0) {
-                        liftedPos.add(kk)
-                        liftedCoeff.add(alpha)
-                    }
-                }
-            }
-            var lhs = 0.0
-            for (t in 0 until liftedPos.size) lhs += liftedCoeff[t] * xstar[liftedPos[t]]
-            if (lhs > r + CUT_VIOLATION_TOLERANCE) {
-                val cutCols = IntArray(liftedPos.size) { cols[liftedPos[it]] }
-                val cutCoeff = LongArray(liftedPos.size) { liftedCoeff[it] }
-                cuts.add(Cut(SparseLongRow.take(cutCols, cutCoeff), Relation.LE, r, global = true))
+            val cover = liftedCover(factor.weights, b, xstar) { conflict.cliquePartition(factor.literals) } ?: continue
+            if (cover.activity(xstar) > cover.rhs + cutViolationTolerance(ctx.feasibilityTolerance)) {
+                val cutCols = IntArray(cover.size) { cols[cover.positions[it]] }
+                val cutCoeff = LongArray(cover.size) { cover.coefficients[it] }
+                cuts.add(Cut(SparseLongRow.take(cutCols, cutCoeff), Relation.LE, cover.rhs, global = true))
             }
         }
         return cuts
+    }
+
+    // `Σ coefficients(t)·x(positions(t)) ≤ rhs` over positions in the separated row.
+    private class LiftedCover(val positions: IntArrayList, val coefficients: LongArrayList, val rhs: Long) {
+        val size: Int get() = positions.size
+
+        fun activity(xstar: DoubleArray): Double {
+            var lhs = 0.0
+            for (t in 0 until size) lhs += coefficients[t] * xstar[positions[t]]
+            return lhs
+        }
+    }
+
+    // Null when all weights together fit the bound `b`. [groups] assigns each position its at-most-one clique.
+    private inline fun liftedCover(
+        weights: LongArray,
+        b: Long,
+        xstar: DoubleArray,
+        groups: () -> IntArray,
+    ): LiftedCover? {
+        val k = weights.size
+        val order = argsortBy(k) { left, right -> xstar[right].compareTo(xstar[left]) }
+        val inCover = BooleanArray(k)
+        var coverCount = 0
+        var wsum = 0L
+        for (i in order) {
+            inCover[i] = true
+            coverCount++
+            wsum = addExact(wsum, weights[i])
+            if (wsum > b) break
+        }
+        if (wsum <= b) return null
+        // Drop the lightest members while the sum still exceeds the bound.
+        val cover = IntArrayList(coverCount)
+        for (i in 0 until k) if (inCover[i]) cover.add(i)
+        val coverOrder = argsortBy(cover.size) { left, right ->
+            weights[cover[left]].compareTo(weights[cover[right]])
+        }
+        for (position in coverOrder) {
+            val i = cover[position]
+            if (wsum - weights[i] > b) {
+                inCover[i] = false
+                coverCount--
+                wsum -= weights[i]
+            }
+        }
+        val rhs = (coverCount - 1).toLong()
+        // αₖ = rhs − max{ Σ aᵢxᵢ : Σ wᵢxᵢ ≤ b − wₖ over lifted items, at most one per clique }. A capacity too
+        // large for the DP leaves the bare minimal cover.
+        val positions = IntArrayList(coverCount)
+        val coefficients = LongArrayList(coverCount)
+        for (i in 0 until k) {
+            if (inCover[i]) {
+                positions.add(i)
+                coefficients.add(1L)
+            }
+        }
+        if (b <= MAX_COVER_LIFT_CAPACITY && coverCount < k) {
+            val groupOf = groups()
+            val nonCover = IntArrayList(k - coverCount)
+            for (i in 0 until k) if (!inCover[i]) nonCover.add(i)
+            val nonCoverOrder = argsortBy(nonCover.size) { left, right ->
+                weights[nonCover[right]].compareTo(weights[nonCover[left]])
+            }
+            for (position in nonCoverOrder) {
+                val candidate = nonCover[position]
+                val cap = b - weights[candidate]
+                val best = if (cap < 0L) 0L else gubKnapsackMax(positions, coefficients, weights, groupOf, cap.toInt())
+                val alpha = rhs - best
+                if (alpha > 0L) {
+                    positions.add(candidate)
+                    coefficients.add(alpha)
+                }
+            }
+        }
+        return LiftedCover(positions, coefficients, rhs)
     }
 
     // Ignoring cross-group conflicts keeps the lifting max an over-estimate, so the coefficients stay valid.
@@ -205,69 +213,15 @@ internal class KnapsackCoverSeparator : CutSeparator {
             }
         }
         if (b < 0L) return null
-        val order = argsortBy(k) { left, right -> xstar[right].compareTo(xstar[left]) }
-        val inCover = BooleanArray(k)
-        var coverCount = 0
-        var wsum = 0L
-        for (i in order) {
-            inCover[i] = true
-            coverCount++
-            wsum = addExact(wsum, weights[i])
-            if (wsum > b) break
-        }
-        if (wsum <= b) return null
-        var cw = wsum
-        val cover = IntArrayList(coverCount)
-        for (i in 0 until k) if (inCover[i]) cover.add(i)
-        val coverOrder = argsortBy(cover.size) { left, right ->
-            weights[cover[left]].compareTo(weights[cover[right]])
-        }
-        for (position in coverOrder) {
-            val i = cover[position]
-            if (cw - weights[i] > b) {
-                inCover[i] = false
-                coverCount--
-                cw -= weights[i]
-            }
-        }
-        var rhs = (coverCount - 1).toLong()
-        val liftedPos = IntArrayList(coverCount)
-        val liftedCoeff = LongArrayList(coverCount)
-        for (i in 0 until k) {
-            if (inCover[i]) {
-                liftedPos.add(i)
-                liftedCoeff.add(1L)
-            }
-        }
-        if (b <= MAX_COVER_LIFT_CAPACITY && coverCount < k) {
-            val singletonGroups = IntArray(k) { it }
-            val nonCover = IntArrayList(k - coverCount)
-            for (i in 0 until k) if (!inCover[i]) nonCover.add(i)
-            val nonCoverOrder = argsortBy(nonCover.size) { left, right ->
-                weights[nonCover[right]].compareTo(weights[nonCover[left]])
-            }
-            for (position in nonCoverOrder) {
-                val kk = nonCover[position]
-                val cap = b - weights[kk]
-                val maxv = if (cap < 0L) 0L else gubKnapsackMax(
-                    liftedPos, liftedCoeff, weights, singletonGroups, cap.toInt(),
-                )
-                val alpha = rhs - maxv
-                if (alpha > 0L) {
-                    liftedPos.add(kk)
-                    liftedCoeff.add(alpha)
-                }
-            }
-        }
-        var lhs = 0.0
-        for (t in 0 until liftedPos.size) lhs += liftedCoeff[t] * xstar[liftedPos[t]]
-        if (lhs <= rhs + CUT_VIOLATION_TOLERANCE) return null
+        val cover = liftedCover(weights, b, xstar) { IntArray(k) { it } } ?: return null
+        var rhs = cover.rhs
+        if (cover.activity(xstar) <= rhs + cutViolationTolerance(ctx.feasibilityTolerance)) return null
         // Uncomplement back into original LP columns: alpha * (1 - x) => -alpha * x and rhs -= alpha.
-        val cutCols = IntArray(liftedPos.size)
-        val cutCoeff = LongArray(liftedPos.size)
-        for (t in 0 until liftedPos.size) {
-            val i = liftedPos[t]
-            val a = liftedCoeff[t]
+        val cutCols = IntArray(cover.size)
+        val cutCoeff = LongArray(cover.size)
+        for (t in 0 until cover.size) {
+            val i = cover.positions[t]
+            val a = cover.coefficients[t]
             cutCols[t] = cols[i]
             if (complemented[i]) {
                 cutCoeff[t] = subExact(0L, a)

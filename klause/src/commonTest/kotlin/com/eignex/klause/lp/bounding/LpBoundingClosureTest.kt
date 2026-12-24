@@ -27,13 +27,13 @@ class LpBoundingClosureTest : RuntimeInitializedTest() {
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L))
         val session = PropagationSession(problem)
         val sink = SolveStatsSink("cut-closure")
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+        boundingEngine(problem, objective, sink).use { engine ->
             val relaxer = assertNotNull(engine.lpRelaxer)
             val base = assertNotNull(engine.nodeRelaxation(relaxer, session))
             assertTrue(engine.cutPool.add(Cut(base.intColOf, longArrayOf(1L, 1L, 1L),
                 Relation.GE, 2L, global = true), base))
 
-            val result = engine.sparseSafePrune(relaxer, session, 100.0, sink, ExecutionControl.Never, -1, true)
+            val result = engine.safePrune(session, 100.0, sink)
 
             assertTrue(result.prune)
             assertEquals(Double.POSITIVE_INFINITY, engine.lastPruneBound)
@@ -49,9 +49,8 @@ class LpBoundingClosureTest : RuntimeInitializedTest() {
             val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
             val session = PropagationSession(problem)
             val sink = SolveStatsSink("mixed-row-closure")
-            LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-                val result = engine.sparseSafePrune(assertNotNull(engine.lpRelaxer), session, 100.0,
-                    sink, ExecutionControl.Never, -1, true, learn = learn)
+            boundingEngine(problem, objective, sink).use { engine ->
+                val result = engine.safePrune(session, 100.0, sink, learn = learn)
 
                 assertTrue(result.prune)
                 assertEquals(Double.POSITIVE_INFINITY, engine.lastPruneBound)
@@ -68,10 +67,8 @@ class LpBoundingClosureTest : RuntimeInitializedTest() {
         ), numRealVars = 2, realLower = doubleArrayOf(0.0, 0.0), realUpper = doubleArrayOf(1.0, 1.0))
         val session = PropagationSession(problem)
         val sink = SolveStatsSink("strict-closure")
-        LpEngine(problem, LinearObjective(realCoefficients = doubleArrayOf(1.0, 1.0)),
-            LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-            val result = engine.sparseSafePrune(assertNotNull(engine.lpRelaxer), session, 100.0,
-                sink, ExecutionControl.Never, -1, true)
+        boundingEngine(problem, LinearObjective(realCoefficients = doubleArrayOf(1.0, 1.0)), sink).use { engine ->
+            val result = engine.safePrune(session, 100.0, sink)
 
             assertTrue(result.prune)
             assertEquals(Double.POSITIVE_INFINITY, engine.lastPruneBound)
@@ -86,10 +83,8 @@ class LpBoundingClosureTest : RuntimeInitializedTest() {
         ), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val session = PropagationSession(problem)
         val sink = SolveStatsSink("strict-bound-closure")
-        LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1L)),
-            LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
-            val result = engine.sparseSafePrune(assertNotNull(engine.lpRelaxer), session, 1.0,
-                sink, ExecutionControl.Never, -1, true)
+        boundingEngine(problem, LinearObjective(intCoefficients = longArrayOf(1L)), sink).use { engine ->
+            val result = engine.safePrune(session, 1.0, sink)
 
             assertTrue(result.prune)
             assertEquals(1.5, engine.lastPruneBound)
@@ -109,8 +104,7 @@ class LpBoundingClosureTest : RuntimeInitializedTest() {
                 ))
             val session = PropagationSession(problem)
             val sink = SolveStatsSink("objective-conflict-closure")
-            LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1)),
-                LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+            boundingEngine(problem, LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1)), sink).use { engine ->
                 val result = engine.sparseSafePrune(assertNotNull(engine.lpRelaxer), session, 100.0,
                     sink, ExecutionControl.Never, 3, true, learn = learn)
 

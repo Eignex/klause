@@ -9,6 +9,7 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
@@ -21,6 +22,11 @@ import com.eignex.util.numbers.BigFraction
 
 internal class CapturedMpsLinearSource(
     val source: LinearSourceProblem,
+    val droppedCoefficients: Long,
+)
+
+internal class CapturedMpsQuadraticSource(
+    val source: QuadraticSourceProblem,
     val droppedCoefficients: Long,
 )
 
@@ -68,7 +74,7 @@ internal fun MpsModel.captureLinearSource(
     }
     val bounds = effectiveVariableBounds(policy, numbers, cancellation, binaryNames) ?: return null
     val magnitudes = policy.effectiveMpsMagnitudes()
-    val infinite = magnitudes.infiniteBound.toBigFraction()
+    val infinite = magnitudes.infiniteBound.fraction()
     val coefficients = MpsRowCoefficientPolicy(magnitudes)
     val declarations = ArrayList<LinearSourceVariable>(variables.size)
     val extensionRows = ArrayList<LinearSourceExtension>()
@@ -189,8 +195,8 @@ private fun MpsModel.captureExtensions(
 }
 
 internal class MpsRowCoefficientPolicy(magnitudes: SourceMagnitudes) {
-    private val small = magnitudes.smallCoefficient.toBigFraction()
-    private val large = magnitudes.largeCoefficient?.toBigFraction()
+    private val small = magnitudes.smallCoefficient.fraction()
+    private val large = magnitudes.largeCoefficient?.fraction()
     private val dropsSmall = small.signum() > 0
     private val smallBelowOne = small < BigFraction.ONE
     private val negativeSmall = small.negated()

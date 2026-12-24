@@ -2,7 +2,6 @@ package com.eignex.klause.solver.validation
 
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -219,8 +218,6 @@ private fun LinearSourceExtension.Complementarity.permitsRecession(
     val upperRay = atUpper && valueDirection >= 0 && activityDirection <= 0 && activity <= absolute
     return lowerRay || upperRay
 }
-
-private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)
 private fun BigFraction.magnitude(): BigFraction = if (this < BigFraction.ZERO) negated() else this
 private fun BigFraction.positivePart(): BigFraction = if (this < BigFraction.ZERO) BigFraction.ZERO else this
 

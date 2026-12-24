@@ -3,21 +3,25 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.backtrack.selector.Vsids
+import com.eignex.klause.boolProblem
+import com.eignex.klause.engine.satisfyUnderAssumptions
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.result.SatisfyResult
-import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.solver.result.satisfyUnderAssumptions
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.result.SatisfyResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
@@ -76,15 +80,12 @@ class BacktrackSessionTest {
     @Test
     fun `retracted boolean and integer assumptions should never prune valid models after pop`() {
         // 4 integers in [0, 3], AllDifferent, x0 + x1 <= 2, plus a Boolean gate forcing x0 == 0 & x1 == 0.
-        val problem = Problem(
+        val problem = intProblem(
+            Array(4) { IntDomain(0, 3) },
+            AllDifferent(intArrayOf(0, 1, 2, 3)),
+            Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 2),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
             numBoolVars = 2,
-            numIntVars = 4,
-            intDomains = Array(4) { IntDomain(0, 3) },
-            factors = listOf<Factor>(
-                AllDifferent(intArrayOf(0, 1, 2, 3)),
-                Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 2),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            ),
         ).bake()
         val params = BacktrackParams(randomSeed = 0L, integerRowLearning = true)
 
@@ -209,15 +210,11 @@ class BacktrackSessionTest {
     @Test
     fun `lp feasibility queries should stay sound across push and pop`() {
         // Integer LP model: 2*x0 + 2*x1 + x2 == 3 is integer infeasible when x2 == 0 or x0 == 2.
-        val intProblem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 1)),
-            factors = listOf(
-                Linear(longArrayOf(2, 2, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 3),
-                Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
-                Linear(longArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 1),
-            ),
+        val intProblem = intProblem(
+            arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 1)),
+            Linear(longArrayOf(2, 2, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 3),
+            Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
+            Linear(longArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 1),
         ).bake()
         val lpParams = BacktrackParams(
             randomSeed = 0L,
@@ -246,29 +243,17 @@ class BacktrackSessionTest {
     @Test
     fun `continuous real completion should stay sound across push and pop`() {
         // Mixed discrete-real model: r0 >= x0 and r0 <= 1.5, so x0 = 2 is infeasible while x0 = 1 is feasible.
-        val realProblem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 2)),
-            factors = arrayOf(
-                Linear.real(
-                    intVars = intArrayOf(0),
-                    intCoeffs = doubleArrayOf(-1.0),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.GE,
-                    bound = 0.0,
-                ),
-                Linear.real(
-                    intVars = intArrayOf(),
-                    intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.LE,
-                    bound = 1.5,
-                ),
+        val realProblem = realProblem(
+            Linear.real(
+                intVars = intArrayOf(0),
+                intCoeffs = doubleArrayOf(-1.0),
+                realVars = intArrayOf(0),
+                realCoeffs = doubleArrayOf(1.0),
+                op = LinearOp.GE,
+                bound = 0.0,
             ),
-            numRealVars = 1,
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.5),
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(5.0),
         ).bake()
@@ -410,11 +395,9 @@ class BacktrackSessionTest {
 
     @Test
     fun `cancelled lp root initialization should not poison later queries`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            factors = listOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2)),
+        val problem = intProblem(
+            Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2),
+            IntDomain(0, 2), IntDomain(0, 2),
         ).bake()
         val lpParams = BacktrackParams(
             randomSeed = 0L,
@@ -461,13 +444,52 @@ class BacktrackSessionTest {
     }
 
     @Test
-    fun `structural param changes and ownership guards should behave cleanly`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
+    fun `events of a later query should reach only the listener of that query`() {
+        val problem = gatedPigeonhole(pigeons = 5, holes = 4, extraBools = 0).bake()
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            nativeSat = false,
+            pbLearning = false,
+            maxLearnedClauses = 1,
+            lbdGlueThreshold = 1,
+        )
+        var firstCalls = 0
+        var secondCalls = 0
+
+        BacktrackSolver(problem).session().use { session ->
+            session.push(Assumptions(bools = mapOf(0 to true)))
+            session.solve(params.copy(maxDecisions = 0L, onEvent = { firstCalls++ }))
+            val callsInFirstQuery = firstCalls
+
+            session.solve(params.copy(maxDecisions = 1_000L, onEvent = { secondCalls++ }))
+
+            assertEquals(callsInFirstQuery, firstCalls)
+            assertTrue(secondCalls > 0)
+        }
+    }
+
+    @Test
+    fun `inprocessing work of a later query should count in the statistics of that query`() {
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
         ).bake()
+        val params = BacktrackParams(randomSeed = 0L, maxDecisions = 100L)
+
+        BacktrackSolver(problem).session().use { session ->
+            // Parity recovery scans the source clauses at the first root of every query.
+            val first = assertIs<SolveResult.Sat>(session.solve(params))
+            val second = assertIs<SolveResult.Sat>(session.solve(params))
+
+            assertTrue(first.stats.search.inprocessVisits.sum > 0.0)
+            assertTrue(second.stats.search.inprocessVisits.sum > 0.0)
+        }
+    }
+
+    @Test
+    fun `structural param changes and ownership guards should behave cleanly`() {
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake()
 
         BacktrackSolver(problem).session().use { session ->
             assertIs<SolveResult.Sat>(session.solve(BacktrackParams(randomSeed = 0L, variableSelector = InputOrder)))

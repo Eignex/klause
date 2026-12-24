@@ -21,10 +21,7 @@ internal fun intDomainFromSurvivors(
     val spanHuge = span <= 0
     if (!spanHuge && s.toLong() == span) return ContiguousDomain(newMin, newMax, storage)
     if (!spanHuge && span <= storage.bitsetThreshold) {
-        val spanI = span.toInt()
-        val bits = LongArray((spanI + 63) ushr 6)
-        for (i in 0 until s) PackedBits.set(bits, (sv[i] - newMin).toInt())
-        return BitsetDomain(newMin, newMax, bits, newMin, storage)
+        return bitsetOf(sv, span, storage)
     }
     var r = 1
     for (i in 1 until s) if (sv[i] != sv[i - 1] + 1) r++
@@ -47,11 +44,25 @@ internal fun intDomainFromSurvivors(
     // of a binary search. A wide span makes words huge, so it falls through to the span-independent survivor list.
     val words = (span + 63) ushr 6
     if (!spanHuge && 2 * words <= s) {
-        val bits = LongArray(words.toInt())
-        for (i in 0 until s) PackedBits.set(bits, (sv[i] - newMin).toInt())
-        return BitsetDomain(newMin, newMax, bits, newMin, storage)
+        return bitsetOf(sv, span, storage)
     }
     return SurvivorsDomain(newMin, newMax, sv, storage)
+}
+
+private fun bitsetOf(sv: LongArray, span: Long, storage: DomainStorageSettings): IntDomain {
+    val lo = sv[0]
+    val bits = LongArray(((span + 63) ushr 6).toInt())
+    for (value in sv) PackedBits.set(bits, (value - lo).toInt())
+    return BitsetDomain(lo, sv[sv.size - 1], bits, lo, storage)
+}
+
+private fun bitsetOf(runs: LongArrayList, span: Long, storage: DomainStorageSettings): IntDomain {
+    val lo = runs[0]
+    val bits = LongArray(((span + 63) ushr 6).toInt())
+    for (k in 0 until runs.size step 2) {
+        PackedBits.fillRange(bits, (runs[k] - lo).toInt(), (runs[k + 1] - lo + 1).toInt())
+    }
+    return BitsetDomain(lo, runs[runs.size - 1], bits, lo, storage)
 }
 
 // From a non-empty normalized run list (flattened lo,hi pairs, sorted, strict gaps), with the same selection rule as
@@ -75,27 +86,14 @@ internal fun intDomainFromRuns(
         k += 2
     }
     if (!spanHuge && span <= storage.bitsetThreshold) {
-        val spanI = span.toInt()
-        val bits = LongArray((spanI + 63) ushr 6)
-        k = 0
-        while (k < runs.size) {
-            PackedBits.fillRange(bits, (runs[k] - newMin).toInt(), (runs[k + 1] - newMin + 1).toInt())
-            k += 2
-        }
-        return BitsetDomain(newMin, newMax, bits, newMin, storage)
+        return bitsetOf(runs, span, storage)
     }
     if (2 * r <= s) return RunsDomain(newMin, newMax, runs.toLongArray(), storage)
     // Same memory-parity bitset preference as intDomainFromSurvivors. A wide span makes words huge and a huge run
     // makes 2·r <= s true above, so the O(s) survivor list below is only reached for a small scattered set.
     val words = (span + 63) ushr 6
     if (!spanHuge && 2 * words <= s) {
-        val bits = LongArray(words.toInt())
-        k = 0
-        while (k < runs.size) {
-            PackedBits.fillRange(bits, (runs[k] - newMin).toInt(), (runs[k + 1] - newMin + 1).toInt())
-            k += 2
-        }
-        return BitsetDomain(newMin, newMax, bits, newMin, storage)
+        return bitsetOf(runs, span, storage)
     }
     val sv = LongArray(s.toInt())
     var idx = 0

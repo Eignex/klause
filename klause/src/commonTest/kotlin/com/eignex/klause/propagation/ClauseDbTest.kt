@@ -1,13 +1,13 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBooleanPropagator
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchSession
@@ -23,9 +23,7 @@ class ClauseDbTest {
 
     @Test
     fun `native replay should protect its reason while unrelated clauses retire`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = true)
-        assertTrue(session.usesNativeSat)
+        val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = true)
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
         session.addLearnedClause(Clause(intArrayOf(4, 6)), 9)
         session.pinBool(0, false)
@@ -42,9 +40,7 @@ class ClauseDbTest {
 
     @Test
     fun `native pending units should survive retirement of unrelated clauses`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = true)
-        assertTrue(session.usesNativeSat)
+        val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = true)
         session.addLearnedClause(Clause(intArrayOf(1)), 1)
         session.addLearnedClause(Clause(intArrayOf(2, 4)), 9)
         session.pinBool(3, true)
@@ -62,9 +58,7 @@ class ClauseDbTest {
     @Test
     fun `live reasons should consume the ranked retention quota`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             session.addLearnedClause(Clause(intArrayOf(4, 6)), 8)
             session.addLearnedClause(Clause(intArrayOf(1)), 1)
@@ -83,8 +77,7 @@ class ClauseDbTest {
             val session = PropagationSession(Problem(4, 1, arrayOf(IntDomain(0, 10)),
                 arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))), nativeSat = false)
             if (integer) {
-                val row = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0),
-                    longArrayOf(1), intArrayOf(0), LinearOp.LE, 10), useLo = true))
+                val row = atMostRow(intArrayOf(0), longArrayOf(1), 10)
                 session.addLearnedIntegerRow(row, 10)
             } else session.addLearnedPb(longArrayOf(1, 1), intArrayOf(4, 6), 1, 10)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
@@ -122,8 +115,7 @@ class ClauseDbTest {
     fun `integer retirement should release the row cache before compaction`() {
         val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(0, 10)),
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))), nativeSat = false)
-        val row = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0),
-            longArrayOf(1), intArrayOf(0), LinearOp.LE, 10), useLo = true))
+        val row = atMostRow(intArrayOf(0), longArrayOf(1), 10)
         repeat(3) { session.addLearnedIntegerRow(row, 9) }
         val before = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
 
@@ -145,8 +137,7 @@ class ClauseDbTest {
     fun `integer cache ownership should survive pending ranking and compaction`() {
         val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(0, 10)),
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))), nativeSat = false)
-        val row = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0),
-            longArrayOf(1), intArrayOf(0), LinearOp.LE, 10), useLo = true))
+        val row = atMostRow(intArrayOf(0), longArrayOf(1), 10)
         for (lbd in listOf(9, 8, 7)) session.addLearnedIntegerRow(row, lbd)
         session.maintainCapWindow(1, 64L, 128L, { false }) { false }
 
@@ -168,13 +159,11 @@ class ClauseDbTest {
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10),
             Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 10),
         )), nativeSat = false)
-        val row = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0),
-            longArrayOf(1), intArrayOf(0), LinearOp.LE, 10), useLo = true))
+        val row = atMostRow(intArrayOf(0), longArrayOf(1), 10)
         repeat(3) { session.addLearnedIntegerRow(row, 9) }
         repeat(16) { session.maintainCapWindow(0, 64L, 128L, { false }) { false } }
         session.forgetLearnedClauses { _, _ -> true }
-        val fresh = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(1),
-            longArrayOf(1), intArrayOf(1), LinearOp.LE, 10), useLo = true))
+        val fresh = atMostRow(intArrayOf(1), longArrayOf(1), 10)
         session.addLearnedIntegerRow(fresh, 8)
 
         val result = session.pinIntAtLeast(0, 1)
@@ -200,8 +189,7 @@ class ClauseDbTest {
 
     @Test
     fun `general window retirement should disable propagation and release factor payload`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(), arrayOf(Clause(intArrayOf(4, 6)))),
-            nativeSat = false)
+        val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = false)
         session.addLearnedClause(Clause(intArrayOf(4, 6)), 9, permanent = true)
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
         val factor = session.problem.numFactors + 1
@@ -230,49 +218,30 @@ class ClauseDbTest {
     }
 
     @Test
-    fun `windows sharing a reference snapshot should retire unreferenced rows and protect a live bound reason`() {
-        val session = PropagationSession(Problem(3, 1, arrayOf(IntDomain(0, 10)), emptyArray()), nativeSat = false)
-        val atom = session.explanationState.atomVarLe(0, 5)
-        val index = session.learnedClauseCount
-        session.addLearnedClause(Clause(intArrayOf(0, Lit.make(atom, true))), 9)
-        session.addLearnedClause(Clause(intArrayOf(1)), 1, permanent = true)
-        for (threshold in 1L..4L) {
-            val open = session.explanationState.atomVarGe(0, threshold)
-            session.addLearnedClause(Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(open, true))), 9)
+    fun `windows sharing a reference snapshot should retire unreferenced rows under short and long trails`() {
+        for (variables in listOf(1, 1_000)) {
+            val session = PropagationSession(
+                Problem(3, variables, Array(variables) { IntDomain(0, 10) }, emptyArray()), nativeSat = false,
+            )
+            val atom = session.explanationState.atomVarLe(0, 5)
+            val index = session.learnedClauseCount
+            session.addLearnedClause(Clause(intArrayOf(0, Lit.make(atom, true))), 9)
+            session.addLearnedClause(Clause(intArrayOf(1)), 1, permanent = true)
+            for (threshold in 1L..4L) {
+                val open = session.explanationState.atomVarGe(0, threshold)
+                val clause = Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(open, true)))
+                session.addLearnedClause(clause, 9)
+            }
+            val references = LearnedReferenceScope()
+
+            var retired = 0
+            repeat(16) {
+                retired += session.maintainCapWindow(1, 256L, 1_048_576L, { false }, references = references) { false }
+            }
+
+            assertEquals(4, retired, "variables=$variables")
+            assertTrue(session.isLearnedClause(index), "variables=$variables")
         }
-        val references = LearnedReferenceScope()
-
-        var retired = 0
-        repeat(16) {
-            retired += session.maintainCapWindow(1, 256L, 1_048_576L, { false }, references = references) { false }
-        }
-
-        assertEquals(4, retired)
-        assertTrue(session.isLearnedClause(index))
-    }
-
-    @Test
-    fun `shared windows should retire unreferenced rows under a trail longer than one window`() {
-        val session = PropagationSession(
-            Problem(3, 1_000, Array(1_000) { IntDomain(0, 10) }, emptyArray()), nativeSat = false,
-        )
-        val atom = session.explanationState.atomVarLe(0, 5)
-        val index = session.learnedClauseCount
-        session.addLearnedClause(Clause(intArrayOf(0, Lit.make(atom, true))), 9)
-        session.addLearnedClause(Clause(intArrayOf(1)), 1, permanent = true)
-        for (threshold in 1L..4L) {
-            val open = session.explanationState.atomVarGe(0, threshold)
-            session.addLearnedClause(Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(open, true))), 9)
-        }
-        val references = LearnedReferenceScope()
-
-        var retired = 0
-        repeat(16) {
-            retired += session.maintainCapWindow(1, 256L, 1_048_576L, { false }, references = references) { false }
-        }
-
-        assertEquals(4, retired)
-        assertTrue(session.isLearnedClause(index))
     }
 
     @Test
@@ -297,8 +266,7 @@ class ClauseDbTest {
 
     @Test
     fun `general window retirement should protect a pending first assertion`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(), arrayOf(Clause(intArrayOf(4, 6)))),
-            nativeSat = false)
+        val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = false)
         session.addLearnedClause(Clause(intArrayOf(4, 6)), 9, permanent = true)
         val factor = session.explanationState.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
         session.explanationState.deferLearnedAttachment(factor)
@@ -312,8 +280,7 @@ class ClauseDbTest {
 
     @Test
     fun `general window progress should resume across appended clauses`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(), arrayOf(Clause(intArrayOf(4, 6)))),
-            nativeSat = false)
+        val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = false)
         session.addLearnedClause(Clause(intArrayOf(4, 6)), 9, permanent = true)
         repeat(3) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
         var retired = 0
@@ -331,8 +298,7 @@ class ClauseDbTest {
 
     @Test
     fun `general window cancellation at the debit should preserve the row`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(), arrayOf(Clause(intArrayOf(4, 6)))),
-            nativeSat = false)
+        val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = false)
         session.addLearnedClause(Clause(intArrayOf(4, 6)), 9, permanent = true)
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
         val before = session.work
@@ -349,9 +315,7 @@ class ClauseDbTest {
     @Test
     fun `Boolean reason ownership should survive compaction and retraction`() {
         for (native in listOf(false, true)) {
-            val session = PropagationSession(Problem(4, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(4, 6)))), nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(4, 6)), 9)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             session.pinBool(0, false)
@@ -373,8 +337,7 @@ class ClauseDbTest {
 
     @Test
     fun `reseeded general windows should accept fresh clause slots`() {
-        val session = PropagationSession(Problem(4, 0, emptyArray(), arrayOf(Clause(intArrayOf(4, 6)))),
-            nativeSat = false)
+        val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = false)
         session.addLearnedClause(Clause(intArrayOf(4, 6)), 9, permanent = true)
         repeat(3) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
         session.maintainCapWindow(1, 64L, 128L, { false }) { false }
@@ -431,14 +394,15 @@ class ClauseDbTest {
         assertEquals(true, native.boolValue(0))
         assertEquals(0, native.explanationState.boolReason[0])
         assertIs<PseudoBooleanPropagator>(native.explanationState.factorAt(0))
-        assertEquals(0, native.exportGlueClauses(Int.MAX_VALUE, Int.MAX_VALUE).size)
+        val exported = native.exportGlueClauses(Int.MAX_VALUE, Int.MAX_VALUE)
+        assertEquals(1, exported.size)
+        assertEquals(2L, exported.single().pb?.compactDegree)
     }
 
     @Test
     fun `an import should attach against root facts before the next decision fixpoint`() {
         for (nativeSat in listOf(false, true)) {
-            val session = PropagationSession(Problem(3, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(Lit.make(0, false))))), nativeSat = nativeSat)
+            val session = clauseSession(3, Clause(intArrayOf(Lit.make(0, false))), nativeSat = nativeSat)
             session.importClause(SharedClause(intArrayOf(0, 2), longArrayOf(), 2), origin = 7)
 
             assertIs<PropagationResult.Implied>(session.pinBool(2, true))
@@ -487,8 +451,7 @@ class ClauseDbTest {
     @Test
     fun `an asserting import should survive a preceding attachment conflict and reseeding`() {
         for (nativeSat in listOf(false, true)) {
-            val session = PropagationSession(Problem(5, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(5)))), nativeSat = nativeSat)
+            val session = clauseSession(5, Clause(intArrayOf(5)), nativeSat = nativeSat)
             session.seed(Assumptions.None.withBool(0, true).withBool(1, false))
             session.importClause(SharedClause(intArrayOf(1, 2), longArrayOf(), 2), origin = 1)
             session.importClause(SharedClause(intArrayOf(4, 6), longArrayOf(), 2), origin = 2)
@@ -503,8 +466,7 @@ class ClauseDbTest {
     @Test
     fun `a nonunit assertion should be restored when its false root premise survives undo`() {
         for (nativeSat in listOf(false, true)) {
-            val session = PropagationSession(Problem(3, 0, emptyArray(),
-                arrayOf(Clause(intArrayOf(1)))), nativeSat = nativeSat)
+            val session = clauseSession(3, Clause(intArrayOf(1)), nativeSat = nativeSat)
             session.pinBool(2, true)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
             session.popToLevel(0)
@@ -520,9 +482,7 @@ class ClauseDbTest {
         val session = PropagationSession(Problem(1, 1, arrayOf(IntDomain(0, 10)),
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))))
         session.addLearnedClause(Clause(intArrayOf(0, 1)), 4)
-        val row = requireNotNull(IntegerConflictRow.source(
-            LinearPropagator(intArrayOf(), intArrayOf(0),
-                longArrayOf(1), intArrayOf(0), LinearOp.LE, 8), useLo = true))
+        val row = atMostRow(intArrayOf(0), longArrayOf(1), 8)
         session.addLearnedIntegerRow(row, 2)
         session.pinIntAtMost(0, 4)
 
@@ -549,7 +509,9 @@ class ClauseDbTest {
 
         assertEquals(true, session.boolValue(1))
         assertEquals(1L, session.learnedLifecycle()["learningPbConsumed"])
-        assertEquals(0, session.exportGlueClauses(10, 10).size)
+        val exported = session.exportGlueClauses(10, 10)
+        assertEquals(1, exported.size)
+        assertEquals(1L, exported.single().pb?.compactDegree)
     }
 
     @Test
@@ -571,8 +533,7 @@ class ClauseDbTest {
             Linear(intArrayOf(1), intArrayOf(it), LinearOp.LE, 10)
         }), nativeSat = false)
         for (vars in listOf(intArrayOf(0, 1), intArrayOf(1, 2))) {
-            session.addLearnedIntegerRow(requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), vars,
-                longArrayOf(1, 1), vars, LinearOp.LE, 10), useLo = true)), 2)
+            session.addLearnedIntegerRow(atMostRow(vars, longArrayOf(1, 1), 10), 2)
         }
         session.forgetLearnedClauses { index, _ -> index == 1 }
         session.pinIntAtLeast(1, 2)
@@ -587,8 +548,7 @@ class ClauseDbTest {
         val session = PropagationSession(Problem(1, 1, arrayOf(IntDomain(0, 10)),
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))))
         session.pinBool(0, true)
-        val row = requireNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(), intArrayOf(0),
-            longArrayOf(1), intArrayOf(0), LinearOp.LE, 8), useLo = true))
+        val row = atMostRow(intArrayOf(0), longArrayOf(1), 8)
         session.addLearnedIntegerRow(row, 1)
         session.popToLevel(0)
 

@@ -1,14 +1,17 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.json.ProblemJson
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.Mutex
 import kotlin.test.Test
@@ -265,9 +268,7 @@ class PropagationPreparationTest {
 
     @Test
     fun `a prepared seed conflict should retain its certified named prefix`() {
-        val problem = Problem(3, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-        ))
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))))
         val preparation = PropagationPreparation(problem, ExecutionControl.Never, 0, false)
         var session: PropagationSession? = null
         while (session == null) session = preparation.advance()
@@ -281,11 +282,9 @@ class PropagationPreparationTest {
     @Test
     fun `paused root propagation should preserve deductions and pending wakes`() {
         val variables = 260
-        val problem = Problem(
-            0,
-            variables,
+        val problem = intProblem(
             Array(variables) { IntDomain(0, 10) },
-            Array(variables) { v ->
+            *Array<Factor>(variables) { v ->
                 if (v == variables - 1) {
                     Linear(intArrayOf(1), intArrayOf(v), LinearOp.LE, 3)
                 } else {
@@ -308,11 +307,9 @@ class PropagationPreparationTest {
 
     @Test
     fun `a root conflict should be published only after it is derived`() {
-        val problem = Problem(
-            0,
-            1,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 10)),
-            Array(260) { v ->
+            *Array<Factor>(260) { v ->
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, if (v == 259) -1 else 10)
             },
         )
@@ -344,11 +341,9 @@ class PropagationPreparationTest {
 
     @Test
     fun `cancellation before a root fire should preserve the pending queue`() {
-        val problem = Problem(
-            0,
-            1,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 10)),
-            Array(260) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3) },
+            *Array<Factor>(260) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3) },
         )
         var polls = 0
         var cancelOnPoll = Int.MAX_VALUE
@@ -370,14 +365,11 @@ class PropagationPreparationTest {
     @Test
     fun `a wide factor occurrence index should match eager wakeups`() {
         val variables = 513
-        val problem = Problem(
-            1,
-            variables,
+        val problem = intProblem(
             Array(variables) { IntDomain(0, 1) },
-            arrayOf(
-                Linear(IntArray(variables) { 1 }, IntArray(variables) { it }, LinearOp.GE, 1),
-                Clause(intArrayOf(Lit.make(0, true))),
-            ),
+            Linear(IntArray(variables) { 1 }, IntArray(variables) { it }, LinearOp.GE, 1),
+            Clause(intArrayOf(Lit.make(0, true))),
+            numBoolVars = 1,
         )
         val expected = PropagationSession(problem)
         val preparation = PropagationPreparation(problem, ExecutionControl.Never, 0, false)
@@ -394,11 +386,9 @@ class PropagationPreparationTest {
 
     @Test
     fun `an assumption fixpoint should pause and resume without restarting its decision`() {
-        val problem = Problem(
-            0,
-            1,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 1)),
-            Array(260) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1) },
+            *Array<Factor>(260) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1) },
         )
         var cancelled = false
         val preparation = PropagationPreparation(problem, ExecutionControl { cancelled }, 0, false)
@@ -427,11 +417,9 @@ class PropagationPreparationTest {
 
     @Test
     fun `a boolean assumption should preserve watched wakes across a pause`() {
-        val problem = Problem(
+        val problem = boolProblem(
             261,
-            0,
-            emptyArray(),
-            Array(260) { Clause(intArrayOf(Lit.make(0, false), Lit.make(it + 1, true))) },
+            *Array<Factor>(260) { Clause(intArrayOf(Lit.make(0, false), Lit.make(it + 1, true))) },
         )
         val preparation = PropagationPreparation(problem, ExecutionControl.Never, 0, false)
         var ready: PropagationSession? = null

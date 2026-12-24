@@ -8,8 +8,12 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.SpatialBnbConfig
+import com.eignex.klause.bnb.SpatialBnbGraphBuilder
+import com.eignex.klause.bnb.SpatialBnbGraphResult
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
+import com.eignex.klause.bnb.runNumericalSpatialBnb
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SourceCircularFunction
 import com.eignex.klause.ir.SourceExponentialFunction
@@ -18,12 +22,25 @@ import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialTheoryExecution
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryRequest
+import com.eignex.klause.solver.open.PolynomialTheoryStats
+import com.eignex.klause.solver.open.SourceIncumbentPublication
+import com.eignex.klause.solver.open.SourcePublicationObserver
+import com.eignex.klause.solver.open.resolvedModel
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.validation.CheckedLogisticSourceRay
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
@@ -41,24 +58,24 @@ import kotlin.math.ln1p
 import kotlin.math.nextUp
 
 internal fun executeNumericalPolynomial(
-    request: SourceExecutionRequest,
+    invocation: PreparedSourceInvocation,
     polynomial: PolynomialTheoryRequest,
     params: PolynomialTheoryParams,
-    callbacks: SourceExecutionCallbacks,
-): SourceExecutionResult {
-    val invocation = request.invocation
+    nodeBudget: NodeBudget?,
+    onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+): NumericalPolynomialResult {
     val objective = invocation.workingLinearObjective
     if (invocation.request.engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS) ||
         (invocation.operation == ExecutionOperation.OPTIMIZE && objective == null)
-    ) return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+    ) return NumericalPolynomialResult.Unsupported
 
     val model = polynomial.resolvedModel()
     val backtrack = params.strategy.backtrack.withAssumptions(params.strategy.assumptions)
-    val budget = request.nodeBudget ?: backtrack.nodeBudget
+    val budget = nodeBudget ?: backtrack.nodeBudget
     val native = QuadraticNativeScope(params, concurrent = false)
     val stop = native.numerical or backtrack.cancellation
     val sink = SolveStatsSink("numerical-polynomial", LpRoute.STANDALONE).apply { start() }
-    val publication = SourcePublicationObserver(callbacks.onLinearIncumbent)
+    val publication = SourcePublicationObserver(onAccepted)
     val numerical = NumericalPolynomialExecution(invocation, objective, polynomial.gapTolerance, budget, stop,
         model, sink, params, native, publication)
     return publication.execute {
@@ -129,7 +146,9 @@ private class NumericalPolynomialExecution(
             objective = objective,
             maximize = invocation.maximizeSourceObjective,
             assumptions = backtrack.assumptions,
-            quadraticSource = quadraticSource,
+            view = quadraticSource?.view,
+            quadratic = quadraticSource?.quadratic,
+            functionReals = quadraticSource?.functionReals,
             stop = stop,
         )) {
             SpatialBnbGraphResult.Infeasible -> return true
@@ -252,27 +271,13 @@ private class NumericalPolynomialExecution(
         if (source != null) {
             val checked = source.check(sample, stop) as? LinearSourceCheck.Accepted
             if (checked != null) return acceptSource(sample, checked, source)
-            val inward = if (source.workingToleranceDeclarations != null) {
-                source.inwardDeclarationPoint(sample, stop)
-            } else null
-            if (inward != null) {
-                val candidate = source.check(inward, stop) as? LinearSourceCheck.Accepted
-                if (candidate != null) return acceptSource(inward, candidate, source)
-            }
-            val guided = analyticCandidate(inward ?: sample, source, inverse = true)
+            val guided = analyticCandidate(sample, source, inverse = true)
                 ?: nominalAnalyticCandidate(sample, source)
             if (guided != null) {
                 val candidate = source.check(guided, stop) as? LinearSourceCheck.Accepted
                 if (candidate != null) return acceptSource(guided, candidate, source)
-                val guidedInward = if (source.workingToleranceDeclarations != null) {
-                    source.inwardDeclarationPoint(guided, stop)
-                } else null
-                if (guidedInward != null) {
-                    val checkedInward = source.check(guidedInward, stop) as? LinearSourceCheck.Accepted
-                    if (checkedInward != null) return acceptSource(guidedInward, checkedInward, source)
-                }
             }
-            val forward = analyticCandidate(inward ?: sample, source, inverse = false)
+            val forward = analyticCandidate(sample, source, inverse = false)
             if (forward != null) {
                 val candidate = source.check(forward, stop) as? LinearSourceCheck.Accepted
                 if (candidate != null) return acceptSource(forward, candidate, source)
@@ -408,7 +413,7 @@ private class NumericalPolynomialExecution(
         return objective == null
     }
 
-    fun result(complete: Boolean): SourceExecutionResult {
+    fun result(complete: Boolean): NumericalPolynomialResult {
         val semantics = invocation.source.semantics
         val stats = sink.snapshot()
         val point = incumbent?.let { OpenTheoryAssignment.Sampled(it.withSourceSemantics(semantics)) }
@@ -425,7 +430,7 @@ private class NumericalPolynomialExecution(
                 complete -> OpenTheoryResult.Unsat(stats, semantics)
                 else -> OpenTheoryResult.Unknown(reason, stats, semantics)
             }
-            return SourceExecutionResult.Polynomial(invocation,
+            return NumericalPolynomialResult.Satisfaction(
                 PolynomialTheoryExecution(result, PolynomialTheoryStats(workSpent = native.work),
                     nativeWorkScope = "numerical-polynomial"))
         }
@@ -446,7 +451,7 @@ private class NumericalPolynomialExecution(
                 if (nonrationalBound == null) reason else TerminationReason.SearchExhausted, stats,
                 semantics = semantics)
         }
-        return SourceExecutionResult.Linear(invocation, OpenTheoryExecution.Optimize(result).also {
+        return NumericalPolynomialResult.Optimization(OpenTheoryExecution.Optimize(result).also {
             it.retainPublication(publication.latest)
             it.numericalNonrationalGapBound = nonrationalBound
             it.numericalLogisticRay = recession?.second

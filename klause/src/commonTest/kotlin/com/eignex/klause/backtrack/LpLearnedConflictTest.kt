@@ -11,7 +11,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBoolValue
-import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchLearnedConflict
@@ -23,6 +22,9 @@ import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchRunLifecycle
 import com.eignex.klause.solver.search.SearchRunObserver
 import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.solver.search.beforeBranch
+import com.eignex.klause.solver.search.onAssertion
+import com.eignex.klause.solver.search.pauseOnCancellation
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -38,7 +40,6 @@ class LpLearnedConflictTest {
             for (pauses in listOf(0, 1, 2)) {
                 var cancelled = false
                 var remainingPauses = pauses
-                var issued = false
                 var acceptedBefore = 0
                 var acceptedLp = 0
                 var acceptedAfter = 0
@@ -46,17 +47,14 @@ class LpLearnedConflictTest {
                 var nodeCredits = 0
                 val native = PropagationSession(Problem(3, 0, emptyArray(), emptyArray()), nativeSat = nativeSat)
                 val cp = CpSearchComponent(native, branching = CpBranching.None)
-                val before = object : SearchComponent {
-                    override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                        if (decision == SearchDecision.Bool(Lit.make(1, true))) acceptedBefore++
-                        return ComponentResult.Consistent
-                    }
+                val learning = LearnOnce(cp) { it.boolValue(0) == false }
+                val before = onAssertion { decision, _ ->
+                    if (decision == SearchDecision.Bool(Lit.make(1, true))) acceptedBefore++
+                    ComponentResult.Consistent
                 }
-                val after = object : SearchComponent {
-                    override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                        if (decision == SearchDecision.Bool(Lit.make(1, true))) acceptedAfter++
-                        return ComponentResult.Consistent
-                    }
+                val after = onAssertion { decision, _ ->
+                    if (decision == SearchDecision.Bool(Lit.make(1, true))) acceptedAfter++
+                    ComponentResult.Consistent
                 }
                 LpPropagator(object : LpSearchPolicy {
                     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
@@ -81,15 +79,7 @@ class LpLearnedConflictTest {
                     val run = session.openRun(
                         3,
                         modelContinuation = SearchModelContinuation.Chronological,
-                        nodePolicy = object : SearchNodePolicy {
-                            override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
-                                if (issued || context.boolValue(0) != false) return SearchNodeDisposition.Expand
-                                issued = true
-                                return SearchNodeDisposition.Backjump(LpLearnedConflict(
-                                    Learned(intArrayOf(0, 2), native.decisionLevel, 2, intArrayOf(1, 2)), cp,
-                                ))
-                            }
-                        },
+                        nodePolicy = learning,
                         observer = object : SearchRunObserver {
                             override fun onLearnedConflict(conflict: SearchLearnedConflict) {
                                 learnedCredits++
@@ -100,7 +90,7 @@ class LpLearnedConflictTest {
                         },
                         lifecycle = object : SearchRunLifecycle {
                             override fun onResume(context: SearchContext): SearchRunDisposition {
-                                if (issued) assertTrue(acceptedLp > 0)
+                                if (learning.issued) assertTrue(acceptedLp > 0)
                                 return SearchRunDisposition.Continue
                             }
 
@@ -150,7 +140,6 @@ class LpLearnedConflictTest {
     fun `undecidable learned propagation should remain terminal without cancellation`() {
         for (pauseFirst in listOf(false, true)) {
             var cancelled = false
-            var issued = false
             var assertions = 0
             val native = PropagationSession(Problem(2, 0, emptyArray(), emptyArray()))
             val cp = CpSearchComponent(native, branching = CpBranching.None)
@@ -163,18 +152,8 @@ class LpLearnedConflictTest {
             }).use { lp ->
                 val session = SearchSession(listOf(cp, lp), cancellation = ExecutionControl { cancelled })
                 assertIs<ComponentResult.Consistent>(session.initialize())
-                val run = session.openRun(2, nodePolicy = object : SearchNodePolicy {
-                    override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
-                        if (issued) return SearchNodeDisposition.Expand
-                        issued = true
-                        return SearchNodeDisposition.Backjump(LpLearnedConflict(
-                            Learned(intArrayOf(0), 0, 1, intArrayOf(0)), cp,
-                        ))
-                    }
-                }, lifecycle = object : SearchRunLifecycle {
-                    override fun onCancellation(context: SearchContext): SearchRunDisposition =
-                        SearchRunDisposition.Pause
-                })
+                val run = session.openRun(2, nodePolicy = LearnOnce(cp, ::unitConflict),
+                    lifecycle = pauseOnCancellation)
 
                 if (pauseFirst) {
                     assertIs<SearchRunEvent.Paused>(run.next())
@@ -191,7 +170,6 @@ class LpLearnedConflictTest {
     @Test
     fun `hard cancelled learned propagation should remain terminal after rearming`() {
         var cancelled = false
-        var issued = false
         var assertions = 0
         val native = PropagationSession(Problem(2, 0, emptyArray(), emptyArray()))
         val cp = CpSearchComponent(native, branching = CpBranching.None)
@@ -204,15 +182,7 @@ class LpLearnedConflictTest {
         }).use { lp ->
             val session = SearchSession(listOf(cp, lp), cancellation = ExecutionControl { cancelled })
             assertIs<ComponentResult.Consistent>(session.initialize())
-            val run = session.openRun(2, nodePolicy = object : SearchNodePolicy {
-                override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
-                    if (issued) return SearchNodeDisposition.Expand
-                    issued = true
-                    return SearchNodeDisposition.Backjump(LpLearnedConflict(
-                        Learned(intArrayOf(0), 0, 1, intArrayOf(0)), cp,
-                    ))
-                }
-            })
+            val run = session.openRun(2, nodePolicy = LearnOnce(cp, ::unitConflict))
 
             assertEquals(SearchRunEvent.Indeterminate.Component, run.next())
             cancelled = false
@@ -230,16 +200,10 @@ class LpLearnedConflictTest {
         val cp = CpSearchComponent(native, branching = CpBranching.None)
         val session = SearchSession(listOf(cp), cancellation = ExecutionControl { cancelled })
         assertIs<ComponentResult.Consistent>(session.initialize())
-        val run = session.openRun(2, nodePolicy = object : SearchNodePolicy {
-            override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
-                cancelled = true
-                return SearchNodeDisposition.Backjump(LpLearnedConflict(
-                    Learned(intArrayOf(0), 0, 1, intArrayOf(0)), cp,
-                ))
-            }
-        }, lifecycle = object : SearchRunLifecycle {
-            override fun onCancellation(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Pause
-        })
+        val run = session.openRun(2, nodePolicy = beforeBranch {
+            cancelled = true
+            SearchNodeDisposition.Backjump(unitConflict(cp))
+        }, lifecycle = pauseOnCancellation)
 
         assertEquals(SearchRunEvent.Indeterminate.Component, run.next())
         assertTrue(native.fixpointCancelled)
@@ -251,13 +215,13 @@ class LpLearnedConflictTest {
     @Test
     fun `root reset should discard pending learned propagation with its abandoned trail`() {
         var cancelled = false
-        var issued = false
         var lpAssertions = 0
         val native = PropagationSession(Problem(2, 0, emptyArray(), emptyArray()))
         val cp = CpSearchComponent(native, branching = CpBranching.None)
+        val learning = LearnOnce(cp) { it.boolValue(0) == false }
         LpPropagator(object : LpSearchPolicy {
             override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                if (!issued || decision != SearchDecision.Bool(2)) return ComponentResult.Consistent
+                if (!learning.issued || decision != SearchDecision.Bool(2)) return ComponentResult.Consistent
                 lpAssertions++
                 cancelled = true
                 return ComponentResult.Indeterminate
@@ -265,17 +229,7 @@ class LpLearnedConflictTest {
         }).use { lp ->
             val session = SearchSession(listOf(cp, lp), cancellation = ExecutionControl { cancelled })
             assertIs<ComponentResult.Consistent>(session.initialize())
-            val run = session.openRun(2, nodePolicy = object : SearchNodePolicy {
-                override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
-                    if (issued || context.boolValue(0) != false) return SearchNodeDisposition.Expand
-                    issued = true
-                    return SearchNodeDisposition.Backjump(LpLearnedConflict(
-                        Learned(intArrayOf(0, 2), native.decisionLevel, 2, intArrayOf(1, 2)), cp,
-                    ))
-                }
-            }, lifecycle = object : SearchRunLifecycle {
-                override fun onCancellation(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Pause
-            })
+            val run = session.openRun(2, nodePolicy = learning, lifecycle = pauseOnCancellation)
 
             assertIs<SearchRunEvent.Paused>(run.next())
             assertTrue(run.learnedPropagationPending)
@@ -291,13 +245,13 @@ class LpLearnedConflictTest {
     @Test
     fun `a conflict after resumed learned propagation should explore the remaining region`() {
         var cancelled = false
-        var issued = false
         var interrupted = false
         val native = PropagationSession(Problem(2, 0, emptyArray(), emptyArray()))
         val cp = CpSearchComponent(native, branching = CpBranching.None)
+        val learning = LearnOnce(cp) { it.boolValue(0) == false }
         LpPropagator(object : LpSearchPolicy {
             override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                if (issued && context.boolValue(0) == false && decision == SearchDecision.Bool(2)) {
+                if (learning.issued && context.boolValue(0) == false && decision == SearchDecision.Bool(2)) {
                     if (!interrupted) {
                         interrupted = true
                         cancelled = true
@@ -314,18 +268,7 @@ class LpLearnedConflictTest {
             val session = SearchSession(listOf(cp, lp), cancellation = ExecutionControl { cancelled })
             assertIs<ComponentResult.Consistent>(session.initialize())
             val run = session.openRun(2, modelContinuation = SearchModelContinuation.Chronological,
-                nodePolicy = object : SearchNodePolicy {
-                    override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
-                        if (issued || context.boolValue(0) != false) return SearchNodeDisposition.Expand
-                        issued = true
-                        return SearchNodeDisposition.Backjump(LpLearnedConflict(
-                            Learned(intArrayOf(0, 2), native.decisionLevel, 2, intArrayOf(1, 2)), cp,
-                        ))
-                    }
-                }, lifecycle = object : SearchRunLifecycle {
-                    override fun onCancellation(context: SearchContext): SearchRunDisposition =
-                        SearchRunDisposition.Pause
-                })
+                nodePolicy = learning, lifecycle = pauseOnCancellation)
 
             assertIs<SearchRunEvent.Paused>(run.next())
             cancelled = false
@@ -342,19 +285,33 @@ class LpLearnedConflictTest {
 
     @Test
     fun `a contradiction learned from a node bound should exhaust the run`() {
-        var issued = false
         val native = PropagationSession(Problem(3, 0, emptyArray(), emptyArray()))
         val cp = CpSearchComponent(native, branching = CpBranching.None)
         val session = SearchSession(listOf(cp))
         assertIs<ComponentResult.Consistent>(session.initialize())
-        val run = session.openRun(3, nodePolicy = object : SearchNodePolicy {
-            override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
-                if (issued || context.decisionLevel != 1) return SearchNodeDisposition.Expand
-                issued = true
-                return SearchNodeDisposition.Backjump(LpLearnedConflict(Learned(IntArray(0), 0, 0, IntArray(0)), cp))
-            }
-        })
+        val contradiction = LpLearnedConflict(Learned(IntArray(0), 0, 0, IntArray(0)), cp)
+        val run = session.openRun(3, nodePolicy = LearnOnce(cp, { contradiction }) { it.decisionLevel == 1 })
 
         assertEquals(SearchRunEvent.Exhausted, run.next())
     }
+
+    private class LearnOnce(
+        private val cp: CpSearchComponent,
+        private val conflict: (CpSearchComponent) -> LpLearnedConflict = ::binaryConflict,
+        private val ready: (SearchContext) -> Boolean = { true },
+    ) : SearchNodePolicy {
+        var issued = false
+            private set
+
+        override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
+            if (issued || !ready(context)) return SearchNodeDisposition.Expand
+            issued = true
+            return SearchNodeDisposition.Backjump(conflict(cp))
+        }
+    }
 }
+
+private fun unitConflict(cp: CpSearchComponent) = LpLearnedConflict(Learned(intArrayOf(0), 0, 1, intArrayOf(0)), cp)
+
+private fun binaryConflict(cp: CpSearchComponent) =
+    LpLearnedConflict(Learned(intArrayOf(0, 2), cp.session.decisionLevel, 2, intArrayOf(1, 2)), cp)

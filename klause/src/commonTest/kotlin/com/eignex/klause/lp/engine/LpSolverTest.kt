@@ -19,94 +19,48 @@ internal data class EngineConstructionCall(
     val tieSeed: Long = 0L,
 )
 
-internal class RecordingLpEngineFactory(private val delegate: LpEngineFactory = ProductionLpEngineFactory) :
-    LpEngineFactory {
+internal class RecordingLpEngineFactory(delegate: LpEngineFactory = ProductionLpEngineFactory) :
+    DecoratedLpEngineFactory(delegate) {
     val calls = ArrayList<EngineConstructionCall>()
     val floatAllowances = ArrayList<LpFloatAllowance?>()
 
-    override fun newGeneralSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        workLimit: Long,
-        pricing: LpPricingOptions,
-    ): LpSolver {
+    private fun record(kind: EngineConstruction, request: SolverRequest) {
         calls += EngineConstructionCall(
-            EngineConstruction.GENERAL,
-            workLimit = workLimit,
-            zeroObjectivePricing = pricing.zeroObjective,
-            tieSeed = pricing.tieSeed,
+            kind,
+            iterationLimit = request.iterationLimit,
+            workLimit = request.workLimit,
+            refactorUpdateLimit = request.refactorUpdateLimit,
+            trackDegeneracy = request.trackDegeneracy,
+            zeroObjectivePricing = request.pricing.zeroObjective,
+            tieSeed = request.pricing.tieSeed,
         )
-        return delegate.newGeneralSolver(model, cancellation, workLimit, pricing)
     }
 
-    override fun newComponentSolver(
-        model: LpModel,
-        parts: List<LpNeighborhood>,
-        solvers: List<LpSolver>,
-        isolated: IntArray,
-        numericalDeductions: Boolean,
-    ): ComponentLpSolverCapability {
+    override fun generalSolver(request: SolverRequest, create: () -> LpSolver): LpSolver {
+        record(EngineConstruction.GENERAL, request)
+        return create()
+    }
+
+    override fun componentSolver(create: () -> ComponentLpSolverCapability): ComponentLpSolverCapability {
         calls += EngineConstructionCall(EngineConstruction.COMPONENT)
-        return delegate.newComponentSolver(model, parts, solvers, isolated, numericalDeductions)
+        return create()
     }
 
-    override fun newRetainedComponentSolver(
-        model: LpModel,
-        parts: List<LpNeighborhood>,
-        solvers: List<LpSolver>,
-        isolated: IntArray,
-        numericalDeductions: Boolean,
+    override fun retainedComponentSolver(
+        create: () -> RetainedComponentLpSolverCapability,
     ): RetainedComponentLpSolverCapability {
         calls += EngineConstructionCall(EngineConstruction.COMPONENT)
-        return delegate.newRetainedComponentSolver(model, parts, solvers, isolated, numericalDeductions)
+        return create()
     }
 
-    override fun newTableauSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-    ): TableauCutSolver {
-        calls += EngineConstructionCall(
-            EngineConstruction.TABLEAU,
-            iterationLimit = iterationLimit,
-            workLimit = workLimit,
-            trackDegeneracy = trackDegeneracy,
-            zeroObjectivePricing = pricing.zeroObjective,
-            tieSeed = pricing.tieSeed,
-        )
-        return delegate.newTableauSolver(model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing)
+    override fun tableauSolver(request: SolverRequest, create: () -> TableauCutSolver): TableauCutSolver {
+        record(EngineConstruction.TABLEAU, request)
+        return create()
     }
 
-    override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-    ): PersistentLpSolver {
-        calls += EngineConstructionCall(
-            EngineConstruction.PERSISTENT,
-            iterationLimit = iterationLimit,
-            workLimit = workLimit,
-            refactorUpdateLimit = refactorUpdateLimit,
-            trackDegeneracy = trackDegeneracy,
-            zeroObjectivePricing = pricing.zeroObjective,
-            tieSeed = pricing.tieSeed,
-        )
-        val solver = delegate.newPersistentSolver(
-            model,
-            cancellation,
-            refactorUpdateLimit,
-            iterationLimit,
-            workLimit,
-            trackDegeneracy,
-            pricing,
-        )
+    override fun persistentSolver(request: SolverRequest, create: () -> PersistentLpSolver): PersistentLpSolver {
+        record(EngineConstruction.PERSISTENT, request)
+        val solver = create()
         return object : PersistentLpSolver by solver {
             override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
                 floatAllowances += allowance
@@ -126,17 +80,9 @@ class LpSolverTest {
             builder.addRealRow(intArrayOf(column), doubleArrayOf(1.0), Relation.LE, 1.0)
         }
         val model = builder.build(Sense.MINIMIZE)
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newComponentSolver(
-                model: LpModel,
-                parts: List<LpNeighborhood>,
-                solvers: List<LpSolver>,
-                isolated: IntArray,
-                numericalDeductions: Boolean,
-            ): ComponentLpSolverCapability {
-                val delegate = ProductionLpEngineFactory.newComponentSolver(
-                    model, parts, solvers, isolated, numericalDeductions,
-                )
+        val factory = object : DecoratedLpEngineFactory() {
+            override fun componentSolver(create: () -> ComponentLpSolverCapability): ComponentLpSolverCapability {
+                val delegate = create()
                 return object : ComponentLpSolverCapability, LpSolver by delegate {
                     override fun exactBound(
                         observer: LpCertificationObserver?,
@@ -163,18 +109,11 @@ class LpSolverTest {
         val second = IllegalStateException("second close")
         var created = 0
         var closed = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newGeneralSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                workLimit: Long,
-                pricing: LpPricingOptions,
-            ): LpSolver {
-                val failure = if (created++ == 0) first else second
-                return closeTrackingSolver {
-                    closed++
-                    throw failure
-                }
+        val factory = generalEngineFactory { _, _ ->
+            val failure = if (created++ == 0) first else second
+            closeTrackingSolver {
+                closed++
+                throw failure
             }
         }
         val solver = newLpSolver(twoComponentModel(), factory = factory)
@@ -193,17 +132,10 @@ class LpSolverTest {
         val model = twoComponentModel()
         var construction = 0
         var closed = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newGeneralSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                workLimit: Long,
-                pricing: LpPricingOptions,
-            ): LpSolver {
-                construction++
-                if (construction == 2) error("injected construction failure")
-                return closeTrackingSolver { closed++ }
-            }
+        val factory = generalEngineFactory { _, _ ->
+            construction++
+            if (construction == 2) error("injected construction failure")
+            closeTrackingSolver { closed++ }
         }
 
         assertFailsWith<IllegalStateException> { newLpSolver(model, factory = factory) }
@@ -224,16 +156,9 @@ class LpSolverTest {
                 closed = true
             }
         }
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newGeneralSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                workLimit: Long,
-                pricing: LpPricingOptions,
-            ): LpSolver {
-                assertSame(token, cancellation)
-                return solver
-            }
+        val factory = generalEngineFactory { cancellation, _ ->
+            assertSame(token, cancellation)
+            solver
         }
 
         assertFailsWith<IllegalStateException> {
@@ -256,10 +181,7 @@ class LpSolverTest {
         return builder.build(Sense.MINIMIZE)
     }
 
-    private fun closeTrackingSolver(onClose: () -> Unit): LpSolver = object : LpSolver {
-        override fun solve(warm: Basis?): FloatLpResult? = null
-        override fun solvePrimal(warm: Basis?): FloatLpResult? = null
-        override val infeasibleRay: DoubleArray? = null
+    private fun closeTrackingSolver(onClose: () -> Unit): LpSolver = object : UnsolvedLp() {
         override fun close() = onClose()
     }
 }

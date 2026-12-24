@@ -121,6 +121,50 @@ internal class MaterializingKeySink(private val kind: FactorKind, expectedWords:
     fun toKey(): StructuralKey = b.build(kind)
 }
 
+internal val EMPTY_LONG_PAIRS = CoalescedLongPairs(IntArray(0), LongArray(0), 0)
+
+internal class CoalescedLongPairs(private val images: IntArray, private val sums: LongArray, val count: Int) {
+    fun emitTo(sink: KeySink) {
+        sink.int(count)
+        for (k in 0 until count) {
+            sink.int(images[k])
+            sink.long(sums[k])
+        }
+    }
+}
+
+// A structural remapping may merge aliases or assign synthetic full-width column IDs.
+// Sort by the image and coalesce exact contributions so equivalent mapped rows share a key.
+internal inline fun coalesceMappedLongPairs(
+    vars: IntArray,
+    mapVar: (Int) -> Int,
+    valueOf: (Int) -> Long,
+): CoalescedLongPairs {
+    if (vars.isEmpty()) return EMPTY_LONG_PAIRS
+    val packed = LongArray(vars.size) { (mapVar(vars[it]).toLong() shl Int.SIZE_BITS) or it.toLong() }
+    packed.sort()
+    val images = IntArray(packed.size)
+    val sums = LongArray(packed.size)
+    var count = 0
+    var start = 0
+    while (start < packed.size) {
+        val image = (packed[start] shr Int.SIZE_BITS).toInt()
+        var sum = 0L
+        var end = start
+        while (end < packed.size && (packed[end] shr Int.SIZE_BITS).toInt() == image) {
+            sum += valueOf(packed[end].toInt())
+            end++
+        }
+        if (sum != 0L) {
+            images[count] = image
+            sums[count] = sum
+            count++
+        }
+        start = end
+    }
+    return CoalescedLongPairs(images, sums, count)
+}
+
 // Mirrors StructuralKeyBuilder's word layout: `contentHashCode` over the payload words, then
 // `31*kind.ordinal + h`, so the fold matches `remap(mapping).structuralKey().hashCode()`.
 internal class HashingKeySink(private val kind: FactorKind, private val mapping: VarRemap) : KeySink {
@@ -213,37 +257,8 @@ internal class HashingKeySink(private val kind: FactorKind, private val mapping:
         }
     }
 
-    override fun pairsByVarKeyCoalescing(varKeys: IntArray, valueOf: (Int) -> Long) {
-        val n = varKeys.size
-        val packed = LongArray(
-            n,
-        ) { (mapping.int(varKeys[it]).toLong() shl Int.SIZE_BITS) or (it.toLong() and LOW_WORD) }
-        packed.sort()
-        val keptImg = LongArray(n)
-        val keptSum = LongArray(n)
-        var distinct = 0
-        var i = 0
-        while (i < n) {
-            val img = packed[i] shr Int.SIZE_BITS
-            var sum = 0L
-            var j = i
-            while (j < n && packed[j] shr Int.SIZE_BITS == img) {
-                sum += valueOf((packed[j] and LOW_WORD).toInt())
-                j++
-            }
-            if (sum != 0L) {
-                keptImg[distinct] = img
-                keptSum[distinct] = sum
-                distinct++
-            }
-            i = j
-        }
-        word(distinct.toLong())
-        for (k in 0 until distinct) {
-            word(keptImg[k])
-            word(keptSum[k])
-        }
-    }
+    override fun pairsByVarKeyCoalescing(varKeys: IntArray, valueOf: (Int) -> Long) =
+        coalesceMappedLongPairs(varKeys, mapping::int, valueOf).emitTo(this)
 
     fun hash(): Int = 31 * kind.ordinal + h
 

@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
@@ -10,6 +11,7 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.formats.mps.mpsSemantics
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -19,10 +21,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.structural.ComparisonClauseFold
 import com.eignex.klause.presolve.structural.StructuralReduction
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.propagate
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolveSizeStats
@@ -34,23 +34,16 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class MatrixBooleanPassesTest {
-
-    private fun pos(v: Int) = Lit.make(v, true)
-    private fun neg(v: Int) = Lit.make(v, false)
-
     @Test
     fun `incremental cursors skip unchanged rounds with zero visits across matrix passes`() {
-        val problem = Problem(
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 5), IntDomain(1, 6), IntDomain(2, 7)),
+            Linear(intArrayOf(1, 2, 1), intArrayOf(0, 1, 2), LinearOp.LE, 15),
+            Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 8),
+            Clause(intArrayOf(pos(0), pos(1), pos(2))),
+            Clause(intArrayOf(neg(1), pos(2), pos(3))),
+            Clause(intArrayOf(neg(2), neg(3), pos(0))),
             numBoolVars = 4,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(1, 6), IntDomain(2, 7)),
-            factors = listOf(
-                Linear(intArrayOf(1, 2, 1), intArrayOf(0, 1, 2), LinearOp.LE, 15),
-                Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 8),
-                Clause(intArrayOf(pos(0), pos(1), pos(2))),
-                Clause(intArrayOf(neg(1), pos(2), pos(3))),
-                Clause(intArrayOf(neg(2), neg(3), pos(0))),
-            ),
         )
         val baked = problem.bake()
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
@@ -130,12 +123,7 @@ class MatrixBooleanPassesTest {
 
     @Test
     fun `boolean column growth updates matrix structures and rolls back cleanly on transaction abort`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1)),
-            factors = listOf(Clause(intArrayOf(pos(0), pos(1)))),
-        )
+        val problem = intProblem(arrayOf(IntDomain(0, 1)), Clause(intArrayOf(pos(0), pos(1))), numBoolVars = 2)
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
 
         matrix.beginTransaction()
@@ -203,23 +191,20 @@ class MatrixBooleanPassesTest {
 
     @Test
     fun `comparison clause fold impl graph bve and bce reconstruct valid original witnesses on matrix`() {
-        val problem = Problem(
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
+            // Comparison-clause pair over b0, b1 -> ComparisonClause(x0 <= 2 || x1 >= 3)
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.GE, 3),
+            Clause(intArrayOf(pos(0), pos(1))),
+            // Equivalence b2 <-> b3 -> merges b3 into b2
+            Clause(intArrayOf(neg(2), pos(3))),
+            Clause(intArrayOf(neg(3), pos(2))),
+            // Pure-SAT chain over b2, b4, b5 for BVE & BCE
+            Clause(intArrayOf(pos(2), pos(4))),
+            Clause(intArrayOf(neg(4), pos(5))),
+            Clause(intArrayOf(neg(2), neg(5))),
             numBoolVars = 6,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-            factors = listOf(
-                // Comparison-clause pair over b0, b1 -> ComparisonClause(x0 <= 2 || x1 >= 3)
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.GE, 3),
-                Clause(intArrayOf(pos(0), pos(1))),
-                // Equivalence b2 <-> b3 -> merges b3 into b2
-                Clause(intArrayOf(neg(2), pos(3))),
-                Clause(intArrayOf(neg(3), pos(2))),
-                // Pure-SAT chain over b2, b4, b5 for BVE & BCE
-                Clause(intArrayOf(pos(2), pos(4))),
-                Clause(intArrayOf(neg(4), pos(5))),
-                Clause(intArrayOf(neg(2), neg(5))),
-            ),
         )
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
 
@@ -236,52 +221,37 @@ class MatrixBooleanPassesTest {
         val bools = BooleanArray(6)
         val ints = longArrayOf(1L, 0L)
         rebuild.rebuildInto(bools, ints)
-        var a = Assumptions.None
-        for (b in bools.indices) a = a.withBool(b, bools[b])
-        for (v in ints.indices) a = a.withInt(v, ints[v])
-        assertFalse(problem.propagate(a) is PropagationResult.Unsat)
+        assertTrue(isFeasible(problem, ints, bools))
     }
 
     @Test
     fun `xor units clause subsumption and amo clique merge operate directly on matrix`() {
-        val xorProblem = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Xor(intArrayOf(pos(0), pos(1)), targetParity = 1),
-                Xor(intArrayOf(pos(0)), targetParity = 1),
-            ),
+        val xorProblem = boolProblem(
+            2,
+            Xor(intArrayOf(pos(0), pos(1)), targetParity = 1),
+            Xor(intArrayOf(pos(0)), targetParity = 1),
         )
         val xorMatrix = assertNotNull(PresolveMatrixCodec.load(xorProblem, foldSingleVar = false))
         assertTrue(XorUnits.deriveOnMatrix(xorMatrix, xorMatrix.newCursor()).changed)
         assertEquals(true, xorMatrix.columns.boolValueOrNull(0))
         assertEquals(false, xorMatrix.columns.boolValueOrNull(1))
 
-        val subProblem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Clause(intArrayOf(pos(0), pos(1))),
-                Clause(intArrayOf(pos(0), neg(1))),
-                Clause(intArrayOf(pos(0), pos(2))),
-            ),
+        val subProblem = boolProblem(
+            3,
+            Clause(intArrayOf(pos(0), pos(1))),
+            Clause(intArrayOf(pos(0), neg(1))),
+            Clause(intArrayOf(pos(0), pos(2))),
         )
         val subMatrix = assertNotNull(PresolveMatrixCodec.load(subProblem, foldSingleVar = false))
         assertTrue(OriginalClauseSubsumption.simplifyOnMatrix(subMatrix, subMatrix.newCursor()).changed)
         assertEquals(true, subMatrix.columns.boolValueOrNull(0))
 
-        val amoProblem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Clause(intArrayOf(neg(0), neg(1))),
-                Clause(intArrayOf(neg(0), neg(2))),
-                Clause(intArrayOf(neg(1), neg(2))),
-                Clause(intArrayOf(pos(0), pos(1), pos(2))),
-            ),
+        val amoProblem = boolProblem(
+            3,
+            Clause(intArrayOf(neg(0), neg(1))),
+            Clause(intArrayOf(neg(0), neg(2))),
+            Clause(intArrayOf(neg(1), neg(2))),
+            Clause(intArrayOf(pos(0), pos(1), pos(2))),
         )
         val amoMatrix = assertNotNull(PresolveMatrixCodec.load(amoProblem, foldSingleVar = false))
         assertTrue(AmoCliqueMerge.mergeOnMatrix(amoMatrix, amoMatrix.newCursor(), source = true).changed)
@@ -309,14 +279,8 @@ class MatrixBooleanPassesTest {
                 Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 4),
                 Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 9),
                 Clause(intArrayOf(pos(0), pos(1))),
-                Linear.reified(
-                    Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                    LinearOp.GE, 2.5,
-                ),
-                Linear.reified(
-                    Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                    LinearOp.GE, 6.0,
-                ),
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.5),
+                reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 6.0),
             ),
             numRealVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
@@ -352,12 +316,7 @@ class MatrixBooleanPassesTest {
 
     @Test
     fun `symmetry breaking and objective symmetry add symmetry factors directly on matrix`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 3) },
-            factors = listOf(AllDifferent(intArrayOf(0, 1, 2))),
-        )
+        val problem = intProblem(Array(3) { IntDomain(0, 3) }, AllDifferent(intArrayOf(0, 1, 2)))
         val objective = LinearObjective(intCoefficients = longArrayOf(2L, 2L, 2L), constant = 5L)
         val matrix = assertNotNull(
             PresolveMatrixCodec.loadFinite(problem.bake(), objective = objective, foldSingleVar = false),
@@ -390,14 +349,11 @@ class MatrixBooleanPassesTest {
 
     @Test
     fun `binary column substitution on matrix converts binary columns updates objective and reconstructs witnesses`() {
-        val problem = Problem(
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
             numBoolVars = 1,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            factors = listOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            ),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(3L, 5L), constant = 2L)
         val matrix = assertNotNull(
@@ -427,7 +383,7 @@ class MatrixBooleanPassesTest {
         // Reconstruct (b0=false, b1=true) -> (x0=0, x1=1), truncated back to 1 source Boolean.
         val lift = assertNotNull(rebuild.asSampleLift())
         val lifted = lift(
-            com.eignex.klause.solver.Sample(booleanArrayOf(false, true), longArrayOf(0L, 0L)),
+            com.eignex.klause.solution.Sample(booleanArrayOf(false, true), longArrayOf(0L, 0L)),
         )
         assertEquals(1, lifted.bools.size)
         assertEquals(false, lifted.bools[0])

@@ -9,17 +9,18 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionOptions
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executionKind
+import com.eignex.klause.solver.pipeline.prepareSource
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -200,9 +201,9 @@ class MpsLinearSourceTest {
         for (policy in policies) {
             val source = assertNotNull(Mps.parse(text, policy).toLinearSourceProblem())
             for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH)) {
-                val invocation = SourceSetup.prepare(SourceSetupRequest(
+                val invocation = prepareSource(
                     SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, engine,
-                ))
+                )
 
                 assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(invocation))
             }
@@ -213,10 +214,7 @@ class MpsLinearSourceTest {
     fun `interrupted source capture should withhold the entire neutral source`() {
         val parsed = Mps.parse("ROWS\n L R\nCOLUMNS\n X R 1\n Y R 1\nRHS\n RHS R 2\nENDATA")
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 3L
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 3L }, WorkMeter { charged += it })
 
         val captured = parsed.toLinearSourceProblem(cancellation = stop)
 
@@ -250,9 +248,7 @@ class MpsLinearSourceTest {
         )
         for (text in variants) {
             val source = assertNotNull(Mps.parse(text, overrides).toLinearSourceProblem())
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
-            ))
+            val invocation = prepareSource(SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE)
 
             val outcome = assertNotNull(SourceSetup.execute(SourceExecutionRequest(
                 invocation, ExecutionOptions(), nodeBudget = NodeBudget(100),

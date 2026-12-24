@@ -11,6 +11,11 @@ internal val ZERO_COUNT: SumResult = SumResult(sum = 0.0)
 
 internal val NO_MAX: MaxResult = MaxResult(Double.NEGATIVE_INFINITY)
 
+internal operator fun SumResult.plus(other: SumResult): SumResult = SumResult(sum + other.sum)
+
+internal fun mergeCounts(first: Map<String, Long>, second: Map<String, Long>): Map<String, Long> =
+    (first.keys + second.keys).associateWith { (first[it] ?: 0L) + (second[it] ?: 0L) }
+
 // NaN means unpopulated and defers to the other reading.
 internal inline fun naNDeferring(a: Double, b: Double, reduce: (Double, Double) -> Double): Double = when {
     a.isNaN() -> b
@@ -38,7 +43,7 @@ internal fun mergeDepthMean(a: WeightedMeanResult, b: WeightedMeanResult): Weigh
 
 /**
  * Snapshot of solver-side counters and distributions from a single solve. Carried as a sidecar on
- * [com.eignex.klause.solver.SolveResult] and the `MinimizeResult` variants; backends that don't
+ * [com.eignex.klause.result.SolveResult] and the `MinimizeResult` variants; backends that don't
  * populate it leave the empty defaults.
  *
  * Each per-concern record owns its fields and merge, so snapshots from portfolio workers or parallel
@@ -64,7 +69,7 @@ data class SolveStats(
     /** Shared learned-clause telemetry for an open-theory solve. */
     val openTheoryClauses: OpenTheoryClauseStats = OpenTheoryClauseStats(),
     /** Unverified open-model branch-order hint accounting. */
-    val openHints: OpenHintStats = OpenHintStats(),
+    val openHints: OpenHintUsageStats = OpenHintUsageStats(),
     /** Presolve outcome; null when presolve did not run or finite preparation was a no-op. */
     val presolve: PresolveStats? = null,
     /** What a sequential portfolio scheduled, arm by arm; empty for any other solve. */
@@ -129,7 +134,7 @@ internal class SolveStatsSink(var backend: String, lpProbeRoute: LpRoute = LpRou
     var openTheory: OpenTheoryWorkStats = OpenTheoryWorkStats()
     var smt: SmtStats = SmtStats()
     var openTheoryClauses: OpenTheoryClauseStats = OpenTheoryClauseStats()
-    var openHints: OpenHintStats = OpenHintStats()
+    var openHints: OpenHintUsageStats = OpenHintUsageStats()
 
     var presolve: PresolveStats? = null
 

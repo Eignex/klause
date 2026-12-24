@@ -6,12 +6,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Cut
-import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpEntry
-import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
-import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpPremises
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
@@ -30,6 +26,9 @@ import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.authoritativeModel
+import com.eignex.klause.lp.engine.exactColumn
+import com.eignex.klause.lp.engine.exactEntries
+import com.eignex.klause.lp.engine.exactModel
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpRetainedCuts
@@ -38,6 +37,7 @@ import com.eignex.klause.lp.relaxation.RelaxationDomains
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
@@ -453,7 +453,7 @@ class LpPropagatorTest {
                         0L,
                         emptyList(),
                         ExactLpNumber.of(0L),
-                        ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)))),
+                        exactColumn(0L),
                     ),
                     true,
                 ),
@@ -617,14 +617,9 @@ class LpPropagatorTest {
 
     @Test
     fun `continuous CP rows should reuse the fixed bound adapter without changing domains`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 4)),
-            arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(0.5), LinearOp.GE, 1.0),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(0.5), LinearOp.GE, 1.0),
+            intDomains = arrayOf(IntDomain(0, 4)),
             realLower = doubleArrayOf(-2.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -648,13 +643,10 @@ class LpPropagatorTest {
 
     @Test
     fun `raising live effort should resume exact state and record only new work`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            List(3) { listOf(ExactLpEntry(it, ExactLpNumber.of(-1L))) },
-            List(3) { ExactLpNumber.of(-1L) },
-            List(6) { ExactLpColumn(ExactLpBounds(lower = ExactLpSide(zero))) },
-            List(3) { ExactLpRow() },
-            ExactLpObjective(List(6) { zero }),
+        val source = exactModel(
+            List(6) { exactColumn(0L) },
+            matrix = List(3) { listOf(ExactLpEntry(it, ExactLpNumber.of(-1L))) },
+            rhs = LongArray(3) { -1L },
         )
         val factory = persistentEngineFactory { request ->
             RevisedSimplex(request.model, request.cancellation, basisSolverFactory = { matrix ->
@@ -692,16 +684,11 @@ class LpPropagatorTest {
 
     @Test
     fun `unnamed local row should withhold the entire exact conflict clause`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)))),
-            listOf(ExactLpNumber.of(-1L)),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero))),
-                ExactLpColumn(ExactLpBounds(lower = ExactLpSide(zero))),
-            ),
-            listOf(ExactLpRow(global = false, premises = ExactLpPremises(emptyList()))),
-            ExactLpObjective(listOf(zero, zero)),
+        val source = exactModel(
+            listOf(exactColumn(0L, 0L), exactColumn(0L)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(-1L),
+            rows = listOf(ExactLpRow(global = false, premises = ExactLpPremises(emptyList()))),
         )
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
             assertTrue(lp.install(Any(), source))
@@ -716,13 +703,7 @@ class LpPropagatorTest {
     @Test
     fun `failed bound invalidation should override a cached feasible consumer check`() {
         val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds())),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val source = exactModel(listOf(exactColumn()))
         val policy = object : LpSearchPolicy {
             override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
         }
@@ -746,13 +727,7 @@ class LpPropagatorTest {
                     !reject && delegate.adopt(state, token)
             }
         }
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(5L))))),
-            emptyList(),
-            ExactLpObjective(listOf(ExactLpNumber.of(1L))),
-        )
+        val source = exactModel(listOf(exactColumn(0L, 5L)), costs = longArrayOf(1L))
         LpPropagator(
             object : LpSearchPolicy {},
             solveContext = LpSolveContext(factory),
@@ -781,13 +756,7 @@ class LpPropagatorTest {
     @Test
     fun `stopped scope change should retain authority for later resume`() {
         var paused = false
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(ExactLpNumber.of(5L))))),
-            emptyList(),
-            ExactLpObjective(listOf(ExactLpNumber.of(1L))),
-        )
+        val source = exactModel(listOf(exactColumn(0L, 5L)), costs = longArrayOf(1L))
         LpPropagator(object : LpSearchPolicy {}, cancellation = ExecutionControl { paused }).use { lp ->
             assertTrue(lp.install(Any(), source))
             assertNotNull(lp.solve())
@@ -802,13 +771,7 @@ class LpPropagatorTest {
 
     @Test
     fun `row budget decline should not become a feasible neutral check`() {
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds())),
-            emptyList(),
-            ExactLpObjective(listOf(ExactLpNumber.of(0L))),
-        )
+        val source = exactModel(listOf(exactColumn()))
         LpPropagator(object : LpSearchPolicy {}, effort = { LpEffortProfile(maxRows = 0) }).use { lp ->
             assertTrue(lp.install(Any(), source))
             assertFalse(
@@ -817,7 +780,7 @@ class LpPropagatorTest {
                         0,
                         listOf(0 to ExactLpNumber.of(1L)),
                         ExactLpNumber.of(0L),
-                        ExactLpColumn(ExactLpBounds()),
+                        exactColumn(),
                     ),
                     scoped = true,
                 ),
@@ -847,14 +810,7 @@ class LpPropagatorTest {
                 }
             }
         }
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(1L))))),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
-        )
+        val source = exactModel(listOf(exactColumn(0L, 1L)))
         LpPropagator(object : LpSearchPolicy {}, solveContext = LpSolveContext(factory)).use { lp ->
             assertTrue(lp.install(Any(), source))
 
@@ -875,14 +831,7 @@ class LpPropagatorTest {
 
     @Test
     fun `root restoration should retain the installation authority across owner release`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(5L))))),
-            emptyList(),
-            ExactLpObjective(listOf(ExactLpNumber.of(1L))),
-        )
+        val source = exactModel(listOf(exactColumn(0L, 5L)), costs = longArrayOf(1L))
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
             assertTrue(lp.install(Any(), source))
             assertTrue(lp.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L))))
@@ -912,14 +861,7 @@ class LpPropagatorTest {
                     }
                 }
             }
-            val zero = ExactLpNumber.of(0L)
-            val source = ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
-                listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(5L))))),
-                emptyList(),
-                ExactLpObjective(listOf(ExactLpNumber.of(1L))),
-            )
+            val source = exactModel(listOf(exactColumn(0L, 5L)), costs = longArrayOf(1L))
             LpPropagator(
                 object : LpSearchPolicy {},
                 solveContext = LpSolveContext(factory),

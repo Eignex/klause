@@ -1,7 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.LinearPropagator
-import com.eignex.klause.ir.LinearOp
 import com.eignex.util.collections.storage.borrowBackingArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,8 +9,7 @@ import kotlin.test.assertTrue
 class IntEventOverflowTest {
     @Test
     fun `learned row subscriptions should keep their terms through cleanup and renumbering`() {
-        val row = LearnedIntegerPropagator(assertNotNull(IntegerConflictRow.source(LinearPropagator(intArrayOf(),
-            intArrayOf(0), longArrayOf(1), intArrayOf(0), LinearOp.LE, 10), useLo = true)))
+        val row = LearnedIntegerPropagator(atMostRow(intArrayOf(0), longArrayOf(1), 10))
         val index = IntEventOverflow()
         for (term in 0..3) index.subscribe(7, 10 + term, row, term)
         index.subscribe(7, 20)

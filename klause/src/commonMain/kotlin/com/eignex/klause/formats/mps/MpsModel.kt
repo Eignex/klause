@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.formats.MipExactSource
 import com.eignex.klause.formats.MipPreparedMetadata
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.NumericAuthority
@@ -8,11 +9,10 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
-import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.pipeline.DeferredSource
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.SourceAttachment
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.runtime.identityHash
 
@@ -53,15 +53,8 @@ internal class MpsSourceNumbers(
     ): MpsSourceNumbers {
         val before = snapshot
         if (before != null && before.matches(objective, variables, constraints)) return this
-        val nextObjective = objective.coeffs.indices.map { entry ->
-            if (before != null && objective === before.objective && entry < objectiveCoefficients.size &&
-                objective.coeffs[entry].toRawBits() == before.objectiveCoefficientBits[entry]
-            ) {
-                objectiveCoefficients[entry]
-            } else {
-                MpsSourceNumber.ieee(objective.coeffs[entry])
-            }
-        }
+        val objectiveBits = before?.takeIf { objective === it.objective }?.objectiveCoefficientBits
+        val nextObjective = retained(objective.coeffs, objectiveCoefficients, objectiveBits)
         val nextConstant = if (before != null && objective === before.objective) {
             objectiveConstant
         } else {
@@ -70,40 +63,30 @@ internal class MpsSourceNumbers(
         val variableSourceIndices = variables.sourceIndicesIn(before?.variables)
         val rowSourceIndices = constraints.sourceIndicesIn(before?.constraints)
         val nextVariables = variables.mapIndexed { index, variable ->
-            val sourceIndex = variableSourceIndices[index]
-            if (sourceIndex >= 0) {
-                variableBounds[sourceIndex]
-            } else {
+            variableBounds.getOrElse(variableSourceIndices[index]) {
                 variable.lower.toVariableLowerSource() to variable.upper.toVariableUpperSource()
             }
         }
         val nextCoefficients = constraints.mapIndexed { index, row ->
             val sourceIndex = rowSourceIndices[index]
-            row.coeffs.indices.map { entry ->
-                if (before != null && sourceIndex >= 0 && entry < constraintCoefficients[sourceIndex].size &&
-                    row.coeffs[entry].toRawBits() == before.constraintCoefficientBits[sourceIndex][entry]
-                ) {
-                    constraintCoefficients[sourceIndex][entry]
-                } else {
-                    MpsSourceNumber.ieee(row.coeffs[entry])
-                }
-            }
+            val source = constraintCoefficients.getOrElse(sourceIndex) { emptyList() }
+            retained(row.coeffs, source, before?.constraintCoefficientBits?.getOrNull(sourceIndex))
         }
         val nextBounds = constraints.mapIndexed { index, row ->
-            val sourceIndex = rowSourceIndices[index]
-            if (sourceIndex >= 0) {
-                constraintBounds[sourceIndex]
-            } else {
+            constraintBounds.getOrElse(rowSourceIndices[index]) {
                 row.lower.toRowBoundSource() to row.upper.toRowBoundSource()
             }
         }
-        val nextRanges = variables.indices.map { index ->
-            val sourceIndex = variableSourceIndices[index]
-            if (sourceIndex >= 0) explicitVariableRanges[sourceIndex] else true
-        }
+        val nextRanges = variableSourceIndices.map { explicitVariableRanges.getOrElse(it) { true } }
         return MpsSourceNumbers(nextVariables, nextCoefficients, nextBounds, nextObjective, nextConstant, nextRanges)
             .attachedTo(objective, variables, constraints)
     }
+
+    private fun retained(coefficients: DoubleArray, source: List<MpsSourceNumber>, sourceBits: LongArray?) =
+        coefficients.mapIndexed { entry, coefficient ->
+            if (sourceBits != null && entry < source.size && coefficient.toRawBits() == sourceBits[entry]) source[entry]
+            else MpsSourceNumber.ieee(coefficient)
+        }
 }
 
 internal enum class MpsRangeOrigin { IMPLICIT, PARSED, LITERAL }
@@ -338,8 +321,19 @@ class MpsModel internal constructor(
             is MpsQuadraticResolution.Resolved -> resolved.sections
         }
         return when {
-            hasFunctionConstraints -> prepareFunctions(sections, settings, cancellation)
-            sections != null -> prepareQuadratics(sections, settings, cancellation)
+            semantics.relaxesFeasibility && (hasFunctionConstraints || sections != null) -> {
+                val captured = captureQuadraticSource(
+                    sections, semantics, cancellation,
+                    extensions?.functions.orEmpty(), extensions?.expressions,
+                ) ?: return DeferredSourceOutcome.Declined(
+                    if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
+                )
+                DeferredSourceOutcome.Ready(
+                    attachment = SourceAttachment(captured.source, settings),
+                    metadata = MipPreparedMetadata(rowNames, droppedCoefficients = captured.droppedCoefficients),
+                )
+            }
+            hasFunctionConstraints || sections != null -> prepareExact(sections, settings, cancellation)
             else -> {
                 val captured = captureLinearSource(semantics, cancellation)
                     ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
@@ -351,63 +345,26 @@ class MpsModel internal constructor(
         }
     }
 
-    private fun prepareFunctions(
+    private fun prepareExact(
         sections: MpsQuadraticSections?,
         settings: ProblemSettings,
         cancellation: ExecutionControl,
     ): DeferredSourceOutcome {
-        if (semantics.relaxesFeasibility) {
-            val captured = captureQuadraticSource(
-                sections, semantics, cancellation,
-                extensions?.functions.orEmpty(), extensions?.expressions,
-            ) ?: return DeferredSourceOutcome.Declined(
-                if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
-            )
-            return DeferredSourceOutcome.Ready(
-                attachment = SourceAttachment(captured.source, settings),
-                metadata = MipPreparedMetadata(rowNames, droppedCoefficients = captured.droppedCoefficients),
-            )
-        }
-        val prepared = prepareFunctionSource(sections, settings, captureOverrides, cancellation)
-            ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        return DeferredSourceOutcome.Ready(
-            attachment = SourceAttachment(prepared.source.problem, settings),
-            metadata = MipPreparedMetadata(
-                rowNames = rowNames,
-                functionColumnNames = prepared.source.columnNames,
-                droppedCoefficients = prepared.droppedCoefficients,
-                analytic = true,
-            ),
-        )
-    }
-
-    private fun prepareQuadratics(
-        sections: MpsQuadraticSections,
-        settings: ProblemSettings,
-        cancellation: ExecutionControl,
-    ): DeferredSourceOutcome {
-        if (semantics.relaxesFeasibility) {
-            val captured = captureQuadraticSource(sections, semantics, cancellation)
-                ?: return DeferredSourceOutcome.Declined(
-                    if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
+        val policy = resolveCapture(captureOverrides)
+        val source = if (sections != null) {
+            captureQuadraticSource(sections, policy, cancellation, foldDeclarations = true)?.let {
+                MipExactSource(
+                    it.source.affine, it.source, rowNames, settings, cancellation, it.droppedCoefficients,
                 )
-            return DeferredSourceOutcome.Ready(
-                attachment = SourceAttachment(captured.source, settings),
-                metadata = MipPreparedMetadata(rowNames, droppedCoefficients = captured.droppedCoefficients),
-            )
-        }
-        val prepared = prepareExactQuadratics(sections, settings, captureOverrides, cancellation)
-            ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        return DeferredSourceOutcome.Ready(
-            attachment = SourceAttachment(prepared.model),
-            quadraticObjective = prepared.objective?.toQuadraticObjectiveSpec(),
-            sense = embeddedObjectiveSense,
-            metadata = MipPreparedMetadata(
-                rowNames = rowNames,
-                exactColumns = prepared.columns,
-                droppedCoefficients = prepared.droppedCoefficients,
-            ),
-        )
+            }
+        } else {
+            captureLinearSource(policy, cancellation)?.let {
+                MipExactSource(it.source, null, rowNames, settings, cancellation, it.droppedCoefficients)
+            }
+        } ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        return if (hasFunctionConstraints) {
+            source.prepareFunctions(extensions?.functions.orEmpty(), extensions?.expressions, sense)
+        } else source.prepareQuadratics(embeddedObjectiveSense)
     }
 
     internal fun sourceNumbers(): MpsSourceNumbers? {
@@ -457,12 +414,6 @@ class MpsModel internal constructor(
         copy.withExtensions(extensions).withQuadratics(rawQuadratics)
         return copy
     }
-
-    operator fun component1(): String = name
-    operator fun component2(): ObjectiveSense = sense
-    operator fun component3(): MpsObjective = objective
-    operator fun component4(): List<MpsVar> = variables
-    operator fun component5(): List<MpsConstraint> = constraints
 
     override fun equals(other: Any?): Boolean = other is MpsModel &&
         name == other.name && sense == other.sense && objective == other.objective &&

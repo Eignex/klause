@@ -4,20 +4,21 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.ElementResultDefinition
 import com.eignex.klause.localsearch.InvariantNetwork
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.localsearch.buildRepairChain
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.localsearch.equalityDefinition
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,15 +31,12 @@ class NValueEliminationMovesTest {
     fun `structured moves should eliminate a repeated class and reconcile the count channel`() {
         for (aliases in listOf(false, true)) {
             val xs = if (aliases) intArrayOf(1, 1, 2, 2) else intArrayOf(1, 2, 3, 4)
-            val p = Problem(
-                1,
-                6,
+            val p = intProblem(
                 Array(6) { IntDomain(0, 2) },
-                arrayOf<Factor>(
-                    NValue(0, xs),
-                    Linear(intArrayOf(1, -1), intArrayOf(0, 5), LinearOp.EQ, 0),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                ),
+                NValue(0, xs),
+                Linear(intArrayOf(1, -1), intArrayOf(0, 5), LinearOp.EQ, 0),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                numBoolVars = 1,
             )
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
             state.assignment.setInt(0, 2)
@@ -65,17 +63,12 @@ class NValueEliminationMovesTest {
     @Test
     fun `class elimination should respect every member domain`() {
         for (blocked in listOf(IntDomain(0, 0), IntDomain(0, 2).excludeValue(1))) {
-            val p = Problem(
-                0,
-                5,
-                arrayOf(IntDomain(1, 2), IntDomain(0, 1), blocked, IntDomain(0, 1), IntDomain(1, 1)),
-                arrayOf<Factor>(NValue(0, intArrayOf(1, 2, 3, 4))),
+            val p = intProblem(
+                NValue(0, intArrayOf(1, 2, 3, 4)),
+                IntDomain(1, 2), IntDomain(0, 1), blocked, IntDomain(0, 1), IntDomain(1, 1),
             )
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-            for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 0L, 3 to 1L, 4 to 1L)) {
-                state.assignment.setInt(variable, value)
-            }
-            state.recompute()
+            state.assignAndRecompute(2, 0, 0, 1, 1)
 
             state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
 
@@ -85,23 +78,16 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `class elimination should distribute aliased members among surviving values`() {
-        val p = Problem(
-            0,
-            5,
-            arrayOf(
-                IntDomain(2, 3),
-                IntDomain(0, 2).excludeValue(1),
-                IntDomain(1, 2),
-                IntDomain(0, 0),
-                IntDomain(1, 1),
-            ),
-            arrayOf<Factor>(NValue(0, intArrayOf(1, 1, 2, 2, 3, 4))),
+        val p = intProblem(
+            NValue(0, intArrayOf(1, 1, 2, 2, 3, 4)),
+            IntDomain(2, 3),
+            IntDomain(0, 2).excludeValue(1),
+            IntDomain(1, 2),
+            IntDomain(0, 0),
+            IntDomain(1, 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        for ((v, value) in listOf(0 to 3L, 1 to 2L, 2 to 2L, 3 to 0L, 4 to 1L)) {
-            state.assignment.setInt(v, value)
-        }
-        state.recompute()
+        state.assignAndRecompute(3, 2, 2, 0, 1)
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
         val move = state.moveSink.list.first { candidate ->
@@ -118,19 +104,15 @@ class NValueEliminationMovesTest {
     @Test
     fun `distributed elimination should respect maintained selected result domains and pins`() {
         for (protection in listOf("none", "domain", "pin")) {
-            val p = Problem(
-                0,
-                10,
+            val p = intProblem(
                 arrayOf(
                     IntDomain(2, 3), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 0), IntDomain(1, 1),
                     IntDomain(0, 0), IntDomain(1, 1), IntDomain(2, 2), IntDomain(0, 2).excludeValue(1),
                     if (protection == "domain") IntDomain(2, 2) else IntDomain(1, 2),
                 ),
-                arrayOf<Factor>(
-                    NValue(0, intArrayOf(1, 2, 3, 4)),
-                    Element(1, 8, longArrayOf(5, 6, 7), true, 0),
-                    Element(2, 9, longArrayOf(5, 6, 7), true, 0),
-                ),
+                NValue(0, intArrayOf(1, 2, 3, 4)),
+                Element(1, 8, longArrayOf(5, 6, 7), true, 0),
+                Element(2, 9, longArrayOf(5, 6, 7), true, 0),
             )
             val pins = if (protection == "pin") Assumptions(ints = mapOf(9 to 2L)) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3), pins)
@@ -142,13 +124,7 @@ class NValueEliminationMovesTest {
                 10,
                 0,
             )
-            for ((v, value) in listOf(
-                0 to 3L, 1 to 2L, 2 to 2L, 3 to 0L, 4 to 1L,
-                5 to 0L, 6 to 1L, 7 to 2L, 8 to 2L, 9 to 2L,
-            )) {
-                state.assignment.setInt(v, value)
-            }
-            state.recompute()
+            state.assignAndRecompute(3, 2, 2, 0, 1, 0, 1, 2, 2, 2)
 
             state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
             val moves = state.moveSink.list.filter { candidate ->
@@ -169,16 +145,9 @@ class NValueEliminationMovesTest {
     @Test
     fun `frozen members and count should block coordinated elimination`() {
         for (pins in listOf(mapOf(0 to 2L), mapOf(1 to 0L, 3 to 1L))) {
-            val p = Problem(
-                0,
-                5,
-                Array(5) { IntDomain(0, 2) },
-                arrayOf<Factor>(NValue(0, intArrayOf(1, 2, 3, 4))),
-            )
+            val p = intProblem(NValue(0, intArrayOf(1, 2, 3, 4)), *Array(5) { IntDomain(0, 2) })
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3), Assumptions(ints = pins))
-            state.assignment.setInt(0, 2)
-            for (variable in 1..4) state.assignment.setInt(variable, ((variable - 1) / 2).toLong())
-            state.recompute()
+            state.assignAndRecompute(2, 0, 0, 1, 1)
 
             state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
 
@@ -188,28 +157,21 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `absent positions should not block elimination of their present value class`() {
-        val p = Problem(
-            1,
-            4,
+        val p = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 0), IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf<Factor>(
-                NValue(
-                    0,
-                    intArrayOf(1, 2, 3),
-                    presents = intArrayOf(
-                        Lit.make(0, true),
-                        Lit.make(0, false),
-                        Lit.make(0, false),
-                    ),
+            NValue(
+                0,
+                intArrayOf(1, 2, 3),
+                presents = intArrayOf(
+                    Lit.make(0, true),
+                    Lit.make(0, false),
+                    Lit.make(0, false),
                 ),
             ),
+            numBoolVars = 1,
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        state.assignment.setBool(0, false)
-        for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 0L, 3 to 1L)) {
-            state.assignment.setInt(variable, value)
-        }
-        state.recompute()
+        state.assignAndRecompute(2, 0, 0, 1, bools = booleanArrayOf(false))
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
         val move = state.moveSink.list.first { it is Move.Compound && Move.IntSet(2, 1) in it.parts }
@@ -223,15 +185,9 @@ class NValueEliminationMovesTest {
     @Test
     fun `count aliases should retain the final distinct count`() {
         for (mode in NValue.Mode.entries) {
-            val p = Problem(
-                0,
-                3,
-                Array(3) { IntDomain(0, 2) },
-                arrayOf<Factor>(NValue(0, intArrayOf(0, 0, 1, 2), mode)),
-            )
+            val p = intProblem(NValue(0, intArrayOf(0, 0, 1, 2), mode), *Array(3) { IntDomain(0, 2) })
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-            for ((variable, value) in listOf(0 to 2L, 1 to 1L, 2 to 1L)) state.assignment.setInt(variable, value)
-            state.recompute()
+            state.assignAndRecompute(2, 1, 1)
 
             state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
             val moves = state.moveSink.list.filter {
@@ -240,8 +196,7 @@ class NValueEliminationMovesTest {
             assertTrue(moves.isNotEmpty())
             assertTrue(state.moveSink.list.all { state.netDelta(it) == 0L })
             for (move in moves) {
-                for ((variable, value) in listOf(0 to 2L, 1 to 1L, 2 to 1L)) state.assignment.setInt(variable, value)
-                state.recompute()
+                state.assignAndRecompute(2, 1, 1)
                 state.apply(move)
 
                 assertEquals(1L, state.assignment.intValue(0))
@@ -254,15 +209,9 @@ class NValueEliminationMovesTest {
     @Test
     fun `inequality modes should keep an admissible count after elimination`() {
         for ((mode, count) in listOf(NValue.Mode.AtLeast to 1L, NValue.Mode.AtMost to 2L)) {
-            val p = Problem(
-                0,
-                3,
-                Array(3) { IntDomain(0, 2) },
-                arrayOf<Factor>(NValue(0, intArrayOf(1, 1, 2, 2), mode)),
-            )
+            val p = intProblem(NValue(0, intArrayOf(1, 1, 2, 2), mode), *Array(3) { IntDomain(0, 2) })
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-            for ((variable, value) in listOf(0 to count, 1 to 0L, 2 to 1L)) state.assignment.setInt(variable, value)
-            state.recompute()
+            state.assignAndRecompute(count, 0, 1)
 
             state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
             val move = state.moveSink.list.first { candidate ->
@@ -280,18 +229,13 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `whole model scoring should reject a class merge that violates another constraint`() {
-        val p = Problem(
-            0,
-            3,
+        val p = intProblem(
             Array(3) { IntDomain(0, 2) },
-            arrayOf<Factor>(
-                NValue(0, intArrayOf(1, 1, 2, 2)),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.NE, 0),
-            ),
+            NValue(0, intArrayOf(1, 1, 2, 2)),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.NE, 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 1L)) state.assignment.setInt(variable, value)
-        state.recompute()
+        state.assignAndRecompute(2, 0, 1)
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
         val merges = state.moveSink.list.filter { it is Move.Compound && Move.IntSet(0, 1) in it.parts }
@@ -304,16 +248,9 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `foreign ownership should block the entire class instead of dropping a member`() {
-        val p = Problem(
-            0,
-            5,
-            Array(5) { IntDomain(0, 2) },
-            arrayOf<Factor>(NValue(0, intArrayOf(1, 2, 3, 4))),
-        )
+        val p = intProblem(NValue(0, intArrayOf(1, 2, 3, 4)), *Array(5) { IntDomain(0, 2) })
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        state.assignment.setInt(0, 2)
-        for (variable in 1..4) state.assignment.setInt(variable, ((variable - 1) / 2).toLong())
-        state.recompute()
+        state.assignAndRecompute(2, 0, 0, 1, 1)
         state.moveSink.setOwners(intArrayOf(0, 1, 0, 1, 0))
         state.moveSink.proposer = 0
 
@@ -324,15 +261,9 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `at most elimination should preserve a frozen count that remains satisfied`() {
-        val p = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(0, 2) },
-            arrayOf<Factor>(NValue(0, intArrayOf(1, 1, 2, 2), NValue.Mode.AtMost)),
-        )
+        val p = intProblem(NValue(0, intArrayOf(1, 1, 2, 2), NValue.Mode.AtMost), *Array(3) { IntDomain(0, 2) })
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3), Assumptions(ints = mapOf(0 to 2L)))
-        for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 1L)) state.assignment.setInt(variable, value)
-        state.recompute()
+        state.assignAndRecompute(2, 0, 1)
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
         val move = state.moveSink.list.first { it == Move.IntSet(1, 1) || it == Move.IntSet(2, 0) }
@@ -345,16 +276,14 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `class elimination should decline maintained coordinates in another class`() {
-        val p = Problem(
-            0,
-            4,
+        val p = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 4), IntDomain(0, 16), IntDomain(0, 4)),
-            arrayOf<Factor>(NValue(0, intArrayOf(1, 2, 3)), Product(1, 1, 2)),
+            NValue(0, intArrayOf(1, 2, 3)),
+            Product(1, 1, 2),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(p.factors, p.numIntVars)).network(4, 0)
-        for ((variable, value) in listOf(0 to 2L, 1 to 2L, 2 to 4L, 3 to 4L)) state.assignment.setInt(variable, value)
-        state.recompute()
+        state.assignAndRecompute(2, 2, 4, 4)
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
 
@@ -364,25 +293,17 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `class elimination should reconcile wider equality channels in one feasible proposal`() {
-        val p = Problem(
-            2,
-            5,
+        val p = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf<Factor>(
-                NValue(0, intArrayOf(1, 1, 2, 2)),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 0),
-            ),
+            NValue(0, intArrayOf(1, 1, 2, 2)),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 0),
+            numBoolVars = 2,
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 1L, 3 to 0L, 4 to 0L)) {
-            state.assignment.setInt(variable, value)
-        }
-        state.assignment.setBool(0, true)
-        state.assignment.setBool(1, true)
-        state.recompute()
+        state.assignAndRecompute(2, 0, 1, 0, 0, bools = booleanArrayOf(true, true))
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
         val move = state.moveSink.list.first {
@@ -400,9 +321,7 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `count channels should use a free partner when another is foreign owned`() {
-        val p = Problem(
-            0,
-            8,
+        val p = intProblem(
             arrayOf(
                 IntDomain(1, 2),
                 IntDomain(0, 1),
@@ -413,18 +332,13 @@ class NValueEliminationMovesTest {
                 IntDomain(0, 2),
                 IntDomain(0, 2),
             ),
-            arrayOf<Factor>(
-                NValue(0, intArrayOf(1, 2, 3, 4)),
-                AllDifferent(intArrayOf(5, 7), domainMin = 0, domainSize = 3),
-                Linear(intArrayOf(1, -1, 1), intArrayOf(0, 5, 6), LinearOp.EQ, 0),
-            ),
+            NValue(0, intArrayOf(1, 2, 3, 4)),
+            AllDifferent(intArrayOf(5, 7), domainMin = 0, domainSize = 3),
+            Linear(intArrayOf(1, -1, 1), intArrayOf(0, 5, 6), LinearOp.EQ, 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.seedImplicitFeasible()
-        for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 0L, 3 to 1L, 4 to 1L, 5 to 2L, 6 to 0L, 7 to 0L)) {
-            state.assignment.setInt(variable, value)
-        }
-        state.recompute()
+        state.assignAndRecompute(2, 0, 0, 1, 1, 2, 0, 0)
         state.moveSink.proposer = 0
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
@@ -441,24 +355,19 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `class elimination should retain a maintained count indicator`() {
-        val p = Problem(
-            1,
-            3,
+        val p = intProblem(
             arrayOf(IntDomain(1, 2), IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf<Factor>(
-                NValue(0, intArrayOf(1, 1, 2, 2)),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            ),
+            NValue(0, intArrayOf(1, 1, 2, 2)),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            numBoolVars = 1,
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.invariants = InvariantNetwork(
-            listOf(DefinitionalSweep.SweepNode.CmpReif(0, longArrayOf(1), intArrayOf(0), 1, LinearOp.EQ)),
+            listOf(equalityDefinition(0, intArrayOf(0), 1)),
             3,
             1,
         )
-        for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 1L)) state.assignment.setInt(variable, value)
-        state.assignment.setBool(0, false)
-        state.recompute()
+        state.assignAndRecompute(2, 0, 1, bools = booleanArrayOf(false))
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
         val move = state.moveSink.list.first {
@@ -473,9 +382,7 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `class completion should reconcile a feasible merge among competing owned classes`() {
-        val p = Problem(
-            0,
-            7,
+        val p = intProblem(
             arrayOf(
                 IntDomain(1, 3),
                 IntDomain(0, 1),
@@ -485,19 +392,14 @@ class NValueEliminationMovesTest {
                 IntDomain(0, 2),
                 IntDomain(0, 2),
             ),
-            arrayOf<Factor>(
-                NValue(0, intArrayOf(1, 2, 3, 4, 5, 5)),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 3), LinearOp.NE, 0),
-                Linear(intArrayOf(1, -1), intArrayOf(2, 4), LinearOp.NE, 0),
-                Linear(intArrayOf(1, -1), intArrayOf(5, 6), LinearOp.EQ, 0),
-            ),
+            NValue(0, intArrayOf(1, 2, 3, 4, 5, 5)),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 3), LinearOp.NE, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(2, 4), LinearOp.NE, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(5, 6), LinearOp.EQ, 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.seedImplicitFeasible()
-        for ((variable, value) in listOf(0 to 3L, 1 to 0L, 2 to 0L, 3 to 1L, 4 to 1L, 5 to 2L, 6 to 2L)) {
-            state.assignment.setInt(variable, value)
-        }
-        state.recompute()
+        state.assignAndRecompute(3, 0, 0, 1, 1, 2, 2)
         state.moveSink.proposer = 0
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
@@ -514,9 +416,7 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `count reduction should reconcile repeated classes within the caller's directed walk`() {
-        val p = Problem(
-            0,
-            6,
+        val p = intProblem(
             arrayOf(
                 IntDomain(1, 2),
                 IntDomain(0, 1),
@@ -525,17 +425,12 @@ class NValueEliminationMovesTest {
                 IntDomain(0, 1),
                 IntDomain(0, 4),
             ),
-            arrayOf<Factor>(
-                NValue(0, intArrayOf(1, 2, 3, 4)),
-                Linear(intArrayOf(1, 1, 1, 1, -1), intArrayOf(1, 2, 3, 4, 5), LinearOp.EQ, 0),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-            ),
+            NValue(0, intArrayOf(1, 2, 3, 4)),
+            Linear(intArrayOf(1, 1, 1, 1, -1), intArrayOf(1, 2, 3, 4, 5), LinearOp.EQ, 0),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        for ((v, value) in listOf(0 to 2L, 1 to 0L, 2 to 0L, 3 to 1L, 4 to 1L, 5 to 2L)) {
-            state.assignment.setInt(v, value)
-        }
-        state.recompute()
+        state.assignAndRecompute(2, 0, 0, 1, 1, 2)
         assertEquals(1L, state.cost)
 
         val parts = state.buildRepairChain(Move.IntSet(0, 1), 8, MoveSink(state.assumptions))
@@ -550,9 +445,7 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `class elimination should reconcile the combined drift of a surrounding equality`() {
-        val p = Problem(
-            0,
-            7,
+        val p = intProblem(
             arrayOf(
                 IntDomain(0, 2),
                 IntDomain(0, 1),
@@ -562,17 +455,12 @@ class NValueEliminationMovesTest {
                 IntDomain(0, 2),
                 IntDomain(0, 4),
             ),
-            arrayOf<Factor>(
-                NValue(0, intArrayOf(1, 2, 3, 4)),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 5), LinearOp.EQ, 0),
-                Linear(intArrayOf(1, 1, 1, 1, -1), intArrayOf(1, 2, 3, 4, 6), LinearOp.EQ, 0),
-            ),
+            NValue(0, intArrayOf(1, 2, 3, 4)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 5), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, 1, 1, 1, -1), intArrayOf(1, 2, 3, 4, 6), LinearOp.EQ, 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        for ((variable, value) in listOf(0 to 2L, 1 to 0L, 2 to 0L, 3 to 1L, 4 to 1L, 5 to 2L, 6 to 2L)) {
-            state.assignment.setInt(variable, value)
-        }
-        state.recompute()
+        state.assignAndRecompute(2, 0, 0, 1, 1, 2, 2)
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
         val move = state.moveSink.list.first {
@@ -590,9 +478,7 @@ class NValueEliminationMovesTest {
     @Test
     fun `class clause completion should respect protected auxiliary attributes`() {
         for (protection in listOf("pin", "domain hole", "owner")) {
-            val p = Problem(
-                3,
-                6,
+            val p = intProblem(
                 arrayOf(
                     IntDomain(1, 2),
                     IntDomain(0, 0),
@@ -601,21 +487,20 @@ class NValueEliminationMovesTest {
                     IntDomain(0, 1),
                     if (protection == "domain hole") IntDomain(-1, 1).excludeValue(0) else IntDomain(0, 1),
                 ),
-                arrayOf<Factor>(
-                    NValue(0, intArrayOf(1, 2, 3, 4)),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
-                    Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1),
-                    Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(5), LinearOp.EQ, 0),
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
-                ),
+                NValue(0, intArrayOf(1, 2, 3, 4)),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(5), LinearOp.EQ, 0),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
+                numBoolVars = 3,
             )
             val assumptions = if (protection == "pin") Assumptions.None.withInt(5, 1) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3), assumptions)
             state.invariants = InvariantNetwork(
                 listOf(
-                    DefinitionalSweep.SweepNode.CmpReif(0, longArrayOf(1), intArrayOf(3), 1, LinearOp.EQ),
-                    DefinitionalSweep.SweepNode.CmpReif(1, longArrayOf(1), intArrayOf(4), 1, LinearOp.EQ),
-                    DefinitionalSweep.SweepNode.CmpReif(2, longArrayOf(1), intArrayOf(5), 0, LinearOp.EQ),
+                    equalityDefinition(0, intArrayOf(3), 1),
+                    equalityDefinition(1, intArrayOf(4), 1),
+                    equalityDefinition(2, intArrayOf(5), 0),
                 ),
                 6,
                 3,
@@ -641,9 +526,7 @@ class NValueEliminationMovesTest {
     @Test
     fun `class elimination should carry a searched usage flag through its unary channels`() {
         for ((constant, constantFirst) in listOf(0L to false, 1L to true)) {
-            val p = Problem(
-                3,
-                8,
+            val p = intProblem(
                 arrayOf(
                     IntDomain(1, 2),
                     IntDomain(0, 0),
@@ -654,34 +537,33 @@ class NValueEliminationMovesTest {
                     IntDomain(0, 2),
                     IntDomain(constant, constant),
                 ),
-                arrayOf<Factor>(
-                    NValue(0, intArrayOf(1, 2, 3, 4)),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
-                    Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1),
-                    Linear.reified(
-                        Lit.make(2, true),
-                        intArrayOf(1, -1),
-                        if (constantFirst) intArrayOf(7, 5) else intArrayOf(5, 7),
-                        LinearOp.NE,
-                        0,
-                    ),
-                    Linear.reified(
-                        Lit.make(2, true),
-                        intArrayOf(1, -1),
-                        if (constantFirst) intArrayOf(7, 6) else intArrayOf(6, 7),
-                        LinearOp.NE,
-                        0,
-                    ),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-                    Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false))),
+                NValue(0, intArrayOf(1, 2, 3, 4)),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1),
+                Linear.reified(
+                    Lit.make(2, true),
+                    intArrayOf(1, -1),
+                    if (constantFirst) intArrayOf(7, 5) else intArrayOf(5, 7),
+                    LinearOp.NE,
+                    0,
                 ),
+                Linear.reified(
+                    Lit.make(2, true),
+                    intArrayOf(1, -1),
+                    if (constantFirst) intArrayOf(7, 6) else intArrayOf(6, 7),
+                    LinearOp.NE,
+                    0,
+                ),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false))),
+                numBoolVars = 3,
             )
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
             state.invariants = InvariantNetwork(
                 listOf(
-                    DefinitionalSweep.SweepNode.CmpReif(0, longArrayOf(1), intArrayOf(3), 1, LinearOp.EQ),
-                    DefinitionalSweep.SweepNode.CmpReif(1, longArrayOf(1), intArrayOf(4), 1, LinearOp.EQ),
+                    equalityDefinition(0, intArrayOf(3), 1),
+                    equalityDefinition(1, intArrayOf(4), 1),
                 ),
                 8,
                 3,
@@ -710,9 +592,7 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `class completion should select the merge with the least reconciled cost`() {
-        val p = Problem(
-            5,
-            7,
+        val p = intProblem(
             arrayOf(
                 IntDomain(2, 3),
                 IntDomain(0, 0),
@@ -722,26 +602,25 @@ class NValueEliminationMovesTest {
                 IntDomain(0, 1),
                 IntDomain(0, 1),
             ),
-            arrayOf<Factor>(
-                NValue(0, intArrayOf(1, 2, 3)),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(3, true), intArrayOf(1), intArrayOf(5), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(4, true), intArrayOf(1), intArrayOf(6), LinearOp.EQ, 0),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(2, false), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(2, false), Lit.make(4, true))),
-            ),
+            NValue(0, intArrayOf(1, 2, 3)),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(3, true), intArrayOf(1), intArrayOf(5), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(4, true), intArrayOf(1), intArrayOf(6), LinearOp.EQ, 0),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(4, true))),
+            numBoolVars = 5,
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.invariants = InvariantNetwork(
             listOf(
-                DefinitionalSweep.SweepNode.CmpReif(0, longArrayOf(1), intArrayOf(3), 0, LinearOp.EQ),
-                DefinitionalSweep.SweepNode.CmpReif(1, longArrayOf(1), intArrayOf(4), 0, LinearOp.EQ),
-                DefinitionalSweep.SweepNode.CmpReif(2, longArrayOf(1), intArrayOf(3), 1, LinearOp.EQ),
-                DefinitionalSweep.SweepNode.CmpReif(3, longArrayOf(1), intArrayOf(5), 0, LinearOp.EQ),
-                DefinitionalSweep.SweepNode.CmpReif(4, longArrayOf(1), intArrayOf(6), 0, LinearOp.EQ),
+                equalityDefinition(0, intArrayOf(3), 0),
+                equalityDefinition(1, intArrayOf(4), 0),
+                equalityDefinition(2, intArrayOf(3), 1),
+                equalityDefinition(3, intArrayOf(5), 0),
+                equalityDefinition(4, intArrayOf(6), 0),
             ),
             7,
             5,

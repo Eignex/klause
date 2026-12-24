@@ -1,9 +1,11 @@
 package com.eignex.klause.solver
 
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
+import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.RetainedFactors
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId

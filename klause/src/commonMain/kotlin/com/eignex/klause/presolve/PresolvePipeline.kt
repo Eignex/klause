@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.admitsPresolveComponentProof
@@ -14,9 +15,8 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.reusesBake
 import com.eignex.klause.propagation.rootConstructionEntries
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.isClausal
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.LpHarvestReport
 import com.eignex.klause.stats.LpRoute
@@ -70,12 +70,11 @@ object PresolvePipeline {
         cancellation: ExecutionControl = ExecutionControl.Never,
         presolveBudget: PresolveBudget? = null,
         finiteLane: Boolean = false,
-        transformObjective: Boolean = true,
         solutionCoverage: Boolean = false,
     ): PreparedSource {
         // An already-baked model reached this boundary through a finite preparation that ran the phase,
         // so running it again would re-derive the same fixpoint at full cost.
-        val rewriteObjective = finiteLane && transformObjective && !solutionSetSensitive
+        val rewriteObjective = finiteLane && !solutionSetSensitive
         if (problem is BakedProblem) {
             return PreparedSource.unchanged(problem, presolveBudget, rewriteObjective, solutionCoverage)
         }
@@ -190,7 +189,7 @@ object PresolvePipeline {
         val objective = currentObjective ?: LinearObjective()
 
         // On coupled wide integer domains the bake would narrow toward a refutation one step per round, O(span).
-        // `lpRootInfeasible` certifies infeasibility from the declared domains in one LP solve via an exact
+        // The root LP certifies infeasibility from the declared domains in one LP solve via an exact
         // Farkas ray; the relaxation contains every integer solution, so the verdict is the bake's. An
         // isolated wide output with bounded integer inputs uses the ordinary bake.
         val sourceProjections = projections?.forEngineView(sourceProblem)
@@ -226,7 +225,7 @@ object PresolvePipeline {
             ).also { it.mapping = prepared.mapping }
         }
 
-        // On coupled wide domains, OBBT (`lpRootBounds`) collapses each domain in one solve per bound so the
+        // On coupled wide domains, OBBT collapses each domain in one solve per bound so the
         // bake does not narrow it one step per round. Solution-set preserving, so sound before the bake.
         val rootBounds = if (wideCoupling) {
             presolveBudget.observePreparation(

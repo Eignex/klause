@@ -23,18 +23,12 @@ internal const val LS_CANCEL_CLOCK_STRIDE: Int = 16
 // Loose enough that a normally tuned window never trips it.
 internal const val LS_CANCEL_OVERRUN_FACTOR: Long = 4
 
-// Large enough for a stable acceptance-ratio estimate, small enough that schedules react often.
-internal const val ROUND_FEEDBACK_STEPS: Int = 1024
-
 // Graph visits of the Boolean repair closure that cost one unit of work.
 internal const val BOOLEAN_REPAIR_VISITS_PER_WORK: Long = 128_000L
 
 // Hundreds of implied rows then weigh about as much as a handful of structural ones, so early descent follows
 // the real feasible region.
 internal const val IMPLIED_FACTOR_INITIAL_WEIGHT: Double = 0.1
-
-// Each candidate costs up to two propagations, and an uncapped build materializes an O(numBoolVars²) adjacency.
-internal const val IMPLICATION_SEED_MAX_CANDIDATES: Int = 2_048
 
 // Short windows favour early schedules and can keep the resource profile dense.
 internal const val SCHEDULE_WINDOW: Long = 1L shl 20

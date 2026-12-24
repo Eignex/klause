@@ -2,19 +2,19 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -52,8 +52,7 @@ class AffineDistinctPropagatorTest {
             (0..2).map { AllDifferent.Operand(intArrayOf(Term.ofIntVar(it)), listOf(BigFraction.ONE)) }
         )
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 3) }, arrayOf(factor))
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         state.currentFactor = 0
         val projection = state.factorAt(0)
         check(projection.propagate(state, 0))
@@ -133,9 +132,7 @@ class AffineDistinctPropagatorTest {
             }
         )
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 4) }, arrayOf(factor))
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         state.tightenIntMin(0, 1)
         state.tightenIntMax(0, 3)
         state.excludeIntValue(0, 2)
@@ -149,10 +146,7 @@ class AffineDistinctPropagatorTest {
         state.tightenIntMax(0, 1)
         state.excludeIntValue(3, 2)
 
-        val cited = requireNotNull(state.reasonOf(recorded)).map { lit ->
-            val atom = Lit.variable(lit)
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }.toSet()
+        val cited = state.citedAtoms(recorded).toSet()
 
         assertEquals(
             setOf(
@@ -174,9 +168,7 @@ class AffineDistinctPropagatorTest {
             }
         )
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 4) }, arrayOf(factor))
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         state.tightenIntMin(0, 1)
         state.tightenIntMax(0, 3)
         state.tightenIntMax(1, 2)
@@ -189,10 +181,7 @@ class AffineDistinctPropagatorTest {
         state.excludeIntValue(0, 2)
         state.tightenIntMax(1, 1)
 
-        val cited = requireNotNull(state.reasonOf(recorded)).map { lit ->
-            val atom = Lit.variable(lit)
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }.toSet()
+        val cited = state.citedAtoms(recorded).toSet()
 
         assertEquals(
             setOf(
@@ -227,9 +216,7 @@ class AffineDistinctPropagatorTest {
         })
         val domains = arrayOf(IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 4), IntDomain(-1, 4))
         val problem = Problem(0, 4, domains, arrayOf(factor))
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         state.tightenIntMax(0, 1)
         state.tightenIntMax(1, 1)
         state.tightenIntMax(2, 2)
@@ -237,10 +224,7 @@ class AffineDistinctPropagatorTest {
         state.currentFactor = 0
 
         assertTrue(state.factorAt(0).propagate(state, 0))
-        val cited = requireNotNull(state.reasonOf(state.holeReasonFor(3, 0))).map { lit ->
-            val atom = Lit.variable(lit)
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }.toSet()
+        val cited = state.citedAtoms(state.holeReasonFor(3, 0)).toSet()
 
         assertEquals(setOf(Triple(0, AtomKind.LE, 2L), Triple(1, AtomKind.LE, 1L), Triple(2, AtomKind.LE, 2L)), cited)
     }
@@ -257,9 +241,7 @@ class AffineDistinctPropagatorTest {
             intDomainFromSurvivors(longArrayOf(Long.MIN_VALUE, top)),
             IntDomain(top - 2, top - 1),
         )
-        val state = PropagationState(Problem(0, 4, domains, arrayOf(factor)), Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(Problem(0, 4, domains, arrayOf(factor)), level = 1)
         check(state.tightenIntMax(0, top - 1))
         state.currentLevel = 2
         state.currentFactor = 0

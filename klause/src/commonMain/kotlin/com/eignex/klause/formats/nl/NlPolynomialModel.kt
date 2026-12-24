@@ -9,7 +9,6 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
@@ -62,7 +61,7 @@ internal class NlPolynomialModel(
         val objectiveSpec = objective?.let { expression ->
             val term = QuadraticVariable.Real(SourceRealId(reals.size))
             defineObjective(expression)
-            QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, term)))
+            QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, term)))
         }
         val formula = lowering.formula(assertions)
         val source = if (integers.isEmpty()) {
@@ -134,5 +133,4 @@ internal fun combineNlTerms(body: PolynomialExpression, terms: List<LinearSource
     })
 
 private fun variable(index: Int) = PolynomialExpression.Variable(SourceRealId(index))
-private fun SemanticRational.fraction() = BigFraction.of(numerator, denominator)
 private val ZERO = constant(BigFraction.ZERO)

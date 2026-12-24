@@ -16,6 +16,10 @@ internal object PolynomialSigns {
         (if (signs and NEGATIVE_SIGN == 0) 0 else POSITIVE_SIGN) or
         (if (signs and POSITIVE_SIGN == 0) 0 else NEGATIVE_SIGN)
 
+    // The signs of an even power of a value with these signs.
+    fun evenPowerSigns(signs: Int): Int =
+        (signs and ZERO_SIGN) or (if (signs and NONZERO_SIGNS == 0) 0 else POSITIVE_SIGN)
+
     fun multiplySigns(left: Int, right: Int): Int =
         (if ((left or right) and ZERO_SIGN == 0) 0 else ZERO_SIGN) or
             (if ((left and NEGATIVE_SIGN != 0 && right and POSITIVE_SIGN != 0) ||

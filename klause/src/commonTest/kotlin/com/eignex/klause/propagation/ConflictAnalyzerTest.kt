@@ -1,13 +1,17 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -59,10 +63,8 @@ class ConflictAnalyzerTest {
     fun `a factor conflict should count its seed by arithmetic source`() {
         for (arithmetic in listOf(false, true)) {
             val session = if (arithmetic) {
-                PropagationSession(Problem(0, 3, arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
-                    Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                    Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                ))).also { assertIs<PropagationResult.Implied>(it.pinIntAtMost(2, 7)) }
+                PropagationSession(doublingProblem())
+                    .also { assertIs<PropagationResult.Implied>(it.pinIntAtMost(2, 7)) }
             } else {
                 PropagationSession(clauses(2, intArrayOf(Lit.make(0, false), Lit.make(1, true)),
                     intArrayOf(Lit.make(0, false), Lit.make(1, false))))
@@ -168,28 +170,21 @@ class ConflictAnalyzerTest {
             if (rowSource) add(Cardinality((5 until 8).map { Lit.make(it, true) }.toIntArray(), min = 1, max = 2))
         }.toTypedArray()), nativeSat = nativeSat, pbLearning = pbLearning)
 
-    private fun clauses(numBoolVars: Int, vararg literals: IntArray) = Problem(
-        numBoolVars = numBoolVars,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = Array<Factor>(literals.size) { Clause(literals[it]) },
+    private fun clauses(numBoolVars: Int, vararg literals: IntArray) = boolProblem(
+        numBoolVars,
+        *Array<Factor>(literals.size) { Clause(literals[it]) },
     )
 
     @Test
     fun `a conflict should take its level from its own path and not the previous analysis`() {
         // x1 >= 1 and x2 >= 1 force x3 >= 3, breaking x0 + x1 + x3 <= 6 with x0 >= 3; the second
         // conflict must resolve x3 >= 3 back to x1's decision for the clause to assert.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = Array(4) { IntDomain(0, 5) },
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 3), LinearOp.LE, 6),
-                Linear(intArrayOf(1, -1, -1), intArrayOf(3, 1, 2), LinearOp.GE, 1),
-            ),
+        val problem = intProblem(
+            Array(4) { IntDomain(0, 5) },
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 3), LinearOp.LE, 6),
+            Linear(intArrayOf(1, -1, -1), intArrayOf(3, 1, 2), LinearOp.GE, 1),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         val root = state.mark()
         fun propagateToConflict() {
             state.currentFactor = 1
@@ -213,12 +208,7 @@ class ConflictAnalyzerTest {
     private fun atomGeState(levels: IntArray, ants: Array<IntArray?>? = null,
         pbLearning: Boolean = false): PropagationState {
         val n = levels.size
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(0, 10) },
-            factors = arrayOf<Factor>(),
-        )
+        val problem = intColumns(*Array(n) { IntDomain(0, 10) })
         val state = PropagationState(problem, Assumptions.None, pbLearning = pbLearning)
         state.undoLogging = true
         for (v in 0 until n) {

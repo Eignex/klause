@@ -131,57 +131,49 @@ internal object KlauseLabSuite : BenchSuite {
             val trees = LabInputs.treeHashes(inputs, compilerTrees)
             val collection = collectionOf(ref)
             val features = declaredFeatures(ref, collection, inputs)
-            settings.engines.flatMap { engine ->
-                val variant = if (settings.engines.size > 1) "$engine/" else ""
-                settings.seeds.flatMap { seed ->
-                    (0 until settings.repeats).map { repeat ->
-                        BenchCase(
-                            "${selected.suite}/${ref.name}/$engine/$seed/$repeat",
-                            settings.caseParameters(engine, seed),
-                            settings.resources(compilerStaged = inputs.any { it.role == "compiler" }),
-                            inputs = inputs,
-                            attributes = trees + features + mapOf(
-                                "suite" to selected.suite,
-                                "comparisonKey" to "${selected.suite}/${ref.name}/$variant$seed/$repeat",
-                                "pairKey" to "${selected.suite}/${ref.name}/$variant$seed/$repeat",
-                                "seed" to seed.toString(),
-                                "budgetMs" to settings.timeout.toString(),
-                                "problem" to ref.name,
-                                "collection" to collection,
-                                "family" to (ref.family ?: ref.name.substringBefore('/')),
-                                "format" to ref.format.name,
-                                "category" to ref.category.name,
-                                "license" to ref.license,
-                                "expected" to ref.expected.toString(),
-                                "tags" to ref.tags.sorted().joinToString(","),
-                                "recordSchema" to "solver-v1",
-                                "repeat" to repeat.toString(),
-                                "validationPolicy" to "reported-result-v1",
-                            ),
-                        )
-                    }
-                }
+            settings.expand { engine, variant, seed, repeat ->
+                BenchCase(
+                    "${selected.suite}/${ref.name}/$engine/$seed/$repeat",
+                    settings.caseParameters(engine, seed),
+                    settings.resources(compilerStaged = inputs.any { it.role == "compiler" }),
+                    inputs = inputs,
+                    attributes = trees + features + mapOf(
+                        "suite" to selected.suite,
+                        "comparisonKey" to "${selected.suite}/${ref.name}/$variant$seed/$repeat",
+                        "pairKey" to "${selected.suite}/${ref.name}/$variant$seed/$repeat",
+                        "seed" to seed.toString(),
+                        "budgetMs" to settings.timeout.toString(),
+                        "problem" to ref.name,
+                        "collection" to collection,
+                        "family" to (ref.family ?: ref.name.substringBefore('/')),
+                        "format" to ref.format.name,
+                        "category" to ref.category.name,
+                        "license" to ref.license,
+                        "expected" to ref.expected.toString(),
+                        "tags" to ref.tags.sorted().joinToString(","),
+                        "recordSchema" to "solver-v1",
+                        "repeat" to repeat.toString(),
+                        "validationPolicy" to "reported-result-v1",
+                    ),
+                )
             }
         }.also { require(it.isNotEmpty()) { "Selection matched no problems" } }
     }
 
     internal fun declaredFeatures(ref: ProblemRef, collection: String, inputs: List<BenchInput>): Map<String, String> {
-        InstanceClassifier.classifyDeclared(ref.format, collection)?.let { return featureAttributes(it) }
+        InstanceClassifier.classifyDeclared(ref.format, collection)?.let { return it.attributes() }
         CommittedCorpusFeatures.lookup(ref, collection, inputs)?.let { entry ->
-            return buildMap {
-                if (entry.structure.isNotEmpty()) put("structure", entry.structure)
-                if (entry.logic.isNotEmpty()) put("logic", entry.logic)
-                if (entry.themes.isNotEmpty()) put("themes", entry.themes.sorted().joinToString(","))
-            }
+            return featureAttributes(entry.structure, entry.logic, entry.themes)
         }
-        classifyLocal(ref, inputs)?.let { return featureAttributes(it) }
-        return emptyMap()
+        return classifyLocal(ref, inputs)?.attributes().orEmpty()
     }
 
-    private fun featureAttributes(features: InstanceFeatures): Map<String, String> = buildMap {
-        if (features.structure.isNotEmpty()) put("structure", features.structure)
-        if (features.logic.isNotEmpty()) put("logic", features.logic)
-        if (features.themes.isNotEmpty()) put("themes", features.themes.sorted().joinToString(","))
+    private fun InstanceFeatures.attributes() = featureAttributes(structure, logic, themes)
+
+    private fun featureAttributes(structure: String, logic: String, themes: Set<String>) = buildMap {
+        if (structure.isNotEmpty()) put("structure", structure)
+        if (logic.isNotEmpty()) put("logic", logic)
+        if (themes.isNotEmpty()) put("themes", themes.sorted().joinToString(","))
     }
 
     // Classifies local repo fixtures and already-materialized inputs without touching the network.
@@ -271,11 +263,7 @@ internal object KlauseLabSuite : BenchSuite {
         val reported = record.copy(
             comparisonControls = comparisonControls(case) + buildMap {
                 put("sourceHarnessObservation", if (settings.observeSourceHarness) "jvm-mxbeans" else "off")
-                provenance?.let { build ->
-                    put("runtimeFingerprint", ComparisonProvenance.runtimeFingerprint(build))
-                    put("harnessFingerprint", ComparisonProvenance.current.harnessFingerprint)
-                    put("libraryFingerprint", ComparisonProvenance.current.libraryFingerprint)
-                }
+                provenance?.let { putAll(ComparisonProvenance.current.controls(it)) }
                 record.compilerIdentity?.let { compiler ->
                     put(
                         "compilerFingerprint",
@@ -357,7 +345,7 @@ internal object KlauseLabSuite : BenchSuite {
             }
         }.getOrElse { "CLI adapter failed: ${it.message}" }
         if (case.parameters["harness-jfr"] == "true") HarnessRecording.extract(report)
-        val metrics = record?.let(::metrics).orEmpty() + LabRuntime.resourceMetrics(report)
+        val resources = LabRuntime.resourceMetrics(report)
         val artifacts = context.artifacts() + listOf(
             "input.json",
             "runtime.json",
@@ -366,15 +354,23 @@ internal object KlauseLabSuite : BenchSuite {
             "solve.log",
         )
             .filter { Files.isRegularFile(context.outputDirectory.resolve(it)) }.map { context.artifact(it) }
-        return BenchResult(
-            case.id,
-            if (error == null) BenchStatus.SUCCESS else BenchStatus.FAILED,
-            metrics = metrics,
-            artifacts = artifacts,
-            details = record?.let { Reports.json.encodeToJsonElement(SolveRecord.serializer(), it) as JsonObject },
-            message = error,
-        )
+        return result(case, record, error, resources, artifacts)
     }
+
+    internal fun result(
+        case: BenchCase,
+        record: SolveRecord?,
+        error: String?,
+        resources: List<BenchMetric>,
+        artifacts: List<BenchArtifact>,
+    ): BenchResult = BenchResult(
+        case.id,
+        if (error == null) BenchStatus.SUCCESS else BenchStatus.FAILED,
+        metrics = record?.let(::metrics).orEmpty() + resources,
+        artifacts = artifacts,
+        details = record?.let { Reports.json.encodeToJsonElement(SolveRecord.serializer(), it) as JsonObject },
+        message = error,
+    )
 
     // The result's `details` carry the record, so the hand-off file is removed once read; an unreadable one stays for
     // diagnosis.

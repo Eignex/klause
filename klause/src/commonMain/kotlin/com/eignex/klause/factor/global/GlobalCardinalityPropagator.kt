@@ -10,13 +10,14 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.IntEvent
+import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.SurvivorRestrictionHistory
+import com.eignex.klause.propagation.absenceLiteral
 import com.eignex.klause.propagation.boundLiteral
-import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.isLazyReason
 import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.util.arrays.emptyIntArray
@@ -25,15 +26,12 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
 
 internal class GlobalCardinalityPropagator(
-    val boolVars: IntArray,
     val intVars: IntArray,
     private val xs: IntArray,
     private val coverGroups: GccCover,
     private val countVars: IntArray?,
     private val closed: Boolean,
     private val presents: IntArray,
-    private val definitelyPresentGccFn: (Int, PropagationState) -> Boolean,
-    private val definitelyAbsentGccFn: (Int, PropagationState) -> Boolean,
 ) : Propagator {
 
     private val cover = coverGroups.values
@@ -64,21 +62,15 @@ internal class GlobalCardinalityPropagator(
     private val countsAliasScope = countVars?.any { xsIndexOf.containsKey(it) } == true
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this] ?: withPresencePremises(state, collectHoleAndBoundAntecedents(state, intVars))
+        state.propagatorFailures[this] ?: OptionalPresence.withPresencePremises(
+            presents, state, collectHoleAndBoundAntecedents(state, intVars),
+        )
 
     // Literals false now: the clause form of a reason over the conditions it is given.
     private inner class Reason(private val state: PropagationState) : ReasonLiterals() {
         fun pinned(x: Int, value: Long) = add(Lit.make(state.atomVarEq(x, value), false))
 
-        fun lacks(x: Int, value: Long) = add(
-            if (state.undoLogging) {
-                state.exclusionLiteral(x, value, state.undo.size)
-            } else if (value in state.rootDomains[x]) {
-                Lit.make(state.atomVarEq(x, value), true)
-            } else {
-                Lit.NONE
-            },
-        )
+        fun lacks(x: Int, value: Long) = add(state.absenceLiteral(x, value))
 
         // Every value outside the cover had left x's domain.
         fun lacksOthers(x: Int) {
@@ -129,7 +121,7 @@ internal class GlobalCardinalityPropagator(
         }
 
         fun presence() {
-            addAll(presencePremiseLits(state))
+            addAll(OptionalPresence.withPresencePremises(presents, state, null))
         }
 
         fun build(): IntArray? = if (state.currentLevel == 0) null else literals()
@@ -199,28 +191,6 @@ internal class GlobalCardinalityPropagator(
         }
         if (countVars != null) for (entry in countVars.indices) countBounds(entry)
         presence()
-    }
-
-    private fun presencePremiseLits(state: PropagationState): IntArray {
-        if (presents.isEmpty()) return emptyIntArray()
-        val out = IntArrayList()
-        for (i in presents.indices) {
-            when {
-                definitelyPresentGccFn(i, state) -> out.add(Lit.negate(presents[i]))
-                definitelyAbsentGccFn(i, state) -> out.add(presents[i])
-            }
-        }
-        return out.toIntArray()
-    }
-
-    private fun withPresencePremises(state: PropagationState, base: IntArray?): IntArray? {
-        val pres = presencePremiseLits(state)
-        if (pres.isEmpty()) return base
-        if (base == null) return pres
-        val out = IntArray(base.size + pres.size)
-        base.copyInto(out)
-        pres.copyInto(out, base.size)
-        return out
     }
 
     private fun restrictClosedDomain(state: PropagationState, x: Int, presencePremise: Int): Boolean {
@@ -415,7 +385,7 @@ internal class GlobalCardinalityPropagator(
             emptyIntArray()
         } else {
             val acc = IntArrayList()
-            for (i in xs.indices) if (definitelyPresentGccFn(i, state)) acc.add(i)
+            for (i in xs.indices) if (OptionalPresence.isDefinitelyPresent(presents, i, state)) acc.add(i)
             IntArray(acc.size) { acc[it] }
         }
         val effectiveXs: IntArray = if (presents.isEmpty()) {
@@ -430,7 +400,9 @@ internal class GlobalCardinalityPropagator(
         } else {
             val acc = IntArrayList()
             for (i in xs.indices) {
-                if (!definitelyPresentGccFn(i, state) && !definitelyAbsentGccFn(i, state)) {
+                if (!OptionalPresence.isDefinitelyPresent(presents, i, state) &&
+                    !OptionalPresence.isDefinitelyAbsent(presents, i, state)
+                ) {
                     acc.add(xs[i])
                 }
             }

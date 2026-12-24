@@ -7,6 +7,7 @@ import com.eignex.lab.bench.BenchProtocol
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
@@ -59,17 +60,12 @@ class LabSelectionsTest {
     }
 
     @Test
-    fun `input only planner has no solver platform requirements and cannot execute`() {
+    fun `input only planner has no solver platform requirements and cannot execute`(@TempDir output: Path) {
         val settings = LabSettings(mapOf("input-only" to "true"))
         assertEquals(emptySet(), settings.resources().requiredTags)
         val case = BenchCase("input", settings.caseParameters("default", 1), settings.resources())
-        val output = Files.createTempDirectory("reference-plan")
-        try {
-            assertFailsWith<IllegalStateException> { ReferenceLabSuite.run(case, BenchContext(output)) }
-            assertFailsWith<IllegalArgumentException> { KlauseLabSuite.run(case, BenchContext(output)) }
-        } finally {
-            output.toFile().deleteRecursively()
-        }
+        assertFailsWith<IllegalStateException> { ReferenceLabSuite.run(case, BenchContext(output)) }
+        assertFailsWith<IllegalArgumentException> { KlauseLabSuite.run(case, BenchContext(output)) }
     }
 
     @ParameterizedTest
@@ -93,8 +89,8 @@ class LabSelectionsTest {
                 if (sweep) {
                     assertEquals("1", recipe.getValue("parallel").jsonPrimitive.content)
                     assertEquals(null, recipe["tags"], "the sweep runs wherever the lab places it")
-                    assertEquals("sdk-v6", parameters["comparison-series"])
-                    assertEquals(listOf(mapOf("set" to "sweep-v6")), LabSettings(parameters).selections)
+                    assertEquals("sdk-v5", parameters["comparison-series"])
+                    assertEquals(listOf(mapOf("set" to "sweep-v5")), LabSettings(parameters).selections)
                     assertEquals("1", parameters["compiler-seed"])
                     assertEquals("1", parameters["cpus"])
                 } else if (name.startsWith("klause-reference")) {

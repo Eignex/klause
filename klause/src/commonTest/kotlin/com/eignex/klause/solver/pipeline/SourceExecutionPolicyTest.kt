@@ -1,6 +1,8 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.config.PipelineConfigException
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
@@ -20,7 +22,8 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.presolve.AffinePivotOrder
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.solver.result.SearchEvent
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -63,9 +66,7 @@ class SourceExecutionPolicyTest {
             "(declare-const x Real) (assert (= (sin x) 0))",
         )
         for (source in sources) {
-            val invocation = SourceSetup.prepare(SourceSetupRequest(
-                admitSmt(source).source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-            ))
+            val invocation = prepareSource(admitSmt(source).source)
 
             val request = SourceExecutionRequest(invocation, ExecutionOptions(), presolveConfig = PresolveConfig.NONE)
 
@@ -75,10 +76,7 @@ class SourceExecutionPolicyTest {
 
     @Test
     fun `native formula sources should explain unavailable individual reductions`() {
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            admitSmt("(declare-const x Int) (assert (= (* x x) 2))").source,
-            ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(admitSmt("(declare-const x Int) (assert (= (* x x) 2))").source)
 
         val failure = assertFailsWith<PipelineConfigException> {
             SourceExecutionRequest(invocation, ExecutionOptions(),
@@ -100,13 +98,7 @@ class SourceExecutionPolicyTest {
 
     @Test
     fun `deferred finite policy should retain containing controls and application hooks`() {
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                admitSmt("(declare-const b Bool) (assert b)").source,
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-            )
-        )
+        val invocation = prepareSource(admitSmt("(declare-const b Bool) (assert b)").source)
         val budget = NodeBudget(7)
         val stop = ExecutionControl { true }
         val events: (SearchEvent) -> Unit = {}
@@ -142,13 +134,7 @@ class SourceExecutionPolicyTest {
 
     @Test
     fun `linear source preparation should receive typed presolve tuning`() {
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                admitSmt("(declare-const x Real) (assert (> x 0))").source,
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-            )
-        )
+        val invocation = prepareSource(admitSmt("(declare-const x Real) (assert (> x 0))").source)
 
         val request = SourceExecutionRequest(
             invocation, SourceExecutionPolicy(),
@@ -166,12 +152,8 @@ class SourceExecutionPolicyTest {
 
     @Test
     fun `presolve effort tuning should preserve implicit local search emphasis`() {
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                admitSmt("(declare-const b Bool) (assert b)").source,
-                ExecutionOperation.SATISFY,
-                FiniteEngine.LOCAL_SEARCH,
-            )
+        val invocation = prepareSource(
+            admitSmt("(declare-const b Bool) (assert b)").source, engine = FiniteEngine.LOCAL_SEARCH,
         )
         val request = SourceExecutionRequest(
             invocation, SourceExecutionPolicy(),
@@ -202,8 +184,7 @@ class SourceExecutionPolicyTest {
                 " X COST 1 BALANCE 1\n Y BALANCE -0.2\n M1 'MARKER' 'INTEND'\n" +
                 "BOUNDS\n UP B X 1\n UP B Y 5\nENDATA\n",
         ).toLinearSourceProblem())
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK))
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE)
 
         val request = SourceExecutionPolicy().finiteRequest(invocation.finiteShape(), FiniteEngine.BACKTRACK)
 
@@ -224,9 +205,7 @@ class SourceExecutionPolicyTest {
             0, 1, arrayOf(IntDomain(0, 3)), arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)),
             semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = tolerance).resolve(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(SourceAttachment(source), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
-        )
+        val invocation = prepareSource(SourceAttachment(source))
         return SourceExecutionPolicy().finiteRequest(invocation.finiteShape(), FiniteEngine.BACKTRACK)
     }
 }

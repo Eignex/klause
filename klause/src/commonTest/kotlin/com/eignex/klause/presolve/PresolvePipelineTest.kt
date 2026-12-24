@@ -4,22 +4,22 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.projectedOutcomes
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.symmetry.SymmetryHandling
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
-import com.eignex.klause.propagation.propagate
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolvePreparationStage
@@ -27,7 +27,6 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PresolvePipelineTest {
@@ -57,13 +56,11 @@ class PresolvePipelineTest {
 
     @Test
     fun `funded native watch startup should preserve root refutation`() {
-        val problem = Problem(
-            2, 0, emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            ),
+        val problem = boolProblem(
+            2,
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
         )
         val budget = PresolveBudget(2_000L)
 
@@ -74,12 +71,10 @@ class PresolvePipelineTest {
 
     @Test
     fun `unfunded native repair should retain a proved literal`() {
-        val problem = Problem(
-            2, 0, emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-            ),
+        val problem = boolProblem(
+            2,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
         )
         val config = PresolveConfig(PresolveEmphasis.OFF, mapOf(PresolvePass.PROBE_FAILED_LITERALS to true))
         val budget = PresolveBudget(2_000L)
@@ -108,12 +103,10 @@ class PresolvePipelineTest {
 
     @Test
     fun `automatic clausal satisfaction harvest should skip before LP construction`() {
-        val problem = Problem(
-            3, 0, emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-            ),
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
         )
         val config = PresolveConfig(
             PresolveEmphasis.AGGRESSIVE,
@@ -165,12 +158,10 @@ class PresolvePipelineTest {
 
     @Test
     fun `propagator only symmetry should retain the automatic clausal harvest skip`() {
-        val problem = Problem(
-            3, 0, emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-            ),
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
         )
         val config = PresolveConfig(
             PresolveEmphasis.AGGRESSIVE,
@@ -191,16 +182,14 @@ class PresolvePipelineTest {
 
     @Test
     fun `clause conversion should retain an opportunity for LP refutation`() {
-        val problem = Problem(
-            3, 0, emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-            ),
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
         )
         val config = PresolveConfig(
             PresolveEmphasis.AGGRESSIVE,
@@ -224,23 +213,19 @@ class PresolvePipelineTest {
     @Test
     fun `automatic nonclausal harvest should retain certified root refutations`() {
         val problems = listOf(
-            Problem(
-                0, 3, Array(3) { IntDomain(0, 10) },
-                listOf(
-                    Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
-                    Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 3),
-                    Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 3),
-                    Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
-                ),
+            intProblem(
+                Array(3) { IntDomain(0, 10) },
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
+                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 3),
+                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 3),
+                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
             ),
-            Problem(
-                3, 0, emptyArray(),
-                listOf(
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                    Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-                    Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
-                ),
+            boolProblem(
+                3,
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
+                Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
             ),
         )
         val config = PresolveConfig(
@@ -261,13 +246,11 @@ class PresolvePipelineTest {
 
     @Test
     fun `automatic clausal optimization harvest should remain eligible`() {
-        val problem = Problem(
-            3, 0, emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-            ),
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
         )
         val objective = LinearObjective(boolWeights = longArrayOf(1, 1, 1))
         val config = PresolveConfig(
@@ -287,15 +270,12 @@ class PresolvePipelineTest {
 
     @Test
     fun `automatic integer optimization harvest should retain objective bound tightening`() {
-        val problem = Problem(
-            0, 4,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
-            listOf(
-                Linear(intArrayOf(1, -1, -1, -1), intArrayOf(3, 0, 1, 2), LinearOp.GE, 0),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            ),
+            Linear(intArrayOf(1, -1, -1, -1), intArrayOf(3, 0, 1, 2), LinearOp.GE, 0),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
         val config = PresolveConfig(
@@ -312,12 +292,10 @@ class PresolvePipelineTest {
 
     @Test
     fun `disabled elective harvest should retain wide integer prebake refutations`() {
-        val problem = Problem(
-            0, 2, Array(2) { IntDomain(0, 1_000_000_000) },
-            listOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -1),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1),
-            ),
+        val problem = intProblem(
+            Array(2) { IntDomain(0, 1_000_000_000) },
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -1),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1),
         )
 
         val outcome = PresolvePipeline.run(
@@ -342,11 +320,9 @@ class PresolvePipelineTest {
 
     @Test
     fun `isolated wide output should use root propagation without prebake LP`() {
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(0, 1_000_000_000), IntDomain(0, 10), IntDomain(0, 10)),
-            listOf(Linear(longArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0)),
+        val problem = intProblem(
+            Linear(longArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
+            IntDomain(0, 1_000_000_000), IntDomain(0, 10), IntDomain(0, 10),
         )
 
         val outcome = PresolvePipeline.run(problem, null, PresolveConfig.NONE, solutionSetSensitive = false)
@@ -357,14 +333,10 @@ class PresolvePipelineTest {
 
     @Test
     fun `coupled wide columns should retain prebake LP bounds`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 1_000_000_000), IntDomain(0, 1_000_000_000)),
-            listOf(
-                Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
-                Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            ),
+            Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
+            Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
         )
 
         val outcome = PresolvePipeline.run(problem, null, PresolveConfig.NONE, solutionSetSensitive = false)
@@ -373,52 +345,25 @@ class PresolvePipelineTest {
         assertEquals(5.0, outcome.stats.lpStats.rootPasses.sum)
     }
 
-    private fun isFeasible(problem: Problem, ints: LongArray): Boolean {
-        var a = Assumptions.None
-        for (v in 0 until problem.numIntVars) a = a.withInt(v, ints[v])
-        return problem.propagate(a) !is PropagationResult.Unsat
+    private fun boxPoints(problem: Problem): List<LongArray> = buildList {
+        forEachBoxPoint(problem.finiteIntDomains()) { add(it.copyOf()) }
     }
 
-    private fun boxPoints(problem: Problem): List<LongArray> {
-        val n = problem.numIntVars
-        val out = ArrayList<LongArray>()
-        val ints = LongArray(n) { problem.finiteIntDomain(it).min }
-        while (true) {
-            out.add(ints.copyOf())
-            var i = 0
-            while (i < n) {
-                ints[i]++
-                if (ints[i] <= problem.finiteIntDomain(i).max) break
-                ints[i] = problem.finiteIntDomain(i).min
-                i++
-            }
-            if (i == n) break
-        }
-        return out
-    }
-
-    private val model = Problem(
-        numBoolVars = 0,
-        numIntVars = 3,
-        intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
-        factors = listOf(
-            Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 3),
-            Linear(longArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 1),
-            Linear(longArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
-        ),
+    private val model = intProblem(
+        arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
+        Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 3),
+        Linear(longArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 1),
+        Linear(longArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
     )
 
     @Test
     fun `automatic source folding should keep 0-1 comparisons reified only for the finite lane`() {
-        val problem = Problem(
+        val problem = intProblem(
+            Array(2) { IntDomain(0, 1) },
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.GE, 1),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             numBoolVars = 2,
-            numIntVars = 2,
-            intDomains = Array(2) { IntDomain(0, 1) },
-            factors = listOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.GE, 1),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            ),
         )
         val config = PresolveConfig.parse("off,+comparison-clause")
         val cases = listOf(
@@ -458,11 +403,9 @@ class PresolvePipelineTest {
 
     @Test
     fun `a pass-proven infeasibility should be reported in the stats`() {
-        val unsat = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 4), IntDomain(0, 4)),
-            factors = listOf(Linear(longArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 3)),
+        val unsat = intProblem(
+            Linear(longArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 3),
+            IntDomain(0, 4), IntDomain(0, 4),
         )
         val outcome = PresolvePipeline.run(unsat, null, PresolveConfig.AUTO, solutionSetSensitive = false)
         assertTrue(outcome.stats.infeasible)
@@ -551,11 +494,9 @@ class PresolvePipelineTest {
 
     @Test
     fun `source presolve should keep half of a tight allowance when below twice minimum bake work`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5)),
+        val problem = intProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+            IntDomain(0, 10), IntDomain(0, 10),
         )
         // minBakeWork = (2 + 1) * 53 = 159; allowance = 200 < 2 * 159, so source gets 100.
         val budget = PresolveBudget(200L)

@@ -4,11 +4,14 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.Increasing
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.openBounds
+import com.eignex.klause.portfolio.hasFiniteIntegerRanges
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
@@ -19,41 +22,16 @@ import kotlin.test.assertTrue
 class OpenPresolveResultTest {
     private fun openAbove(n: Int, vararg factors: Factor): Problem {
         val openHi = Bits(n).also { bits -> repeat(n) { bits.set(it) } }
-        return Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(LongArray(n), LongArray(n), null, openHi),
-            factors = arrayOf(*factors),
-        )
+        return intProblem(IntBounds.fromModelBounds(LongArray(n), LongArray(n), null, openHi), *factors)
     }
 
-    private fun fullyOpen(n: Int, vararg factors: Factor): Problem {
-        val all = Bits(n).also { bits -> repeat(n) { bits.set(it) } }
-        return Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                LongArray(n),
-                LongArray(n),
-                all,
-                Bits(n).also { b ->
-                    repeat(n) { b.set(it) }
-                },
-            ),
-            factors = arrayOf(*factors),
-        )
-    }
-
-    private fun row(vararg terms: Pair<Int, Long>, op: LinearOp, bound: Long) = Linear(
-        LongArray(terms.size) { terms[it].second },
-        IntArray(terms.size) { terms[it].first },
-        op,
-        bound,
-    )
+    private fun fullyOpen(n: Int, vararg factors: Factor): Problem = intProblem(openBounds(n), *factors)
 
     @Test
     fun `bound tightening should close an open side a row implies`() {
         val spec = openAbove(1, row(0 to 1L, op = LinearOp.LE, bound = 7L))
 
-        val result = assertIs<OpenPresolveResult.Tightened>(spec.presolveOpen(PresolveConfig.NONE))
+        val result = assertIs<OpenPresolveResult.Tightened>(spec.closeOpenBounds())
 
         assertEquals(1, result.closedSides)
         assertTrue(result.spec.intBounds.hasUpper(0))
@@ -71,7 +49,7 @@ class OpenPresolveResultTest {
             row(1 to 1L, op = LinearOp.EQ, bound = -2L),
         )
 
-        val result = assertIs<OpenPresolveResult.Tightened>(spec.presolveOpen(PresolveConfig.NONE))
+        val result = assertIs<OpenPresolveResult.Tightened>(spec.closeOpenBounds())
 
         assertEquals(0L, result.spec.intBounds.lower(3))
         assertEquals(36L, result.spec.intBounds.upper(3))
@@ -85,7 +63,8 @@ class OpenPresolveResultTest {
             row(0 to 1L, 1 to -2L, op = LinearOp.LE, bound = 5L),
         )
 
-        val result = assertIs<OpenPresolveResult.Tightened>(spec.presolveOpen())
+        val source = PresolvePipeline.prepareSource(spec)
+        val result = assertIs<OpenPresolveResult.Tightened>(source.problem.closeOpenBounds())
 
         assertTrue(result.spec.intBounds.hasUpper(0))
         assertEquals(0L, result.spec.intBounds.lower(0))
@@ -97,7 +76,8 @@ class OpenPresolveResultTest {
         val spec = openAbove(1, row(0 to 1L, op = LinearOp.LE, bound = 7L))
         val objective = LinearObjective(intCoefficients = longArrayOf(-1L))
 
-        val result = assertIs<OpenPresolveResult.Tightened>(spec.presolveOpen(objective = objective))
+        val source = PresolvePipeline.prepareSource(spec, linearObjective = objective)
+        val result = assertIs<OpenPresolveResult.Tightened>(source.problem.closeOpenBounds())
 
         assertEquals(0L, result.spec.intBounds.lower(0))
         assertEquals(7L, result.spec.intBounds.upper(0))
@@ -107,7 +87,8 @@ class OpenPresolveResultTest {
     fun `a solution-set-sensitive caller should keep every column unpinned`() {
         val spec = openAbove(1, row(0 to 1L, op = LinearOp.LE, bound = 7L))
 
-        val result = assertIs<OpenPresolveResult.Tightened>(spec.presolveOpen(solutionSetSensitive = true))
+        val source = PresolvePipeline.prepareSource(spec, solutionSetSensitive = true)
+        val result = assertIs<OpenPresolveResult.Tightened>(source.problem.closeOpenBounds())
 
         assertEquals(0L, result.spec.intBounds.lower(0))
         assertEquals(7L, result.spec.intBounds.upper(0))
@@ -117,7 +98,7 @@ class OpenPresolveResultTest {
     fun `a model contradictory over its open ranges should be refuted`() {
         val spec = openAbove(1, row(0 to 1L, op = LinearOp.LE, bound = -1L))
 
-        assertIs<OpenPresolveResult.Refuted>(spec.presolveOpen())
+        assertIs<OpenPresolveResult.Refuted>(spec.closeOpenBounds())
     }
 
     @Test
@@ -127,11 +108,13 @@ class OpenPresolveResultTest {
             row(0 to 1L, 1 to -1L, 2 to -2L, op = LinearOp.EQ, bound = 0L),
             row(1 to 1L, 2 to 2L, op = LinearOp.LE, bound = 4L),
         )
-
         val aggregateOnly = PresolveConfig.parse("default,-symmetry,-probe-open")
-        val result = assertIs<OpenPresolveResult.Tightened>(spec.presolveOpen(aggregateOnly))
 
-        assertEquals(1, result.closedSides)
+        val source = PresolvePipeline.prepareSource(spec, aggregateOnly)
+        val result = assertIs<OpenPresolveResult.Tightened>(source.problem.closeOpenBounds())
+
+        assertEquals(listOf(0), (0 until 3).filter { result.spec.intBounds.hasUpper(it) })
+        assertTrue((0 until 3).none { result.spec.intBounds.hasLower(it) })
         assertEquals(4L, result.spec.intBounds.upper(0))
         assertTrue(result.spec.factors.none { it is Linear && it.size == 1 })
     }
@@ -144,9 +127,10 @@ class OpenPresolveResultTest {
             row(0 to 1L, 1 to -1L, op = LinearOp.EQ, bound = 4L),
         )
 
-        val result = assertIs<OpenPresolveResult.Tightened>(spec.presolveOpen())
+        val source = PresolvePipeline.prepareSource(spec)
+        val result = assertIs<OpenPresolveResult.Tightened>(source.problem.closeOpenBounds())
 
-        assertEquals(4, result.closedSides)
+        assertTrue(result.spec.hasFiniteIntegerRanges())
         assertEquals(7L, result.spec.intBounds.lower(0))
         assertEquals(7L, result.spec.intBounds.upper(0))
         assertEquals(3L, result.spec.intBounds.lower(1))
@@ -162,7 +146,8 @@ class OpenPresolveResultTest {
             row(0 to 1L, 1 to -1L, op = LinearOp.EQ, bound = k),
         )
 
-        val result = assertIs<OpenPresolveResult.Tightened>(spec.presolveOpen())
+        val source = PresolvePipeline.prepareSource(spec)
+        val result = assertIs<OpenPresolveResult.Tightened>(source.problem.closeOpenBounds())
 
         assertEquals(k, result.spec.intBounds.lower(0))
         assertEquals(k, result.spec.intBounds.upper(0))
@@ -174,7 +159,8 @@ class OpenPresolveResultTest {
     fun `a side no row implies should stay open`() {
         val spec = openAbove(2, row(0 to 1L, op = LinearOp.LE, bound = 4L))
 
-        val result = assertIs<OpenPresolveResult.Tightened>(spec.presolveOpen())
+        val source = PresolvePipeline.prepareSource(spec)
+        val result = assertIs<OpenPresolveResult.Tightened>(source.problem.closeOpenBounds())
 
         assertTrue(result.spec.intBounds.hasUpper(0))
         assertTrue(result.spec.intBounds.isOpenUpper(1))
@@ -232,15 +218,9 @@ class OpenPresolveResultTest {
 
     @Test
     fun `a round closing no open side should keep the narrowing of a closed column`() {
-        val spec = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0, 0),
-                longArrayOf(0, 9),
-                null,
-                Bits(2).also { it.set(0) },
-            ),
-            factors = arrayOf<Factor>(row(1 to 1L, op = LinearOp.LE, bound = 4L)),
+        val spec = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 9), null, Bits(2).also { it.set(0) }),
+            row(1 to 1L, op = LinearOp.LE, bound = 4L),
         )
 
         val result = assertIs<OpenPresolveResult.Tightened>(spec.closeOpenBounds())
@@ -260,5 +240,16 @@ class OpenPresolveResultTest {
         val result = assertIs<OpenPresolveResult.Tightened>(spec.closeOpenBounds())
 
         assertEquals(listOf(2L, 3L, 4L), (0 until 3).map { result.spec.intBounds.upper(it) })
+    }
+
+    @Test
+    fun `a contradictory row over fixed integers should refute open bound presolve`() {
+        val spec = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(5, 0), longArrayOf(5, 0), null, Bits(2).also { it.set(1) }),
+            row(0 to 1L, op = LinearOp.LE, bound = 4L),
+        )
+
+        assertIs<OpenPresolveResult.Refuted>(spec.closeOpenBounds())
+        assertIs<OpenPresolveResult.Tightened>(spec.closeOpenBounds(refutes = false))
     }
 }

@@ -12,7 +12,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
@@ -20,7 +19,6 @@ import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
 // Linear pseudo-Boolean accumulator representing `Σ c(v)·v ≥ rhs`. Runs in primitive 64-bit arrays while every
@@ -408,68 +406,37 @@ internal class PbAccumulator(initialVars: Int = 0) {
         return true
     }
 
-    fun loadSignedLe(vars: IntArray, weights: LongArray, leBound: BigInt): Boolean =
-        if (leBound.fitsLong()) loadCutoffLe(vars, weights, leBound.toLongExact())
-        else loadCutoffLeWide(vars, weights, leBound)
-
     fun loadClause(literals: IntArray): Boolean {
         budget?.spend(work = literals.size.toLong())
         clear()
         compactRhs = 1L
-        for (i in literals.indices) {
-            val literal = literals[i]
-            val v = Lit.variable(literal)
-            ensureCompactCapacity(v)
-            val prev = compactCoef[v]
-            if (Lit.isPositive(literal)) {
-                val next = addExactOrNull(prev, 1L)
-                if (next == null || !putCompact(v, next)) {
-                    return loadPb(Array(literals.size) { BIG_ONE }, literals, BIG_ONE)
-                }
-            } else {
-                val next = subExactOrNull(prev, 1L)
-                val nextRhs = subExactOrNull(compactRhs, 1L)
-                if (next == null || nextRhs == null || !putCompact(v, next)) {
-                    return loadPb(Array(literals.size) { BIG_ONE }, literals, BIG_ONE)
-                }
-                compactRhs = nextRhs
-            }
-        }
-        return true
+        if (literals.all(::addCompactLiteral)) return true
+        return loadPb(Array(literals.size) { BIG_ONE }, literals, BIG_ONE)
     }
 
     fun loadClauseWithExtra(literals: IntArray, extraLit: Int): Boolean {
         budget?.spend(work = literals.size.toLong() + 1L)
         clear()
         compactRhs = 1L
-        var overflow = false
-        for (i in 0..literals.size) {
-            val literal = if (i < literals.size) literals[i] else extraLit
-            val v = Lit.variable(literal)
-            ensureCompactCapacity(v)
-            val prev = compactCoef[v]
-            if (Lit.isPositive(literal)) {
-                val next = addExactOrNull(prev, 1L)
-                if (next == null || !putCompact(v, next)) {
-                    overflow = true
-                    break
-                }
-            } else {
-                val next = subExactOrNull(prev, 1L)
-                val nextRhs = subExactOrNull(compactRhs, 1L)
-                if (next == null || nextRhs == null || !putCompact(v, next)) {
-                    overflow = true
-                    break
-                }
-                compactRhs = nextRhs
-            }
+        if (literals.all(::addCompactLiteral) && addCompactLiteral(extraLit)) return true
+        val all = literals.copyOf(literals.size + 1)
+        all[literals.size] = extraLit
+        return loadPb(Array(all.size) { BIG_ONE }, all, BIG_ONE)
+    }
+
+    // Adds a clause literal with unit weight; false when a sum leaves the word range.
+    private fun addCompactLiteral(literal: Int): Boolean {
+        val v = Lit.variable(literal)
+        ensureCompactCapacity(v)
+        val prev = compactCoef[v]
+        if (Lit.isPositive(literal)) {
+            val next = addExactOrNull(prev, 1L)
+            return next != null && putCompact(v, next)
         }
-        if (overflow) {
-            val all = IntArray(literals.size + 1)
-            literals.copyInto(all)
-            all[literals.size] = extraLit
-            return loadPb(Array(all.size) { BIG_ONE }, all, BIG_ONE)
-        }
+        val next = subExactOrNull(prev, 1L)
+        val nextRhs = subExactOrNull(compactRhs, 1L)
+        if (next == null || nextRhs == null || !putCompact(v, next)) return false
+        compactRhs = nextRhs
         return true
     }
 

@@ -8,7 +8,7 @@ import com.eignex.klause.formats.mps.MpsModel
 import com.eignex.klause.formats.mps.MpsObjective
 import com.eignex.klause.formats.mps.MpsVar
 import com.eignex.klause.formats.mps.toProblem
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -17,6 +17,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.boundingEngine
 import com.eignex.klause.lp.bounding.redundantConstraints
 import com.eignex.klause.lp.bounding.rootLpBoundsNoBake
 import com.eignex.klause.lp.bounding.rootLpInfeasibleNoBake
@@ -25,6 +26,7 @@ import com.eignex.klause.lp.bounding.sparseCertifiedPrune
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CertifiedLpBound
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
+import com.eignex.klause.lp.engine.DecoratedLpEngineFactory
 import com.eignex.klause.lp.engine.ExactLpWitness
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBuilder
@@ -32,12 +34,8 @@ import com.eignex.klause.lp.engine.LpCapture
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpNeighborhood
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpReplay
 import com.eignex.klause.lp.engine.LpReplayEvent
 import com.eignex.klause.lp.engine.LpReplaySettings
@@ -45,22 +43,25 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RetainedComponentLpSolverCapability
 import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.engine.SolverRequest
 import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.TableauCuts
+import com.eignex.klause.lp.engine.singleRowLp
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.realProblem
+import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
@@ -100,92 +101,38 @@ private class DecliningPolicy : LpCertificationPolicy {
     fun observedSuccess(certifier: LpCertifier): Boolean = certifier to true in attempts
 }
 
-private class ConsumerRecordingFactory : LpEngineFactory {
+private class ConsumerRecordingFactory : DecoratedLpEngineFactory() {
     val calls = ArrayList<DeclineCall>()
     val cancellations = ArrayList<ExecutionControl>()
 
-    override fun newGeneralSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        workLimit: Long,
-        pricing: LpPricingOptions,
-    ): LpSolver {
+    override fun generalSolver(request: SolverRequest, create: () -> LpSolver): LpSolver {
         calls += DeclineCall.GENERAL
-        cancellations += cancellation
-        val delegate = ProductionLpEngineFactory.newGeneralSolver(model, cancellation, workLimit, pricing)
-        return RecordingSolver(delegate, calls)
+        cancellations += request.cancellation
+        return RecordingSolver(create(), calls)
     }
 
-    override fun newComponentSolver(
-        model: LpModel,
-        parts: List<LpNeighborhood>,
-        solvers: List<LpSolver>,
-        isolated: IntArray,
-        numericalDeductions: Boolean,
-    ): ComponentLpSolverCapability {
+    override fun componentSolver(create: () -> ComponentLpSolverCapability): ComponentLpSolverCapability {
         calls += DeclineCall.COMPONENT
-        val delegate = ProductionLpEngineFactory.newComponentSolver(
-            model, parts, solvers, isolated, numericalDeductions,
-        )
-        return RecordingComponentSolver(delegate, calls)
+        return RecordingComponentSolver(create(), calls)
     }
 
-    override fun newRetainedComponentSolver(
-        model: LpModel,
-        parts: List<LpNeighborhood>,
-        solvers: List<LpSolver>,
-        isolated: IntArray,
-        numericalDeductions: Boolean,
+    override fun retainedComponentSolver(
+        create: () -> RetainedComponentLpSolverCapability,
     ): RetainedComponentLpSolverCapability {
         calls += DeclineCall.COMPONENT
-        return RecordingComponentSolver(
-            ProductionLpEngineFactory.newRetainedComponentSolver(model, parts, solvers, isolated, numericalDeductions),
-            calls,
-        )
+        return RecordingComponentSolver(create(), calls)
     }
 
-    override fun newTableauSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-    ): TableauCutSolver {
+    override fun tableauSolver(request: SolverRequest, create: () -> TableauCutSolver): TableauCutSolver {
         calls += DeclineCall.TABLEAU
-        cancellations += cancellation
-        val delegate = ProductionLpEngineFactory.newTableauSolver(
-            model,
-            cancellation,
-            iterationLimit,
-            workLimit,
-            trackDegeneracy,
-            pricing,
-        )
-        return RecordingTableauSolver(delegate, calls)
+        cancellations += request.cancellation
+        return RecordingTableauSolver(create(), calls)
     }
 
-    override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-    ): PersistentLpSolver {
+    override fun persistentSolver(request: SolverRequest, create: () -> PersistentLpSolver): PersistentLpSolver {
         calls += DeclineCall.PERSISTENT
-        cancellations += cancellation
-        val delegate = ProductionLpEngineFactory.newPersistentSolver(
-            model,
-            cancellation,
-            refactorUpdateLimit,
-            iterationLimit,
-            workLimit,
-            trackDegeneracy,
-            pricing,
-        )
-        return RecordingPersistentSolver(delegate, calls)
+        cancellations += request.cancellation
+        return RecordingPersistentSolver(create(), calls)
     }
 }
 
@@ -269,10 +216,7 @@ class LpDeclineDisciplineTest {
         @BeforeClass
         @JvmStatic
         fun warmLpRuntime() {
-            val builder = LpBuilder()
-            val x = builder.addVar(0L, 1L)
-            builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 2L)
-            solveAndCertify(builder.build(Sense.MINIMIZE), componentSplit = false)
+            solveAndCertify(singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 1L) }, componentSplit = false)
 
             finiteMpsProblem = MpsModel(
                 name = "decline",
@@ -295,17 +239,9 @@ class LpDeclineDisciplineTest {
                 ),
             )
 
-            val rootProblem = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(0, 1)),
-                arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2)),
-            )
-            LpEngine(
-                rootProblem,
-                LinearObjective(intCoefficients = longArrayOf(0L)),
-                LpParams(lpPlan = LpPlan(bounding = true)),
-                SolveStatsSink("runtime-warmup"),
+            val rootProblem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2), IntDomain(0, 1))
+            boundingEngine(
+                rootProblem, LinearObjective(intCoefficients = longArrayOf(0L)), SolveStatsSink("runtime-warmup"),
             ).rootLpInfeasibleNoBake(ExecutionControl.Never)
 
             val gatedProblem = gatedRealProblem()
@@ -321,22 +257,9 @@ class LpDeclineDisciplineTest {
             ).use { engine -> engine.pruneNode(gatedSession, Double.POSITIVE_INFINITY, -1, true) }
         }
 
-        private fun gatedRealProblem(): Problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    intVars = IntArray(0),
-                    intCoeffs = DoubleArray(0),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.GE,
-                    bound = 2.0,
-                ),
-            ),
-            numRealVars = 1,
+        private fun gatedRealProblem(): Problem = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0),
+            numBoolVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -344,10 +267,7 @@ class LpDeclineDisciplineTest {
 
     @Test
     fun `standalone Farkas and rational proofs should decline to indeterminate`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0L, 1L)
-        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 2L)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 1L) }
         val harness = harness()
 
         val declined = solveAndCertify(model, componentSplit = false, context = harness.context)
@@ -533,12 +453,7 @@ class LpDeclineDisciplineTest {
 
     @Test
     fun `bound shaving should emit no bound after decline`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 10)),
-            arrayOf<Factor>(Linear(intArrayOf(2), intArrayOf(0), LinearOp.GE, 5)),
-        )
+        val problem = intProblem(Linear(intArrayOf(2), intArrayOf(0), LinearOp.GE, 5), IntDomain(0, 10))
         val harness = harness()
 
         val declined = engine(problem, unitObjective, harness).rootLpBoundsNoBake(ExecutionControl.Never)
@@ -551,12 +466,7 @@ class LpDeclineDisciplineTest {
 
     @Test
     fun `redundant row detection should emit no row after decline`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 4)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4), IntDomain(0, 4))
         val harness = harness()
 
         val declined = engine(problem, unitObjective, harness).redundantConstraints(ExecutionControl.Never)
@@ -634,14 +544,10 @@ class LpDeclineDisciplineTest {
 
     private val triangleObjective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L))
 
-    private fun triangleCover(): Problem = Problem(
-        0,
-        3,
+    private fun triangleCover(): Problem = intProblem(
         Array(3) { IntDomain(0, 1) },
-        arrayOf<Factor>(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-        ),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+        Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
     )
 }

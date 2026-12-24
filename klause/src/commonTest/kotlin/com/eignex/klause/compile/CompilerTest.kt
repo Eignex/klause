@@ -24,22 +24,21 @@ import com.eignex.klause.model.Not
 import com.eignex.klause.model.SchemaEntry
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePipeline
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.schema.CampaignSchema
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.abs
 import com.eignex.klause.schema.allDifferentExcept
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.ge
-import com.eignex.klause.schema.implies
 import com.eignex.klause.schema.le
 import com.eignex.klause.schema.lexLeq
 import com.eignex.klause.schema.minus
-import com.eignex.klause.schema.not
 import com.eignex.klause.schema.plus
 import com.eignex.klause.schema.times
 import com.eignex.klause.schema.valuePrecede
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -48,12 +47,6 @@ import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
-
-private class TinyCampaign : VariableSchema() {
-    val premium by boolVar()
-    val type by nominal("a", "b", "c")
-    val noPremiumForA by constraint { (type eq "a") implies !premium }
-}
 
 class CompilerTest {
     @Test
@@ -148,7 +141,7 @@ class CompilerTest {
 
     @Test
     fun `an end to end solve should decode valid assignments`() {
-        val schema = TinyCampaign()
+        val schema = CampaignSchema()
         val compiled = schema.compile()
         val solver = LocalSearchSolver(
             compiled.problem.bake(),

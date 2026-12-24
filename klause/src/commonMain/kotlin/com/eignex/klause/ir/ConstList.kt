@@ -185,12 +185,6 @@ fun constsOf(values: IntArray): LongConstList {
 /** The valid index range of this list. */
 val ConstList.indices: IntRange get() = 0 until size
 
-/** This list read as 64-bit integers, or `null` when its constants are wider than that. */
-fun ConstList.longsOrNull(): LongConstList? = this as? LongConstList
-
-/** No constants. */
-val NoConsts: LongConstList = UnitConsts(0)
-
 private fun maxAbsOf(values: IntArray): Long {
     var max = 0L
     for (v in values) {

@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.brute.BruteForceParams
 import com.eignex.klause.brute.BruteForceSolver
+import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
@@ -18,8 +19,10 @@ import com.eignex.klause.meta.alns.AlnsTestFixtures.chainProblem
 import com.eignex.klause.meta.alns.AlnsTestFixtures.chainSweep
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.ResumableOptimizer
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.BatchObjective
 import com.eignex.klause.solver.objective.LinearObjective
@@ -27,8 +30,6 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.solver.objective.ScopedObjective
 import com.eignex.klause.solver.objective.SelectiveObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
@@ -252,14 +253,9 @@ class ScoredAlnsTest : RuntimeInitializedTest() {
     @Test
     fun `a score that reads a real should value the completion it returns`() {
         // x in 0..3 with a real r in 0..10 and x + r <= 5.
-        val mixed = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val mixed = realProblem(
+            Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.LE, 5L),
             intDomains = arrayOf(IntDomain(0, 3)),
-            factors = arrayOf(
-                Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.LE, 5L),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(10.0),
         ).bake()
@@ -319,7 +315,7 @@ class ScoredAlnsTest : RuntimeInitializedTest() {
         }
         val incumbent = Sample(BooleanArray(problem.numBoolVars), LongArray(0))
         return ScoredAlns(objective, problem, sweep).destroyOperators[operator]
-            .destroy(Random(3), problem, incumbent, LinearObjective(), fraction)
+            .destroy(DestroyRequest(Random(3), problem, incumbent, LinearObjective(), fraction))
     }
 
     // Every neighbourhood frees the whole model, so one complete repair settles it.

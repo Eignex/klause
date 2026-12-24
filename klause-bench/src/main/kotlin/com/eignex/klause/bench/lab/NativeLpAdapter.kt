@@ -15,7 +15,6 @@ import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
 import com.eignex.klause.bench.runner.Runners
 import com.eignex.lab.bench.*
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.nio.file.Files
@@ -68,12 +67,7 @@ internal object NativeLpSuite : BenchSuite {
                 put("heap-mib", "not-applicable-native")
                 put("gc", "kotlin-native-compiled-default")
                 put("harnessHeapMiB", "512")
-                provenance?.let { build ->
-                    put("runtimeFingerprint",
-                        ComparisonProvenance.runtimeFingerprint(build.copy(distribution = emptyMap())))
-                    put("harnessFingerprint", identities.harnessFingerprint)
-                    put("libraryFingerprint", identities.libraryFingerprint)
-                }
+                provenance?.let { putAll(identities.controls(it.copy(distribution = emptyMap()))) }
             })
         Files.writeString(context.outputDirectory.resolve("runtime.json"), buildJsonObject {
             put("scope", "whole-cli-native")
@@ -84,15 +78,9 @@ internal object NativeLpSuite : BenchSuite {
             put("harnessRuntime", "JVM; separately retained in buildProvenance.harness")
             put("sourceChecking", "lab independent checker; feasible point authority only")
         }.toString())
-        val error = KlauseLabSuite.failure(retained)
-        return BenchResult(
-            case.id,
-            if (error == null) BenchStatus.SUCCESS else BenchStatus.FAILED,
-            metrics = KlauseLabSuite.metrics(retained) + LabRuntime.resourceMetrics(report),
-            artifacts = context.artifacts() + context.artifact("input.json") + context.artifact("runtime.json"),
-            details = Reports.json.encodeToJsonElement(SolveRecord.serializer(), retained) as JsonObject,
-            message = error,
-        )
+        return KlauseLabSuite.result(case, retained, KlauseLabSuite.failure(retained),
+            LabRuntime.resourceMetrics(report),
+            context.artifacts() + context.artifact("input.json") + context.artifact("runtime.json"))
     }
 
     private fun record(case: BenchCase, context: BenchContext): SolveRecord {

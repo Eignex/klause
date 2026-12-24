@@ -2,9 +2,9 @@ package com.eignex.klause.solver.objective
 
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.Move
-import com.eignex.klause.solver.Assignment
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -30,7 +30,7 @@ import kotlin.jvm.JvmOverloads
  * point: every engine reports and compares that value, so it must return the same result for the same sample
  * throughout one solve. A non-finite value marks a point that cannot become an incumbent.
  *
- * An [com.eignex.klause.solver.Optimizer] searches a [LinearObjective] through its exact coefficients and any
+ * An [com.eignex.klause.engine.Optimizer] searches a [LinearObjective] through its exact coefficients and any
  * other implementation through its score alone, where an optimum is proved only by covering every assignment
  * or by a [BoundedObjective].
  */
@@ -199,7 +199,7 @@ internal class ObjectiveScorer(
 
 /**
  * An [Objective] that scores local-search moves without evaluating the neighbour. A caller's own objective may
- * implement it. Supplied through `LocalSearchParams.lsObjective`, as [FunctionalObjective] is, it is a per-move
+ * implement it. Supplied through `LocalSearchParams.lsObjective`, it is a per-move
  * view of a linear objective and must agree with it at every feasible assignment so incumbents stay comparable
  * across engines.
  */

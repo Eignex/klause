@@ -32,9 +32,12 @@ import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.RealOptimizationResult
 import com.eignex.klause.solver.validation.RealOptimizationStep
@@ -51,26 +54,18 @@ import kotlin.test.assertTrue
 class RealLeafOptimizationTest {
     // `r1 = abs(x)`, `r2 = abs(w)` and `x + w = 0`, so `r1 - r2` is zero everywhere while the leaf relaxation, which
     // states only `r(i) >= abs(.)`, reaches -1 and 1 at `x = 0` with the other result at its bound.
-    private val oppositeMagnitudes = Problem(
-        0, 0, emptyArray(),
-        arrayOf(
-            Abs.real(0, 2),
-            Abs.real(1, 3),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
-        ),
-        numRealVars = 4,
+    private val oppositeMagnitudes = realProblem(
+        Abs.real(0, 2),
+        Abs.real(1, 3),
+        realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
         realLower = doubleArrayOf(-1.0, -1.0, 0.0, 0.0),
         realUpper = doubleArrayOf(1.0, 1.0, 1.0, 1.0),
     )
 
     // `y` in `members` and `y = u` with `u` in `[0.25, 0.75]`; the relaxation takes the hull of the members.
-    private fun membership(vararg members: Double) = Problem(
-        0, 0, emptyArray(),
-        arrayOf(
-            RealFiniteDomain(0, members),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 0.0),
-        ),
-        numRealVars = 2,
+    private fun membership(vararg members: Double) = realProblem(
+        RealFiniteDomain(0, members),
+        realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 0.0),
         realLower = doubleArrayOf(0.0, 0.25),
         realUpper = doubleArrayOf(1.0, 0.75),
     )
@@ -81,10 +76,10 @@ class RealLeafOptimizationTest {
 
     @Test
     fun `a feasible leaf should reach its exact optimum after correction exhaustion`() {
-        val source = Problem(
-            0, 0, emptyArray(),
-            arrayOf(Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(2.0), LinearOp.GE, 1.0)),
-            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0),
+        val source = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(2.0), LinearOp.GE, 1.0),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0),
         )
         var corrections = 0
         var cell: LpExactState? = null
@@ -160,12 +155,10 @@ class RealLeafOptimizationTest {
     @Test
     fun `minimization should reach an optimum one side of a disequality attains`() {
         // `x != y` over the unit square: the side `x > y` never attains `x = 0`, the side `x < y` does.
-        val source = Problem(
-            0, 0, emptyArray(),
-            arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.NE, 0.0),
-            ),
-            numRealVars = 2, realLower = doubleArrayOf(0.0, 0.0), realUpper = doubleArrayOf(1.0, 1.0),
+        val source = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.NE, 0.0),
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(1.0, 1.0),
         )
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0))
 
@@ -177,15 +170,11 @@ class RealLeafOptimizationTest {
     @Test
     fun `minimization should prove an optimum below a leaf infimum in either branch order`() {
         // `b` holds exactly when `x > 1`: the side `b` approaches 1 without attaining it, the other side attains 0.
-        val source = Problem(
-            1, 0, emptyArray(),
-            arrayOf(
-                Linear.reified(
-                    Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
-                    LinearOp.GE, 1.0, strict = true,
-                ),
-            ),
-            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0),
+        val source = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0, strict = true),
+            numBoolVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0),
         ).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
 
@@ -250,14 +239,13 @@ class RealLeafOptimizationTest {
 
     @Test
     fun `candidate completion should optimize over the current discrete pins`() {
-        val source = Problem(
-            0, 1, arrayOf(IntDomain(0, 1)),
-            arrayOf(
-                Abs.real(0, 2),
-                Abs.real(1, 3),
-                Linear(intArrayOf(0), doubleArrayOf(-0.5), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
-            ),
-            numRealVars = 4, realLower = oppositeMagnitudes.realLower, realUpper = oppositeMagnitudes.realUpper,
+        val source = realProblem(
+            Abs.real(0, 2),
+            Abs.real(1, 3),
+            Linear(intArrayOf(0), doubleArrayOf(-0.5), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
+            intDomains = arrayOf(IntDomain(0, 1)),
+            realLower = oppositeMagnitudes.realLower,
+            realUpper = oppositeMagnitudes.realUpper,
         )
         val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 1.0, -1.0))
         val completion = LeafRealCompletion(source, objective)
@@ -429,11 +417,10 @@ class RealLeafOptimizationTest {
 
     @Test
     fun `small slices should retain an unattained infimum until its cutoff is refuted`() {
-        val source = Problem(
-            0, 0, emptyArray(),
-            arrayOf(Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE,
-                0.0, strict = true)),
-            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
+        val source = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
         )
         val uninterrupted = AbsRealCompletion(source).optimize(leaf, costs(1))
         val expected = assertIs<RealOptimizationResult.Undecided>(
@@ -456,13 +443,11 @@ class RealLeafOptimizationTest {
 
     @Test
     fun `an infimum cutoff should admit equality in a sibling real cell`() {
-        val source = Problem(
-            0, 0, emptyArray(),
-            arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.NE, 0.0),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.GE, 0.0),
-            ),
-            numRealVars = 2, realLower = doubleArrayOf(0.0, -1.0), realUpper = doubleArrayOf(1.0, 1.0),
+        val source = realProblem(
+            realRow(intArrayOf(1), doubleArrayOf(1.0), LinearOp.NE, 0.0),
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.GE, 0.0),
+            realLower = doubleArrayOf(0.0, -1.0),
+            realUpper = doubleArrayOf(1.0, 1.0),
         )
 
         val step = AbsRealCompletion(source).optimize(leaf, costs(1, 0)).use { it.advance(ExecutionControl.Never) }

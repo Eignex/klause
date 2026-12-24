@@ -1,6 +1,7 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.FloatLinearInvariant
+import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 
 internal fun LocalSearchState.applyWithDefinitions(move: Move, affected: IntArrayList?) {
@@ -58,7 +59,6 @@ internal fun LocalSearchState.applyStepsImpl(move: Move): Sequence<Unit> = seque
         }
         val realDefs = realDefinitions
         if (realDefs != null) propagateRealDefinitions(realDefs, move, net, nodes)
-        if (cost < bestCostSeen) bestCostSeen = cost
     } finally {
         moveActive = false
     }

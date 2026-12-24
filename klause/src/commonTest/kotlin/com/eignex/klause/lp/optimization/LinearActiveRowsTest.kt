@@ -1,22 +1,23 @@
 package com.eignex.klause.lp.optimization
 
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.evidence.SourceEvidence
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.evidence.SourceEvidenceVerifier
+import com.eignex.klause.evidence.SourceInequality
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourcePremise
+import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.premise
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
-import com.eignex.klause.solver.evidence.SourceClaim
-import com.eignex.klause.solver.evidence.SourceCondition
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceDerivation
-import com.eignex.klause.solver.evidence.SourceEvidence
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.evidence.SourceEvidenceVerifier
-import com.eignex.klause.solver.evidence.SourceInequality
-import com.eignex.klause.solver.evidence.SourceObjective
-import com.eignex.klause.solver.evidence.SourcePremise
-import com.eignex.klause.solver.evidence.SourceProofContext
-import com.eignex.klause.solver.evidence.SourceRevision
-import com.eignex.klause.solver.evidence.SourceScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -39,7 +40,7 @@ class LinearActiveRowsTest {
     @Test
     fun `observing an active query should preserve its numerical accounting`() {
         val source = SourceProofContext(scope, setOf(real, bool), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+            "lower" to premise(0L, real to -1L),
         ), mapOf(bool to BigFraction.ONE))
         val captures = listOf(null, LinearAuthorityCapture(1, 100_000L, 1_000_000L, ExecutionControl.Never))
 
@@ -60,8 +61,8 @@ class LinearActiveRowsTest {
     @Test
     fun `feasibility consultation should refute active strict rows before Boolean completion`() {
         val source = SourceProofContext(scope, setOf(real, bool), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "strict" to SourcePremise(SourceInequality(mapOf(real to BigFraction.ONE), BigFraction.ZERO, true)),
+            "lower" to premise(0L, real to -1L),
+            "strict" to premise(0L, real to 1L, strict = true),
         ), mapOf(bool to BigFraction.ONE))
 
         val result = LinearActiveRows(source, SourceLpBudget()).use {
@@ -70,14 +71,13 @@ class LinearActiveRowsTest {
 
         val evidence = assertNotNull(result.evidence)
         assertEquals(SourceClaim.Refutation, evidence.claim)
-        assertEquals(SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(source.withLinearAuthority()).verify(evidence))
+        source.assertAccepts(evidence)
     }
 
     @Test
     fun `unchanged active rows should not spend another numerical check`() {
         val source = SourceProofContext(scope, setOf(real, bool, open), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
+            "lower" to premise(0L, real to -1L),
         ), mapOf(open to BigFraction.ONE))
         val budget = SourceLpBudget()
 
@@ -103,10 +103,9 @@ class LinearActiveRowsTest {
     fun `changed guards should discard an interrupted numerical query`() {
         val other = SourceCoordinate(SourceCoordinate.Kind.Real, 1)
         val source = SourceProofContext(scope, setOf(real, other, bool, open), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "other" to SourcePremise(SourceInequality(mapOf(other to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-            "sum" to SourcePremise(SourceInequality(mapOf(real to BigFraction.ONE, other to BigFraction.ONE),
-                BigFraction.MINUS_ONE), mapOf(0 to true)),
+            "lower" to premise(0L, real to -1L),
+            "other" to premise(0L, other to -1L),
+            "sum" to premise(-1L, real to 1L, other to 1L, guards = mapOf(0 to true)),
         ), emptyMap())
 
         LinearActiveRows(source, SourceLpBudget(), SparseSourceLpPolicy(quantum = 1L)).use { checker ->
@@ -126,9 +125,7 @@ class LinearActiveRowsTest {
 
     @Test
     fun `partial preparation should pause within the remaining work grant`() {
-        val source = SourceProofContext(scope, setOf(real, bool), mapOf(
-            "conflict" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE)),
-        ), emptyMap())
+        val source = SourceProofContext(scope, setOf(real, bool), mapOf("conflict" to premise(-1L)), emptyMap())
         val funding = SourceLpFunding(1L, 1024L).apply { grant(1L) }
         val budget = SourceLpBudget(funding = funding)
 
@@ -144,10 +141,9 @@ class LinearActiveRowsTest {
     fun `established Boolean terms should permit a refutation with unrelated open costs`() {
         val source = SourceProofContext(scope.copy(condition = SourceCondition(bools = mapOf(0 to true))),
             setOf(real, bool, open), mapOf(
-                "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-                "upper" to SourcePremise(SourceInequality(mapOf(real to BigFraction.ONE, bool to BigFraction.ONE),
-                    BigFraction.ZERO)),
-                "unresolved" to SourcePremise(SourceInequality(mapOf(open to BigFraction.ONE), BigFraction.ZERO)),
+                "lower" to premise(0L, real to -1L),
+                "upper" to premise(0L, real to 1L, bool to 1L),
+                "unresolved" to premise(0L, open to 1L),
             ), mapOf(open to BigFraction.ofLong(7)))
         val evidence = SourceEvidence(source.scope, SourceClaim.Refutation,
             LinearActiveRefutation(combination("lower", "upper")))
@@ -165,7 +161,7 @@ class LinearActiveRowsTest {
         for (value in listOf(null, false)) {
             val condition = SourceCondition(bools = value?.let { mapOf(0 to it) }.orEmpty())
             val source = SourceProofContext(scope.copy(condition = condition), setOf(bool, open), mapOf(
-                "guarded" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE), mapOf(0 to true)),
+                "guarded" to premise(-1L, guards = mapOf(0 to true)),
             ), emptyMap())
 
             val checked = SourceEvidenceVerifier(source.withLinearAuthority()).verify(SourceEvidence(source.scope,
@@ -177,10 +173,9 @@ class LinearActiveRowsTest {
 
     @Test
     fun `unresolved Boolean coefficients should not receive a false substitution`() {
-        val source = SourceProofContext(scope, setOf(bool, open), mapOf(
-            "unresolved" to SourcePremise(SourceInequality(mapOf(bool to BigFraction.MINUS_ONE),
-                BigFraction.MINUS_ONE)),
-        ), emptyMap())
+        val source = SourceProofContext(
+            scope, setOf(bool, open), mapOf("unresolved" to premise(-1L, bool to -1L)), emptyMap(),
+        )
 
         val checked = SourceEvidenceVerifier(source.withLinearAuthority()).verify(SourceEvidence(source.scope,
             SourceClaim.Refutation, LinearActiveRefutation(SourceDerivation.Premise("unresolved"))))
@@ -192,8 +187,8 @@ class LinearActiveRowsTest {
     fun `active refutations should preserve strict endpoints`() {
         for ((strict, expected) in listOf(false to false, true to true)) {
             val source = SourceProofContext(scope, setOf(real, bool), mapOf(
-                "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-                "upper" to SourcePremise(SourceInequality(mapOf(real to BigFraction.ONE), BigFraction.ZERO, strict)),
+                "lower" to premise(0L, real to -1L),
+                "upper" to premise(0L, real to 1L, strict = strict),
             ), emptyMap())
 
             val checked = SourceEvidenceVerifier(source.withLinearAuthority()).verify(SourceEvidence(source.scope,
@@ -209,12 +204,9 @@ class LinearActiveRowsTest {
             val condition = if (established) SourceCondition(lower = mapOf(integer to BigFraction.ONE),
                 upper = mapOf(integer to BigFraction.ONE)) else SourceCondition()
             val source = SourceProofContext(scope.copy(condition = condition), setOf(integer, bool), mapOf(
-                "conditional" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE),
-                    emptyMap(), mapOf(integer to BigFraction.ONE)),
-                "circularLower" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.MINUS_ONE),
-                    BigFraction.MINUS_ONE), emptyMap(), mapOf(integer to BigFraction.ONE)),
-                "circularUpper" to SourcePremise(SourceInequality(mapOf(integer to BigFraction.ONE),
-                    BigFraction.ONE), emptyMap(), mapOf(integer to BigFraction.ONE)),
+                "conditional" to premise(-1L, pins = mapOf(integer to BigFraction.ONE)),
+                "circularLower" to premise(-1L, integer to -1L, pins = mapOf(integer to BigFraction.ONE)),
+                "circularUpper" to premise(1L, integer to 1L, pins = mapOf(integer to BigFraction.ONE)),
             ), emptyMap())
 
             val checked = SourceEvidenceVerifier(source.withLinearAuthority()).verify(SourceEvidence(source.scope,
@@ -226,9 +218,9 @@ class LinearActiveRowsTest {
 
     @Test
     fun `a feasible active row should not establish a bound on unresolved Boolean costs`() {
-        val source = SourceProofContext(scope, setOf(real, bool), mapOf(
-            "lower" to SourcePremise(SourceInequality(mapOf(real to BigFraction.MINUS_ONE), BigFraction.ZERO)),
-        ), mapOf(bool to BigFraction.ONE))
+        val source = SourceProofContext(
+            scope, setOf(real, bool), mapOf("lower" to premise(0L, real to -1L)), mapOf(bool to BigFraction.ONE),
+        )
         val evidence = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ZERO),
             LinearActiveRefutation(SourceDerivation.Premise("lower")))
 
@@ -239,9 +231,9 @@ class LinearActiveRowsTest {
 
     @Test
     fun `a refutation should not invent an objective for a bound claim`() {
-        val source = SourceProofContext(scope.copy(objective = null), setOf(bool), mapOf(
-            "conflict" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE)),
-        ), emptyMap())
+        val source = SourceProofContext(
+            scope.copy(objective = null), setOf(bool), mapOf("conflict" to premise(-1L)), emptyMap(),
+        )
         val evidence = SourceEvidence(source.scope, SourceClaim.Bound(BigFraction.ZERO),
             LinearActiveRefutation(SourceDerivation.Premise("conflict")))
 
@@ -276,7 +268,7 @@ class LinearActiveRowsTest {
     fun `an ordinary partial refutation should not inspect oversized dormant rows`() {
         val large = BigFraction.of(BIG_ONE shl 4096, BIG_ONE)
         val source = SourceProofContext(scope, setOf(real, bool), mapOf(
-            "conflict" to SourcePremise(SourceInequality(emptyMap(), BigFraction.MINUS_ONE)),
+            "conflict" to premise(-1L),
             "dormant" to SourcePremise(SourceInequality(mapOf(real to large), BigFraction.ZERO), mapOf(0 to true)),
         ), emptyMap())
         val evidence = SourceEvidence(scope, SourceClaim.Refutation,
@@ -289,9 +281,7 @@ class LinearActiveRowsTest {
 
     @Test
     fun `interrupted row capture should withhold a partial context`() {
-        val source = SourceProofContext(scope, setOf(real, bool), mapOf(
-            "row" to SourcePremise(SourceInequality(mapOf(real to BigFraction.ONE), BigFraction.ZERO)),
-        ), emptyMap())
+        val source = SourceProofContext(scope, setOf(real, bool), mapOf("row" to premise(0L, real to 1L)), emptyMap())
         var polls = 0
 
         val numeric = source.activeNumericContext(ExecutionControl { ++polls >= 3 })

@@ -8,12 +8,12 @@ import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.reportQuadraticOptimization
-import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
-import com.eignex.klause.solver.pipeline.OpenTheoryExecution
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.PolynomialTheoryExecution
-import com.eignex.klause.solver.pipeline.PolynomialTheoryStats
+import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialTheoryExecution
+import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
@@ -83,18 +83,8 @@ internal fun solveCapturedSource(
                         budgetExhausted = budgetSpent(stats.run.timedOut),
                         terminationReason = (outcome as? OpenTheoryResult.Unknown)?.reason,
                     ))
-                    when (outcome) {
-                        is OpenTheoryResult.Sat -> {
-                            reporting.onSolution(rendering.render(outcome.assignment), null)
-                            reporting.onComplete(Verdict.SATISFIABLE)
-                        }
-                        is OpenTheoryResult.Unsat -> reporting.onComplete(Verdict.UNSATISFIABLE)
-                        is OpenTheoryResult.Unknown -> reporting.onComplete(Verdict.UNKNOWN)
-                    }
-                    if (context.statistics) reporting.onStatistics(
-                        stats, stats.run.wallMs + solvable.routingElapsedMs,
-                        if (outcome is OpenTheoryResult.Sat) 1L else 0L,
-                    )
+                    reportSatisfaction(outcome, stats, rendering, reporting, context.statistics,
+                        solvable.routingElapsedMs)
                 }
             }
             controls.presolveBudget?.let { budget ->
@@ -170,6 +160,27 @@ private fun transcendentalStatistics(work: Long, resource: String?): List<Pair<S
     listOf("transcendentalWork" to work.toString()) +
         resource?.let { listOf("transcendentalResource" to it) }.orEmpty()
 
+private fun reportSatisfaction(
+    result: OpenTheoryResult,
+    stats: SolveStats,
+    rendering: SourceRendering.ExactSource,
+    output: OutputProtocol,
+    statistics: Boolean,
+    routingElapsedMs: Long,
+) {
+    when (result) {
+        is OpenTheoryResult.Sat -> {
+            output.onSolution(rendering.render(result.assignment), null)
+            output.onComplete(Verdict.SATISFIABLE)
+        }
+        is OpenTheoryResult.Unsat -> output.onComplete(Verdict.UNSATISFIABLE)
+        is OpenTheoryResult.Unknown -> output.onComplete(Verdict.UNKNOWN)
+    }
+    if (statistics) output.onStatistics(
+        stats, stats.run.wallMs + routingElapsedMs, if (result is OpenTheoryResult.Sat) 1L else 0L,
+    )
+}
+
 internal fun reportNativeSatisfaction(
     execution: PolynomialTheoryExecution,
     rendering: SourceRendering.ExactSource,
@@ -185,22 +196,8 @@ internal fun reportNativeSatisfaction(
             completePool = completePool,
         ),
     )
-    when (result) {
-        is OpenTheoryResult.Sat -> {
-            output.onSolution(rendering.render(result.assignment), null)
-            output.onComplete(Verdict.SATISFIABLE)
-        }
-
-        is OpenTheoryResult.Unsat -> output.onComplete(Verdict.UNSATISFIABLE)
-
-        is OpenTheoryResult.Unknown -> output.onComplete(Verdict.UNKNOWN)
-    }
+    reportSatisfaction(result, result.stats, rendering, output, statistics, routingElapsedMs)
     if (!statistics) return
-    output.onStatistics(
-        result.stats,
-        result.stats.run.wallMs + routingElapsedMs,
-        if (result is OpenTheoryResult.Sat) 1L else 0L,
-    )
     val native = execution.stats
     val pairs = if (execution.nativeWorkScope == "transcendental") {
         transcendentalStatistics(native.workSpent, execution.nativeResource)

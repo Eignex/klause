@@ -17,10 +17,7 @@ import com.eignex.klause.cli.usageError
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.pipeline.ExecutionOptions
-import com.eignex.klause.solver.pipeline.FiniteEngine
-import com.eignex.klause.solver.pipeline.FinitePipeline
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.FiniteSolveRequest
@@ -33,7 +30,7 @@ import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.solve
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
@@ -77,60 +74,33 @@ internal object SolveCore {
         val (presolveCancel, presolveBudget) = presolveAllowance(context, deadlineCancel)
         val executionOptions = context.params.executionOptions
         val nodeBudget = context.nodeBudget
-        val sourceControls = rawSolvable.sourceInvocation?.let { invocation ->
-            SourceExecutionRequest(
-                invocation, policy, executionOptions,
-                finiteRequest = { shape ->
-                    finiteRequest(
-                        shape, context, engine, cores, config, solutionSetSensitive,
-                        presolveCancel, presolveBudget, deadlineCancel, deadline, nodeBudget, SourceExecutionPolicy(),
-                        ExecutionOptions(), rawSolvable.numericalCompletion, rawSolvable.toleranceCheck,
-                    )
-                },
-                cores = cores, randomSeed = options.randomSeed, nodeBudget = nodeBudget,
-                timeout = deadlineCancel, presolveConfig = config,
-                presolveCancellation = presolveCancel, presolveBudget = presolveBudget,
-            )
-        }
-        when (val pipeline = rawSolvable.rendering) {
-            is SourceRendering.LinearSource -> {
-                solveLinearSource(rawSolvable, pipeline, requireNotNull(sourceControls), context, output, publication)
-                return
-            }
-
-            is SourceRendering.ExactSource -> {
-                solveCapturedSource(
-                    rawSolvable, pipeline, context, output, publication, requireNotNull(sourceControls),
-                ) { budgetSpent(context, it) }
-                return
-            }
-
-            is SourceRendering.Interrupted -> {
-                output.begin(optimize = false, maximize = false)
-                output.onVerdictContext(VerdictContext(terminationReason = pipeline.reason))
-                output.onComplete(Verdict.UNKNOWN)
-                if (context.statistics) output.onStatistics(SolveStats.EMPTY, rawSolvable.routingElapsedMs, 0L)
-                return
-            }
-
-            SourceRendering.FiniteCp -> Unit
-        }
-        if (sourceControls != null) {
-            executeFinite(rawSolvable, context, output, engine, requireNotNull(sourceControls.presolveConfig),
-                sourceControls.presolveBudget) { callbacks ->
-                val result = SourceSetup.execute(sourceControls, SourceExecutionCallbacks(finite = callbacks))
-                (result as SourceExecutionResult.Finite).result
-            }
-            return
-        }
-        val cancel = nodeBudget?.let { deadlineCancel or ExecutionControl { it.exhausted() } } ?: deadlineCancel
-        val request = finiteRequest(
-            rawSolvable.finiteShape, context, engine, cores, config, solutionSetSensitive,
-            presolveCancel, presolveBudget, cancel, deadline, nodeBudget, policy,
-            executionOptions, rawSolvable.numericalCompletion, rawSolvable.toleranceCheck,
+        val sourceControls = SourceExecutionRequest(
+            requireNotNull(rawSolvable.sourceInvocation), policy, executionOptions,
+            finiteRequest = { shape ->
+                finiteRequest(
+                    shape, context, engine, cores, config, solutionSetSensitive,
+                    presolveCancel, presolveBudget, deadlineCancel, deadline, nodeBudget,
+                )
+            },
+            cores = cores, randomSeed = options.randomSeed, nodeBudget = nodeBudget,
+            timeout = deadlineCancel, presolveConfig = config,
+            presolveCancellation = presolveCancel, presolveBudget = presolveBudget,
         )
-        executeFinite(rawSolvable, context, output, engine, request.presolveConfig, request.presolveBudget) {
-            FinitePipeline.solve(request, it)
+        when (val pipeline = rawSolvable.rendering) {
+            is SourceRendering.LinearSource ->
+                solveLinearSource(rawSolvable, pipeline, sourceControls, context, output, publication)
+
+            is SourceRendering.ExactSource ->
+                solveCapturedSource(rawSolvable, pipeline, context, output, publication, sourceControls) {
+                    budgetSpent(context, it)
+                }
+
+            SourceRendering.FiniteCp ->
+                executeFinite(rawSolvable, context, output, engine, requireNotNull(sourceControls.presolveConfig),
+                    sourceControls.presolveBudget) { callbacks ->
+                    val result = SourceSetup.execute(sourceControls, SourceExecutionCallbacks(finite = callbacks))
+                    (result as SourceExecutionResult.Finite).result
+                }
         }
     }
 
@@ -178,23 +148,16 @@ internal object SolveCore {
         cancel: ExecutionControl,
         deadline: Long?,
         nodeBudget: NodeBudget?,
-        policy: SourceExecutionPolicy,
-        executionOptions: ExecutionOptions,
-        numericalCompletion: Boolean = false,
-        toleranceCheck: ((Sample) -> Boolean)? = null,
     ): FiniteSolveRequest {
         val options = context.options
         val fixed = engine == FiniteEngine.FIXED
-        return policy.finiteRequest(
+        return SourceExecutionPolicy().finiteRequest(
             shape = shape,
             engine = engine,
             presolveConfig = presolveConfig,
             solutionSetSensitive = solutionSetSensitive,
             presolveBudget = presolveBudget,
             cores = cores,
-            executionOptions = if (numericalCompletion) {
-                executionOptions.withNumericalCompletion()
-            } else executionOptions,
             randomSeed = options.randomSeed,
             cancellation = cancel,
             presolveCancellation = presolveCancellation,
@@ -210,7 +173,6 @@ internal object SolveCore {
                 portfolioVerboseListener(options.verbose, context.diagnostic, context.commentPrefix)
             },
             onPortfolioFault = if (fixed) null else { fault -> warnPortfolioFault(fault, context.diagnostic) },
-            toleranceCheck = toleranceCheck,
         )
     }
 

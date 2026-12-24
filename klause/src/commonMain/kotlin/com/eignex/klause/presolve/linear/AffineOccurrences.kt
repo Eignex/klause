@@ -3,6 +3,7 @@ package com.eignex.klause.presolve.linear
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.linearRows
@@ -22,14 +23,9 @@ import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 
-internal fun isAffineDefinition(row: MatrixRow?): Boolean {
-    if (row !is MatrixRow.LongRow) return false
-    return row.isUnconditional && row.isIntOnly && row.size >= 2 &&
-        !row.excluded && row.hasLower && row.hasUpper && row.lower == row.upper &&
-        !row.lowerStrict && !row.upperStrict &&
-        row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE &&
-        row.lower != Long.MIN_VALUE
-}
+internal fun isAffineDefinition(row: MatrixRow?): Boolean =
+    row is MatrixRow.LongRow && row.isIntOnly && row.size >= 2 && row.lower != Long.MIN_VALUE &&
+        DependentEqualities.isUnconditionalExactEquality(row)
 
 internal fun isAffineFoldableRow(row: MatrixRow?, rewriteStructured: Boolean): Boolean {
     if (row !is MatrixRow.LongRow) return false
@@ -157,24 +153,23 @@ internal class MatrixAffineState(
         return (1 + row.size).toLong()
     }
 
-    fun otherOccurrencesAllLinear(defSlot: Int, x: Int, scan: PresolveScan): Boolean {
-        var allLinear = true
+    // True when `accepts` holds for every live slot mentioning `x` besides `defSlot`; a stopped scan is false.
+    private inline fun everyOtherSlot(defSlot: Int, x: Int, scan: PresolveScan, accepts: (Int) -> Boolean): Boolean {
+        var accepted = true
         matrix.occurrences.forEachIntSlot(x, matrix, scan) { slot ->
-            if (slot == defSlot) return@forEachIntSlot true
-            scan.charge(AFFINE_WORK_WEIGHT)
-            if (scan.poll()) {
-                allLinear = false
-                return@forEachIntSlot false
+            if (slot != defSlot) {
+                scan.charge(AFFINE_WORK_WEIGHT)
+                accepted = !scan.poll() && accepts(slot)
             }
-            val row = matrix.readRow(slot, scan)
-            if (!isAffineFoldableRow(row, rewriteStructured)) {
-                allLinear = false
-                return@forEachIntSlot false
-            }
-            true
+            accepted
         }
-        return allLinear && !scan.stopped
+        return accepted && !scan.stopped
     }
+
+    fun otherOccurrencesAllLinear(defSlot: Int, x: Int, scan: PresolveScan): Boolean =
+        everyOtherSlot(defSlot, x, scan) { slot ->
+            isAffineFoldableRow(matrix.readRow(slot, scan), rewriteStructured)
+        }
 
     fun otherOccurrencesAffineSubstitutable(
         defSlot: Int,
@@ -183,36 +178,16 @@ internal class MatrixAffineState(
         offset: Int,
         replacement: Int,
         scan: PresolveScan,
-    ): Boolean {
-        var ok = true
-        matrix.occurrences.forEachIntSlot(x, matrix, scan) { slot ->
-            if (slot == defSlot) return@forEachIntSlot true
-            scan.charge(AFFINE_WORK_WEIGHT)
-            if (scan.poll()) {
-                ok = false
-                return@forEachIntSlot false
-            }
-            val row = matrix.readRow(slot, scan)
-            if (row != null) {
-                if (!isAffineFoldableRow(row, rewriteStructured)) {
-                    ok = false
-                    return@forEachIntSlot false
-                }
-                return@forEachIntSlot true
-            }
-            val factor = matrix.factorOrNull(slot) ?: return@forEachIntSlot true
-            val accepted = if (factor is ComparisonClause) {
+    ): Boolean = everyOtherSlot(defSlot, x, scan) { slot ->
+        val row = matrix.readRow(slot, scan)
+        val factor = if (row == null) matrix.factorOrNull(slot) else null
+        when {
+            row != null -> isAffineFoldableRow(row, rewriteStructured)
+            factor == null -> true
+            factor is ComparisonClause ->
                 rewriteStructured && factor.canSubstituteAffine(x, scale, offset, scan)
-            } else {
-                factor.canSubstituteAffine(x, scale, offset, replacement)
-            }
-            if (!accepted) {
-                ok = false
-                return@forEachIntSlot false
-            }
-            true
+            else -> factor.canSubstituteAffine(x, scale, offset, replacement)
         }
-        return ok && !scan.stopped
     }
 
     fun foldOverflowsLong(
@@ -224,52 +199,23 @@ internal class MatrixAffineState(
         scan: PresolveScan,
     ): Boolean {
         val termsSmall = termsFitHalfLong(constTerm, termCoeffs)
-        var overflows = false
-        matrix.occurrences.forEachIntSlot(x, matrix, scan) { slot ->
-            if (slot == defSlot) return@forEachIntSlot true
-            scan.charge(AFFINE_WORK_WEIGHT)
-            if (scan.poll()) {
-                overflows = true
-                return@forEachIntSlot false
-            }
-            val row = matrix.readRow(slot, scan) ?: return@forEachIntSlot true
-            if (isAffineFoldableRow(row, rewriteStructured) &&
-                foldMatrixRowOverflowsLong(row as MatrixRow.LongRow, x, termVars, termCoeffs, constTerm, termsSmall)
-            ) {
-                overflows = true
-                return@forEachIntSlot false
-            }
-            true
+        return !everyOtherSlot(defSlot, x, scan) { slot ->
+            val row = matrix.readRow(slot, scan)
+            row == null || !isAffineFoldableRow(row, rewriteStructured) ||
+                !foldMatrixRowOverflowsLong(row as MatrixRow.LongRow, x, termVars, termCoeffs, constTerm, termsSmall)
         }
-        return overflows || scan.stopped
     }
 
-    fun aliasOverflowsLong(defSlot: Int, x: Int, replacement: Int, scan: PresolveScan): Boolean {
-        var overflows = false
-        matrix.occurrences.forEachIntSlot(x, matrix, scan) { slot ->
-            if (slot == defSlot) return@forEachIntSlot true
-            scan.charge(AFFINE_WORK_WEIGHT)
-            if (scan.poll()) {
-                overflows = true
-                return@forEachIntSlot false
-            }
+    fun aliasOverflowsLong(defSlot: Int, x: Int, replacement: Int, scan: PresolveScan): Boolean =
+        !everyOtherSlot(defSlot, x, scan) { slot ->
             val row = matrix.readRow(slot, scan)
             if (row != null) {
-                if (aliasMatrixRowOverflows(row, x, replacement)) {
-                    overflows = true
-                    return@forEachIntSlot false
-                }
-                return@forEachIntSlot true
+                !aliasMatrixRowOverflows(row, x, replacement)
+            } else {
+                val factor = matrix.factorOrNull(slot)
+                factor == null || !aliasFactorOverflowsLong(factor, x, replacement)
             }
-            val factor = matrix.factorOrNull(slot) ?: return@forEachIntSlot true
-            if (aliasFactorOverflowsLong(factor, x, replacement)) {
-                overflows = true
-                return@forEachIntSlot false
-            }
-            true
         }
-        return overflows || scan.stopped
-    }
 
     fun anyOtherLinearAtAbsorbCap(defSlot: Int, x: Int): Boolean {
         val total = atCapCount[x]
@@ -292,6 +238,15 @@ internal class MatrixAffineState(
         for (k in 0 until row.size) {
             val ref = row.refs[k]
             if (Term.isInt(ref)) atCapCount[Term.intVar(ref)] += delta
+        }
+    }
+
+    // The eliminated variable's domain survives as rows over the terms that replace it.
+    private fun addDomainBounds(c: AffineCandidate, scan: PresolveScan) {
+        if (matrix.infeasible) return
+        for (boundRow in domainBoundsOnTerms(matrix.columns, c)) {
+            matrix.addRow(boundRow, foldSingleVar = true, control = scan)
+            if (matrix.infeasible) break
         }
     }
 
@@ -339,12 +294,7 @@ internal class MatrixAffineState(
             }
         }
         dropDefinition(c.defIdx, scan)
-        if (!matrix.infeasible) {
-            for (boundRow in domainBoundsOnTerms(matrix.columns, c)) {
-                matrix.addRow(boundRow, foldSingleVar = true, control = scan)
-                if (matrix.infeasible) break
-            }
-        }
+        addDomainBounds(c, scan)
         return minTouched
     }
 
@@ -385,12 +335,7 @@ internal class MatrixAffineState(
         }
         dropDefinition(c.defIdx, scan)
         atCapCount[c.x] = 0
-        if (!matrix.infeasible) {
-            for (boundRow in domainBoundsOnTerms(matrix.columns, c)) {
-                matrix.addRow(boundRow, foldSingleVar = true, control = scan)
-                if (matrix.infeasible) break
-            }
-        }
+        addDomainBounds(c, scan)
         return minTouched
     }
 
@@ -453,45 +398,7 @@ private fun foldAffineIntoMatrixRow(row: MatrixRow.LongRow, ix: Int, c: AffineCa
 private fun aliasMatrixRow(row: MatrixRow, x: Int, y: Int): MatrixRow {
     val xRef = Term.ofIntVar(x)
     val yRef = Term.ofIntVar(y)
-    val newRefs = IntArray(row.size) { k -> if (row.refs[k] == xRef) yRef else row.refs[k] }
-    return when (row) {
-        is MatrixRow.LongRow -> MatrixRow.ofLong(
-            refs = newRefs,
-            coeffs = row.coeffs.copyOf(),
-            hasLower = row.hasLower,
-            lower = row.lower,
-            hasUpper = row.hasUpper,
-            upper = row.upper,
-            lowerStrict = row.lowerStrict,
-            upperStrict = row.upperStrict,
-            excluded = row.excluded,
-            activator = row.activator,
-            lowerDivisor = row.lowerDivisor,
-            upperDivisor = row.upperDivisor,
-        )
-        is MatrixRow.WideRow -> MatrixRow.ofWide(
-            refs = newRefs,
-            coeffs = row.coeffs.copyOf(),
-            lower = row.lower,
-            upper = row.upper,
-            lowerStrict = row.lowerStrict,
-            upperStrict = row.upperStrict,
-            excluded = row.excluded,
-            activator = row.activator,
-            lowerDivisor = row.lowerDivisor,
-            upperDivisor = row.upperDivisor,
-        )
-        is MatrixRow.DoubleRow -> MatrixRow.ofDouble(
-            refs = newRefs,
-            coeffs = row.coeffs.copyOf(),
-            lower = row.lower,
-            upper = row.upper,
-            lowerStrict = row.lowerStrict,
-            upperStrict = row.upperStrict,
-            excluded = row.excluded,
-            activator = row.activator,
-        )
-    }
+    return row.withRefs(IntArray(row.size) { k -> if (row.refs[k] == xRef) yRef else row.refs[k] })
 }
 
 private fun domainBoundsOnTerms(columns: MatrixColumns, c: AffineCandidate): List<MatrixRow> {
@@ -500,31 +407,13 @@ private fun domainBoundsOnTerms(columns: MatrixColumns, c: AffineCandidate): Lis
     if (columns.hasIntUpper(c.x)) {
         val bound = columns.intUpper(c.x) - c.constTerm
         if (termActivity(columns, c, upper = true)?.let { it > bound } != false) {
-            rows.add(
-                MatrixRow.ofLong(
-                    refs = refs.copyOf(),
-                    coeffs = c.termCoeffs.copyOf(),
-                    hasLower = false,
-                    lower = 0L,
-                    hasUpper = true,
-                    upper = bound,
-                ),
-            )
+            rows.add(MatrixRow.ofRelation(refs.copyOf(), c.termCoeffs.copyOf(), LinearOp.LE, bound))
         }
     }
     if (columns.hasIntLower(c.x)) {
         val bound = columns.intLower(c.x) - c.constTerm
         if (termActivity(columns, c, upper = false)?.let { it < bound } != false) {
-            rows.add(
-                MatrixRow.ofLong(
-                    refs = refs.copyOf(),
-                    coeffs = c.termCoeffs.copyOf(),
-                    hasLower = true,
-                    lower = bound,
-                    hasUpper = false,
-                    upper = 0L,
-                ),
-            )
+            rows.add(MatrixRow.ofRelation(refs.copyOf(), c.termCoeffs.copyOf(), LinearOp.GE, bound))
         }
     }
     return rows

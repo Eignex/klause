@@ -18,12 +18,8 @@ class LpRejectionPairingTest {
         )) {
             val zero = ExactLpNumber.of(0L)
             val one = ExactLpNumber.of(1L)
-            val source = ExactLpModel(
-                listOf(emptyList()),
-                emptyList(),
+            val source = exactModel(
                 listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero, lowerStrict), ExactLpSide(one)))),
-                emptyList(),
-                ExactLpObjective(listOf(zero)),
             )
             val model = assertNotNull(LpExactState(source).toWorkingModel())
 
@@ -40,14 +36,11 @@ class LpRejectionPairingTest {
             Triple(true, 1L, LpPointRejection.STRICT_LOGICAL_ENDPOINT),
             Triple(false, 2L, LpPointRejection.LOGICAL_BOUND),
         )) {
-            val zero = ExactLpNumber.of(0L)
-            val one = ExactLpNumber.of(1L)
-            val source = ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, one))),
-                listOf(one),
-                listOf(ExactLpColumn(ExactLpBounds()), ExactLpColumn(ExactLpBounds(ExactLpSide(zero)))),
-                listOf(ExactLpRow(strict = strict)),
-                ExactLpObjective(listOf(zero, zero)),
+            val source = exactModel(
+                listOf(exactColumn(), exactColumn(0L)),
+                matrix = listOf(exactEntries(1L)),
+                rhs = longArrayOf(1L),
+                rows = listOf(ExactLpRow(strict = strict)),
             )
             val model = assertNotNull(LpExactState(source).toWorkingModel())
 
@@ -62,19 +55,14 @@ class LpRejectionPairingTest {
     fun `wide verification should report the completed lane rejection`() {
         val huge = BigFraction.of(BIG_ONE shl 140, BIG_ONE)
         val zero = ExactLpNumber.of(0L)
-        val source = ExactLpModel(
-            listOf(emptyList()),
-            emptyList(),
+        val source = exactModel(
             listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(huge), strict = true)))),
-            emptyList(),
-            ExactLpObjective(listOf(zero)),
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
 
         val result = verifyRationalCertificate(model, sourcePrimal = listOf(huge))
 
         assertNull(result.witness)
-        assertEquals(0, result.metrics.verificationRestarts)
         assertEquals(LpPointRejection.STRICT_COLUMN_ENDPOINT, result.pointRejection)
     }
 }

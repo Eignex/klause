@@ -18,8 +18,11 @@ import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.engine.solveAndCertify
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LeafToleranceModel
@@ -39,16 +42,12 @@ class LeafRealSolverTest {
     @Test
     fun `leaf entry points should use caller funded exact scalar allowances`() {
         val scale = BIG_ONE shl 5000
-        val problem = Problem(
-            0, 0, emptyArray(),
-            arrayOf<Factor>(
-                Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
-                    listOf(BigFraction.of(scale + BIG_ONE, BIG_ONE), BigFraction.of(scale, BIG_ONE)),
-                    LinearOp.EQ, BigFraction.ZERO),
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.EQ, 0L),
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 1L),
-            ),
-            numRealVars = 2,
+        val problem = realProblem(
+            Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+                listOf(BigFraction.of(scale + BIG_ONE, BIG_ONE), BigFraction.of(scale, BIG_ONE)),
+                LinearOp.EQ, BigFraction.ZERO),
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.EQ, 0L),
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 1L),
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         )
@@ -78,16 +77,12 @@ class LeafRealSolverTest {
     @Test
     fun `numerical leaves should refute a wide row beyond exact certificate limits`() {
         val scale = BIG_ONE shl 5000
-        val problem = Problem(
-            0, 0, emptyArray(),
-            arrayOf<Factor>(
-                Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
-                    listOf(BigFraction.of(scale + BIG_ONE, BIG_ONE), BigFraction.of(scale, BIG_ONE)),
-                    LinearOp.EQ, BigFraction.ZERO),
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.EQ, 0L),
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 1L),
-            ),
-            numRealVars = 2,
+        val problem = realProblem(
+            Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+                listOf(BigFraction.of(scale + BIG_ONE, BIG_ONE), BigFraction.of(scale, BIG_ONE)),
+                LinearOp.EQ, BigFraction.ZERO),
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.EQ, 0L),
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 1L),
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         )
@@ -103,12 +98,8 @@ class LeafRealSolverTest {
 
     @Test
     fun `exact leaf requests should require exact infeasibility evidence`() {
-        val problem = Problem(
-            0, 0, emptyArray(),
-            arrayOf<Factor>(
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.GE, 4L),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.GE, 4L),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -137,12 +128,8 @@ class LeafRealSolverTest {
 
     @Test
     fun `numerical leaves should refute a checked float ray without exact evidence`() {
-        val problem = Problem(
-            0, 0, emptyArray(),
-            arrayOf<Factor>(
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.GE, 4L),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.GE, 4L),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -170,12 +157,9 @@ class LeafRealSolverTest {
 
     @Test
     fun `releasing pending completion should permit fresh pins without stale coordinates`() {
-        val problem = Problem(
-            0, 1, arrayOf(IntDomain(0L, 1L)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(2.0), LinearOp.EQ, 2.0),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(2.0), LinearOp.EQ, 2.0),
+            intDomains = arrayOf(IntDomain(0L, 1L)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -205,15 +189,7 @@ class LeafRealSolverTest {
                 exponent,
                 Power.Coordinate.Real(SourceRealId(1)),
             )
-            val problem = Problem(
-                0,
-                0,
-                emptyArray(),
-                arrayOf(factor),
-                numRealVars = 2,
-                realLower = doubleArrayOf(2.0, 3.0),
-                realUpper = doubleArrayOf(2.0, 3.0),
-            )
+            val problem = realProblem(factor, realLower = doubleArrayOf(2.0, 3.0), realUpper = doubleArrayOf(2.0, 3.0))
             val sample = Sample(booleanArrayOf(), longArrayOf())
 
             val fresh = leafRealFeasibility(problem, null, sample, toleranceCheck = { true })
@@ -233,15 +209,7 @@ class LeafRealSolverTest {
             2,
             Power.Coordinate.Real(SourceRealId(1)),
         )
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(factor),
-            numRealVars = 2,
-            realLower = doubleArrayOf(1.0, 2.0),
-            realUpper = doubleArrayOf(1.0, 2.0),
-        )
+        val problem = realProblem(factor, realLower = doubleArrayOf(1.0, 2.0), realUpper = doubleArrayOf(1.0, 2.0))
         val sample = Sample(booleanArrayOf(), longArrayOf())
 
         val fresh = leafRealFeasibility(problem, null, sample, toleranceCheck = { true })
@@ -255,12 +223,8 @@ class LeafRealSolverTest {
 
     @Test
     fun `leaf feasibility should stay indeterminate on a continuous square`() {
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val problem = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(1.0, 2.0),
             realUpper = doubleArrayOf(1.0, 2.0),
         )
@@ -277,12 +241,8 @@ class LeafRealSolverTest {
 
     @Test
     fun `mixed leaf with an unrepresentable integer cost should stay indeterminate`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0L, 1L)),
-            emptyArray(),
-            numRealVars = 1,
+        val problem = realProblem(
+            intDomains = arrayOf(IntDomain(0L, 1L)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -301,21 +261,8 @@ class LeafRealSolverTest {
 
     @Test
     fun `retained solver should match fresh exact refutations on fractional rows`() {
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(0.1),
-                    LinearOp.EQ,
-                    0.010000000000000002,
-                ),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(0.1), LinearOp.EQ, 0.010000000000000002),
             realLower = doubleArrayOf(0.1),
             realUpper = doubleArrayOf(0.1),
         )
@@ -343,30 +290,28 @@ class LeafRealSolverTest {
 
     @Test
     fun `retained solver should match fresh verdicts as leaf product rows change`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 3)),
-            arrayOf(
-                Product.mixed(0, 0, 1),
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 6L),
-            ),
-            numRealVars = 2,
+        val problem = realProblem(
+            Product.mixed(0, 0, 1),
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 6L),
+            intDomains = arrayOf(IntDomain(1, 3)),
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(5.0, 8.0),
         )
-        LeafRealSolver(problem, null).use { owner ->
-            for (value in listOf(1L, 3L, 2L, 1L)) {
-                val sample = Sample(booleanArrayOf(), longArrayOf(value))
-                val actual = owner.solve(sample)
-                val fresh = leafRealFeasibility(problem, null, sample)
+        for (values in listOf(listOf(1L, 3L, 2L, 1L), listOf(1L, 2L, 1L))) {
+            LeafRealSolver(problem, null).use { owner ->
+                for (value in values) {
+                    val sample = Sample(booleanArrayOf(), longArrayOf(value))
+                    val actual = owner.solve(sample)
+                    val fresh = leafRealFeasibility(problem, null, sample)
 
-                assertEquals(fresh.verdict, actual.verdict)
-                assertEquals(if (value == 1L) LpVerdict.INFEASIBLE else LpVerdict.ATTAINED_OPTIMUM, actual.verdict)
-                if (value != 1L) {
-                    assertEquals(fresh.exactReals, actual.exactReals)
-                } else {
-                    assertEquals(fresh.refutingFactors.toSet(), actual.refutingFactors.toSet())
+                    assertEquals(fresh.verdict, actual.verdict)
+                    assertEquals(if (value == 1L) LpVerdict.INFEASIBLE else LpVerdict.ATTAINED_OPTIMUM, actual.verdict)
+                    if (value != 1L) {
+                        assertEquals(fresh.exactReals, actual.exactReals)
+                        assertEquals(listOf(BigFraction.ofLong(6L / value), BigFraction.ofLong(6L)), actual.exactReals)
+                    } else {
+                        assertEquals(fresh.refutingFactors.toSet(), actual.refutingFactors.toSet())
+                    }
                 }
             }
         }
@@ -374,22 +319,9 @@ class LeafRealSolverTest {
 
     @Test
     fun `reified siblings should not reuse a boundary witness`() {
-        val problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    0.0,
-                ),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            numBoolVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -409,12 +341,9 @@ class LeafRealSolverTest {
 
     @Test
     fun `cancelled solve should leave the solver usable for another solve`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.EQ, 2L)),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.EQ, 2L),
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -435,14 +364,8 @@ class LeafRealSolverTest {
     @Test
     fun `float leaf optimum should stand only when its tolerance check accepts it`() {
         // 3x = 1 with x in [0, 2], minimizing x; every exact certifier is vetoed, so only float evidence can decide.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 1L),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 1L),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -470,21 +393,15 @@ class LeafRealSolverTest {
     fun `float leaf optimum should be refused when a small reduced cost spans an unbounded column`() {
         // min −9e-13·x with x ≤ 1e18 through a row and no column bound: a float optimum at x = 0 prices x below even
         // the cleanup's tolerance, yet leaves −9e5 unreached.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Linear(
-                    longArrayOf(),
-                    intArrayOf(),
-                    doubleArrayOf(1.0),
-                    intArrayOf(0),
-                    LinearOp.LE,
-                    1_000_000_000_000_000_000L,
-                ),
+        val problem = realProblem(
+            Linear(
+                longArrayOf(),
+                intArrayOf(),
+                doubleArrayOf(1.0),
+                intArrayOf(0),
+                LinearOp.LE,
+                1_000_000_000_000_000_000L,
             ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -523,9 +440,7 @@ class LeafRealSolverTest {
             intDomains = emptyArray(),
             factors = arrayOf<Factor>(
                 Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, 1.0, 1.0), intArrayOf(0, 1, 2), LinearOp.GE, 1L),
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
+                realRow(
                     IntArray(numReals - 2) { it + 2 },
                     DoubleArray(numReals - 2) { if (it == 0) 1e-8 else -1.0 },
                     LinearOp.LE,
@@ -561,57 +476,19 @@ class LeafRealSolverTest {
     }
 
     @Test
-    fun `weakening integer pins should preserve verdicts and witnesses across retained leaves`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 3)),
-            arrayOf(
-                Product.mixed(0, 0, 1),
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 6L),
-            ),
-            numRealVars = 2,
-            realLower = doubleArrayOf(0.0, 0.0),
-            realUpper = doubleArrayOf(5.0, 8.0),
-        )
-
-        LeafRealSolver(problem, null).use { owner ->
-            val first = owner.solve(Sample(booleanArrayOf(), longArrayOf(1L)))
-            val second = owner.solve(Sample(booleanArrayOf(), longArrayOf(2L)))
-            val third = owner.solve(Sample(booleanArrayOf(), longArrayOf(1L)))
-
-            assertEquals(LpVerdict.INFEASIBLE, first.verdict)
-            assertEquals(LpVerdict.ATTAINED_OPTIMUM, second.verdict)
-            assertEquals(listOf(BigFraction.ofLong(3L), BigFraction.ofLong(6L)), second.exactReals)
-            assertEquals(LpVerdict.INFEASIBLE, third.verdict)
-        }
-    }
-
-    @Test
     fun `retained tolerance retries should return matching verdicts across pinned leaves`() {
-        fun realRow(op: LinearOp, rhs: Double) =
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), op, rhs)
-        val nominal = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(
-                realRow(LinearOp.GE, 1.000000075),
-                realRow(LinearOp.LE, 0.999999925),
-            ),
-            numRealVars = 1,
+        fun row(op: LinearOp, rhs: Double) = realRow(intArrayOf(0), doubleArrayOf(1.0), op, rhs)
+        val nominal = realProblem(
+            row(LinearOp.GE, 1.000000075),
+            row(LinearOp.LE, 0.999999925),
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
-        val widenedProblem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
-                realRow(LinearOp.GE, 1.0),
-            ),
-            numRealVars = 1,
+        val widenedProblem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            row(LinearOp.GE, 1.0),
+            intDomains = arrayOf(IntDomain(0, 1)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )

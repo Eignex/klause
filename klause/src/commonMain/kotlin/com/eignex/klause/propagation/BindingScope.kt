@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.ir.Lit
 import com.eignex.util.collections.IntArrayList
 
@@ -39,19 +38,8 @@ internal fun PropagationState.endBindingScope() {
             check(learned.store[index, GeneralLearnedRows.BOOL_REASONS] == 0)
             if (learned.store[index, GeneralLearnedRows.STAGES] and 4 != 0) attached = true
             val propagator = learned.store[index]
-            learned.retire(index, learnedKind(index))
-            if (propagator is ClausePropagator) {
-                forgetDeferredClause(propagator.literals)
-                if (propagator.literals.size == 1) units = true
-            }
-            if (propagator is WatchedPseudoBooleanPropagator) generalPbRows?.retireFactor(baseFactorCount + index)
-            if (propagator is LearnedIntegerPropagator) {
-                val rows = checkNotNull(learned.integerRows)
-                rows.unlink(propagator)
-                if (rows.isEmpty()) learned.integerRows = null
-            }
-            learned.store[index] = RetiredLearnedPropagator
-            learned.store.setPayload(index, null)
+            if (propagator is ClausePropagator && propagator.literals.size == 1) units = true
+            retireLearnedRow(index)
             retired = true
         }
         index--

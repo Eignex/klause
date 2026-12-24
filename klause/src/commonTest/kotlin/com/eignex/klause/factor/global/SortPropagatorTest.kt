@@ -5,19 +5,19 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.factor.citedAtoms
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
-import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -30,14 +30,7 @@ class SortPropagatorTest {
 
     private fun sortProblem(domains: Array<IntDomain>): Problem {
         val n = domains.size / 2
-        return Problem(
-            numBoolVars = 0,
-            numIntVars = domains.size,
-            intDomains = domains,
-            factors = arrayOf<Factor>(
-                Sort(xs = IntArray(n) { it }, ys = IntArray(n) { n + it }),
-            ),
-        )
+        return intProblem(Sort(xs = IntArray(n) { it }, ys = IntArray(n) { n + it }), *domains)
     }
 
     @Test
@@ -102,23 +95,19 @@ class SortPropagatorTest {
     @Test
     fun `two searches sharing one propagator should keep independent per-search state`() {
         // One propagator instance serves concurrent searches, so its working state must live per search.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = arrayOf(
-                IntDomain(1, 3),
-                IntDomain(1, 3),
-                IntDomain(1, 3),
-                IntDomain(0, 9),
-                IntDomain(0, 9),
-                IntDomain(0, 9),
-            ),
-            factors = arrayOf<Factor>(Sort(xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5))),
+        val problem = intProblem(
+            Sort(xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5)),
+            IntDomain(1, 3),
+            IntDomain(1, 3),
+            IntDomain(1, 3),
+            IntDomain(0, 9),
+            IntDomain(0, 9),
+            IntDomain(0, 9),
         )
         val prop = problem.propagators[0]
 
-        val a = PropagationState(problem, Assumptions.None).apply { undoLogging = true }
-        val b = PropagationState(problem, Assumptions.None).apply { undoLogging = true }
+        val a = recordingState(problem)
+        val b = recordingState(problem)
         for ((v, value) in listOf(0 to 3L, 1 to 1L, 2 to 2L)) check(a.setInt(v, value))
         for ((v, value) in listOf(0 to 3L, 1 to 3L, 2 to 3L)) check(b.setInt(v, value))
 
@@ -160,24 +149,17 @@ class SortPropagatorTest {
 
     @Test
     fun `a sorted bound should cite only the values that rank below it`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = Array(6) { IntDomain(0, 9) },
-            factors = arrayOf<Factor>(Sort(xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5))),
+        val problem = intProblem(
+            Sort(xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5)),
+            *Array(6) { IntDomain(0, 9) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(0, 2) && state.tightenIntMax(1, 3) && state.excludeIntValue(2, 5))
         state.currentFactor = 0
 
         check(state.factorAt(0).propagate(state, 0))
 
-        val cited = state.reasonOf(state.intMaxAntecedents[4])!!.map { lit ->
-            val atom = Lit.variable(lit) - problem.numBoolVars
-            Triple(state.atoms.intVar[atom], state.atoms.kind[atom], state.atoms.threshold[atom])
-        }
+        val cited = state.citedAtoms(state.intMaxAntecedents[4])
         assertEquals(setOf(Triple(0, AtomKind.LE, 2L), Triple(1, AtomKind.LE, 3L)), cited.toSet())
     }
 }

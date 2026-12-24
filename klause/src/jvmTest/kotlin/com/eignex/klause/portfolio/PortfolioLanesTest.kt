@@ -6,9 +6,19 @@ import com.eignex.klause.backtrack.UnresolvedRealLeafFixture
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMiddle
 import com.eignex.klause.backtrack.selector.InputOrder
+import com.eignex.klause.boolProblem
+import com.eignex.klause.engine.PortfolioEvent
+import com.eignex.klause.engine.PortfolioLifecycleKind
+import com.eignex.klause.engine.ResumableOptimizer
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.ResumableSolver
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -20,16 +30,12 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.ResumableOptimizer
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.ResumableSolver
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.MinimizeResult.WithSample
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.MinimizeResult.WithSample
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -100,14 +106,9 @@ class PortfolioLanesTest {
     @Test
     fun `a lane's unbounded ray should end the minimize`() {
         // x in [0,3], r >= 0 with x - r <= 1: minimizing -r descends without limit.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
+        val problem = realProblem(
+            Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.LE, 1L),
             intDomains = arrayOf(IntDomain(0, 3)),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.LE, 1L),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         ).bake()
@@ -129,12 +130,7 @@ class PortfolioLanesTest {
 
     @Test
     fun `every slice a lane runs should receive the run deadline`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 3)),
-            factors = emptyArray(),
-        ).bake()
+        val problem = intColumns(IntDomain(0, 3)).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
         val deadline = TimeSource.Monotonic.markNow() + Duration.parse("1h")
         val runs = listOf<(Portfolio) -> Unit>(
@@ -191,16 +187,7 @@ class PortfolioLanesTest {
     fun `parallel real unresolved arms should not prove infeasibility or optimality`() {
         for (withIncumbent in listOf(false, true)) {
             val fixtures = List(2) { UnresolvedRealLeafFixture(withIncumbent) }
-            val workers = fixtures.mapIndexed { index, fixture ->
-                PortfolioWorker.of(
-                    "real#$index",
-                    index,
-                    fixture.solver.session(),
-                    fixture.params,
-                    objective = fixture.objective,
-                    withBound = { p, bound -> p.copy(objectiveBoundSupplier = bound) },
-                )
-            }
+            val workers = fixtures.mapIndexed { index, fixture -> fixture.worker("real#$index", index) }
             Portfolio.thompson(workers, lanes = workers.size).use { portfolio ->
                 var offers = 0
                 val result = portfolio.minimize { offers++ }
@@ -306,15 +293,7 @@ class PortfolioLanesTest {
 
     @Test
     fun `portfolio solve should return unsat on an unsat problem`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(0, false))),
-            ),
-        )
+        val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false))))
         val workers = List(2) { i ->
             PortfolioWorker.of("bt#$i", i, BacktrackSolver(problem.bake()).session(), BacktrackParams(randomSeed = 0L))
         }
@@ -327,12 +306,7 @@ class PortfolioLanesTest {
 
     @Test
     fun `budget-capped workers should never upgrade the incumbent to a false optimal`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1000)),
-            factors = arrayOf<Factor>(),
-        )
+        val problem = intColumns(IntDomain(0, 1000))
         val obj = LinearObjective(intCoefficients = longArrayOf(1L))
         val workers = List(2) { i ->
             PortfolioWorker.of(
@@ -369,13 +343,9 @@ class PortfolioLanesTest {
 
     @Test
     fun `builder minimize should wire a per-worker objective across a mixed pool`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-            factors = arrayOf<Factor>(
-                Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
-            ),
+        val problem = intProblem(
+            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
+            IntDomain(0, 5), IntDomain(0, 5),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1L, 2L))
         val sawOptimum = AtomicBoolean(false)
@@ -505,13 +475,9 @@ class PortfolioLanesTest {
     }
 
     private fun smallCopWorker(label: String, armId: Int): PortfolioWorker {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-            factors = arrayOf<Factor>(
-                Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
-            ),
+        val problem = intProblem(
+            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
+            IntDomain(0, 5), IntDomain(0, 5),
         )
         return PortfolioWorker.of(
             label,
@@ -520,11 +486,6 @@ class PortfolioLanesTest {
             BacktrackParams(randomSeed = 0L),
             objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L)),
         ) { params, supplier -> params.copy(objectiveBoundSupplier = supplier) }
-    }
-
-    private fun exactlyOneOver(n: Int): Problem {
-        val factor = Cardinality.exactlyOne(IntArray(n) { Lit.make(it, true) })
-        return Problem(n, 0, emptyArray(), listOf(factor))
     }
 
     private fun pigeonhole(pigeons: Int, holes: Int): Problem {
@@ -543,12 +504,7 @@ class PortfolioLanesTest {
 
     @Test
     fun `with a lane for every arm each arm should run one segment for the whole solve`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Cardinality.atLeastOne(IntArray(3) { Lit.make(it, true) })),
-        )
+        val problem = boolProblem(3, Cardinality.atLeastOne(IntArray(3) { Lit.make(it, true) }))
         val objective = LinearObjective(boolWeights = longArrayOf(1L, 1L, 1L))
         val arms = List(2) { i ->
             PortfolioWorker.of(

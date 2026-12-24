@@ -2,6 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -10,6 +11,7 @@ import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -19,11 +21,9 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.localsearch.NoInvariant
 import com.eignex.klause.localsearch.invariantProjection
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.conditionedRoot
-import com.eignex.klause.propagation.propagate
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -35,35 +35,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SymmetryBreakingTest {
-    private fun isFeasible(problem: Problem, bools: BooleanArray, ints: LongArray): Boolean {
-        var a = Assumptions.None
-        for (v in 0 until problem.numBoolVars) a = a.withBool(v, bools[v])
-        for (v in 0 until problem.numIntVars) a = a.withInt(v, ints[v])
-        return problem.propagate(a) !is PropagationResult.Unsat
-    }
-
-    private fun countFeasible(problem: Problem): Int {
-        val b = problem.numBoolVars
-        val n = problem.numIntVars
-        val ints = LongArray(n) { problem.finiteIntDomain(it).min }
-        var count = 0
-        while (true) {
-            for (mask in 0 until (1 shl b).coerceAtLeast(1)) {
-                val bools = BooleanArray(b) { (mask shr it) and 1 == 1 }
-                if (isFeasible(problem, bools, ints.copyOf())) count++
-            }
-            var i = 0
-            while (i < n) {
-                ints[i]++
-                if (ints[i] <= problem.finiteIntDomain(i).max) break
-                ints[i] = problem.finiteIntDomain(i).min
-                i++
-            }
-            if (i == n) break
-        }
-        return count
-    }
-
     private val symConfig = PresolveConfig.parse("off,+symmetry").withEffort(maxRounds = 1)
     private val objSymConfig = PresolveConfig.parse("off,+objective-symmetry").withEffort(maxRounds = 1)
 
@@ -83,8 +54,6 @@ class SymmetryBreakingTest {
             assertTrue(presolved.passesFired.isEmpty(), "$name: expected no symmetry detected")
         }
     }
-
-    private fun pos(v: Int) = Lit.make(v, true)
 
     @Test
     fun `an interrupted active column scan should post no symmetry break`() {
@@ -114,14 +83,11 @@ class SymmetryBreakingTest {
 
     @Test
     fun `live scalar symmetries should exclude unread integer and Boolean columns`() {
-        val problem = Problem(
-            4,
-            4,
+        val problem = intProblem(
             Array(4) { IntDomain(0, 2) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 2),
-                Clause(intArrayOf(pos(1), pos(3))),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 2),
+            Clause(intArrayOf(pos(1), pos(3))),
+            numBoolVars = 4,
         ).bake()
 
         val presolved = Presolver.run(problem, symConfig)
@@ -137,14 +103,11 @@ class SymmetryBreakingTest {
 
     @Test
     fun `active objective columns should remain fixed in finite symmetry discovery`() {
-        val problem = Problem(
-            4,
-            4,
+        val problem = intProblem(
             Array(4) { IntDomain(0, 2) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 2),
-                Clause(intArrayOf(pos(1), pos(3))),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 2),
+            Clause(intArrayOf(pos(1), pos(3))),
+            numBoolVars = 4,
         ).bake()
 
         val presolved = Presolver.run(
@@ -201,10 +164,10 @@ class SymmetryBreakingTest {
             this[1] = point[4]
             this[4] = point[1]
         }
-        assertFalse(isFeasible(problem, BooleanArray(0), singlePair))
-        assertTrue(isFeasible(problem, BooleanArray(0), image))
-        assertTrue(isFeasible(reduced, BooleanArray(0), point))
-        assertFalse(isFeasible(reduced, BooleanArray(0), image))
+        assertFalse(isFeasible(problem, singlePair))
+        assertTrue(isFeasible(problem, image))
+        assertTrue(isFeasible(reduced, point))
+        assertFalse(isFeasible(reduced, image))
     }
 
     @Test
@@ -301,7 +264,7 @@ class SymmetryBreakingTest {
 
         val reduced = Presolver.run(problem, objSymConfig, context).problem
 
-        assertTrue(isFeasible(reduced, BooleanArray(0), longArrayOf(0, 1, 7)))
+        assertTrue(isFeasible(reduced, longArrayOf(0, 1, 7)))
     }
 
     @Test
@@ -341,26 +304,22 @@ class SymmetryBreakingTest {
 
     @Test
     fun `newly exposed value orbits should retain an optimal objective assignment`() {
-        val problem = Problem(
-            0,
-            4,
-            arrayOf(IntDomain(1, 1), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
-            listOf(AllDifferent(intArrayOf(1, 2, 3))),
+        val problem = intProblem(
+            AllDifferent(intArrayOf(1, 2, 3)),
+            IntDomain(1, 1), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
         ).bake()
         val optimal = longArrayOf(1, 0, 1, 2)
 
         val reduced = Presolver.run(problem, symConfig, PresolveContext(objectiveIntCoeffs = mapOf(1 to 1L))).problem
 
-        assertTrue(isFeasible(reduced, BooleanArray(0), optimal))
+        assertTrue(isFeasible(reduced, optimal))
     }
 
     @Test
     fun `unread domains should neither split value orbits nor enter precedence chains`() {
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 2)),
-            listOf(AllDifferent(intArrayOf(0, 2))),
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 2)),
+            IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 2),
         ).bake()
 
         val chains = Presolver.run(problem, symConfig).problem.factors.filterIsInstance<ValuePrecede>()
@@ -372,12 +331,7 @@ class SymmetryBreakingTest {
     @Test
     fun `domain holes should split value orbits where the containing columns change`() {
         val holed = IntDomain(0, 4).excludeValue(1).excludeValue(3)
-        val problem = Problem(
-            0,
-            3,
-            arrayOf(holed, holed, IntDomain(0, 4)),
-            listOf(AllDifferent(intArrayOf(0, 1, 2))),
-        ).bake()
+        val problem = intProblem(AllDifferent(intArrayOf(0, 1, 2)), holed, holed, IntDomain(0, 4)).bake()
 
         val chains = Presolver.run(problem, symConfig).problem.factors.filterIsInstance<ValuePrecede>()
 
@@ -387,9 +341,7 @@ class SymmetryBreakingTest {
 
     @Test
     fun `a value symmetry pin should select a live column`() {
-        val problem = Problem(
-            0, 2, Array(2) { IntDomain(0, 2) }, listOf(Table(intArrayOf(1), longArrayOf(0, 1, 2))),
-        ).bake()
+        val problem = intProblem(Table(intArrayOf(1), longArrayOf(0, 1, 2)), *Array(2) { IntDomain(0, 2) }).bake()
 
         val added = Presolver.run(problem, symConfig).problem.factors.drop(problem.factors.size)
 
@@ -399,15 +351,11 @@ class SymmetryBreakingTest {
 
     @Test
     fun `affine reconstructed columns should stay absent from symmetry factors`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 4) },
-            listOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.EQ, 0),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 0),
-                Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 2),
-            ),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 0),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 2),
         ).bake()
         val affine = Presolver.run(problem, PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1))
         val residual = affine.problem
@@ -444,68 +392,53 @@ class SymmetryBreakingTest {
 
     @Test
     fun `generator search should break a composite bool-int symmetry`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            factors = listOf(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(0),
-                    op = LinearOp.EQ,
-                    bound = 1,
-                ),
-                Linear.reified(
-                    activatorLit = Lit.make(1, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(1),
-                    op = LinearOp.EQ,
-                    bound = 1,
-                ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
+            Linear.reified(
+                activatorLit = Lit.make(0, true),
+                coeffs = intArrayOf(1),
+                vars = intArrayOf(0),
+                op = LinearOp.EQ,
+                bound = 1,
             ),
+            Linear.reified(
+                activatorLit = Lit.make(1, true),
+                coeffs = intArrayOf(1),
+                vars = intArrayOf(1),
+                op = LinearOp.EQ,
+                bound = 1,
+            ),
+            numBoolVars = 2,
         )
         checkSound("composite bool-int", problem, expectReduced = true)
     }
 
     @Test
     fun `interchangeable matrix rows should be lex-ordered`() {
-        val problem = Problem(
-            0,
-            4,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
-            listOf(
-                Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 3),
-                Linear(intArrayOf(1, 2), intArrayOf(2, 3), LinearOp.LE, 3),
-            ),
+            Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 3),
+            Linear(intArrayOf(1, 2), intArrayOf(2, 3), LinearOp.LE, 3),
         )
         checkSound("matrix-rows", problem, expectReduced = true)
     }
 
     @Test
     fun `interchangeable vars in separate isomorphic factors should be ordered`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-            listOf(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 3),
-            ),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 3),
         )
         checkSound("cross-factor", problem, expectReduced = true)
     }
 
     @Test
     fun `bool row symmetry should be broken by a propagator-only SymmetryHandling factor`() {
-        val problem = Problem(
+        val problem = boolProblem(
             6,
-            0,
-            emptyArray(),
-            listOf(
-                PseudoBoolean(longArrayOf(1, 2, 4), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 5L),
-                PseudoBoolean(longArrayOf(1, 2, 4), intArrayOf(pos(3), pos(4), pos(5)), PbOp.LE, 5L),
-            ),
+            PseudoBoolean(longArrayOf(1, 2, 4), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 5L),
+            PseudoBoolean(longArrayOf(1, 2, 4), intArrayOf(pos(3), pos(4), pos(5)), PbOp.LE, 5L),
         )
         val broken = broken(problem)
         assertEquals(problem.numIntVars, broken.numIntVars)
@@ -515,31 +448,22 @@ class SymmetryBreakingTest {
 
     @Test
     fun `a non-relabelable table should block symmetry breaking`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            listOf(Table(intArrayOf(0, 1), longArrayOf(0, 1))),
-        )
+        val problem = intProblem(Table(intArrayOf(0, 1), longArrayOf(0, 1)), IntDomain(0, 1), IntDomain(0, 1))
         checkSound("table-asymmetric", problem, expectReduced = false)
     }
 
     @Test
     fun `an asymmetric regular should have no value symmetry`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 2)),
-            listOf(
-                Regular(
-                    intArrayOf(0),
-                    numStates = 1,
-                    alphabetSize = 2,
-                    transitions = longArrayOf(1, 0),
-                    q0 = 1,
-                    accepting = intArrayOf(1),
-                ),
+        val problem = intProblem(
+            Regular(
+                intArrayOf(0),
+                numStates = 1,
+                alphabetSize = 2,
+                transitions = longArrayOf(1, 0),
+                q0 = 1,
+                accepting = intArrayOf(1),
             ),
+            IntDomain(1, 2),
         )
         checkSound("regular-asymmetric", problem, expectReduced = false)
     }
@@ -656,12 +580,7 @@ class SymmetryBreakingTest {
             LinearOp.LE,
             BigFraction.ofLong(4),
         )
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            factors = listOf(rowA, rowB),
-        )
+        val problem = intProblem(arrayOf(IntDomain(0, 2), IntDomain(0, 2)), rowA, rowB, numBoolVars = 2)
 
         checkSound("mixed bool-int rows", problem, expectReduced = true)
     }

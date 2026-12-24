@@ -4,18 +4,17 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.bench.metric.sha256
+import com.eignex.klause.bench.refutedBenchProblem
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.config.KlauseConfig
-import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.formats.dimacs.Dimacs
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
@@ -137,14 +136,8 @@ object FixedWorkSatMeasurement {
             when (prepared) {
                 is DeferredSourceOutcome.Ready -> (prepared.attachment.originalSource as Problem)
                     .bake(cancellation = deadline)
-                is DeferredSourceOutcome.Refuted -> Problem.of(
-                    1,
-                    0,
-                    emptyArray(),
-                    listOf(Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false)))),
-                    settings = settings,
-                    semantics = prepared.semantics,
-                ).bake(cancellation = deadline)
+                is DeferredSourceOutcome.Refuted -> refutedBenchProblem(prepared.semantics, settings)
+                    .bake(cancellation = deadline)
                 is DeferredSourceOutcome.Declined -> null
             }
         } catch (failure: CancellationException) {

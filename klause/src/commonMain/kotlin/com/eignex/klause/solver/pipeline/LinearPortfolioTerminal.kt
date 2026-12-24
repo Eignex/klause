@@ -2,17 +2,18 @@
 
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioTerminalPublication
 import com.eignex.klause.portfolio.PortfolioWorker
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.evidence.SourceProofContext
+import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.result.LinearOptimizationResult
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.suppressing
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -23,7 +24,7 @@ internal class LinearPortfolioSearch(
     init {
         if (!descent.matchesInvocation(invocation)) {
             val failure = IllegalArgumentException("linear handle differs from its runtime invocation")
-            runCatching { descent.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+            failure.suppressing { descent.close() }
             throw failure
         }
     }

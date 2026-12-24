@@ -130,13 +130,7 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
         }
         if (tok is FznToken.Punct && tok.symbol == "{") {
             advance()
-            val values = LongArrayList()
-            if (peek() !is FznToken.Punct || (peek() as FznToken.Punct).symbol != "}") {
-                values.add(expectIntLit())
-                while (matchPunct(",")) values.add(expectIntLit())
-            }
-            expect("}", "expected `}` closing int set")
-            return FznType.IntSet(values.toLongArray())
+            return FznType.IntSet(parseIntsUntilBrace("expected `}` closing int set"))
         }
         failHere("expected a type")
     }
@@ -153,15 +147,8 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
 
     private fun parseAnnotation(): FznAnnotation {
         val name = expectIdent()
-        val args = ArrayList<FznExpr>()
-        if (matchPunct("(")) {
-            if (peek() !is FznToken.Punct || (peek() as FznToken.Punct).symbol != ")") {
-                args.add(parseExpr())
-                while (matchPunct(",")) args.add(parseExpr())
-            }
-            expect(")", "expected `)` closing annotation args")
-        }
-        return FznAnnotation(name, args)
+        if (!matchPunct("(")) return FznAnnotation(name, emptyList())
+        return FznAnnotation(name, parseExprsUntil(")", "expected `)` closing annotation args"))
     }
 
     private fun parseConstraint(): FznConstraint {
@@ -170,12 +157,7 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
         expectKw("constraint")
         val name = expectIdent()
         expect("(", "expected `(` after constraint name")
-        val args = ArrayList<FznExpr>()
-        if (peek() !is FznToken.Punct || (peek() as FznToken.Punct).symbol != ")") {
-            args.add(parseExpr())
-            while (matchPunct(",")) args.add(parseExpr())
-        }
-        expect(")", "expected `)` closing constraint args")
+        val args = parseExprsUntil(")", "expected `)` closing constraint args")
         val anns = parseAnnotations()
         expect(";", "expected `;` after constraint")
         return FznConstraint(name, args, anns, startLine, startCol)
@@ -214,12 +196,7 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
     private fun parseOutput(): List<FznExpr> {
         expectKw("output")
         expect("[", "expected `[` after output")
-        val items = ArrayList<FznExpr>()
-        if (peek() !is FznToken.Punct || (peek() as FznToken.Punct).symbol != "]") {
-            items.add(parseExpr())
-            while (matchPunct(",")) items.add(parseExpr())
-        }
-        expect("]", "expected `]` closing output")
+        val items = parseExprsUntil("]", "expected `]` closing output")
         expect(";", "expected `;` after output")
         return items
     }
@@ -274,13 +251,7 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
                 FznExpr.ArrayAccess(name, idx.toInt())
             } else if (peek() is FznToken.Punct && (peek() as FznToken.Punct).symbol == "(") {
                 advance()
-                val args = ArrayList<FznExpr>()
-                if (peek() !is FznToken.Punct || (peek() as FznToken.Punct).symbol != ")") {
-                    args.add(parseExpr())
-                    while (matchPunct(",")) args.add(parseExpr())
-                }
-                expect(")", "expected `)` closing call")
-                FznExpr.AnnCall(name, args)
+                FznExpr.AnnCall(name, parseExprsUntil(")", "expected `)` closing call"))
             } else {
                 FznExpr.Ident(name)
             }
@@ -297,24 +268,32 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
 
     private fun parseArrayLit(): FznExpr {
         expect("[", "expected `[`")
-        val items = ArrayList<FznExpr>()
-        if (peek() !is FznToken.Punct || (peek() as FznToken.Punct).symbol != "]") {
-            items.add(parseExpr())
-            while (matchPunct(",")) items.add(parseExpr())
-        }
-        expect("]", "expected `]` closing array literal")
-        return FznExpr.ArrayLit(items)
+        return FznExpr.ArrayLit(parseExprsUntil("]", "expected `]` closing array literal"))
     }
 
     private fun parseIntSetLit(): FznExpr {
         expect("{", "expected `{`")
+        return FznExpr.IntSetLit(parseIntsUntilBrace("expected `}` closing set literal"))
+    }
+
+    private fun parseExprsUntil(close: String, why: String): List<FznExpr> {
+        val items = ArrayList<FznExpr>()
+        parseItemsUntil(close, why) { items.add(parseExpr()) }
+        return items
+    }
+
+    private fun parseIntsUntilBrace(why: String): LongArray {
         val values = LongArrayList()
-        if (peek() !is FznToken.Punct || (peek() as FznToken.Punct).symbol != "}") {
-            values.add(expectIntLit())
-            while (matchPunct(",")) values.add(expectIntLit())
+        parseItemsUntil("}", why) { values.add(expectIntLit()) }
+        return values.toLongArray()
+    }
+
+    private inline fun parseItemsUntil(close: String, why: String, item: () -> Unit) {
+        if ((peek() as? FznToken.Punct)?.symbol != close) {
+            item()
+            while (matchPunct(",")) item()
         }
-        expect("}", "expected `}` closing set literal")
-        return FznExpr.IntSetLit(values.toLongArray())
+        expect(close, why)
     }
 
     private fun peek(): FznToken = lookahead ?: lexer.next().also { lookahead = it }

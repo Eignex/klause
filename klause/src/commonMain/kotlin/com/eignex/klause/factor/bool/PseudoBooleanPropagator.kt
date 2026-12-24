@@ -106,6 +106,7 @@ internal class WatchedPseudoBooleanPropagator(
     internal val weights: LongArray,
     literals: IntArray,
     internal val boundValue: Long,
+    internal val limit: Long = weights.fold(0L) { acc, w -> acc + w } - boundValue,
 ) : PseudoBooleanPropagator(LongConsts(weights), literals, PbOp.GE, boundValue), LearnedPropagator {
 
     override val intVars: IntArray get() = emptyIntArray()

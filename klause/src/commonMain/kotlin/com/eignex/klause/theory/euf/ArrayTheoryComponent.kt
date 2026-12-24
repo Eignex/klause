@@ -1,10 +1,8 @@
 package com.eignex.klause.theory.euf
 
 import com.eignex.klause.solver.search.ComponentCheck
-import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -116,14 +114,8 @@ class ArrayTheoryComponent(
 
     private fun emitRowSameLemma(context: SearchContext, store: StoreTerm, read: SelectTerm): ComponentCheck {
         val lits = IntHashSet()
-        if (store.term != read.array) {
-            val proof = cc.explainEquality(store.term, read.array) ?: return ComponentCheck.Indeterminate
-            for (lit in proof) lits.add(lit)
-        }
-        if (store.index != read.index) {
-            val proof = cc.explainEquality(store.index, read.index) ?: return ComponentCheck.Indeterminate
-            for (lit in proof) lits.add(lit)
-        }
+        if (!cc.addEqualityProof(lits, store.term, read.array)) return ComponentCheck.Indeterminate
+        if (!cc.addEqualityProof(lits, store.index, read.index)) return ComponentCheck.Indeterminate
         val eqVal = equalityLiteralProvider(context, read.term, store.value)
             ?: return ComponentCheck.Indeterminate
         lits.add(eqVal)
@@ -137,10 +129,7 @@ class ArrayTheoryComponent(
         baseRead: Int,
     ): ComponentCheck {
         val lits = IntHashSet()
-        if (store.term != read.array) {
-            val proof = cc.explainEquality(store.term, read.array) ?: return ComponentCheck.Indeterminate
-            for (lit in proof) lits.add(lit)
-        }
+        if (!cc.addEqualityProof(lits, store.term, read.array)) return ComponentCheck.Indeterminate
         if (cc.areDisequal(store.index, read.index)) {
             val proof = cc.explainDisequality(store.index, read.index) ?: return ComponentCheck.Indeterminate
             for (lit in proof) lits.add(lit)
@@ -202,10 +191,7 @@ class ArrayTheoryComponent(
                         ?: return ComponentCheck.Indeterminate
                     if (cc.areDisequal(a, b)) {
                         val diseqProof = cc.explainDisequality(a, b) ?: return ComponentCheck.Indeterminate
-                        val clause = IntArray(diseqProof.size + 1)
-                        diseqProof.copyInto(clause)
-                        clause[diseqProof.size] = eqReads xor 1
-                        return injectLemma(context, clause)
+                        return injectLemma(context, diseqProof + (eqReads xor 1))
                     }
                     val eqArrays = equalityLiteralProvider(context, a, b) ?: return ComponentCheck.Indeterminate
                     return injectLemma(context, intArrayOf(eqArrays, eqReads xor 1))
@@ -229,13 +215,6 @@ class ArrayTheoryComponent(
         }
         return false
     }
-
-    private fun injectLemma(context: SearchContext, literals: IntArray): ComponentCheck =
-        when (val res = context.addLemma(SearchExplanation(literals))) {
-            ComponentResult.Consistent -> ComponentCheck.Feasible
-            is ComponentResult.Conflict -> ComponentCheck.Infeasible(res.explanation)
-            ComponentResult.Indeterminate -> ComponentCheck.Indeterminate
-        }
 
     private data class ArraySortSpec(val indexSort: Int, val elementSort: Int)
     private data class SelectTerm(val term: Int, val array: Int, val index: Int, val arraySort: Int)

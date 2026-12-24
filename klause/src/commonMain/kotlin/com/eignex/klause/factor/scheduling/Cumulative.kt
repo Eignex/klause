@@ -33,7 +33,7 @@ import com.eignex.util.collections.IntIntMap
  * Semantics:
  *  - Task `i` occupies the half-open interval `[starts(i), starts(i) + durations(i))`.
  *  - For every integer time point `t`, `Σ_{i: starts(i) ≤ t < starts(i)+durations(i)} resources(i) ≤ capacity`.
- *  - Zero-duration tasks consume no resource and impose no constraint.
+ *  - A task whose duration is not positive consumes no resource and imposes no constraint.
  *  - Any task with `resources(i) > capacity` makes the problem infeasible.
  *
  * The local-search [Invariant.violationDegree] is the compressed overage
@@ -121,7 +121,7 @@ class Cumulative(
                 min2 = r
             }
         }
-        if (min1 + min2 <= capacity) return Unchanged
+        if (min1 <= capacity - min2) return Unchanged
         return Rewrite(listOf(unary(starts, durations, presents)))
     }
 

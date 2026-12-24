@@ -57,6 +57,7 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.linearRowActivity
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
@@ -121,6 +122,7 @@ internal fun LpEngine.dualSimplex(
     if (params.lpPlan.componentOwnership) return newComponentTableauCutSolver(
         model, cancellation, iterationLimit, workLimit, adaptiveWork, solveContext.engineFactory, pricingOptions,
         numericalDeductions = numericalDeductions,
+        feasibilityTolerance = solveContext.feasibilityTolerance,
     )
     return newTableauCutSolver(
         model,
@@ -130,6 +132,7 @@ internal fun LpEngine.dualSimplex(
         trackDegeneracy = adaptiveWork,
         pricing = pricingOptions,
         factory = solveContext.engineFactory,
+        feasibilityTolerance = solveContext.feasibilityTolerance,
     )
 }
 
@@ -177,17 +180,14 @@ internal fun LpEngine.solveNode(
         trackDegeneracy = adaptiveWork,
         pricing = pricingOptions,
         factory = solveContext.engineFactory,
+        feasibilityTolerance = solveContext.feasibilityTolerance,
     )
     val displaced = nodeSimplex
     try {
         displaced?.close()
     } catch (closeFailure: Throwable) {
         nodeSimplex = null
-        try {
-            fresh.close()
-        } catch (freshCloseFailure: Throwable) {
-            closeFailure.addSuppressed(freshCloseFailure)
-        }
+        closeFailure.suppressing { fresh.close() }
         throw closeFailure
     }
     nodeSimplex = fresh
@@ -195,11 +195,7 @@ internal fun LpEngine.solveNode(
         fresh to fresh.solve(warm)
     } catch (failure: Throwable) {
         nodeSimplex = null
-        try {
-            fresh.close()
-        } catch (closeFailure: Throwable) {
-            failure.addSuppressed(closeFailure)
-        }
+        failure.suppressing { fresh.close() }
         throw failure
     }
 }
@@ -224,7 +220,7 @@ internal class LpNodeOutcome(
 )
 
 // What refuted a pruned node, for the counters that split pruned nodes by whether they carry a reason.
-internal enum class LpPruneKind { FARKAS, CUT_FARKAS, BOUND, COMPONENT_BOUND, TRIAL, PROPAGATION, FIXING, ROWS, STRICT }
+internal enum class LpPruneKind { FARKAS, CUT_FARKAS, BOUND, COMPONENT_BOUND, PROPAGATION, FIXING, ROWS, STRICT }
 
 // Bounded, restart-spanning dedup of LP clauses. Entries record whether the persistent CP session
 // already holds the clause so restart sharing does not register it twice; retained keys outlive a drain.
@@ -584,7 +580,10 @@ internal fun LpEngine.sparseSafePrune(
         val localCuts = ArrayList<SourceCut>()
         var rounds = 0
         while (rounds++ < SEARCH_CUT_ROUNDS && !cutCancellation.pollStop()) {
-            val ctx = CutContext(problem, boundRel, boundRes.primal, session, cutCancellation, ::noteNodeOverhead)
+            val ctx = CutContext(
+                problem, boundRel, boundRes.primal, session, cutCancellation, ::noteNodeOverhead,
+                solveContext.feasibilityTolerance,
+            )
             val fresh = ArrayList<Cut>()
             for (i in lpSeparators.indices) {
                 if (cutCancellation()) break
@@ -635,6 +634,7 @@ internal fun LpEngine.sparseSafePrune(
     val numerical = nodeView?.let {
         FloatDeductionCertificate.of(
             boundRel.model, boundRes.duals, sink.lp.certificationObserver(LpRoute.NODE), it,
+            feasibilityTolerance = solveContext.feasibilityTolerance,
         )
     }
     numerical?.let { hints?.recordNumericalObjectiveBound(boundRel, it.lowerBound) }
@@ -643,7 +643,9 @@ internal fun LpEngine.sparseSafePrune(
         if (canFix) for (share in doubleArrayOf(0.0, 0.5)) {
             val duals = DoubleArray(boundRes.duals.size) { boundRes.duals[it] * share }
             val node = checkNotNull(nodeView)
-            FloatDeductionCertificate.of(boundRel.model, duals, node = node)
+            FloatDeductionCertificate.of(
+                boundRel.model, duals, node = node, feasibilityTolerance = solveContext.feasibilityTolerance,
+            )
                 ?.let(additionalCertificates::add)
         }
         numerical
@@ -902,6 +904,7 @@ internal fun LpEngine.sparseCertifiedPrune(
     if (numericalDeductions) {
         val cert = FloatDeductionCertificate.of(
             relaxation.model, result.duals, sink.lp.certificationObserver(LpRoute.NODE),
+            feasibilityTolerance = solveContext.feasibilityTolerance,
         ) ?: return LpNodeOutcome(false, null)
         val pruneBound = numericalPruneBound(cert, relaxation.objectiveConstant, bound)
             ?: return LpNodeOutcome(false, null)
@@ -1001,7 +1004,9 @@ internal fun LpEngine.objectiveLowerBound(
     observer: LpCertificationObserver?,
     charged: Boolean = false,
 ): Double? = if (numericalDeductions) {
-    FloatDeductionCertificate.of(model, duals, observer)?.roundedLowerBound
+    FloatDeductionCertificate.of(
+        model, duals, observer, feasibilityTolerance = solveContext.feasibilityTolerance,
+    )?.roundedLowerBound
 } else {
     certifiedTightObjectiveLowerBound(
         if (charged) model.alsoCharged(this) else model, duals, observer, solveContext.certificationPolicy,
@@ -1023,11 +1028,6 @@ private fun numericalPruneBound(
     }
     val full = numericalSourceLowerBound(cert.lowerBound, objectiveConstant)
     return if (full >= bound.nextUp()) full else null
-}
-
-private fun numericalCutoff(bound: Double, integral: Boolean): BigFraction? {
-    if (!bound.isFinite()) return null
-    return if (integral) enclosingCutoff(bound) else BigFraction.ofDouble(bound.nextUp())
 }
 
 internal fun numericalSourceLowerBound(lower: Double, objectiveConstant: Long): Double {
@@ -1068,7 +1068,9 @@ private fun LpEngine.boundPrune(
 
 // An empty numerical ray refutes the node without a combination a learned clause can cite.
 internal fun LpEngine.infeasibilityRay(model: LpModel, floatRay: DoubleArray, sink: SolveStatsSink): LongArray? {
-    if (numericalDeductions) return numericalRefutationRay(model, floatRay)
+    if (numericalDeductions) return numericalRefutationRay(
+        model, floatRay, feasibilityTolerance = solveContext.feasibilityTolerance,
+    )
     return solveContext.certificationPolicy.acceptNullable(
         LpCertifier.EXACT_FARKAS,
         certifyLpFarkas(model.alsoCharged(this), floatRay, onRoute = {

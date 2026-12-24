@@ -3,11 +3,13 @@ package com.eignex.klause.lp.relaxation
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.RelaxationCapability
 import com.eignex.klause.lp.LpAuxiliaryColumn
 import com.eignex.klause.lp.RelaxationProjection
 import com.eignex.klause.lp.RelaxationProjectionProvider
@@ -17,15 +19,16 @@ import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpStructuralColumn
+import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
+import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.RelaxationCapability
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -39,9 +42,20 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LpRetainedSourcesTest {
+    private fun LpScopedSolver.install(
+        sources: LpRetainedSources,
+        domains: RelaxationDomains,
+        scoped: Boolean = false,
+    ): LpSourceEdit {
+        val edit = assertNotNull(sources.prepare(state, domains))
+        assertTrue(replaceRows(edit.retired, edit.columns, edit.rows, scoped, objective = edit.objective))
+        edit.commit()
+        return edit
+    }
+
     @Test
     fun `cancelled bound planning stops before visiting the full edit`() {
-        val columns = List(128) { LpStructuralColumn(ExactLpColumn(ExactLpBounds())) }
+        val columns = List(128) { LpStructuralColumn(exactColumn()) }
         val bound = ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(1L)))
         var reads = 0
         val requested = object : AbstractList<ExactLpBounds>() {
@@ -64,16 +78,12 @@ class LpRetainedSourcesTest {
 
     @Test
     fun `bound only rollback should retain global source preparation work`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
-        ))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3), IntDomain(0, 10))
         val domains = RootDomains(problem)
         val sources = LpRetainedSources(problem,
             CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1))))
         LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-            val edit = assertNotNull(sources.prepare(owner.state, domains))
-            assertTrue(owner.replaceRows(edit.retired, edit.columns, edit.rows, false, objective = edit.objective))
-            edit.commit()
+            owner.install(sources, domains)
             var cold: CutSourceWork? = null
             sources.relaxation(owner.state, domains) { cold = it }
             assertTrue(owner.push())
@@ -90,9 +100,7 @@ class LpRetainedSourcesTest {
 
     @Test
     fun `retained source facts should discard a popped bound`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
-        ))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3), IntDomain(0, 10))
         val root = problem.finiteIntDomain(0)
         var live = root
         val domains = object : RelaxationDomains {
@@ -102,9 +110,7 @@ class LpRetainedSourcesTest {
         val sources = LpRetainedSources(problem,
             CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1))))
         LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-            val edit = assertNotNull(sources.prepare(owner.state, domains))
-            assertTrue(owner.replaceRows(edit.retired, edit.columns, edit.rows, false, objective = edit.objective))
-            edit.commit()
+            owner.install(sources, domains)
             val base = sources.relaxation(owner.state, domains)
             val column = base.intColOf[0]
             assertTrue(owner.push())
@@ -128,9 +134,7 @@ class LpRetainedSourcesTest {
 
     @Test
     fun `source metadata should follow auxiliary producer disappearance and restoration`() {
-        val problem = Problem(0, 2, arrayOf(IntDomain(0, 2), IntDomain(3, 9)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 3),
-        ))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 3), IntDomain(0, 2), IntDomain(3, 9))
         val root = problem.finiteIntDomain(0)
         var live = root
         val domains = object : RelaxationDomains {
@@ -153,16 +157,11 @@ class LpRetainedSourcesTest {
         val sources = LpRetainedSources(problem, CpToLpRelaxation(problem,
             LinearObjective(intCoefficients = longArrayOf(0, 1)), projections = projections))
         LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-            val initial = assertNotNull(sources.prepare(owner.state, domains))
-            assertTrue(owner.replaceRows(initial.retired, initial.columns, initial.rows, false,
-                objective = initial.objective))
-            initial.commit()
+            owner.install(sources, domains)
             val before = assertNotNull(sources.relaxation(owner.state, domains).sourceMap)
             assertTrue(owner.push())
             live = IntDomain(0, 0)
-            val edit = assertNotNull(sources.prepare(owner.state, domains))
-            assertTrue(owner.replaceRows(edit.retired, edit.columns, edit.rows, true, objective = edit.objective))
-            edit.commit()
+            owner.install(sources, domains, scoped = true)
             val absent = assertNotNull(sources.relaxation(owner.state, domains).sourceMap)
             assertTrue(owner.pop(0))
             sources.retract(0)
@@ -179,9 +178,7 @@ class LpRetainedSourcesTest {
     @Test
     fun `source metadata should replace auxiliary identities after catalog retirement`() {
         for (failBinding in listOf(false, true)) {
-            val problem = Problem(0, 2, arrayOf(IntDomain(0, 2), IntDomain(3, 9)), arrayOf<Factor>(
-                Element(0, 1, longArrayOf(3, 5, 9), false, 0),
-            ))
+            val problem = intProblem(Element(0, 1, longArrayOf(3, 5, 9), false, 0), IntDomain(0, 2), IntDomain(3, 9))
             val catalog = LpAuxiliarySources()
             var rejectBinding = false
             val domains = object : RelaxationDomains {
@@ -194,9 +191,7 @@ class LpRetainedSourcesTest {
             val sources = LpRetainedSources(problem, CpToLpRelaxation(problem,
                 LinearObjective(intCoefficients = longArrayOf(0, 1)), elementHull = true, auxiliarySources = catalog))
             LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-                val edit = assertNotNull(sources.prepare(owner.state, domains))
-                assertTrue(owner.replaceRows(edit.retired, edit.columns, edit.rows, false, objective = edit.objective))
-                edit.commit()
+                owner.install(sources, domains)
                 val before = assertNotNull(sources.relaxation(owner.state, domains).sourceMap).auxiliaryDefinitions
                 catalog.retain(emptySet())
                 if (failBinding) {
@@ -216,16 +211,12 @@ class LpRetainedSourcesTest {
 
     @Test
     fun `cached source binding should charge checks without rebuilding unchanged LP facts`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
-        ))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3), IntDomain(0, 10))
         val domains = RootDomains(problem)
         val sources = LpRetainedSources(problem,
             CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1))))
         LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-            val edit = assertNotNull(sources.prepare(owner.state, domains))
-            assertTrue(owner.replaceRows(edit.retired, edit.columns, edit.rows, false, objective = edit.objective))
-            edit.commit()
+            owner.install(sources, domains)
             sources.relaxation(owner.state, domains)
             var charged: CutSourceWork? = null
 
@@ -274,13 +265,11 @@ class LpRetainedSourcesTest {
 
     @Test
     fun `selected element groups retain exact joint bounds across holes and pop`() {
-        val problem = Problem(
-            0, 5, arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(
-                Element(0, 1, longArrayOf(2, 0, 2), false, 0),
-                Element(0, 2, longArrayOf(7, 0, 1, 0), false, -1),
-                Element(3, 4, longArrayOf(2, 1, 2), false, 0),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 2)),
+            Element(0, 1, longArrayOf(2, 0, 2), false, 0),
+            Element(0, 2, longArrayOf(7, 0, 1, 0), false, -1),
+            Element(3, 4, longArrayOf(2, 1, 2), false, 0),
         )
         var live = problem.finiteIntDomain(0)
         val domains = object : RelaxationDomains {
@@ -295,9 +284,7 @@ class LpRetainedSourcesTest {
             ),
         )
         LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-            val root = assertNotNull(sources.prepare(owner.state, domains))
-            assertTrue(owner.replaceRows(root.retired, root.columns, root.rows, false, objective = root.objective))
-            root.commit()
+            owner.install(sources, domains)
             val relaxation = sources.relaxation(owner.state, domains)
             val column = relaxation.colReq.indices.single { relaxation.colReq[it].contentEquals(longArrayOf(0, 1)) }
             assertEquals(3, relaxation.colReq.count { it != null })
@@ -318,13 +305,7 @@ class LpRetainedSourcesTest {
             assertTrue(owner.pop(0))
             sources.retract(0)
             live = problem.finiteIntDomain(0)
-            val restored = assertNotNull(sources.prepare(owner.state, domains))
-            assertTrue(
-                owner.replaceRows(
-                    restored.retired, restored.columns, restored.rows, false, objective = restored.objective,
-                ),
-            )
-            restored.commit()
+            owner.install(sources, domains)
             assertEquals(BigFraction.ONE, assertNotNull(sources.liveBounds(domains)[column].upper).number.value)
             assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
             assertEquals(relaxation.model.n, owner.state.model.n)
@@ -333,12 +314,8 @@ class LpRetainedSourcesTest {
 
     @Test
     fun `unrepresentable emission should decline without publishing a partial layout`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0L, 1L)),
-            emptyArray(),
-            numRealVars = 1,
+        val problem = realProblem(
+            intDomains = arrayOf(IntDomain(0L, 1L)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -367,9 +344,7 @@ class LpRetainedSourcesTest {
                 CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L))),
             )
             LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-                val edit = assertNotNull(sources.prepare(owner.state, domains))
-                assertTrue(owner.replaceRows(edit.retired, edit.columns, edit.rows, false, objective = edit.objective))
-                edit.commit()
+                owner.install(sources, domains)
                 val column = sources.relaxation(owner.state, domains).intColOf[0]
                 val root = sources.liveBounds(domains)[column]
 
@@ -408,9 +383,7 @@ class LpRetainedSourcesTest {
             CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L))),
         )
         LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-            val edit = assertNotNull(sources.prepare(owner.state, rootDomains))
-            assertTrue(owner.replaceRows(edit.retired, edit.columns, edit.rows, false, objective = edit.objective))
-            edit.commit()
+            owner.install(sources, rootDomains)
             val column = sources.relaxation(owner.state, rootDomains).intColOf[0]
             val root = sources.liveBounds(rootDomains)[column]
 
@@ -427,11 +400,9 @@ class LpRetainedSourcesTest {
 
     @Test
     fun `live auxiliary bounds should follow membership changes without altering earlier snapshots`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0L, 2L), IntDomain(3L, 9L)),
-            arrayOf(Element(idx = 0, result = 1, arr = longArrayOf(3L, 5L, 9L), arrIsVars = false, indexOffset = 0)),
+            Element(idx = 0, result = 1, arr = longArrayOf(3L, 5L, 9L), arrIsVars = false, indexOffset = 0),
         )
         var live = problem.finiteIntDomain(0)
         val domains = object : RelaxationDomains {
@@ -443,9 +414,7 @@ class LpRetainedSourcesTest {
             CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(0L, 1L)), elementHull = true),
         )
         LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-            val edit = assertNotNull(sources.prepare(owner.state, domains))
-            assertTrue(owner.replaceRows(edit.retired, edit.columns, edit.rows, false, objective = edit.objective))
-            edit.commit()
+            owner.install(sources, domains)
             val relaxation = sources.relaxation(owner.state, domains)
             val column = relaxation.colReq.indices.single { relaxation.colReq[it].contentEquals(longArrayOf(0L, 1L)) }
             val root = sources.liveBounds(domains)[column]
@@ -477,9 +446,7 @@ class LpRetainedSourcesTest {
         val sources = LpRetainedSources(problem, relaxer)
         val domains = RootDomains(problem)
         LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-            val edit = assertNotNull(sources.prepare(owner.state, domains))
-            assertTrue(owner.replaceRows(edit.retired, edit.columns, edit.rows, false, objective = edit.objective))
-            edit.commit()
+            owner.install(sources, domains)
             assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
             sources.relaxation(owner.state, domains)
             val before = owner.state
@@ -508,11 +475,9 @@ class LpRetainedSourcesTest {
 
     @Test
     fun `source compaction should preserve ancestor bindings through same scope replacements and pop`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 6) },
-            arrayOf(ArrayMinMax(result = 0, xs = intArrayOf(1, 2), max = true)),
+            ArrayMinMax(result = 0, xs = intArrayOf(1, 2), max = true),
         )
         val root = problem.finiteIntDomain(1)
         var live = root
@@ -531,11 +496,7 @@ class LpRetainedSourcesTest {
             ),
         )
         LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-            val initial = assertNotNull(sources.prepare(owner.state, domains))
-            assertTrue(
-                owner.replaceRows(initial.retired, initial.columns, initial.rows, false, objective = initial.objective),
-            )
-            initial.commit()
+            owner.install(sources, domains)
             val rootColumns = owner.state.model.n
             val rootRows = owner.state.model.m
             val rootIds = owner.state.rows.entries().map { it.id }
@@ -543,18 +504,14 @@ class LpRetainedSourcesTest {
             for (lower in 1L..3L) {
                 live = root.withMinAtLeast(lower)
                 honors = lower % 2L == 0L
-                val edit = assertNotNull(sources.prepare(owner.state, domains))
-                assertTrue(owner.replaceRows(edit.retired, edit.columns, edit.rows, true, objective = edit.objective))
-                edit.commit()
+                val edit = owner.install(sources, domains, scoped = true)
                 val variable = sources.relaxation(owner.state, domains).intColOf[1]
                 assertTrue(owner.assertBound(variable, false, assertNotNull(edit.bounds[variable].lower), lower))
             }
             var compaction: LpSourceCompaction? = null
             for (iteration in 0 until 16) {
                 honors = !honors
-                val edit = assertNotNull(sources.prepare(owner.state, domains))
-                assertTrue(owner.replaceRows(edit.retired, edit.columns, edit.rows, true, objective = edit.objective))
-                edit.commit()
+                owner.install(sources, domains, scoped = true)
                 compaction = sources.prepareCompaction(owner.state)
                 if (compaction != null) break
             }
@@ -579,22 +536,17 @@ class LpRetainedSourcesTest {
 
     @Test
     fun `mixed emitters should share integer coordinates and preserve IEEE row authority`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 5)),
-            arrayOf<Factor>(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    2.5,
-                    strict = true,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.GE,
+                2.5,
+                strict = true,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(0, 5)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -631,12 +583,7 @@ class LpRetainedSourcesTest {
 
     @Test
     fun `bound only source edits should reuse emitted row metadata and the numerical owner`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(3, 9)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 4)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 4), IntDomain(3, 9))
         val root = problem.finiteIntDomain(0)
         var live = root
         val domains = object : RelaxationDomains {
@@ -648,9 +595,7 @@ class LpRetainedSourcesTest {
             CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L))),
         )
         LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-            val first = assertNotNull(sources.prepare(owner.state, domains))
-            assertTrue(owner.replaceRows(first.retired, first.columns, first.rows, false, objective = first.objective))
-            first.commit()
+            owner.install(sources, domains)
             val original = sources.relaxation(owner.state, domains)
             assertEquals(BigFraction.ofLong(4L), assertNotNull(owner.solve()).lowerBound)
             assertTrue(owner.push())
@@ -672,31 +617,10 @@ class LpRetainedSourcesTest {
 
     @Test
     fun `split real upper definitions should be shared and survive the activating source scope`() {
-        val problem = Problem(
-            1,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    4.0,
-                ),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 4.0),
+            numBoolVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(5.0),
         )
@@ -707,9 +631,7 @@ class LpRetainedSourcesTest {
         }
         val sources = LpRetainedSources(problem, CpToLpRelaxation(problem, null))
         LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
-            val root = assertNotNull(sources.prepare(owner.state, domains))
-            assertTrue(owner.replaceRows(root.retired, root.columns, root.rows, false, objective = root.objective))
-            root.commit()
+            owner.install(sources, domains)
             assertTrue(owner.push())
             pin = true
             val child = assertNotNull(sources.prepare(owner.state, domains))

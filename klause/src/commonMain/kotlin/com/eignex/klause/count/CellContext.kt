@@ -8,8 +8,8 @@ import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.withSourceSemantics
+import com.eignex.klause.result.withSourceSemantics
+import com.eignex.klause.solution.Sample
 import com.eignex.util.arrays.emptyIntArray
 
 // One family of XOR-hash cells over a fixed projection: the problem the solver enumerates, the variable ids the

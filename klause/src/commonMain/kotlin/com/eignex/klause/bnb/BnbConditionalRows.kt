@@ -38,7 +38,7 @@ internal class BnbConditionalRows private constructor(val rows: List<Row>) {
         // Without integral terms the two sides of a disequality are not a unit apart.
         val splits: Boolean = op == LinearOp.NE && bound.isInteger && coefficients.all { it.isInteger }
 
-        fun violatedAt(point: DoubleArray): Boolean {
+        fun violatedAt(point: DoubleArray, rowTolerance: Double = bnbRowTolerance()): Boolean {
             val target = bound.toDouble()
             var activity = 0.0
             var scale = 1.0 + abs(target)
@@ -48,15 +48,15 @@ internal class BnbConditionalRows private constructor(val rows: List<Row>) {
                 scale += abs(term)
             }
             return when (op) {
-                LinearOp.LE -> activity > target + BNB_ROW_TOLERANCE * scale
-                LinearOp.GE -> activity < target - BNB_ROW_TOLERANCE * scale
-                LinearOp.EQ -> abs(activity - target) > BNB_ROW_TOLERANCE * scale
+                LinearOp.LE -> activity > target + rowTolerance * scale
+                LinearOp.GE -> activity < target - rowTolerance * scale
+                LinearOp.EQ -> abs(activity - target) > rowTolerance * scale
                 LinearOp.NE -> abs(activity - target) < SIDE_GAP
             }
         }
 
         // Whether moving along `ray` runs into the row, so binding it can bound the node LP.
-        fun blocks(ray: DoubleArray): Boolean {
+        fun blocks(ray: DoubleArray, rowTolerance: Double = bnbRowTolerance()): Boolean {
             var rate = 0.0
             var scale = 0.0
             for (index in columns.indices) {
@@ -65,9 +65,9 @@ internal class BnbConditionalRows private constructor(val rows: List<Row>) {
                 scale += abs(term)
             }
             return when (op) {
-                LinearOp.LE -> rate > BNB_ROW_TOLERANCE * scale
-                LinearOp.GE -> rate < -BNB_ROW_TOLERANCE * scale
-                LinearOp.EQ -> abs(rate) > BNB_ROW_TOLERANCE * scale
+                LinearOp.LE -> rate > rowTolerance * scale
+                LinearOp.GE -> rate < -rowTolerance * scale
+                LinearOp.EQ -> abs(rate) > rowTolerance * scale
                 LinearOp.NE -> false
             }
         }

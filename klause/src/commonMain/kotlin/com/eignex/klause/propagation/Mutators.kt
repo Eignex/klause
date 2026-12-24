@@ -3,7 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.solution.Assumptions
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -25,50 +25,44 @@ internal fun PropagationState.seedAssumptions(a: Assumptions): Boolean {
     val minK = a.deductions.intMinKeys
     val minV = a.deductions.intMinValues
     for (i in minK.indices) {
-        levelToDecisionVar.add(problem.numBoolVars + minK[i])
-        currentLevel = levelToDecisionVar.size
-        currentFactor = -1
+        openDecisionLevel(problem.numBoolVars + minK[i])
         if (!tightenIntMinImpl(minK[i], minV[i], null)) return false
     }
     val maxK = a.deductions.intMaxKeys
     val maxV = a.deductions.intMaxValues
     for (i in maxK.indices) {
-        levelToDecisionVar.add(problem.numBoolVars + maxK[i])
-        currentLevel = levelToDecisionVar.size
-        currentFactor = -1
+        openDecisionLevel(problem.numBoolVars + maxK[i])
         if (!tightenIntMaxImpl(maxK[i], maxV[i], null)) return false
     }
     val holeIds = a.deductions.intHoleVarIds
     val holeVals = a.deductions.intHoleValues
     for (i in holeIds.indices) {
-        levelToDecisionVar.add(problem.numBoolVars + holeIds[i])
-        currentLevel = levelToDecisionVar.size
-        currentFactor = -1
+        openDecisionLevel(problem.numBoolVars + holeIds[i])
         if (!excludeIntValueImpl(holeIds[i], holeVals[i], null)) return false
     }
     val setKeys = a.deductions.intSetKeys
     for (i in setKeys.indices) {
-        levelToDecisionVar.add(problem.numBoolVars + setKeys[i])
-        currentLevel = levelToDecisionVar.size
-        currentFactor = -1
+        openDecisionLevel(problem.numBoolVars + setKeys[i])
         if (!restrictIntToSurvivors(setKeys[i], a.deductions.intSetSurvivorsAt(i))) return false
     }
     return true
 }
 
-internal fun PropagationState.pinBoolAsDecision(v: Int, value: Boolean): Boolean {
+private fun PropagationState.openDecisionLevel(v: Int) {
     levelToDecisionVar.add(v)
     currentLevel = levelToDecisionVar.size
     currentFactor = -1
+}
+
+internal fun PropagationState.pinBoolAsDecision(v: Int, value: Boolean): Boolean {
+    openDecisionLevel(v)
     return pinBoolImpl(v, value, antecedents = null)
 }
 
 // With the undo log on, the decision is `[v = value]`, stamped without a reason and cited by both bound moves, so
 // the level carries one unexplained literal for 1UIP to stop at instead of two bound atoms it cannot collapse.
 internal fun PropagationState.setIntAsDecision(v: Int, value: Long): Boolean {
-    levelToDecisionVar.add(problem.numBoolVars + v)
-    currentLevel = levelToDecisionVar.size
-    currentFactor = -1
+    openDecisionLevel(problem.numBoolVars + v)
     val d = intDomains[v]
     if (!undoLogging || value !in d || d.min == d.max) return setIntImpl(v, value, null)
     val reason = stampUnexplained(atomVarEq(v, value))
@@ -91,18 +85,14 @@ private fun PropagationState.stampUnexplained(atom: Int): IntArray {
 // take that bound as its reason, leaving no unexplained literal at the level. The move keeps no reason, which
 // marks a decided bound when a reason lifts it.
 internal fun PropagationState.setIntMaxAsDecision(v: Int, hi: Long): Boolean {
-    levelToDecisionVar.add(problem.numBoolVars + v)
-    currentLevel = levelToDecisionVar.size
-    currentFactor = -1
+    openDecisionLevel(problem.numBoolVars + v)
     val d = intDomains[v]
     if (undoLogging && hi in d.min until d.max) stampUnexplained(atomVarLe(v, hi))
     return tightenIntMaxImpl(v, hi, null)
 }
 
 internal fun PropagationState.setIntMinAsDecision(v: Int, lo: Long): Boolean {
-    levelToDecisionVar.add(problem.numBoolVars + v)
-    currentLevel = levelToDecisionVar.size
-    currentFactor = -1
+    openDecisionLevel(problem.numBoolVars + v)
     val d = intDomains[v]
     if (undoLogging && lo in (d.min + 1)..d.max) stampUnexplained(atomVarGe(v, lo))
     return tightenIntMinImpl(v, lo, null)

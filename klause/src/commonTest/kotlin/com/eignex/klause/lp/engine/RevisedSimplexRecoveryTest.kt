@@ -19,9 +19,7 @@ class RevisedSimplexRecoveryTest {
         val b = LpBuilder()
         val x = b.addVar(0L, 2L, cost = 1L)
         b.addRow(mapOf(x to 1024L), Relation.GE, 1024L)
-        val model = assertNotNull(
-            LpExactState(assertNotNull(b.build(Sense.MINIMIZE).authoritativeModel())).toWorkingModel(),
-        )
+        val model = b.build(Sense.MINIMIZE).authorityWorkingModel()
         var fail = true
         var cancelled = false
         lateinit var solver: RevisedSimplex
@@ -138,19 +136,12 @@ class RevisedSimplexRecoveryTest {
 
     @Test
     fun `scale fallback should not reaccept an exactly rejected heading`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val coefficient = ExactLpNumber.of(-1024L)
         val state = LpExactState(
-            ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, coefficient))),
-                listOf(coefficient),
-                listOf(
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(2L)))),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-                ),
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(one, zero)),
+            exactModel(
+                listOf(exactColumn(0L, 2L), exactColumn(0L)),
+                matrix = listOf(exactEntries(-1024L)),
+                rhs = longArrayOf(-1024L),
+                costs = longArrayOf(1L, 0L),
             ),
         )
         val model = assertNotNull(state.toWorkingModel())
@@ -217,19 +208,12 @@ class RevisedSimplexRecoveryTest {
 
     @Test
     fun `an exactly rejected heading should not be reexported after a cold retry`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val negative = ExactLpNumber.of(-1L)
         val state = LpExactState(
-            ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, negative))),
-                listOf(negative),
-                listOf(
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(2L)))),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero))),
-                ),
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(one, zero)),
+            exactModel(
+                listOf(exactColumn(0L, 2L), exactColumn(0L)),
+                matrix = listOf(exactEntries(-1L)),
+                rhs = longArrayOf(-1L),
+                costs = longArrayOf(1L, 0L),
             ),
         )
         val model = assertNotNull(state.toWorkingModel())

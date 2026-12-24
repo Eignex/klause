@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -14,9 +15,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class AmoCliqueMergeTest {
-    private fun pos(v: Int) = Lit.make(v, true)
-    private fun neg(v: Int) = Lit.make(v, false)
-    private fun clause(vararg lits: Int) = Clause(lits)
     private fun atMostOne(vararg lits: Int) = Cardinality(lits, min = 0, max = 1)
 
     private fun satisfies(f: Factor, a: BooleanArray): Boolean = when (f) {
@@ -33,7 +31,7 @@ class AmoCliqueMergeTest {
     private fun feasibleCount(factors: Array<Factor>, numBool: Int): Int {
         var count = 0
         for (mask in 0 until (1 shl numBool)) {
-            val a = BooleanArray(numBool) { (mask shr it) and 1 == 1 }
+            val a = boolPoint(mask, numBool)
             if (factors.all { satisfies(it, a) }) count++
         }
         return count
@@ -58,12 +56,7 @@ class AmoCliqueMergeTest {
 
     @Test
     fun `clauses should be kept when cancellation follows clique analysis`() {
-        val problem = Problem(
-            3,
-            0,
-            emptyArray(),
-            listOf(clause(pos(0), pos(1)), clause(pos(0), pos(2)), clause(pos(1), pos(2))),
-        )
+        val problem = boolProblem(3, clause(pos(0), pos(1)), clause(pos(0), pos(2)), clause(pos(1), pos(2)))
         val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         var polls = 0
 
@@ -81,14 +74,10 @@ class AmoCliqueMergeTest {
 
     @Test
     fun `an unfunded literal index should leave its AMO invocation interrupted`() {
-        val problem = Problem(
+        val problem = boolProblem(
             3,
-            0,
-            emptyArray(),
-            listOf(
-                clause(pos(0), pos(1)), clause(pos(0), pos(2)), clause(pos(1), pos(2)),
-                clause(neg(0), neg(1), neg(2)),
-            ),
+            clause(pos(0), pos(1)), clause(pos(0), pos(2)), clause(pos(1), pos(2)),
+            clause(neg(0), neg(1), neg(2)),
         )
         val budget = PresolveBudget(2_200L)
         val config = PresolveConfig.parse("off,+amo-clique")
@@ -101,12 +90,7 @@ class AmoCliqueMergeTest {
 
     @Test
     fun `an interrupted source collection should keep the original clauses`() {
-        val problem = Problem(
-            3,
-            0,
-            emptyArray(),
-            listOf(clause(pos(0), pos(1)), clause(pos(0), pos(2)), clause(pos(1), pos(2))),
-        )
+        val problem = boolProblem(3, clause(pos(0), pos(1)), clause(pos(0), pos(2)), clause(pos(1), pos(2)))
         val budget = PresolveBudget(300L)
         val config = PresolveConfig.parse("off,+amo-clique")
 
@@ -119,12 +103,7 @@ class AmoCliqueMergeTest {
     @Test
     fun `a compact repeated cardinality should still fund clique merging`() {
         val repeated = Cardinality.atMostOne(IntArray(257) { if (it == 0) pos(1) else pos(0) })
-        val problem = Problem(
-            3,
-            0,
-            emptyArray(),
-            listOf(repeated, clause(neg(0), neg(2)), clause(neg(1), neg(2))),
-        )
+        val problem = boolProblem(3, repeated, clause(neg(0), neg(2)), clause(neg(1), neg(2)))
         val budget = PresolveBudget(3_000L)
         val config = PresolveConfig.parse("off,+amo-clique")
 

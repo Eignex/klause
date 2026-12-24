@@ -1,7 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import kotlin.math.nextDown
-
 // Certifiers compute and report their own observations whatever the policy accepts.
 internal fun interface LpCertificationPolicy {
     fun accepts(certifier: LpCertifier, successful: Boolean): Boolean
@@ -72,7 +70,7 @@ internal fun certifiedTightObjectiveLowerBound(
             LpCertifier.INTEGER,
             certificate?.takeIf { it.belongsTo(model, observation) }?.let {
                 if (model.hasIntegralObjective()) {
-                    it.objectiveBoundCeil(0L)?.let(::acceptedLowerBoundAsDouble)
+                    it.objectiveBoundCeil(0L)?.let(::lowerBoundAsDouble)
                 } else {
                     it.exactObjectiveBound().lowerBoundDouble()
                 }
@@ -110,16 +108,12 @@ internal fun LpModel.certifiedTightVariableBound(
     }
 }
 
+// The two bounds may lose different information, so neither replaces the other.
 private fun tighterAcceptedLowerBound(safe: Double?, exactCeil: Long?): Double? {
-    val exact = exactCeil?.let(::acceptedLowerBoundAsDouble)
+    val exact = exactCeil?.let(::lowerBoundAsDouble)
     return when {
         safe == null -> exact
         exact == null -> safe
         else -> maxOf(safe, exact)
     }
-}
-
-private fun acceptedLowerBoundAsDouble(value: Long): Double {
-    val widened = value.toDouble()
-    return if (widened == Long.MAX_VALUE.toDouble() || widened.toLong() > value) widened.nextDown() else widened
 }

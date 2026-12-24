@@ -4,7 +4,7 @@ import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.LastConflict
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.Vsids
-import com.eignex.klause.solver.result.SearchEvent
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 
 /**

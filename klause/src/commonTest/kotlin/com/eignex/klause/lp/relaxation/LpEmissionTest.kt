@@ -6,11 +6,11 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.RelaxationCapability
 import com.eignex.klause.lp.RelaxationProjection
 import com.eignex.klause.lp.RelaxationProjectionProvider
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.RelaxationCapability
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,11 +21,31 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LpEmissionTest {
+    private fun emissionProblem(vararg factors: Factor, numBoolVars: Int = 1, numIntVars: Int = 1): Problem =
+        Problem(numBoolVars, numIntVars, Array(numIntVars) { IntDomain(0, 10) }, arrayOf(*factors))
+
+    // Both rows state that the first Boolean holds exactly when the first integer reaches `bound`.
+    private fun reifiedIntRow(bound: Int): Linear =
+        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, bound)
+
+    private fun reifiedDoubleRow(bound: Double): Linear = Linear.reified(
+        Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(), doubleArrayOf(), LinearOp.GE, bound,
+    )
+
+    // Domains a test narrows and a pin it sets between refreshes.
+    private class LiveDomains(problem: Problem) : RelaxationDomains {
+        val ints = problem.finiteIntDomains()
+        var pin: Boolean? = null
+
+        override fun intDomain(varId: Int): IntDomain = ints[varId]
+        override fun boolValue(varId: Int): Boolean? = pin
+    }
+
     @Test
     fun `a scoped layout loses fixed status when its emissions are retracted`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf<Factor>(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
-        ))
+        val problem = emissionProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5), numBoolVars = 0, numIntVars = 2,
+        )
         val cache = LpEmissionCache(CpToLpRelaxation(problem, null))
         cache.refresh(RootDomains(problem), 1)
         assertTrue(cache.domainIndependent)
@@ -37,9 +57,7 @@ class LpEmissionTest {
 
     @Test
     fun `reified emissions read the live domain layout`() {
-        val problem = Problem(1, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8),
-        ))
+        val problem = emissionProblem(reifiedIntRow(8))
         val cache = LpEmissionCache(CpToLpRelaxation(problem, null))
 
         cache.refresh(RootDomains(problem), 0)
@@ -49,9 +67,9 @@ class LpEmissionTest {
 
     @Test
     fun `interrupted emission should charge materialized construction`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf<Factor>(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
-        ))
+        val problem = emissionProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5), numBoolVars = 0, numIntVars = 2,
+        )
         var cancelled = false
         val projections = FactorProjectionProviders(
             relaxation = RelaxationProjectionProvider {
@@ -74,20 +92,14 @@ class LpEmissionTest {
 
     @Test
     fun `restored cached emissions should add no construction charge`() {
-        val problem = Problem(1, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8),
-        ))
-        val root = problem.finiteIntDomain(0)
-        var live = root
-        val domains = object : RelaxationDomains {
-            override fun intDomain(varId: Int): IntDomain = live
-            override fun boolValue(varId: Int): Boolean? = null
-        }
+        val problem = emissionProblem(reifiedIntRow(8))
+        val domains = LiveDomains(problem)
+        val root = domains.ints[0]
         val cache = LpEmissionCache(CpToLpRelaxation(problem, null))
         cache.refresh(domains, 0)
-        live = root.withMinAtLeast(2)
+        domains.ints[0] = root.withMinAtLeast(2)
         cache.refresh(domains, 1)
-        live = root
+        domains.ints[0] = root
         var work = 0L
 
         cache.prepare(domains, 0, onWork = { work += it }).commit()
@@ -97,33 +109,24 @@ class LpEmissionTest {
 
     @Test
     fun `emission cache should restore the enclosing emission on nested retracts`() {
-        val problem = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 10)),
-            arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8)),
-        )
-        val rootDomain = problem.finiteIntDomain(0)
-        var live = rootDomain
-        val domains = object : RelaxationDomains {
-            override fun intDomain(varId: Int): IntDomain = live
-            override fun boolValue(varId: Int): Boolean? = null
-        }
+        val problem = emissionProblem(reifiedIntRow(8))
+        val domains = LiveDomains(problem)
+        val rootDomain = domains.ints[0]
         val cache = LpEmissionCache(CpToLpRelaxation(problem, null))
         val root = cache.refresh(domains, 0)
-        live = rootDomain.withMinAtLeast(1)
+        domains.ints[0] = rootDomain.withMinAtLeast(1)
         cache.refresh(domains, 1)
         val enclosingDomain = rootDomain.withMinAtLeast(2)
-        live = enclosingDomain
+        domains.ints[0] = enclosingDomain
         val enclosing = cache.refresh(domains, 1)
-        live = rootDomain.withMinAtLeast(3)
+        domains.ints[0] = rootDomain.withMinAtLeast(3)
         cache.refresh(domains, 2)
 
         cache.retract(1)
-        live = enclosingDomain
+        domains.ints[0] = enclosingDomain
         val parent = cache.refresh(domains, 1)
         cache.retract(0)
-        live = rootDomain
+        domains.ints[0] = rootDomain
         val ancestor = cache.refresh(domains, 0)
 
         assertSame(enclosing.emissions[1], parent.emissions[1])
@@ -132,32 +135,13 @@ class LpEmissionTest {
 
     @Test
     fun `stale prepared emission should fail to overwrite a later publication`() {
-        val problem = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 10)),
-            arrayOf<Factor>(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    LinearOp.GE,
-                    8.0,
-                ),
-            ),
-        )
-        var pin: Boolean? = null
-        val domains = object : RelaxationDomains {
-            override fun intDomain(varId: Int): IntDomain = problem.finiteIntDomain(varId)
-            override fun boolValue(varId: Int): Boolean? = pin
-        }
+        val problem = emissionProblem(reifiedDoubleRow(8.0))
+        val domains = LiveDomains(problem)
         val cache = LpEmissionCache(CpToLpRelaxation(problem, null))
         val root = cache.refresh(domains, 0)
-        pin = true
+        domains.pin = true
         val prepared = cache.prepare(domains, 1)
-        pin = null
+        domains.pin = null
         val later = cache.refresh(domains, 0)
 
         assertFailsWith<IllegalStateException> { prepared.commit() }
@@ -168,21 +152,12 @@ class LpEmissionTest {
 
     @Test
     fun `changed live big M should retain the exact fresh row and its premises`() {
-        val problem = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 10)),
-            arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 8)),
-        )
-        var live = problem.finiteIntDomain(0)
-        val domains = object : RelaxationDomains {
-            override fun intDomain(varId: Int): IntDomain = live
-            override fun boolValue(varId: Int): Boolean? = null
-        }
+        val problem = emissionProblem(reifiedIntRow(8))
+        val domains = LiveDomains(problem)
         val relaxer = CpToLpRelaxation(problem, null)
         val cache = LpEmissionCache(relaxer)
         cache.refresh(domains, 0)
-        live = live.withMinAtLeast(2)
+        domains.ints[0] = domains.ints[0].withMinAtLeast(2)
 
         val child = cache.refresh(domains, 1)
 
@@ -195,32 +170,14 @@ class LpEmissionTest {
 
     @Test
     fun `live reification should invalidate only its own source region`() {
-        val problem = Problem(
-            1,
-            2,
-            arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-            arrayOf<Factor>(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    LinearOp.GE,
-                    8.0,
-                ),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 2),
-            ),
+        val problem = emissionProblem(
+            reifiedDoubleRow(8.0), Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 2), numIntVars = 2,
         )
-        var pin: Boolean? = null
-        val domains = object : RelaxationDomains {
-            override fun intDomain(varId: Int): IntDomain = problem.finiteIntDomain(varId)
-            override fun boolValue(varId: Int): Boolean? = pin
-        }
+        val domains = LiveDomains(problem)
         val cache = LpEmissionCache(CpToLpRelaxation(problem, null))
         val root = cache.refresh(domains, 0)
 
-        pin = true
+        domains.pin = true
         val child = cache.refresh(domains, 1)
 
         assertEquals(listOf(1), child.changed)
@@ -230,32 +187,13 @@ class LpEmissionTest {
 
     @Test
     fun `cancelled refresh should leave the published ancestor unchanged`() {
-        val problem = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 10)),
-            arrayOf<Factor>(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    LinearOp.GE,
-                    8.0,
-                ),
-            ),
-        )
-        var pin: Boolean? = null
-        val domains = object : RelaxationDomains {
-            override fun intDomain(varId: Int): IntDomain = problem.finiteIntDomain(varId)
-            override fun boolValue(varId: Int): Boolean? = pin
-        }
+        val problem = emissionProblem(reifiedDoubleRow(8.0))
+        val domains = LiveDomains(problem)
         val cache = LpEmissionCache(CpToLpRelaxation(problem, null))
         val root = cache.refresh(domains, 0)
-        pin = true
+        domains.pin = true
         assertFailsWith<LpAssemblyCancelled> { cache.refresh(domains, 1, ExecutionControl { true }) }
-        pin = null
+        domains.pin = null
 
         val unchanged = cache.refresh(domains, 0)
 

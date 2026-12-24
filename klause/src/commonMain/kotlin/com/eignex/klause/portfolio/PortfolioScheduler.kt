@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.engine.PortfolioProgress
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.stats.PortfolioPhase
 import com.eignex.klause.stats.SolveStats
@@ -47,7 +48,7 @@ internal class PortfolioScheduler(
         feasibilityComplete = true
     }
 
-    fun incumbentImproved(cutoffChanged: Boolean = true) = coverage.incumbentImproved(cutoffChanged)
+    fun incumbentImproved() = coverage.incumbentImproved()
 
     fun startImprovementPhase() = rewards.startImprovementPhase()
 
@@ -56,9 +57,7 @@ internal class PortfolioScheduler(
     fun paused(claim: PortfolioClaim, openingConsumedSlice: Boolean, noMoves: Boolean) {
         val arm = claim.arm
         val snapshot = roster[arm]
-        if ((claim.improved && snapshot.canContinuePreparation) || snapshot.incumbentTrialPending) {
-            continuations.continuePreparation(arm)
-        }
+        if (claim.improved && snapshot.canContinuePreparation) continuations.continuePreparation(arm)
         val unstarted = workers[arm].family == ArmFamily.LocalSearch && noMoves
         if (!improving && (openingConsumedSlice || snapshot.preparationPending || unstarted)) {
             continuations.revisitPreparation(arm)

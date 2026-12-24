@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.InputOrder
+import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -9,20 +10,20 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.onAssertion
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -255,13 +256,11 @@ class RootInprocessingSearchTest {
                 }
                 override fun onRestart(session: PropagationSession) = Unit
             }
-            val peer = object : SearchComponent {
-                override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                    if (decision == SearchDecision.Bool(4) && context.decisionLevel == 0) {
-                        observedLevel = assertNotNull(retained).decisionLevel
-                    }
-                    return ComponentResult.Consistent
+            val peer = onAssertion { decision, context ->
+                if (decision == SearchDecision.Bool(4) && context.decisionLevel == 0) {
+                    observedLevel = assertNotNull(retained).decisionLevel
                 }
+                ComponentResult.Consistent
             }
             val params = params(native, exchange).copy(componentFactory = { listOf(peer) })
 
@@ -292,44 +291,21 @@ class RootInprocessingSearchTest {
     @Test
     fun `selected retirement should wait until its root premise reaches a peer`() {
         for (native in listOf(false, true)) {
-            val source = Problem(4, 0, emptyArray(), arrayOf<Factor>(
-                Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 3)), Clause(intArrayOf(4, 6)),
-            ))
-            var retained: PropagationSession? = null
-            var target = -1
+            val exchange = RetiringImport(native)
             var activeAtPublication: Boolean? = null
-            var retiredOnClose = false
-            val exchange = object : ClauseExchange {
-                override fun onSearchStart(session: PropagationSession) {
-                    assertEquals(native, session.usesNativeSat)
-                    retained = session
-                    target = session.learnedClauseCount
-                    session.importClause(SharedClause(intArrayOf(0, 4), longArrayOf(), 2), origin = 7)
+            val peer = onAssertion { decision, context ->
+                if (decision == SearchDecision.Bool(0) && context.decisionLevel == 0) {
+                    assertEquals(0, exchange.session.decisionLevel)
+                    activeAtPublication = exchange.isActive
                 }
-                override fun onRestart(session: PropagationSession) = Unit
-                override fun onSearchClose(session: PropagationSession) {
-                    retiredOnClose = !session.isLearnedClause(target)
-                }
+                ComponentResult.Consistent
             }
-            val peer = object : SearchComponent {
-                override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                    if (decision == SearchDecision.Bool(0) && context.decisionLevel == 0) {
-                        val session = assertNotNull(retained)
-                        assertEquals(0, session.decisionLevel)
-                        activeAtPublication = session.isLearnedClause(target)
-                    }
-                    return ComponentResult.Consistent
-                }
-            }
-            val configured = params(native, exchange).copy(lubyRestartBase = null, rootProbeBatch = 2,
-                inprocessingInterval = 1L, inprocessingWork = 4096L, inprocessingRootWork = 256L,
-                inprocessingProbeWork = 512L, componentFactory = { listOf(peer) })
 
-            val result = BacktrackSolver(source.bake()).solve(configured)
+            val result = BacktrackSolver(retiringSource()).solve(retiringParams(exchange, peer))
 
             assertIs<SolveResult.Sat>(result)
             assertEquals(true, activeAtPublication)
-            assertTrue(retiredOnClose)
+            assertTrue(exchange.retiredOnClose)
             assertTrue(result.assignment.bools[0])
         }
     }
@@ -337,55 +313,32 @@ class RootInprocessingSearchTest {
     @Test
     fun `a paused peer publication should retain selected ownership until resumed`() {
         for (native in listOf(false, true)) {
-            val source = Problem(4, 0, emptyArray(), arrayOf<Factor>(
-                Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 3)), Clause(intArrayOf(4, 6)),
-            ))
-            var retained: PropagationSession? = null
-            var target = -1
+            val exchange = RetiringImport(native)
             var block = true
             var deliveries = 0
-            var retiredOnClose = false
-            val exchange = object : ClauseExchange {
-                override fun onSearchStart(session: PropagationSession) {
-                    assertEquals(native, session.usesNativeSat)
-                    retained = session
-                    target = session.learnedClauseCount
-                    session.importClause(SharedClause(intArrayOf(0, 4), longArrayOf(), 2), origin = 7)
-                }
-                override fun onRestart(session: PropagationSession) = Unit
-                override fun onSearchClose(session: PropagationSession) {
-                    retiredOnClose = !session.isLearnedClause(target)
-                }
-            }
-            val peer = object : SearchComponent {
-                override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                    if (decision == SearchDecision.Bool(0) && context.decisionLevel == 0) {
-                        deliveries++
-                        assertTrue(assertNotNull(retained).isLearnedClause(target))
-                        if (block) {
-                            return ComponentResult.Indeterminate
-                        }
+            val peer = onAssertion { decision, context ->
+                if (decision == SearchDecision.Bool(0) && context.decisionLevel == 0) {
+                    deliveries++
+                    assertTrue(exchange.isActive)
+                    if (block) {
+                        return@onAssertion ComponentResult.Indeterminate
                     }
-                    return ComponentResult.Consistent
                 }
+                ComponentResult.Consistent
             }
-            val configured = params(native, exchange).copy(lubyRestartBase = null, rootProbeBatch = 2,
-                inprocessingInterval = 1L, inprocessingWork = 4096L, inprocessingRootWork = 256L,
-                inprocessingProbeWork = 512L, componentFactory = { listOf(peer) })
-            val search = BacktrackSolver(source.bake()).resumableSolve(configured)
+            val search = BacktrackSolver(retiringSource()).resumableSolve(retiringParams(exchange, peer))
 
             val result = search.use {
                 assertNull(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, Long.MAX_VALUE))
-                val session = assertNotNull(retained)
-                assertTrue(session.isLearnedClause(target))
-                assertEquals(0, session.decisionLevel)
+                assertTrue(exchange.isActive)
+                assertEquals(0, exchange.session.decisionLevel)
                 block = false
                 finish(it)
             }
 
             assertIs<SolveResult.Sat>(result)
             assertTrue(deliveries >= 2)
-            assertTrue(retiredOnClose)
+            assertTrue(exchange.retiredOnClose)
             assertTrue(result.assignment.bools[0])
         }
     }
@@ -417,4 +370,35 @@ class RootInprocessingSearchTest {
         }
         error("small root inprocessing fixture did not finish")
     }
+
+    private class RetiringImport(val native: Boolean) : ClauseExchange {
+        lateinit var session: PropagationSession
+            private set
+        private var target = -1
+        var retiredOnClose = false
+            private set
+        val isActive: Boolean get() = session.isLearnedClause(target)
+
+        override fun onSearchStart(session: PropagationSession) {
+            assertEquals(native, session.usesNativeSat)
+            this.session = session
+            target = session.learnedClauseCount
+            session.importClause(SharedClause(intArrayOf(0, 4), longArrayOf(), 2), origin = 7)
+        }
+
+        override fun onRestart(session: PropagationSession) = Unit
+
+        override fun onSearchClose(session: PropagationSession) {
+            retiredOnClose = !session.isLearnedClause(target)
+        }
+    }
+
+    private fun retiringSource() = Problem(4, 0, emptyArray(), arrayOf<Factor>(
+        Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 3)), Clause(intArrayOf(4, 6)),
+    )).bake()
+
+    private fun retiringParams(exchange: RetiringImport, peer: SearchComponent) =
+        params(exchange.native, exchange).copy(lubyRestartBase = null, rootProbeBatch = 2,
+            inprocessingInterval = 1L, inprocessingWork = 4096L, inprocessingRootWork = 256L,
+            inprocessingProbeWork = 512L, componentFactory = { listOf(peer) })
 }

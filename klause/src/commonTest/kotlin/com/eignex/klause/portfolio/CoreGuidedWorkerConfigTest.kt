@@ -1,6 +1,7 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
@@ -11,6 +12,7 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.CompletedEngineResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -18,9 +20,7 @@ import com.eignex.klause.solver.incumbent.EvidenceKind
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
-import com.eignex.klause.solver.problemProfileOf
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -31,9 +31,7 @@ import kotlin.test.assertTrue
 class CoreGuidedWorkerConfigTest {
     @Test
     fun `selected propagation deletion should attain the source optimum through the core worker`() {
-        val problem = Problem(3, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-        )).bake()
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true)))).bake()
         val objective = LinearObjective(longArrayOf(1, 100, 100))
         val worker = CoreGuidedWorkerConfig(coreRefinement = CoreRefinementMode.DELETION) {
             it.copy(nativeSat = false, randomSeed = 3L)
@@ -53,9 +51,7 @@ class CoreGuidedWorkerConfigTest {
 
     @Test
     fun `explicit core workers should consume selected seed reason refinement`() {
-        val problem = Problem(3, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-        )).bake()
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true)))).bake()
         val objective = LinearObjective(longArrayOf(1, 100, 100))
         var cancelled = false
         val floors = mutableListOf<Double>()
@@ -86,15 +82,11 @@ class CoreGuidedWorkerConfigTest {
 
     @Test
     fun `catalog worker should retain a completed core bound across cancellation`() {
-        val source = Problem(
+        val source = boolProblem(
             3,
-            0,
-            emptyArray(),
-            arrayOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
         )
         val objective = LinearObjective(longArrayOf(-1, -1, -1), constant = 3)
         var cancelled = false

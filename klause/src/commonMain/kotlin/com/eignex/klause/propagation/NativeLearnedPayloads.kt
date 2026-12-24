@@ -279,7 +279,7 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
             page.sharingMemory(sample, index shl PAGE_SHIFT, protectedRows, allPermanent, protected)
         }
         sample.owned(this, 24L, protectedRows)
-        sample.owned(cachedIndices, cachedIndices.size.toLong() * Int.SIZE_BYTES, protectedRows)
+        sample.ownedArray(cachedIndices, protectedRows)
         sample.ownedReferences(this, 9L, protectedRows)
         sample.ownedReferences(cachedPages, cachedPages.size.toLong(), protectedRows)
         sample.ownedPool(directoryIdentity, directory.primitiveCapacityBytes,

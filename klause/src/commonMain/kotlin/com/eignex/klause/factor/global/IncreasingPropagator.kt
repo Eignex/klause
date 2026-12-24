@@ -12,16 +12,7 @@ import com.eignex.klause.propagation.boundLiteral
 internal class IncreasingPropagator(private val xs: IntArray, private val gap: Int) : Propagator {
 
     // Reads only bounds, so interior value removals need no wake.
-    override val initialIntEventWatches: IntArray = run {
-        val distinct = xs.toHashSet()
-        val out = IntArray(distinct.size * 2)
-        var w = 0
-        for (v in distinct) {
-            out[w++] = IntEvent.pack(v, IntEvent.LB_RAISED)
-            out[w++] = IntEvent.pack(v, IntEvent.UB_LOWERED)
-        }
-        out
-    }
+    override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(xs)
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = state.propagatorFailures[this]
 

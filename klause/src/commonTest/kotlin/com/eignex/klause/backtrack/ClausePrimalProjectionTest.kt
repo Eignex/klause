@@ -1,11 +1,11 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertNotNull
@@ -14,15 +14,11 @@ import kotlin.test.assertTrue
 class ClausePrimalProjectionTest {
     @Test
     fun `a reduced witness should reconstruct hard clauses and scoped pins`() {
-        val source = Problem(
+        val source = boolProblem(
             5,
-            0,
-            emptyArray(),
-            arrayOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(2, false), Lit.make(3, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(3, false))),
         )
         val prepared = assertNotNull(
             ClausePrimalProjection.prepare(

@@ -4,11 +4,15 @@ import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.QuadraticNativeScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
+import com.eignex.klause.util.forInvocation
+import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.withLifetime
 import com.eignex.klause.util.workScheduled
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -97,9 +97,9 @@ slowly.
 
 ### Integer rows
 
-The same idea extends to integers. From `x - z >= 3` and `y + z >= 10` follows `x + y >=
-13`. As clauses, that is a separate statement for every way to divide 13 between `x` and
-`y`.
+The same idea extends to integers, and to models that mix integers with Booleans. From
+`x - z >= 3` and `y + z >= 10` follows `x + y >= 13`. As clauses, that is a separate
+statement for every way to divide 13 between `x` and `y`.
 
 Combining integer rows during conflict analysis is harder than in the Boolean case. The
 result must still be violated by the current bounds, otherwise it says nothing about this
@@ -108,11 +108,10 @@ When the exact combination gets too large, Klause divides one of the rows first 
 accepts a slightly weaker result. A learned integer row is stored together with the clause
 from the same conflict, as each may prune where the other does not.
 
-Every retained row must be propagated, and the derivation costs work at each conflict.
-Integer rows are therefore used selectively. By default only some workers learn them, and
-only when the user selects complete search alone (`-e backtrack`) on one core for a purely
-integer linear optimization model. The default mixed portfolio does not use them.
-Elsewhere the user can ask for them.
+Integer row learning is on by default for models with integer variables, across both
+complete search and mixed portfolios, while pure Boolean models use pseudo-Boolean rows
+instead. Conflicts that cannot combine linear reasons, or that exceed their per-conflict
+allowance, fall back to the clause alone.
 
 ## A fast path for pure SAT
 
@@ -170,9 +169,10 @@ on the objective cutoff step back chronologically without learning, so a short r
 cutoff propagation without explaining the cutoff row or filling the store with cutoff
 clauses.
 
-Of these learned facts, only clauses travel between workers. Pseudo-Boolean and integer
-rows stay in the session that derived them. [Chapter 13](13-portfolio.md) describes the
-exchange.
+Of these learned facts, clauses and short low-LBD pseudo-Boolean rows travel between
+workers; longer low-LBD pseudo-Boolean rows can also contribute a short implied clause
+from their heaviest terms. Integer rows stay in the session that derived them.
+[Chapter 13](13-portfolio.md) describes the exchange.
 
 ## Forgetting
 

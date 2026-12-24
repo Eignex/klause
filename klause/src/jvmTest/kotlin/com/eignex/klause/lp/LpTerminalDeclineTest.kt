@@ -8,27 +8,20 @@ import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.ComponentLpSolverCapability
+import com.eignex.klause.lp.engine.DecoratedLpEngineFactory
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpNeighborhood
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.engine.PersistentLpSolver
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
-import com.eignex.klause.lp.engine.RetainedComponentLpSolverCapability
-import com.eignex.klause.lp.engine.TableauCutSolver
+import com.eignex.klause.lp.engine.SolverRequest
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionOptions
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
@@ -36,6 +29,7 @@ import com.eignex.klause.solver.pipeline.FiniteSolveRequest
 import com.eignex.klause.solver.pipeline.FiniteSolveShape
 import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
 import com.eignex.klause.solver.pipeline.solve
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import org.junit.BeforeClass
 import kotlin.test.Test
@@ -45,7 +39,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private class TerminalRecordingFactory : LpEngineFactory {
+private class TerminalRecordingFactory : DecoratedLpEngineFactory() {
     var generalSolvers = 0
         private set
     var solves = 0
@@ -60,15 +54,10 @@ private class TerminalRecordingFactory : LpEngineFactory {
         private set
     val cancellations = ArrayList<ExecutionControl>()
 
-    override fun newGeneralSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        workLimit: Long,
-        pricing: LpPricingOptions,
-    ): LpSolver {
+    override fun generalSolver(request: SolverRequest, create: () -> LpSolver): LpSolver {
         generalSolvers++
-        cancellations += cancellation
-        val delegate = ProductionLpEngineFactory.newGeneralSolver(model, cancellation, workLimit, pricing)
+        cancellations += request.cancellation
+        val delegate = create()
         return object : LpSolver by delegate {
             override fun solve(warm: Basis?): FloatLpResult? {
                 solves++
@@ -83,62 +72,11 @@ private class TerminalRecordingFactory : LpEngineFactory {
         }
     }
 
-    override fun newComponentSolver(
-        model: LpModel,
-        parts: List<LpNeighborhood>,
-        solvers: List<LpSolver>,
-        isolated: IntArray,
-        numericalDeductions: Boolean,
-    ): ComponentLpSolverCapability = ProductionLpEngineFactory.newComponentSolver(
-        model, parts, solvers, isolated, numericalDeductions,
-    )
-
-    override fun newRetainedComponentSolver(
-        model: LpModel,
-        parts: List<LpNeighborhood>,
-        solvers: List<LpSolver>,
-        isolated: IntArray,
-        numericalDeductions: Boolean,
-    ): RetainedComponentLpSolverCapability =
-        ProductionLpEngineFactory.newRetainedComponentSolver(model, parts, solvers, isolated, numericalDeductions)
-
-    override fun newTableauSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-    ): TableauCutSolver = ProductionLpEngineFactory.newTableauSolver(
-        model,
-        cancellation,
-        iterationLimit,
-        workLimit,
-        trackDegeneracy,
-        pricing,
-    )
-
-    override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-    ): PersistentLpSolver {
+    override fun persistentSolver(request: SolverRequest, create: () -> PersistentLpSolver): PersistentLpSolver {
         persistentSolversCreated++
-        cancellations += cancellation
-        val leaf = iterationLimit == 0 && workLimit == 0L
-        val delegate = ProductionLpEngineFactory.newPersistentSolver(
-            model,
-            cancellation,
-            refactorUpdateLimit,
-            iterationLimit,
-            workLimit,
-            trackDegeneracy,
-            pricing,
-        )
+        cancellations += request.cancellation
+        val leaf = request.iterationLimit == 0 && request.workLimit == 0L
+        val delegate = create()
         return object : PersistentLpSolver by delegate {
             private var closed = false
 
@@ -215,10 +153,7 @@ class LpTerminalDeclineTest {
                 problem = compiled.model,
                 optimize = optimize,
                 maximize = false,
-                localSearchObjective = null,
                 linearObjective = objective,
-                objectiveIntVar = null,
-                definitionalSweep = null,
             )
             val request = FiniteSolveRequest(
                 shape = shape,

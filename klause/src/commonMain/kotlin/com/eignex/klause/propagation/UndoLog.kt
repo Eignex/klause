@@ -4,7 +4,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.storage.borrowBackingArray
 
 // Column-wise undo journal: each record captures a cell's prior value, so a pop costs O(changes since the mark)
 // rather than a snapshot's O(numVars). Tags: 0 bool pin (prior is always unassigned; int columns are padding),
@@ -55,10 +54,7 @@ internal class UndoLog(pagedBool: Boolean = false) {
         var bytes = 0L
         for (column in arrayOf(checkNotNull(tags), checkNotNull(variableIds))) {
             sample.step()
-            val backing = column.borrowBackingArray()
-            val capacity = backing.size.toLong() * Int.SIZE_BYTES
-            sample.owned(backing, capacity, true)
-            bytes += capacity
+            bytes += sample.ownedArray(column, true)
         }
         return bytes
     }
@@ -123,9 +119,7 @@ private class BooleanUndoEntries {
         for (page in pages) {
             sample.step()
             if (page == null) break
-            val capacity = page.size.toLong() * Int.SIZE_BYTES
-            sample.owned(page, capacity, true)
-            bytes += capacity
+            bytes += sample.ownedArray(page, true)
         }
         return bytes
     }

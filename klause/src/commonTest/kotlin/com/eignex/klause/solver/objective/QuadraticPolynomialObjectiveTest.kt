@@ -1,13 +1,13 @@
 package com.eignex.klause.solver.objective
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -21,7 +21,7 @@ class QuadraticPolynomialObjectiveTest {
         val value = parseBigInt("18446744073709551617")
         val sample = Sample(booleanArrayOf(), longArrayOf(), exactInts = listOf(value))
         val x = QuadraticVariable.Int(SourceIntId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
+        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, x, x)))
 
         val evaluated = objective.evaluateExact(sample, AlgebraicArithmetic())
 
@@ -35,7 +35,7 @@ class QuadraticPolynomialObjectiveTest {
     fun `evaluateExact should reject approximate real coordinates`() {
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.5))
         val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
+        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, x, x)))
 
         assertFailsWith<IllegalArgumentException> { objective.evaluateExact(sample, AlgebraicArithmetic()) }
     }

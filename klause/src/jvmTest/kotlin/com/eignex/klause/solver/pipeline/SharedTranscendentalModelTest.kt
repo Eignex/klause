@@ -1,20 +1,20 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.arithmetic.real.ExactRealExpression
-import com.eignex.klause.arithmetic.real.ExactRealValue
+import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.formats.functionVariable
 import com.eignex.klause.formats.json.ProblemJson
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
@@ -24,21 +24,32 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.propagation.NoPropagator
-import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
-import com.eignex.klause.solver.AssignmentCheckCapability
+import com.eignex.klause.propagation.inertPropagation
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.PropagationCapability
-import com.eignex.klause.solver.evidence.SourceEvidenceCheck
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.TranscendentalAssignment
+import com.eignex.klause.solver.open.TranscendentalTheoryParams
+import com.eignex.klause.solver.open.TranscendentalTheoryRequest
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExactRealExpression
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -59,8 +70,7 @@ class SharedTranscendentalModelTest {
 
     @Test
     fun `zero function allowance should stop a finite peer without publishing a witness`() {
-        val source = TranscendentalProblem(TranscendentalFormula.Constant(true), mapOf("x" to 0),
-            emptyMap(), emptyMap()).withFactors(Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray()))
+        val source = integerX(TranscendentalFormula.Constant(true), IntDomain(0, 1))
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(),
             TranscendentalTheoryParams(maximumWork = 0), FiniteEngine.MIXED)
@@ -71,34 +81,29 @@ class SharedTranscendentalModelTest {
 
     @Test
     fun `original source rejection should withhold a composed function witness`() {
-        val source = TranscendentalProblem(TranscendentalFormula.Constant(true), mapOf("x" to 0),
-            emptyMap(), emptyMap()).withFactors(Problem(0, 1, arrayOf(IntDomain(0, 0)), emptyArray()))
+        val source = integerX(TranscendentalFormula.Constant(true), IntDomain(0, 0))
         val attachment = SourceAttachment(source, source.factorModel!!.settings).withWitnessValidator { _, _ ->
             SourceEvidenceCheck.Rejected("additional source relation")
         }
-        val invocation = SourceSetup.prepare(SourceSetupRequest(attachment,
-            ExecutionOperation.SATISFY, FiniteEngine.FIXED))
+        val invocation = prepareSource(attachment, engine = FiniteEngine.FIXED)
 
-        val execution = assertIs<SourceExecutionResult.Transcendental>(
-            SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val result = solve(invocation)
 
-        assertIs<OpenTheoryResult.Unknown>(execution.result.result)
+        assertIs<OpenTheoryResult.Unknown>(result)
     }
 
     @Test
     fun `symbolic real factors should retain native globals through ordinary source setup`() {
-        val factors = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 1)), arrayOf(
+        val factors = realProblem(
             AllDifferent(intArrayOf(0, 1), 0, 2),
-            ExactRealEquality(SourceRealId(0), ExactRealValue(ExactRealExpression.Pi))),
-            numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(factors),
-            ExecutionOperation.SATISFY, FiniteEngine.FIXED))
+            ExactRealEquality(SourceRealId(0), ExactRealValue(ExactRealExpression.Pi)),
+            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
+        )
+        val invocation = prepareSource(SourceAttachment(factors), engine = FiniteEngine.FIXED)
 
-        val execution = assertIs<SourceExecutionResult.Transcendental>(
-            SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val result = solve(invocation)
 
-        val point = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+        val point = assertIs<OpenTheoryResult.Sat>(result).assignment
         assertTrue(point.intValue(0) != point.intValue(1))
         assertEquals("pi", point.realValue(0))
     }
@@ -116,13 +121,11 @@ class SharedTranscendentalModelTest {
             if (factor === global) Encoder(EncoderSupport.CONDITIONED, requiredIntegers = listOf(SourceIntId(0)))
             else BuiltInEncoderProvider.select(factor, target)
         })
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(factors),
-            ExecutionOperation.SATISFY, FiniteEngine.FIXED, providers = providers))
+        val invocation = prepareSource(SourceAttachment(factors), engine = FiniteEngine.FIXED, providers = providers)
 
-        val execution = assertIs<SourceExecutionResult.Transcendental>(
-            SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val result = solve(invocation)
 
-        val point = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+        val point = assertIs<OpenTheoryResult.Sat>(result).assignment
         assertEquals("5", point.intValue(0))
         assertEquals("0", point.intValue(1))
         assertEquals("pi", point.realValue(0))
@@ -159,16 +162,11 @@ class SharedTranscendentalModelTest {
 
     @Test
     fun `open integer should compose with a coupled native finite global`() {
-        val u = TranscendentalExpression.Variable(SourceRealId(0))
-        val a = TranscendentalExpression.Variable(SourceRealId(1))
-        val r = TranscendentalExpression.Variable(SourceRealId(3))
-        val source = TranscendentalProblem(TranscendentalFormula.Atom(
-            TranscendentalExpression.Function(TranscendentalFunction.EXP, r), PolynomialRelation.EQ,
-            TranscendentalExpression.Sum(listOf(u, a))),
-            linkedMapOf("u" to 0, "a" to 1, "b" to 2), mapOf("r" to 3), emptyMap())
-            .withFactors(Problem(0, 3, arrayOf(IntDomain(1, 1), IntDomain(0, 1), IntDomain(1, 1)),
-                arrayOf(AllDifferent(intArrayOf(1, 2), 0, 2)), openIntHi = booleanArrayOf(true, false, false),
-                numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0)))
+        val sum = TranscendentalExpression.Sum(listOf(functionVariable(0), functionVariable(1)))
+        val source = openBesideDistinctPair(
+            TranscendentalFormula.Atom(expOf(3), PolynomialRelation.EQ, sum),
+            arrayOf(IntDomain(1, 1), IntDomain(0, 1), IntDomain(1, 1)),
+        )
         val request = source.pipelineRequest()
         assertNull(request.preparedPlan.finiteIntegerCoordinate(0))
         assertEquals(0, request.preparedPlan.finiteIntegerCoordinate(1))
@@ -201,17 +199,14 @@ class SharedTranscendentalModelTest {
 
     @Test
     fun `a fractional open integer should not certify a coupled witness`() {
-        val u = TranscendentalExpression.Variable(SourceRealId(0))
-        val a = TranscendentalExpression.Variable(SourceRealId(1))
-        val r = TranscendentalExpression.Variable(SourceRealId(3))
-        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, r)
-        val source = TranscendentalProblem(TranscendentalFormula.Atom(
-            TranscendentalExpression.Product(listOf(constant(2), u)), PolynomialRelation.EQ,
-            TranscendentalExpression.Sum(listOf(exp, a))),
-            linkedMapOf("u" to 0, "a" to 1, "b" to 2), mapOf("r" to 3), emptyMap())
-            .withFactors(Problem(0, 3, arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(1, 1)),
-                arrayOf(AllDifferent(intArrayOf(1, 2), 0, 2)), openIntHi = booleanArrayOf(true, false, false),
-                numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0)))
+        val source = openBesideDistinctPair(
+            TranscendentalFormula.Atom(
+                TranscendentalExpression.Product(listOf(functionConstant(2), functionVariable(0))),
+                PolynomialRelation.EQ,
+                TranscendentalExpression.Sum(listOf(expOf(3), functionVariable(1))),
+            ),
+            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(1, 1)),
+        )
 
         val result = OpenTheoryPipeline.execute(source.pipelineRequest(),
             TranscendentalTheoryParams(maximumDepth = 0, maximumWork = 5_000), FiniteEngine.FIXED)
@@ -222,18 +217,19 @@ class SharedTranscendentalModelTest {
 
     @Test
     fun `shared assumptions should bind original identifiers across both owners`() {
-        val u = TranscendentalExpression.Variable(SourceRealId(0))
-        val a = TranscendentalExpression.Variable(SourceRealId(1))
-        val r = TranscendentalExpression.Variable(SourceRealId(3))
-        val source = TranscendentalProblem(TranscendentalFormula.And(listOf(
-            TranscendentalFormula.BooleanVariable(SourceBoolId(0)),
-            TranscendentalFormula.Atom(TranscendentalExpression.Function(TranscendentalFunction.EXP, r),
-                PolynomialRelation.EQ, TranscendentalExpression.Sum(listOf(u, a))))),
-            linkedMapOf("u" to 0, "a" to 1, "b" to 2), mapOf("r" to 3), mapOf("gate" to 0))
-            .withFactors(Problem(1, 3, arrayOf(IntDomain(1, 1), IntDomain(0, 1), IntDomain(0, 1)),
-                arrayOf(AllDifferent(intArrayOf(1, 2), 0, 2)), openIntHi = booleanArrayOf(true, false, false),
-                numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY)))
+        val sum = TranscendentalExpression.Sum(listOf(functionVariable(0), functionVariable(1)))
+        val source = openBesideDistinctPair(
+            TranscendentalFormula.And(
+                listOf(
+                    TranscendentalFormula.BooleanVariable(SourceBoolId(0)),
+                    TranscendentalFormula.Atom(expOf(3), PolynomialRelation.EQ, sum),
+                ),
+            ),
+            arrayOf(IntDomain(1, 1), IntDomain(0, 1), IntDomain(0, 1)),
+            boolNames = mapOf("gate" to 0),
+            realLower = Double.NEGATIVE_INFINITY,
+            realUpper = Double.POSITIVE_INFINITY,
+        )
         val pins = Assumptions.None.withBool(0, true).withInt(0, 2).withInt(1, 1)
         val params = TranscendentalTheoryParams(strategy = PolynomialStrategyParams(assumptions = pins))
 
@@ -253,8 +249,7 @@ class SharedTranscendentalModelTest {
             LinearOp.GE, BigFraction.ZERO)
         val other = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
             LinearOp.LE, BigFraction.ONE)
-        val model = Problem(0, 0, emptyArray(), arrayOf(row, other), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val model = realProblem(row, other, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         var installed = 0
         val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, _ ->
             if (factor === other) Encoder(EncoderSupport.UNSUPPORTED)
@@ -284,10 +279,7 @@ class SharedTranscendentalModelTest {
             mapOf("u" to 0), emptyMap(), mapOf("gate" to 0))
             .withFactors(Problem(1, 1, arrayOf(IntDomain(1, 1)), arrayOf(factor), openIntHi = booleanArrayOf(true)))
         val providers = FactorProjectionProviders(
-            propagation = PropagationProjectionProvider {
-                PropagationProjection(PropagationCapability.INERT, AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "The source encoding checks the point.") { NoPropagator }
-            },
+            propagation = PropagationProjectionProvider { inertPropagation("The source encoding checks the point.") },
             encoder = EncoderProvider { _, target ->
                 val selected = BuiltInEncoderProvider.select(clause, target)
                 Encoder(selected.support) { _, receiver -> selected.install(clause, receiver) }
@@ -306,7 +298,7 @@ class SharedTranscendentalModelTest {
             {"ints": [{"lower": 1, "box": [[1, 1]]}, {"lower": 0, "upper": 1, "values": [[0, 0], [2, 2]]}]}
         """.trimIndent())
         val source = TranscendentalProblem(TranscendentalFormula.Atom(
-            TranscendentalExpression.Variable(SourceRealId(1)), PolynomialRelation.EQ, constant(2)),
+            functionVariable(1), PolynomialRelation.EQ, functionConstant(2)),
             linkedMapOf("u" to 0, "a" to 1), emptyMap(), emptyMap()).withFactors(model)
 
         val result = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.FIXED).result
@@ -316,14 +308,10 @@ class SharedTranscendentalModelTest {
 
     @Test
     fun `preparation interruption should retain its resource cause`() {
-        val model = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val source = functions(TranscendentalFormula.Constant(true)).withFactors(model)
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged >= 1
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 1 }, WorkMeter { charged += it })
 
         val plan = source.prepareExecutionPlan(cancellation = stop)
 
@@ -334,17 +322,13 @@ class SharedTranscendentalModelTest {
 
     @Test
     fun `unresolved open integer completion at the only finite point should keep unknown`() {
-        val u = TranscendentalExpression.Variable(SourceRealId(0))
-        val a = TranscendentalExpression.Variable(SourceRealId(1))
-        val r = TranscendentalExpression.Variable(SourceRealId(3))
-        val source = TranscendentalProblem(TranscendentalFormula.Atom(
-            TranscendentalExpression.Function(TranscendentalFunction.EXP, r), PolynomialRelation.EQ,
-            TranscendentalExpression.Sum(listOf(r, u, a))),
-            linkedMapOf("u" to 0, "a" to 1, "b" to 2), mapOf("r" to 3), emptyMap())
-            .withFactors(Problem(0, 3, arrayOf(IntDomain(1, 1), IntDomain(0, 1), IntDomain(0, 0)),
-                arrayOf(AllDifferent(intArrayOf(1, 2), 0, 2)), openIntHi = booleanArrayOf(true, false, false),
-                numRealVars = 1, realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY)))
+        val sum = TranscendentalExpression.Sum(listOf(functionVariable(3), functionVariable(0), functionVariable(1)))
+        val source = openBesideDistinctPair(
+            TranscendentalFormula.Atom(expOf(3), PolynomialRelation.EQ, sum),
+            arrayOf(IntDomain(1, 1), IntDomain(0, 1), IntDomain(0, 0)),
+            realLower = Double.NEGATIVE_INFINITY,
+            realUpper = Double.POSITIVE_INFINITY,
+        )
 
         val result = OpenTheoryPipeline.execute(source.pipelineRequest(),
             TranscendentalTheoryParams(maximumWork = 2000, maximumDepth = 0), FiniteEngine.FIXED)
@@ -355,9 +339,10 @@ class SharedTranscendentalModelTest {
 
     @Test
     fun `function composition should decline operations without installed procedures`() {
-        val source = functions(TranscendentalFormula.Constant(true)).withFactors(Problem(
-            0, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0)))
+        val source = functions(TranscendentalFormula.Constant(true)).withFactors(realProblem(
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(0.0),
+        ))
 
         val plan = source.prepareExecutionPlan()
 
@@ -367,10 +352,8 @@ class SharedTranscendentalModelTest {
 
     @Test
     fun `separate invocation pins should not retain a refuted finite choice`() {
-        val formula = TranscendentalFormula.Atom(TranscendentalExpression.Variable(SourceRealId(0)),
-            PolynomialRelation.EQ, constant(1))
-        val source = TranscendentalProblem(formula, mapOf("x" to 0), emptyMap(), emptyMap())
-            .withFactors(Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray()))
+        val formula = TranscendentalFormula.Atom(functionVariable(0), PolynomialRelation.EQ, functionConstant(1))
+        val source = integerX(formula, IntDomain(0, 1))
         val request = source.pipelineRequest()
         val first = TranscendentalTheoryParams(strategy = PolynomialStrategyParams(
             assumptions = Assumptions.None.withInt(0, 0)))
@@ -386,8 +369,11 @@ class SharedTranscendentalModelTest {
     private fun functions(formula: TranscendentalFormula) =
         TranscendentalProblem(formula, emptyMap(), mapOf("y" to 0), emptyMap())
 
-    private fun constant(value: Long): TranscendentalExpression.Constant {
-        val exact = BigFraction.ofLong(value)
-        return TranscendentalExpression.Constant(PolynomialExpression.Constant.of(exact.num, exact.den))
+    private fun integerX(formula: TranscendentalFormula, domain: IntDomain) =
+        TranscendentalProblem(formula, mapOf("x" to 0), emptyMap(), emptyMap()).withFactors(intColumns(domain))
+
+    private fun solve(invocation: PreparedSourceInvocation): OpenTheoryResult {
+        val execution = SourceSetup.execute(SourceExecutionRequest(invocation))
+        return assertIs<SourceExecutionResult.Transcendental>(execution).result.result
     }
 }

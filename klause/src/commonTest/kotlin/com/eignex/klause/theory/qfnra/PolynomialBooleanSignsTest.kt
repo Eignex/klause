@@ -21,8 +21,7 @@ class PolynomialBooleanSignsTest {
             "$declarations (declare-const b Bool) (assert (or b (>= (+ (* x0 x0) (* x1 x1)) 0)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         assertIs<QfNraResult.Satisfiable>(result)
         assertEquals(0L, result.stats.projectedPolynomials)

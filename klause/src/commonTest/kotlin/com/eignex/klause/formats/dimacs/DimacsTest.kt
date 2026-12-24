@@ -6,19 +6,18 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.propagate
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.prepareSource
+import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
@@ -188,7 +187,7 @@ class DimacsTest {
         assertIs<PropagationResult.Unsat>(
             w.problem.propagate(Assumptions(bools = mapOf(0 to false, 1 to false))),
         )
-        val assignment = com.eignex.klause.solver.Sample(booleanArrayOf(true, true, false), longArrayOf())
+        val assignment = com.eignex.klause.solution.Sample(booleanArrayOf(true, true, false), longArrayOf())
         assertEquals(BigFraction.of(3L, 1L), w.evaluateCost(assignment))
     }
 
@@ -234,7 +233,7 @@ class DimacsTest {
         assertIs<PropagationResult.Unsat>(
             w.problem.propagate(Assumptions(bools = mapOf(0 to false, 1 to false))),
         )
-        val bothTrue = com.eignex.klause.solver.Sample(booleanArrayOf(true, true), longArrayOf())
+        val bothTrue = com.eignex.klause.solution.Sample(booleanArrayOf(true, true), longArrayOf())
         assertEquals(BigFraction.of(8L, 1L), w.evaluateCost(bothTrue))
     }
 
@@ -243,7 +242,7 @@ class DimacsTest {
         val w = prepareWcnf("h 1 0\n4 0\n2 -1 0\n")
         assertEquals(1, w.numOriginalBoolVars)
         assertEquals(4L, w.fixedCost)
-        val x1True = com.eignex.klause.solver.Sample(booleanArrayOf(true), longArrayOf())
+        val x1True = com.eignex.klause.solution.Sample(booleanArrayOf(true), longArrayOf())
         assertEquals(BigFraction.of(6L, 1L), w.evaluateCost(x1True))
     }
 
@@ -302,9 +301,7 @@ class DimacsTest {
         assertTrue(doc.triviallyUnsat)
         assertEquals(1, doc.numOriginalBoolVars)
 
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(SourceAttachment(doc), ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK),
-        )
+        val invocation = prepareSource(SourceAttachment(doc), ExecutionOperation.OPTIMIZE)
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
         assertIs<SourceExecutionResult.Refuted>(result)
@@ -322,9 +319,7 @@ class DimacsTest {
         assertTrue(doc.triviallyUnsat)
         assertEquals(2, doc.numBoolVars)
 
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(SourceAttachment(doc), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
-        )
+        val invocation = prepareSource(SourceAttachment(doc))
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
         assertIs<SourceExecutionResult.Refuted>(result)

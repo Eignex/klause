@@ -41,8 +41,6 @@ internal data class RealBox(
 
     fun negate(): RealBox = if (isEmpty) EMPTY else RealBox(-upper, -lower)
 
-    fun toFloatInterval(): FloatInterval? = if (isBounded) FloatInterval(lower, upper) else null
-
     fun plusOutward(other: RealBox): RealBox {
         if (isEmpty || other.isEmpty) return EMPTY
         val lo = outwardAddLower(lower, other.lower)
@@ -66,14 +64,18 @@ internal data class RealBox(
         return RealBox(minOf(p1, p2, p3, p4), maxOf(q1, q2, q3, q4))
     }
 
+    fun nearestMagnitude(): Double = when {
+        lower > 0.0 -> lower
+        upper < 0.0 -> -upper
+        else -> 0.0
+    }
+
+    fun farthestMagnitude(): Double = maxOf(abs(lower), abs(upper))
+
     fun squareOutward(): RealBox {
         if (isEmpty) return EMPTY
-        val near = when {
-            lower > 0.0 -> lower
-            upper < 0.0 -> -upper
-            else -> 0.0
-        }
-        val far = maxOf(abs(lower), abs(upper))
+        val near = nearestMagnitude()
+        val far = farthestMagnitude()
         val lo = if (near == 0.0) 0.0 else productLower(near, near).coerceAtLeast(0.0)
         val hi = productUpper(far, far)
         return RealBox(lo, hi)
@@ -101,65 +103,51 @@ internal data class RealBox(
     }
 }
 
-internal fun outwardAddLower(a: Double, b: Double): Double = when {
-    a == Double.NEGATIVE_INFINITY || b == Double.NEGATIVE_INFINITY -> Double.NEGATIVE_INFINITY
-    a == Double.POSITIVE_INFINITY || b == Double.POSITIVE_INFINITY -> Double.POSITIVE_INFINITY
+internal fun outwardAddLower(a: Double, b: Double): Double =
+    outwardSum(a, b, Double.NEGATIVE_INFINITY) { it.nextDown() }
+
+internal fun outwardAddUpper(a: Double, b: Double): Double =
+    outwardSum(a, b, Double.POSITIVE_INFINITY) { it.nextUp() }
+
+internal fun productLower(a: Double, b: Double): Double = roundedProduct(a, b) { it.nextDown() }
+
+internal fun productUpper(a: Double, b: Double): Double = roundedProduct(a, b) { it.nextUp() }
+
+internal fun divideLower(a: Double, b: Double): Double =
+    outwardQuotient(a, b, Double.NEGATIVE_INFINITY) { it.nextDown() }
+
+internal fun divideUpper(a: Double, b: Double): Double =
+    outwardQuotient(a, b, Double.POSITIVE_INFINITY) { it.nextUp() }
+
+// `outward` is the infinity the result rounds toward; it decides every indeterminate form.
+private inline fun outwardSum(a: Double, b: Double, outward: Double, round: (Double) -> Double): Double = when {
+    a == outward || b == outward -> outward
+    a == -outward || b == -outward -> -outward
     a == 0.0 -> b
     b == 0.0 -> a
     a == -b -> 0.0
-    else -> (a + b).nextDown()
+    else -> round(a + b)
 }
 
-internal fun outwardAddUpper(a: Double, b: Double): Double = when {
-    a == Double.POSITIVE_INFINITY || b == Double.POSITIVE_INFINITY -> Double.POSITIVE_INFINITY
-    a == Double.NEGATIVE_INFINITY || b == Double.NEGATIVE_INFINITY -> Double.NEGATIVE_INFINITY
-    a == 0.0 -> b
-    b == 0.0 -> a
-    a == -b -> 0.0
-    else -> (a + b).nextUp()
-}
-
-internal fun productLower(a: Double, b: Double): Double = when {
+private inline fun roundedProduct(a: Double, b: Double, round: (Double) -> Double): Double = when {
     a == 0.0 || b == 0.0 -> 0.0
     !a.isFinite() || !b.isFinite() -> if ((a > 0.0) == (b > 0.0)) Double.POSITIVE_INFINITY else Double.NEGATIVE_INFINITY
     a == 1.0 -> b
     b == 1.0 -> a
     a == -1.0 -> -b
     b == -1.0 -> -a
-    else -> (a * b).nextDown()
+    else -> round(a * b)
 }
 
-internal fun productUpper(a: Double, b: Double): Double = when {
-    a == 0.0 || b == 0.0 -> 0.0
-    !a.isFinite() || !b.isFinite() -> if ((a > 0.0) == (b > 0.0)) Double.POSITIVE_INFINITY else Double.NEGATIVE_INFINITY
-    a == 1.0 -> b
-    b == 1.0 -> a
-    a == -1.0 -> -b
-    b == -1.0 -> -a
-    else -> (a * b).nextUp()
-}
-
-internal fun divideLower(a: Double, b: Double): Double {
+private inline fun outwardQuotient(a: Double, b: Double, outward: Double, round: (Double) -> Double): Double {
     require(b != 0.0)
     return when {
         a == 0.0 -> 0.0
-        !b.isFinite() -> if (a.isFinite()) 0.0 else Double.NEGATIVE_INFINITY
+        !b.isFinite() -> if (a.isFinite()) 0.0 else outward
         !a.isFinite() -> if ((a > 0.0) == (b > 0.0)) Double.POSITIVE_INFINITY else Double.NEGATIVE_INFINITY
         b == 1.0 -> a
         b == -1.0 -> -a
-        else -> (a / b).nextDown()
-    }
-}
-
-internal fun divideUpper(a: Double, b: Double): Double {
-    require(b != 0.0)
-    return when {
-        a == 0.0 -> 0.0
-        !b.isFinite() -> if (a.isFinite()) 0.0 else Double.POSITIVE_INFINITY
-        !a.isFinite() -> if ((a > 0.0) == (b > 0.0)) Double.POSITIVE_INFINITY else Double.NEGATIVE_INFINITY
-        b == 1.0 -> a
-        b == -1.0 -> -a
-        else -> (a / b).nextUp()
+        else -> round(a / b)
     }
 }
 
@@ -174,6 +162,7 @@ internal data class ExactBox(
     val isEmpty: Boolean get() = empty || (lower != null && upper != null && lower > upper)
     val isBounded: Boolean get() = !isEmpty && lower != null && upper != null
     val isPoint: Boolean get() = isBounded && lower == upper
+    val hasStrictSign: Boolean get() = (lower != null && lower.signum() > 0) || (upper != null && upper.signum() < 0)
 
     operator fun contains(value: BigFraction): Boolean =
         !isEmpty && (lower == null || value >= lower) && (upper == null || value <= upper)
@@ -207,6 +196,19 @@ internal data class ExactBox(
             upper = if (upper == null ||
                 other.upper == null) null else if (upper >= other.upper) upper else other.upper,
         )
+    }
+
+    fun nearestMagnitude(): BigFraction = when {
+        lower != null && lower > BigFraction.ZERO -> lower
+        upper != null && upper < BigFraction.ZERO -> upper.negated()
+        else -> BigFraction.ZERO
+    }
+
+    fun farthestMagnitude(): BigFraction? {
+        if (lower == null || upper == null) return null
+        val a = if (lower.signum() < 0) lower.negated() else lower
+        val b = if (upper.signum() < 0) upper.negated() else upper
+        return if (a >= b) a else b
     }
 
     fun negate(): ExactBox = if (isEmpty) EMPTY else ExactBox(upper?.negated(), lower?.negated())

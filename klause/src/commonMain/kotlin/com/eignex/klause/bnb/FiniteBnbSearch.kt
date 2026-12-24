@@ -1,19 +1,21 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.backtrack.SliceBudget
+import com.eignex.klause.engine.GapBoundedSearch
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.GapBoundedSearch
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SlicePausableSearch
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.withSourceSemantics
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
@@ -37,7 +39,12 @@ internal class FiniteBnbSearch(
             BnbBranchingMode.FIRST_FRACTIONAL
         },
         rootCutRounds = lpConfig.resolved(LpTechnique.CUTS),
-        boundPruningTolerance = if (solveContext.numericalDeductions) 1e-7 else 0.0,
+        integralityTolerance = lpIntegralityTolerance(solveContext.feasibilityTolerance),
+        boundPruningTolerance = if (solveContext.numericalDeductions) {
+            bnbBoundPruningTolerance(solveContext.feasibilityTolerance)
+        } else {
+            0.0
+        },
     ),
 ) : SlicePausableSearch, GapBoundedSearch {
 
@@ -196,7 +203,19 @@ internal class FiniteBnbSearch(
             } ?: sliceNodes
 
             slice.begin(sliceMillis, sliceNodes)
-            val terminal = eng.runSlice(budgetedStop, sliceMillis, effectiveSliceNodes) {
+            val lpStart = adapter?.totalLpWork ?: 0L
+            val lpAllowance = if (effectiveSliceNodes > 0L) {
+                effectiveSliceNodes.coerceAtMost(Long.MAX_VALUE / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
+            } else 0L
+            val terminal = eng.runSlice(
+                budgetedStop,
+                sliceMillis,
+                effectiveSliceNodes,
+                lpPause = {
+                    pause.isCancelled() ||
+                        (lpAllowance > 0L && ((adapter?.totalLpWork ?: 0L) - lpStart) >= lpAllowance)
+                },
+            ) {
                 flushNodes()
                 slice.charge()
                 slice.workExpired() || pause.isCancelled()
@@ -290,26 +309,7 @@ internal class FiniteBnbSearch(
             cachedRootCutRounds = ad.rootCutRoundsRun.toLong()
             cachedRootCutsAdded = ad.rootCutsAddedCount.toLong()
         }
-        val bnbTelemetry = linkedMapOf(
-            "bnbNodes" to s.nodesProcessed,
-            "bnbNodeLpSolves" to s.nodeLpSolves,
-            "bnbRootCutRounds" to cachedRootCutRounds,
-            "bnbRootCutsAdded" to cachedRootCutsAdded,
-            "bnbTotalLpIterations" to s.totalLpIterations,
-            "bnbProbeLpIterations" to s.probeLpIterations,
-            "bnbProbeCandidates" to s.probeCandidatesEvaluated,
-            "bnbProbeInfeasibleFixings" to s.probeInfeasibleFixings,
-            "bnbBranchPseudocost" to s.pseudocostDecisions,
-            "bnbBranchProbe" to s.probeDecisions,
-            "bnbBranchFallback" to s.fallbackDecisions,
-            "bnbBranchAdapter" to s.adapterDecisions,
-            "bnbPrunedBound" to s.prunedByBound,
-            "bnbPrunedInfeasible" to s.prunedByInfeasibility,
-            "bnbPrunedPropagation" to s.prunedByPropagation,
-            "bnbPrunedCutoff" to s.prunedByCutoffBeforeSolve,
-            "bnbRestarts" to s.restarts,
-            "bnbPeakOpenNodes" to s.peakOpenNodes,
-        )
+        val bnbTelemetry = s.telemetry(cachedRootCutRounds, cachedRootCutsAdded) + ("bnbRestarts" to s.restarts)
         return base.copy(
             search = base.search.copy(
                 nodes = com.eignex.kumulant.stat.summary.SumResult(s.nodesProcessed.toDouble()),

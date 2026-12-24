@@ -53,10 +53,7 @@ class ExactBasisSolveTest {
 
     @Test
     fun `malformed declarations should decline before basis solving`() {
-        val model = LpBuilder().apply {
-            val x = addVar(0L, 2L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.LE, 1L) { addVar(0L, 2L) }
         val declarations = listOf(
             Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER)),
             Basis(intArrayOf(0), arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER)),

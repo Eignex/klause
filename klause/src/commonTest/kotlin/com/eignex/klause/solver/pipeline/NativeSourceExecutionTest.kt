@@ -7,22 +7,21 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.sourceAttachment
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.formats.smtlib.smtLibSemantics
+import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
-import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceTolerance
@@ -34,9 +33,20 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.TranscendentalTheoryParams
+import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -69,11 +79,40 @@ private val OPEN_PRODUCT = """
 """.trimIndent()
 
 class NativeSourceExecutionTest : RuntimeInitializedTest() {
+    private inline fun <reified R : SourceExecutionResult> execute(request: SourceExecutionRequest): R =
+        assertIs<R>(SourceSetup.execute(request))
+
+    // Decides a FlatZinc source at its default tolerance, with every undeclared integer bound open.
+    private fun satisfy(text: String, nodeBudget: NodeBudget? = null): OpenTheoryResult =
+        execute<SourceExecutionResult.Polynomial>(openIntegerProductRequest(null, text.trimIndent(), nodeBudget))
+            .result.result
+
+    // Optimizes the integer columns of a FlatZinc source under the same semantics.
+    private fun optimize(
+        text: String,
+        objective: LongArray,
+        nodeBudget: NodeBudget? = null,
+        maximize: Boolean = false,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ): OpenTheoryOptimum {
+        val request = openIntegerProductRequest(
+            null, text.trimIndent(), nodeBudget, LinearObjective(intCoefficients = objective), maximize, cancellation,
+        )
+        return assertIs<OpenTheoryExecution.Optimize>(execute<SourceExecutionResult.Linear>(request).result).result
+    }
+
+    private fun trueFormula(
+        objective: TranscendentalExpression? = null,
+        sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
+    ) = TranscendentalProblem(
+        TranscendentalFormula.Constant(true), emptyMap(), emptyMap(), emptyMap(), objective, sense,
+    )
+
     @Test
     fun `numerical FlatZinc should refute a contradictory finite peer with floating LP authority`() {
         val request = openIntegerProductRequest(tolerance = null)
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
+        val execution = execute<SourceExecutionResult.Polynomial>(request)
         val result = assertIs<OpenTheoryResult.Unsat>(execution.result.result)
 
         assertEquals(0.0, result.stats.lp.exactFarkasRay.attempts.sum)
@@ -83,8 +122,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
     fun `zero tolerance should retain the nonlinear integer peer refutation`() {
         val request = openIntegerProductRequest(SourceTolerance())
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
-
+        val execution = execute<SourceExecutionResult.Polynomial>(request)
         val result = assertIs<OpenTheoryResult.Unsat>(execution.result.result)
 
         assertTrue(result.stats.lp.exactFarkasRay.attempts.sum > 0.0)
@@ -92,26 +130,22 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
 
     @Test
     fun `numerical FlatZinc should find integral factors with open bounds`() {
-        val request = openIntegerProductRequest(
-            null,
+        val result = satisfy(
             """
             var int: x;
             var int: y;
             constraint int_times(x, y, 6);
             solve satisfy;
-            """.trimIndent(),
+            """,
         )
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
-        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
-
+        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
         assertEquals(6L, assignment.intValue(0).toLong() * assignment.intValue(1).toLong())
     }
 
     @Test
     fun `numerical open integers should accept a checked rounded real completion`() {
-        val request = openIntegerProductRequest(
-            null,
+        val result = satisfy(
             """
             var int: x;
             var int: y;
@@ -119,19 +153,16 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             constraint int_times(x, y, 1);
             constraint float_lin_eq([3.0], [r], 1.0);
             solve satisfy;
-            """.trimIndent(),
+            """,
         )
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
-        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
-
+        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
         assertTrue(kotlin.math.abs(3.0 * assignment.realValue(0).toDouble() - 1.0) <= 1e-7)
     }
 
     @Test
     fun `numerical open integers should respect the strict real source margin`() {
-        val request = openIntegerProductRequest(
-            null,
+        val result = satisfy(
             """
             var int: x;
             var int: y;
@@ -139,31 +170,26 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             constraint int_times(x, y, 1);
             constraint float_lt(r, 1.0);
             solve satisfy;
-            """.trimIndent(),
+            """,
             NodeBudget(12),
         )
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
-
-        assertIs<OpenTheoryResult.Unknown>(execution.result.result)
+        assertIs<OpenTheoryResult.Unknown>(result)
     }
 
     @Test
     fun `numerical open integer search should continue past a deferred finite peer`() {
-        val request = openIntegerProductRequest(
-            null,
+        val result = satisfy(
             """
             var int: x;
             var 2..4: a;
             constraint int_pow(x, 2, a);
             constraint nvalue(2, [a,2,4]);
             solve satisfy;
-            """.trimIndent(),
+            """,
         )
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
-        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
-
+        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
         assertEquals("4", assignment.intValue(1))
         assertTrue(assignment.intValue(0) in setOf("-2", "2"))
     }
@@ -171,28 +197,24 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
     @Test
     fun `an exhausted open candidate allowance should leave the source undecided`() {
         val budget = NodeBudget(1)
-        val request = openIntegerProductRequest(
-            null,
+        val result = satisfy(
             """
             var int: x;
             constraint int_pow(x, 2, 2);
             solve satisfy;
-            """.trimIndent(),
+            """,
             budget,
         )
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
-
-        assertIs<OpenTheoryResult.Unknown>(execution.result.result)
+        assertIs<OpenTheoryResult.Unknown>(result)
         assertTrue(budget.exhausted())
     }
 
     @Test
     fun `numerical FlatZinc should satisfy an open product shared with a linear row`() {
-        val request = openIntegerProductRequest(null, SUMMED_FACTORS)
+        val result = satisfy(SUMMED_FACTORS)
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request))
-        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
         val (x, y, sum) = List(3) { assignment.intValue(it).toLong() }
 
         assertEquals(6L, x * y)
@@ -201,8 +223,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
 
     @Test
     fun `numerical FlatZinc should optimize open factors beside a finite relation`() {
-        val request = openIntegerProductRequest(
-            null,
+        val result = optimize(
             """
             var int: x;
             var int: y;
@@ -212,28 +233,20 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             constraint int_lin_eq([1, 1], [x, a], 5);
             constraint nvalue(1, [a, b]);
             solve satisfy;
-            """.trimIndent(),
-            objective = LinearObjective(intCoefficients = longArrayOf(0L, 1L, 0L, 0L)),
+            """,
+            objective = longArrayOf(0L, 1L, 0L, 0L),
         )
 
-        val execution = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
-        val optimum = assertIs<OpenTheoryOptimum.Optimal>(
-            assertIs<OpenTheoryExecution.Optimize>(execution.result).result)
-
+        val optimum = assertIs<OpenTheoryOptimum.Optimal>(result)
         assertEquals(listOf("3", "2", "2", "2"), List(4) { optimum.assignment.intValue(it) })
     }
 
     @Test
     fun `numerical FlatZinc should report an open product objective without a limit in both directions`() {
         for (maximize in listOf(false, true)) {
-            val request = openIntegerProductRequest(
-                null, OPEN_PRODUCT, NodeBudget(64),
-                objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 1L)), maximize = maximize,
-            )
+            val result = optimize(OPEN_PRODUCT, longArrayOf(0L, 0L, 1L), NodeBudget(64), maximize)
 
-            val execution = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
-            val unbounded = assertIs<OpenTheoryOptimum.Unbounded>(
-                assertIs<OpenTheoryExecution.Optimize>(execution.result).result)
+            val unbounded = assertIs<OpenTheoryOptimum.Unbounded>(result)
             val (x, y, z) = List(3) { unbounded.witness.intValue(it).toLong() }
 
             assertEquals(z, x * y)
@@ -242,8 +255,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
 
     @Test
     fun `numerical FlatZinc should report a ray through a row coupled to an open product`() {
-        val request = openIntegerProductRequest(
-            null,
+        val result = optimize(
             """
             var int: x;
             var int: y;
@@ -253,34 +265,29 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             constraint int_lin_eq([1, 3], [z, w], 5);
             constraint int_lin_le([-1], [x], -2);
             solve satisfy;
-            """.trimIndent(),
-            NodeBudget(64),
-            objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L)),
+            """,
+            objective = longArrayOf(0L, 0L, 0L, 1L),
+            nodeBudget = NodeBudget(64),
         )
 
-        val execution = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
-
-        assertIs<OpenTheoryOptimum.Unbounded>(assertIs<OpenTheoryExecution.Optimize>(execution.result).result)
+        assertIs<OpenTheoryOptimum.Unbounded>(result)
     }
 
     @Test
     fun `numerical FlatZinc should keep a solution when only a curve improves an open objective`() {
-        val request = openIntegerProductRequest(
-            null,
+        val result = optimize(
             """
             var int: x;
             var int: z;
             constraint int_times(x, x, z);
             solve satisfy;
-            """.trimIndent(),
-            NodeBudget(12),
-            objective = LinearObjective(intCoefficients = longArrayOf(0L, 1L)),
+            """,
+            objective = longArrayOf(0L, 1L),
+            nodeBudget = NodeBudget(12),
             maximize = true,
         )
 
-        val execution = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
-        val best = assertIs<OpenTheoryOptimum.Bounded>(
-            assertIs<OpenTheoryExecution.Optimize>(execution.result).result)
+        val best = assertIs<OpenTheoryOptimum.Bounded>(result)
         val (x, z) = List(2) { assertNotNull(best.incumbent).intValue(it).toLong() }
 
         assertEquals(z, x * x)
@@ -289,14 +296,11 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
     @Test
     fun `numerical FlatZinc should answer when its deadline passes inside a source check`() {
         var pollsLeft = 160
-        val request = openIntegerProductRequest(
-            null, SUMMED_FACTORS, objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 1L)),
-            cancellation = ExecutionControl { pollsLeft-- <= 0 },
+        val result = optimize(
+            SUMMED_FACTORS, longArrayOf(0L, 0L, 1L), cancellation = ExecutionControl { pollsLeft-- <= 0 },
         )
 
-        val execution = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
-
-        assertIs<OpenTheoryOptimum.Bounded>(assertIs<OpenTheoryExecution.Optimize>(execution.result).result)
+        assertIs<OpenTheoryOptimum.Bounded>(result)
     }
 
     @Test
@@ -304,32 +308,15 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const x Real) (assert (= (* x x) 1)) (assert (> x 0))",
         )
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-            smtLibSemantics.resolve(),
-        )
+        val source = parsed.realSource()
         val settings = ProblemSettings(lpMaxTableauCells = 8192)
         val attachment = SourceAttachment(source, settings)
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                attachment,
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-            ),
-        )
+        val invocation = prepareSource(attachment)
 
-        val result = assertIs<SourceExecutionResult.Polynomial>(
-            SourceSetup.execute(
-                SourceExecutionRequest(
-                    invocation,
-                    finiteRequest = { error("native formula constructed an unrelated finite consumer") },
-                ),
+        val result = execute<SourceExecutionResult.Polynomial>(
+            SourceExecutionRequest(
+                invocation,
+                finiteRequest = { error("native formula constructed an unrelated finite consumer") },
             ),
         )
 
@@ -363,21 +350,10 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             mapOf("x" to 0),
             emptyMap(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-            ),
-        )
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()))
 
-        val result = assertIs<SourceExecutionResult.Polynomial>(
-            SourceSetup.execute(
-                SourceExecutionRequest(
-                    invocation,
-                    NonlinearIntegerTheoryParams(),
-                ),
-            ),
+        val result = execute<SourceExecutionResult.Polynomial>(
+            SourceExecutionRequest(invocation, NonlinearIntegerTheoryParams()),
         )
 
         val point = assertIs<OpenTheoryResult.Sat>(result.result.result).assignment
@@ -391,31 +367,15 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
     @Test
     fun `native polynomial maximization should retain exact coefficients and accepted publications`() {
         val parsed = SmtLibPolynomial.parse("(declare-const x Real) (assert (and (>= x 1) (<= x 2)))")
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-            smtLibSemantics.resolve(),
-        )
+        val source = parsed.realSource()
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(3), x, x),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(3), x, x),
             ),
-            QuadraticCoefficient.ofLong(7),
+            SemanticRational.ofLong(7),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                FiniteEngine.BACKTRACK,
-                objective,
-                ObjectiveSense.MAXIMIZE,
-            ),
-        )
+        val invocation = prepareMaximum(SourceAttachment(source, ProblemSettings()), objective)
         val values = mutableListOf<BigFraction>()
 
         val result = assertIs<SourceExecutionResult.Quadratic>(
@@ -436,6 +396,10 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
         assertNotNull(result.result.acceptedIncumbent)
     }
 
+    private fun prepareMaximum(source: SourceAttachment, objective: QuadraticObjectiveSpec) = SourceSetup.prepare(
+        SourceSetupRequest(source, FiniteEngine.BACKTRACK, objective, ObjectiveSense.MAXIMIZE),
+    )
+
     @Test
     fun `native integer quadratic optimization should retain original integer objective coordinates`() {
         val source = NonlinearIntegerProblem(
@@ -452,25 +416,13 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
         )
         val n = QuadraticVariable.Int(SourceIntId(0))
         val objective = QuadraticObjectiveSpec(
-            listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, n, n)),
-            QuadraticCoefficient.ofLong(7),
+            listOf(QuadraticObjectiveTerm(SemanticRational.ONE, n, n)),
+            SemanticRational.ofLong(7),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                FiniteEngine.BACKTRACK,
-                objective,
-                ObjectiveSense.MAXIMIZE,
-            ),
-        )
+        val invocation = prepareMaximum(SourceAttachment(source, ProblemSettings()), objective)
 
-        val result = assertIs<SourceExecutionResult.Quadratic>(
-            SourceSetup.execute(
-                SourceExecutionRequest(
-                    invocation,
-                    NonlinearIntegerTheoryParams(),
-                ),
-            ),
+        val result = execute<SourceExecutionResult.Quadratic>(
+            SourceExecutionRequest(invocation, NonlinearIntegerTheoryParams()),
         )
 
         val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result.result)
@@ -482,33 +434,19 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
 
     @Test
     fun `a stopped native source should not resume with fresh function controls`() {
-        val source = TranscendentalProblem(
-            TranscendentalFormula.Constant(true),
-            emptyMap(),
-            emptyMap(),
-            emptyMap(),
-        )
+        val source = trueFormula()
         var stopped = false
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-                cancellation = ExecutionControl { stopped },
-            ),
+        val invocation = prepareSource(
+            SourceAttachment(source, ProblemSettings()), cancellation = ExecutionControl { stopped },
         )
         stopped = true
 
-        val first = assertIs<SourceExecutionResult.Transcendental>(
-            SourceSetup.execute(
-                SourceExecutionRequest(invocation, TranscendentalTheoryParams()),
-            ),
+        val first = execute<SourceExecutionResult.Transcendental>(
+            SourceExecutionRequest(invocation, TranscendentalTheoryParams()),
         )
         stopped = false
-        val second = assertIs<SourceExecutionResult.Transcendental>(
-            SourceSetup.execute(
-                SourceExecutionRequest(invocation, TranscendentalTheoryParams()),
-            ),
+        val second = execute<SourceExecutionResult.Transcendental>(
+            SourceExecutionRequest(invocation, TranscendentalTheoryParams()),
         )
 
         assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(first.result.result).reason)
@@ -518,22 +456,12 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
 
     @Test
     fun `a stopped native preparation should retain its source deadline without exporting a plan`() {
-        val source = TranscendentalProblem(
-            TranscendentalFormula.Constant(true),
-            emptyMap(),
-            emptyMap(),
-            emptyMap(),
-        )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-                cancellation = ExecutionControl.after(Duration.ZERO),
-            ),
+        val source = trueFormula()
+        val invocation = prepareSource(
+            SourceAttachment(source, ProblemSettings()), cancellation = ExecutionControl.after(Duration.ZERO),
         )
 
-        val result = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val result = execute<SourceExecutionResult.Declined>(SourceExecutionRequest(invocation))
 
         assertNull(invocation.preparedPlan)
         assertEquals(TerminationReason.Timeout, result.reason)
@@ -550,13 +478,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             emptyMap(),
             emptyMap(),
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.MIXED,
-            ),
-        )
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()), engine = FiniteEngine.MIXED)
         val controls = NonlinearIntegerTheoryParams(
             polynomial = PolynomialTheoryParams(maximumWork = 0),
             maximumCandidates = 0,
@@ -564,11 +486,7 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
             nodeBudget = NodeBudget(0),
         )
 
-        val result = assertIs<SourceExecutionResult.Polynomial>(
-            SourceSetup.execute(
-                SourceExecutionRequest(invocation, controls, cores = 2),
-            ),
-        )
+        val result = execute<SourceExecutionResult.Polynomial>(SourceExecutionRequest(invocation, controls, cores = 2))
         val native = OpenTheoryPipeline.execute(source.pipelineRequest(), controls, FiniteEngine.MIXED, cores = 2)
 
         assertEquals(
@@ -582,26 +500,13 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
 
     @Test
     fun `zero native function work should retain the function resource result`() {
-        val source = TranscendentalProblem(
-            TranscendentalFormula.Constant(true),
-            emptyMap(),
-            emptyMap(),
-            emptyMap(),
-        )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-            ),
-        )
+        val source = trueFormula()
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()))
 
-        val result = assertIs<SourceExecutionResult.Transcendental>(
-            SourceSetup.execute(
-                SourceExecutionRequest(
-                    invocation,
-                    TranscendentalTheoryParams(maximumWork = 0, maximumBits = 32, maximumDepth = 0),
-                ),
+        val result = execute<SourceExecutionResult.Transcendental>(
+            SourceExecutionRequest(
+                invocation,
+                TranscendentalTheoryParams(maximumWork = 0, maximumBits = 32, maximumDepth = 0),
             ),
         )
 
@@ -612,29 +517,18 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
 
     @Test
     fun `an unsupported embedded function objective should retain its original operation and sense`() {
-        val source = TranscendentalProblem(
-            TranscendentalFormula.Constant(true),
-            emptyMap(),
-            emptyMap(),
-            emptyMap(),
+        val source = trueFormula(
             objective = TranscendentalExpression.Function(
                 TranscendentalFunction.EXP,
                 TranscendentalExpression.Constant(PolynomialExpression.Constant.of(bigIntOf(7))),
             ),
-            objectiveSense = ObjectiveSense.MAXIMIZE,
+            sense = ObjectiveSense.MAXIMIZE,
         )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE,
-                FiniteEngine.BACKTRACK,
-                maximize = true,
-            ),
+        val invocation = prepareSource(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, maximize = true,
         )
 
-        val result = assertIs<SourceExecutionResult.TranscendentalOptimization>(
-            SourceSetup.execute(SourceExecutionRequest(invocation)),
-        )
+        val result = execute<SourceExecutionResult.TranscendentalOptimization>(SourceExecutionRequest(invocation))
 
         val outcome = assertIs<OpenTheoryOptimum.Bounded>(result.result.result.result)
         assertEquals(TerminationReason.Unsupported, outcome.reason)
@@ -670,23 +564,8 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
     @Test
     fun `native controls for a foreign source family should reject before worker execution`() {
         val parsed = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 1))")
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-            smtLibSemantics.resolve(),
-        )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.SATISFY,
-                FiniteEngine.BACKTRACK,
-            ),
-        )
+        val source = parsed.realSource()
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()))
 
         assertFailsWith<IllegalArgumentException> {
             SourceSetup.execute(SourceExecutionRequest(invocation, TranscendentalTheoryParams()))
@@ -696,23 +575,8 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
     @Test
     fun `native enumeration should decline without constructing a finite consumer`() {
         val parsed = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 1))")
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-            smtLibSemantics.resolve(),
-        )
-        val invocation = SourceSetup.prepare(
-            SourceSetupRequest(
-                SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.ENUMERATE,
-                FiniteEngine.BACKTRACK,
-            ),
-        )
+        val source = parsed.realSource()
+        val invocation = prepareSource(SourceAttachment(source, ProblemSettings()), ExecutionOperation.ENUMERATE)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
             finiteRequest = { error("native enumeration constructed a finite consumer") }))
@@ -747,12 +611,12 @@ internal fun openIntegerProductRequest(
             feasibilityTolerance = tolerance,
         ),
     )
-    val invocation = SourceSetup.prepare(
-        SourceSetupRequest(
-            source.sourceAttachment(),
-            if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE,
-            FiniteEngine.BACKTRACK, objective, maximize, boundCancellation = ExecutionControl { true },
-        ),
+    val invocation = prepareSource(
+        source.sourceAttachment(),
+        if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE,
+        objective = objective,
+        maximize = maximize,
+        boundCancellation = ExecutionControl { true },
     )
     val backtrack = BacktrackParams(
         randomSeed = 17,

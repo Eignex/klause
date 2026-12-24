@@ -1,10 +1,9 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutAuxiliaryDefinition
@@ -20,7 +19,9 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.engine.integerTableauCuts
+import com.eignex.klause.lp.engine.singleRowLp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
+import com.eignex.klause.lp.relaxation.CutColumnBinding
 import com.eignex.klause.lp.relaxation.CutColumnLayout
 import com.eignex.klause.lp.relaxation.CutColumnSource
 import com.eignex.klause.lp.relaxation.CutSourceMap
@@ -28,6 +29,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.cpCutSources
 import com.eignex.klause.lp.relaxation.layoutFor
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -49,11 +51,10 @@ class SourceCutTest {
 
     @Test
     fun `slack expansion should preserve a shifted source inequality with repeated columns`() {
-        val builder = LpBuilder()
-        builder.addVar(-3, 5)
-        builder.addVar(2, 8)
-        builder.addRow(mapOf(0 to 2L, 1 to -1L), Relation.GE, -4)
-        val model = builder.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(2L, -1L), Relation.GE, -4) {
+            addVar(-3, 5)
+            addVar(2, 8)
+        }
         val sourceMap = CutSourceMap(modelToken, 1, listOf(CutColumnSource(x), CutColumnSource(y)))
         val relaxation = LpRelaxation(
             model,
@@ -244,13 +245,9 @@ class SourceCutTest {
 
     @Test
     fun `projected rows should keep their coefficient buffers private`() {
-        val expression = CutExpression(mapOf(x to BigFraction.ONE))
-        val facts = listOf(CutProofFact(CutPremise.Bound(expression, false, BigFraction.ZERO), true),
-            CutProofFact(CutPremise.Bound(expression, true, BigFraction.ONE), true))
-        val source = SourceCut(expression, Relation.LE, BigFraction.ONE, CutProvenance(modelToken, 0, facts,
-            conclusion = CutPremise.Row(expression, Relation.LE, BigFraction.ONE)))
+        val source = zeroOneBoundCut(x, modelToken)
         val map = CutSourceMap(modelToken, 0, listOf(CutColumnSource(x)))
-        val columns = assertNotNull(CutColumnLayout.capture(map, 64L, ExecutionControl.Never) {})
+        val columns = captureColumns(map)
         var prepared: SourceCutPreparation? = null
         val first = assertNotNull(source.toCut(map, onPrepared = { prepared = it }, columnBinding = columns).orNull())
         assertTrue(assertNotNull(prepared).projection)
@@ -268,16 +265,11 @@ class SourceCutTest {
 
     @Test
     fun `changed layouts and affine columns should remap a prepared row`() {
-        val expression = CutExpression(mapOf(x to BigFraction.ONE))
-        val facts = listOf(CutProofFact(CutPremise.Bound(expression, false, BigFraction.ZERO), true),
-            CutProofFact(CutPremise.Bound(expression, true, BigFraction.ONE), true))
-        val source = SourceCut(expression, Relation.LE, BigFraction.ONE, CutProvenance(modelToken, 0, facts,
-            conclusion = CutPremise.Row(expression, Relation.LE, BigFraction.ONE)))
+        val source = zeroOneBoundCut(x, modelToken)
         val map = CutSourceMap(modelToken, 0, listOf(null, CutColumnSource(x)))
-        val columns = assertNotNull(CutColumnLayout.capture(map, 64L, ExecutionControl.Never) {})
-        var prepared: SourceCutPreparation? = null
-        assertNotNull(source.toCut(map, onPrepared = { prepared = it }, columnBinding = columns).orNull())
-        assertTrue(assertNotNull(prepared).projection)
+        val columns = captureColumns(map)
+        val prepared = source.prepare(map, columns = columns)
+        assertTrue(prepared.projection)
         val changed = listOf(
             listOf(CutColumnSource(x), null) to 1L,
             listOf(CutColumnSource(x), CutColumnSource(x)) to 1L,
@@ -302,17 +294,15 @@ class SourceCutTest {
             CutPremise.ObjectiveCutoff(expression, BigFraction.ofLong(5)))
         val facts = listOf(CutProofFact(CutPremise.Bound(expression, false, BigFraction.ZERO), true),
             CutProofFact(CutPremise.Integral(expression), true)) + guards.map { CutProofFact(it, false) }
-        val source = SourceCut(expression, Relation.LE, BigFraction.ONE, CutProvenance(modelToken, 0, facts,
-            conclusion = CutPremise.Row(expression, Relation.LE, BigFraction.ONE)))
+        val source = atMostOneCut(x, modelToken, facts)
         val map = CutSourceMap(modelToken, 0, listOf(CutColumnSource(x)), activePremises = guards.toSet())
-        val columns = assertNotNull(CutColumnLayout.capture(map, 64L, ExecutionControl.Never) {})
-        var prepared: SourceCutPreparation? = null
-        assertNotNull(source.toCut(map, onPrepared = { prepared = it }, columnBinding = columns).orNull())
-        assertTrue(assertNotNull(prepared).projection)
+        val columns = captureColumns(map)
+        val prepared = source.prepare(map, columns = columns)
+        assertTrue(prepared.projection)
 
         for (missing in guards) {
             val current = CutSourceMap(modelToken, 1, map.columns, activePremises = (guards - missing).toSet())
-            val binding = assertNotNull(assertNotNull(columns.layoutFor(map)).bind(current, ExecutionControl.Never) {})
+            val binding = rebind(columns, map, current)
             assertEquals(CutMapping.Declined(CutMappingDecline.INACTIVE_GUARD),
                 source.toCut(current, preparation = prepared, columnBinding = binding))
         }
@@ -320,17 +310,12 @@ class SourceCutTest {
 
     @Test
     fun `projected rows should reject a foreign model namespace`() {
-        val expression = CutExpression(mapOf(x to BigFraction.ONE))
-        val facts = listOf(CutProofFact(CutPremise.Bound(expression, false, BigFraction.ZERO), true),
-            CutProofFact(CutPremise.Bound(expression, true, BigFraction.ONE), true))
-        val source = SourceCut(expression, Relation.LE, BigFraction.ONE, CutProvenance(modelToken, 0, facts,
-            conclusion = CutPremise.Row(expression, Relation.LE, BigFraction.ONE)))
+        val source = zeroOneBoundCut(x, modelToken)
         val map = CutSourceMap(modelToken, 0, listOf(CutColumnSource(x)))
-        val columns = assertNotNull(CutColumnLayout.capture(map, 64L, ExecutionControl.Never) {})
-        var prepared: SourceCutPreparation? = null
-        assertNotNull(source.toCut(map, onPrepared = { prepared = it }, columnBinding = columns).orNull())
+        val columns = captureColumns(map)
+        val prepared = source.prepare(map, columns = columns)
         val current = CutSourceMap(Any(), 0, map.columns)
-        val binding = assertNotNull(assertNotNull(columns.layoutFor(map)).bind(current, ExecutionControl.Never) {})
+        val binding = rebind(columns, map, current)
 
         assertEquals(CutMapping.Declined(CutMappingDecline.MODEL_SCOPE),
             source.toCut(current, preparation = prepared, columnBinding = binding))
@@ -338,18 +323,13 @@ class SourceCutTest {
 
     @Test
     fun `projected rows should reject a missing invocation assumption`() {
-        val expression = CutExpression(mapOf(x to BigFraction.ONE))
-        val facts = listOf(CutProofFact(CutPremise.Bound(expression, false, BigFraction.ZERO), true),
-            CutProofFact(CutPremise.Bound(expression, true, BigFraction.ONE), true))
-        val source = SourceCut(expression, Relation.LE, BigFraction.ONE, CutProvenance(modelToken, 0, facts,
-            assumptions = setOf("region"), conclusion = CutPremise.Row(expression, Relation.LE, BigFraction.ONE)))
+        val source = zeroOneBoundCut(x, modelToken, assumptions = setOf("region"))
         val map = CutSourceMap(modelToken, 0, listOf(CutColumnSource(x)), assumptions = setOf("region"))
-        val columns = assertNotNull(CutColumnLayout.capture(map, 64L, ExecutionControl.Never) {})
-        var prepared: SourceCutPreparation? = null
-        assertNotNull(source.toCut(map, onPrepared = { prepared = it }, columnBinding = columns).orNull())
-        assertTrue(assertNotNull(prepared).projection)
+        val columns = captureColumns(map)
+        val prepared = source.prepare(map, columns = columns)
+        assertTrue(prepared.projection)
         val current = CutSourceMap(modelToken, 1, map.columns)
-        val binding = assertNotNull(assertNotNull(columns.layoutFor(map)).bind(current, ExecutionControl.Never) {})
+        val binding = rebind(columns, map, current)
 
         assertEquals(CutMapping.Declined(CutMappingDecline.MODEL_SCOPE),
             source.toCut(current, preparation = prepared, columnBinding = binding))
@@ -357,20 +337,15 @@ class SourceCutTest {
 
     @Test
     fun `projected rows should validate new fixed substitution proofs`() {
-        val expression = CutExpression(mapOf(x to BigFraction.ONE))
-        val facts = listOf(CutProofFact(CutPremise.Bound(expression, false, BigFraction.ZERO), true),
-            CutProofFact(CutPremise.Bound(expression, true, BigFraction.ONE), true))
-        val source = SourceCut(expression, Relation.LE, BigFraction.ONE, CutProvenance(modelToken, 0, facts,
-            conclusion = CutPremise.Row(expression, Relation.LE, BigFraction.ONE)))
+        val source = zeroOneBoundCut(x, modelToken)
         val map = CutSourceMap(modelToken, 0, listOf(CutColumnSource(x)))
-        val columns = assertNotNull(CutColumnLayout.capture(map, 64L, ExecutionControl.Never) {})
+        val columns = captureColumns(map)
         val limits = CutMappingLimits(terms = 8)
-        var prepared: SourceCutPreparation? = null
-        assertNotNull(source.toCut(map, limits, onPrepared = { prepared = it }, columnBinding = columns).orNull())
-        assertTrue(assertNotNull(prepared).projection)
+        val prepared = source.prepare(map, limits, columns)
+        assertTrue(prepared.projection)
         val fixed = CutSourceMap(modelToken, 1, emptyList(), fixed = mapOf(x to BigFraction.ONE),
             activePremises = setOf(CutPremise.Fixed(x, BigFraction.ONE)))
-        val binding = assertNotNull(CutColumnLayout.capture(fixed, 64L, ExecutionControl.Never) {})
+        val binding = captureColumns(fixed)
 
         assertEquals(CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT),
             source.toCut(fixed, limits, prepared, columnBinding = binding))
@@ -380,11 +355,7 @@ class SourceCutTest {
     fun `repeated mapping should exclude unused auxiliary definitions`() {
         val auxiliary = CutSource(CutSourceKind.AUXILIARY, 0)
         val definition = CutAuxiliaryDefinition(listOf(1L), emptyList(), 1L, true)
-        val expression = CutExpression(mapOf(x to BigFraction.ONE))
-        val proof = CutProvenance(modelToken, 0, emptyList(),
-            conclusion = CutPremise.Row(expression, Relation.LE, BigFraction.ONE),
-            auxiliaryDefinitions = mapOf(auxiliary to definition))
-        val source = SourceCut(expression, Relation.LE, BigFraction.ONE, proof)
+        val source = atMostOneCut(x, modelToken, auxiliaryDefinitions = mapOf(auxiliary to definition))
         val map = CutSourceMap(modelToken, 0, listOf(CutColumnSource(x)))
         var prepared: SourceCutPreparation? = null
         assertNotNull(source.toCut(map, onPrepared = { prepared = it }).orNull())
@@ -400,18 +371,14 @@ class SourceCutTest {
         val first = CutSource(CutSourceKind.AUXILIARY, 1)
         val next = CutSource(CutSourceKind.AUXILIARY, 2)
         val definition = CutAuxiliaryDefinition(listOf(1L), emptyList(), 1L, true)
-        val expression = CutExpression(mapOf(original to BigFraction.ONE))
-        val source = SourceCut(expression, Relation.LE, BigFraction.ONE, CutProvenance(modelToken, 0, emptyList(),
-            conclusion = CutPremise.Row(expression, Relation.LE, BigFraction.ONE),
-            auxiliaryDefinitions = mapOf(original to definition)))
+        val source = atMostOneCut(original, modelToken, auxiliaryDefinitions = mapOf(original to definition))
         val firstMap = CutSourceMap(modelToken, 0, listOf(CutColumnSource(first)),
             auxiliaryDefinitions = mapOf(first to definition))
-        var prepared: SourceCutPreparation? = null
-        assertNotNull(source.toCut(firstMap, onPrepared = { prepared = it }).orNull())
+        val prepared = source.prepare(firstMap)
         val nextMap = CutSourceMap(modelToken, 1, listOf(null, CutColumnSource(next)),
             auxiliaryDefinitions = mapOf(next to definition))
 
-        val result = assertNotNull(source.toCut(nextMap, preparation = assertNotNull(prepared)).orNull())
+        val result = assertNotNull(source.toCut(nextMap, preparation = prepared).orNull())
 
         assertEquals(1, result.cols.single())
         assertEquals(mapOf(next to definition), assertNotNull(result.provenance).auxiliaryDefinitions)
@@ -424,9 +391,7 @@ class SourceCutTest {
             modelToken, 0, emptyList(), conclusion = CutPremise.Row(expression, Relation.LE, BigFraction.ONE),
         ))
         val map = CutSourceMap(modelToken, 0, listOf(CutColumnSource(x), CutColumnSource(y)))
-        var prepared: SourceCutPreparation? = null
-        assertNotNull(source.toCut(map, onPrepared = { prepared = it }).orNull())
-        assertNotNull(prepared)
+        val prepared = source.prepare(map)
 
         val result = source.toCut(map, CutMappingLimits(terms = 2), prepared)
 
@@ -436,36 +401,28 @@ class SourceCutTest {
     @Test
     fun `prepared input should reject a different immutable proof`() {
         val expression = CutExpression(mapOf(x to BigFraction.ONE))
-        val row = CutPremise.Row(expression, Relation.LE, BigFraction.ONE)
-        val source = SourceCut(expression, Relation.LE, BigFraction.ONE,
-            CutProvenance(modelToken, 0, emptyList(), conclusion = row))
+        val source = atMostOneCut(x, modelToken)
         val map = CutSourceMap(modelToken, 0, listOf(CutColumnSource(x)))
         val limits = CutMappingLimits(bits = 32)
-        var prepared: SourceCutPreparation? = null
-        assertNotNull(source.toCut(map, limits, onPrepared = { prepared = it }).orNull())
-        val other = SourceCut(expression, Relation.LE, BigFraction.ONE, CutProvenance(modelToken, 0,
-            listOf(CutProofFact(CutPremise.Bound(expression, true,
-                BigFraction.of(BIG_ONE, BIG_ONE.shl(80))), true)), conclusion = row))
+        val prepared = source.prepare(map, limits)
+        val wideBound = CutPremise.Bound(expression, true, BigFraction.of(BIG_ONE, BIG_ONE.shl(80)))
+        val other = atMostOneCut(x, modelToken, listOf(CutProofFact(wideBound, true)))
 
-        val result = other.toCut(map, limits, assertNotNull(prepared))
+        val result = other.toCut(map, limits, prepared)
 
         assertEquals(CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT), result)
     }
 
     @Test
     fun `prepared input should still validate proof growth from fixed substitution`() {
-        val expression = CutExpression(mapOf(x to BigFraction.ONE))
-        val source = SourceCut(expression, Relation.LE, BigFraction.ONE, CutProvenance(
-            modelToken, 0, emptyList(), conclusion = CutPremise.Row(expression, Relation.LE, BigFraction.ONE),
-        ))
+        val source = atMostOneCut(x, modelToken)
         val map = CutSourceMap(modelToken, 0, listOf(CutColumnSource(x)))
         val limits = CutMappingLimits(terms = 2)
-        var prepared: SourceCutPreparation? = null
-        assertNotNull(source.toCut(map, limits, onPrepared = { prepared = it }).orNull())
+        val prepared = source.prepare(map, limits)
         val fixed = CutSourceMap(modelToken, 1, emptyList(), fixed = mapOf(x to BigFraction.ONE),
             activePremises = setOf(CutPremise.Fixed(x, BigFraction.ONE)))
 
-        val result = source.toCut(fixed, limits, assertNotNull(prepared))
+        val result = source.toCut(fixed, limits, prepared)
 
         assertEquals(CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT), result)
     }
@@ -487,11 +444,9 @@ class SourceCutTest {
 
     @Test
     fun `guarded parent row should stay guarded through real assembly and tableau generation`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             Array(2) { IntDomain(0, 5) },
-            arrayOf<Factor>(Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0)),
+            Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
         )
         val relaxer = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(-1, 0)))
         val session = PropagationSession(problem)
@@ -595,12 +550,7 @@ class SourceCutTest {
 
     @Test
     fun `globally justified tableau cuts should export with their exact rounding proof`() {
-        val p = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 5)),
-            arrayOf<Factor>(Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 3)),
-        )
+        val p = intProblem(Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 3), IntDomain(0, 5))
         val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(-1))).build(PropagationSession(p))
         val cut = integerTableauCuts(
             r.model,
@@ -621,12 +571,7 @@ class SourceCutTest {
 
     @Test
     fun `split real components should decline instead of masquerading as direct real identities`() {
-        val p = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
+        val p = realProblem(
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -685,5 +630,21 @@ class SourceCutTest {
 
         assertFalse(pool.add(cut, relaxation))
         assertEquals(0, pool.size)
+    }
+
+    private fun captureColumns(map: CutSourceMap): CutColumnBinding =
+        assertNotNull(CutColumnLayout.capture(map, 64L, ExecutionControl.Never) {})
+
+    private fun rebind(columns: CutColumnBinding, from: CutSourceMap, to: CutSourceMap): CutColumnBinding =
+        assertNotNull(assertNotNull(columns.layoutFor(from)).bind(to, ExecutionControl.Never) {})
+
+    private fun SourceCut.prepare(
+        map: CutSourceMap,
+        limits: CutMappingLimits = CutMappingLimits(),
+        columns: CutColumnBinding? = null,
+    ): SourceCutPreparation {
+        var prepared: SourceCutPreparation? = null
+        assertNotNull(toCut(map, limits, onPrepared = { prepared = it }, columnBinding = columns).orNull())
+        return assertNotNull(prepared)
     }
 }

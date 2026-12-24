@@ -131,9 +131,6 @@ internal class CutSourceMap private constructor(
     val assumptions: Set<String> get() = sourceDefinition.assumptions.toSet()
     fun column(index: Int): CutColumnSource? = sourceDefinition.columns.getOrNull(index)
     fun columnIndex(source: CutSource): Int = sourceDefinition.columnIndexes[source] ?: -1
-    fun columnForInt(variable: Int): CutColumnSource? = sourceDefinition.columns.firstOrNull {
-        it?.source == CutSource(CutSourceKind.INTEGER, variable)
-    }
     fun parent(row: Int): CutProvenance? = parentSnapshot[row]
     fun parentFamilies(): Map<Int, CutFamily> = parentSnapshot.mapValues { it.value.family }
     fun auxiliarySource(source: CutSource, definition: CutAuxiliaryDefinition): CutSource? {
@@ -164,24 +161,6 @@ internal class CutSourceMap private constructor(
         if (cpBounds?.implies(premise) == true || implied(premise, activeSnapshot)) return true
         return (premise is CutPremise.Bound || premise is CutPremise.Literal) &&
             lpBounds?.facts?.let { implied(premise, it) } == true
-    }
-
-    fun presenceGuard(premise: CutPremise.Bound): CutPremise.Excluded? {
-        val term = premise.expression.terms.entries.singleOrNull() ?: return null
-        if (term.value != BigFraction.ONE || !premise.expression.constant.isZero || !premise.upper ||
-            !premise.value.isZero || premise.strict
-        ) {
-            return null
-        }
-        val definition = sourceDefinition.auxiliaryDefinitions[term.key] ?: return null
-        for (index in definition.required.indices step 2) {
-            val absent = CutPremise.Excluded(
-                CutSource(CutSourceKind.INTEGER, definition.required[index].toInt()),
-                BigFraction.ofLong(definition.required[index + 1]),
-            )
-            if (isActive(absent)) return absent
-        }
-        return null
     }
 
     private fun implied(premise: CutPremise, facts: Set<CutPremise>): Boolean {

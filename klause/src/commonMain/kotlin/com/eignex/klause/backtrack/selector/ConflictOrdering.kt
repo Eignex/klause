@@ -2,7 +2,7 @@ package com.eignex.klause.backtrack.selector
 
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.util.arrays.emptyLongArray
 import kotlin.random.Random
@@ -31,25 +31,7 @@ internal class ConflictOrdering(private val base: VariableSelector) :
     override fun pick(session: PropagationSession, rng: Random): VarRef? {
         val problem = session.problem
         ensureSized(problem.numBoolVars, problem.numIntVars)
-        var best: VarRef? = null
-        var bestStamp: Long = 0
-        for (v in 0 until problem.numBoolVars) {
-            if (!session.needsBoolDecision(v)) continue
-            val s = boolStamp[v]
-            if (s > bestStamp) {
-                bestStamp = s
-                best = VarRef.Bool(v)
-            }
-        }
-        for (v in 0 until problem.numIntVars) {
-            if (!session.needsIntDecision(v)) continue
-            val s = intStamp[v]
-            if (s > bestStamp) {
-                bestStamp = s
-                best = VarRef.IntVar(v)
-            }
-        }
-        return best ?: base.pick(session, rng)
+        return pickByPositiveScore(session, { boolStamp[it] }, { intStamp[it] }) ?: base.pick(session, rng)
     }
 
     override fun onConflict(varRef: VarRef) {

@@ -1,6 +1,6 @@
 {
   "name": "status-sweep",
-  "description": "Per-commit SDK sweep v6: frozen sweep-v5 cohort plus 8 IEEE 754 floating-point SMT cases across QF_FP, QF_BVFP, QF_FPLRA and combined logics, solver/compiler seed 1, CPU1 and a 10s CLI deadline.",
+  "description": "Per-commit SDK sweep v5: frozen sweep-v4 cohort plus 12 algebraic datatype SMT cases across all 6 datatype logics, solver/compiler seed 1, CPU1 and a 10s CLI deadline.",
   "base": {},
   "priority": 100,
   "repository": "Eignex/klause",
@@ -9,7 +9,7 @@
     "sourceValidation": true,
     "request": {
       "parameters": {
-        "selections": "[{\"set\":\"sweep-v6\"}]",
+        "selections": "[{\"set\":\"sweep-v5\"}]",
         "timeout-ms": "10000",
         "solver-seeds": "1",
         "compiler-seed": "1",
@@ -23,7 +23,7 @@
         "measurement": "none",
         "exact": "false",
         "complete-assignment": "true",
-        "comparison-series": "sdk-v6"
+        "comparison-series": "sdk-v5"
       }
     },
     "referenceFilters": {}

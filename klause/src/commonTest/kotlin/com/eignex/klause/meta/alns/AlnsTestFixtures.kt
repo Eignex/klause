@@ -1,23 +1,25 @@
 package com.eignex.klause.meta.alns
 
+import com.eignex.klause.boolProblem
+import com.eignex.klause.engine.Optimizer
+import com.eignex.klause.engine.ResumableOptimizer
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.BoolFoldDefinition
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Optimizer
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import kotlin.test.assertNotNull
 
 internal object AlnsTestFixtures {
@@ -38,16 +40,12 @@ internal object AlnsTestFixtures {
         return Sample(BooleanArray(SELECT_WEIGHTS.size) { it in cheapest }, LongArray(0))
     }
 
-    fun selectProblem(): BakedProblem = Problem(
-        numBoolVars = SELECT_WEIGHTS.size,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = arrayOf<Factor>(
-            Cardinality(
-                IntArray(SELECT_WEIGHTS.size) { Lit.make(it, true) },
-                min = SELECT_MIN,
-                max = SELECT_WEIGHTS.size,
-            ),
+    fun selectProblem(): BakedProblem = boolProblem(
+        SELECT_WEIGHTS.size,
+        Cardinality(
+            IntArray(SELECT_WEIGHTS.size) { Lit.make(it, true) },
+            min = SELECT_MIN,
+            max = SELECT_WEIGHTS.size,
         ),
     ).bake()
 
@@ -79,16 +77,18 @@ internal object AlnsTestFixtures {
                 MinimizeResult.BestFound(sample, objective.evaluate(sample), TerminationReason.BudgetExhausted)
         }
 
-    fun chainProblem(): BakedProblem = Problem(
+    // This optimizer with every resumable search replaced by `handle`.
+    fun <P : SolverParams> Optimizer<P>.opening(handle: ResumableSearch): ResumableOptimizer<P> =
+        object : ResumableOptimizer<P>, Optimizer<P> by this {
+            override fun resumable(objective: Objective, params: P): ResumableSearch = handle
+        }
+
+    fun chainProblem(): BakedProblem = boolProblem(
         3,
-        0,
-        emptyArray(),
-        listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-        ),
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+        Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+        Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
     ).bake()
 
     fun chainSweep(problem: BakedProblem): DefinitionalSweep = assertNotNull(

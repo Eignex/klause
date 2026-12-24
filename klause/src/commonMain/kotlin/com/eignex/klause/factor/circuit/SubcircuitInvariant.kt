@@ -1,10 +1,8 @@
 package com.eignex.klause.factor.circuit
 
-import com.eignex.klause.ir.randomValue
-import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.solution.Move
 
 internal class SubcircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearchState, Int, Long) -> Int) :
     SuccessorCycleInvariant(succ, n, computeCost) {
@@ -14,20 +12,8 @@ internal class SubcircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSe
         for (i in succ.indices) {
             val v = succ[i]
             val cur = state.assignment.intValue(v)
-            val d = state.rootDomains[v]
-            if (i.toLong() != cur && i.toLong() in d) sink.addChannelingIntSet(state, v, i.toLong())
-            if (d.valueCount <= CIRCUIT_REPAIR_TARGETS) {
-                d.values.forEach { target ->
-                    if (target != cur) sink.addChannelingIntSet(state, v, target)
-                }
-            } else {
-                if (cur < d.max) sink.addChannelingIntSet(state, v, d.higher(cur))
-                if (cur > d.min) sink.addChannelingIntSet(state, v, d.lower(cur))
-                repeat(CIRCUIT_REPAIR_TARGETS) {
-                    val target = d.randomValue(state.rng)
-                    if (target != cur) sink.addChannelingIntSet(state, v, target)
-                }
-            }
+            if (i.toLong() != cur && i.toLong() in state.rootDomains[v]) sink.addChannelingIntSet(state, v, i.toLong())
+            proposeSuccessorTargets(state, v, except = cur, sink)
         }
     }
 
@@ -108,7 +94,4 @@ internal class SubcircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSe
     }
 
     override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean = n >= 2 && seedFullCycle(state)
-
-    // A successor value as a node index, or -1 when it names no node; a wide value must not truncate into one.
-    private fun nodeOf(value: Long): Int = if (value in 0L until n.toLong()) value.toInt() else -1
 }

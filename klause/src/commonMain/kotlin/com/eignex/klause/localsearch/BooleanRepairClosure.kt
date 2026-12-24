@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.solution.Move
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
@@ -112,17 +113,8 @@ internal class BooleanRepairClosure private constructor(
             yield(null)
             val clauseLiterals = clauseLiteralsList.toIntArray()
             yield(null)
-            val edgeStarts = IntArray(literalCount + 1)
-            yield(null)
-            var edgeTotal = 0
-            for (literal in 0 until literalCount) {
-                edgeStarts[literal] = edgeTotal
-                edgeTotal += edgeCounts[literal]
-                edgeCounts[literal] = edgeStarts[literal]
-                if ((literal + 1) % 256 == 0) yield(null)
-            }
-            edgeStarts[literalCount] = edgeTotal
-            val edgeTargets = IntArray(edgeTotal)
+            val edgeStarts = countsToOffsets(edgeCounts)
+            val edgeTargets = IntArray(edgeStarts[literalCount])
             yield(null)
             var pairCursor = 0
             while (pairCursor < binaryPairs.size) {
@@ -133,17 +125,8 @@ internal class BooleanRepairClosure private constructor(
                 pairCursor += 2
                 if (pairCursor % 512 == 0) yield(null)
             }
-            val occurrenceStarts = IntArray(literalCount + 1)
-            yield(null)
-            var occurrenceTotal = 0
-            for (literal in 0 until literalCount) {
-                occurrenceStarts[literal] = occurrenceTotal
-                occurrenceTotal += occurrenceCounts[literal]
-                occurrenceCounts[literal] = occurrenceStarts[literal]
-                if ((literal + 1) % 256 == 0) yield(null)
-            }
-            occurrenceStarts[literalCount] = occurrenceTotal
-            val occurrenceClauses = IntArray(occurrenceTotal)
+            val occurrenceStarts = countsToOffsets(occurrenceCounts)
+            val occurrenceClauses = IntArray(occurrenceStarts[literalCount])
             yield(null)
             for (row in 0 until clauseCount) {
                 val from = clauseStarts[row]
@@ -445,4 +428,19 @@ private class BooleanSupportRepairs(
         }
         return objectiveScores[variable]
     }
+}
+
+// Row starts for the given row sizes. `counts` is left holding each row's start as its write cursor.
+private suspend fun SequenceScope<PreparedBooleanRepairs?>.countsToOffsets(counts: IntArray): IntArray {
+    val starts = IntArray(counts.size + 1)
+    yield(null)
+    var total = 0
+    for (row in counts.indices) {
+        starts[row] = total
+        total += counts[row]
+        counts[row] = starts[row]
+        if ((row + 1) % 256 == 0) yield(null)
+    }
+    starts[counts.size] = total
+    return starts
 }

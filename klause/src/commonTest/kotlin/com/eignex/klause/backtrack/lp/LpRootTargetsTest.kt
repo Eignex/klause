@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -26,11 +27,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpRootTargetsTest {
+    private fun coveredPair() =
+        intProblem(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1), IntDomain(0, 1), IntDomain(0, 1))
 
     @Test
     fun `clearing root hints discards pending restart coordinates`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
+        val problem = coveredPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         val session = PropagationSession(problem)
         val relaxation = CpToLpRelaxation(problem, objective).build(session)
@@ -60,8 +62,7 @@ class LpRootTargetsTest {
     @Test
     fun `pending restart hints wait for a funded uncancelled owning root`() {
         for (guard in listOf("spent", "cancelled", "foreign", "nested")) {
-            val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-                listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
+            val problem = coveredPair()
             val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
             val session = PropagationSession(problem)
             val relaxation = CpToLpRelaxation(problem, objective).build(session)
@@ -102,8 +103,7 @@ class LpRootTargetsTest {
 
     @Test
     fun `cancelled auxiliary value transfers resume under a fresh token without another query`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
+        val problem = coveredPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         val factory = RecordingLpEngineFactory()
         var stopped = false
@@ -131,8 +131,7 @@ class LpRootTargetsTest {
     @Test
     fun `auxiliary value transfer requires its source objective and retained root plan`() {
         for (guard in listOf("source", "unstamped", "objective", "masked", "ordinary", "branching", "unfinished")) {
-            val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-                listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
+            val problem = coveredPair()
             val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
             val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
             val source = when (guard) {
@@ -163,8 +162,7 @@ class LpRootTargetsTest {
 
     @Test
     fun `finished masked rounding guides ordinary values without reading unknown payloads or solving again`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1))).bake()
+        val problem = coveredPair().bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         val factory = RecordingLpEngineFactory()
         LpEngine(problem, objective,
@@ -196,8 +194,7 @@ class LpRootTargetsTest {
 
     @Test
     fun `fresh node values take precedence over retained root targets`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1))).bake()
+        val problem = coveredPair().bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         LpEngine(problem, objective,
             LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
@@ -222,8 +219,7 @@ class LpRootTargetsTest {
 
     @Test
     fun `replacing a root guide expires earlier ordinary value targets`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1))).bake()
+        val problem = coveredPair().bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         LpEngine(problem, objective,
             LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
@@ -245,8 +241,7 @@ class LpRootTargetsTest {
 
     @Test
     fun `disabling lp branching preserves ordinary value order after root rounding`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1))).bake()
+        val problem = coveredPair().bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         LpEngine(problem, objective,
             LpParams(lpPlan = LpPlan(bounding = true, probe = true, branching = false,

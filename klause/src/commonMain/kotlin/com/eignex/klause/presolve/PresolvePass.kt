@@ -15,7 +15,7 @@ import com.eignex.klause.presolve.structural.RedundantConstraints
 import com.eignex.klause.presolve.structural.StructuralReduction
 import com.eignex.klause.presolve.structural.SubsetDomination
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 
 internal class MatrixPassResult(
@@ -61,12 +61,6 @@ internal class MatrixPassState(
 
     // Non-rebuild sample lifts (finite duplicate-column aggregate splits) composed with matrix rebuilds.
     val finiteReconstructs = ArrayList<(Sample) -> Sample>()
-
-    fun hasPendingSweepWork(matrix: PresolveMatrix): Boolean =
-        matrix.changeLog.hasPendingSlots(sweepCursor) ||
-            matrix.changeLog.hasPendingBoolCols(sweepCursor) ||
-            matrix.changeLog.hasPendingIntCols(sweepCursor) ||
-            matrix.changeLog.hasPendingRealCols(sweepCursor)
 
     fun hasAffineWork(matrix: PresolveMatrix?, control: ExecutionControl): Boolean {
         val m = matrix ?: return true
@@ -506,7 +500,9 @@ enum class PresolvePass(
         }
 
         REDUCE_DIOPHANTINE -> {
-            if (state.hasStrengthen && state.sweepCursor.hasVisitedSlots && !state.hasPendingSweepWork(matrix)) {
+            if (state.hasStrengthen &&
+                matrix.changeLog.unchangedSince(state.sweepCursor, bools = true, ints = true, reals = true)
+            ) {
                 MatrixPassResult(changed = false, infeasible = false)
             } else {
                 val options = if (state.hasStrengthen) {

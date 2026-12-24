@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -17,6 +18,7 @@ import com.eignex.klause.lp.engine.solveLp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.util.numbers.BigFraction
@@ -59,11 +61,9 @@ class CpLpAdapterRebuildTest {
 
     @Test
     fun `adapter should reproduce a per-node rebuild bit for bit`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 10) },
-            arrayOf<Factor>(Linear(intArrayOf(1, 2, 3), intArrayOf(0, 1, 2), LinearOp.GE, 5)),
+            Linear(intArrayOf(1, 2, 3), intArrayOf(0, 1, 2), LinearOp.GE, 5),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
         val relaxer = CpToLpRelaxation(problem, obj)
@@ -82,11 +82,9 @@ class CpLpAdapterRebuildTest {
 
     @Test
     fun `adapter should bound soundly over coefficients beyond Int range`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 10)),
-            arrayOf<Factor>(Linear(longArrayOf(3_000_000_000L), intArrayOf(0), LinearOp.GE, 6_000_000_000L)),
+        val problem = intProblem(
+            Linear(longArrayOf(3_000_000_000L), intArrayOf(0), LinearOp.GE, 6_000_000_000L),
+            IntDomain(0, 10),
         )
         val r = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1)))
             .build(PropagationSession(problem))
@@ -97,12 +95,7 @@ class CpLpAdapterRebuildTest {
 
     @Test
     fun `adapter should reproduce a circuit arc relaxation when an arc is pruned`() {
-        val problem = Problem(
-            0,
-            3,
-            Array(3) { IntDomain(0, 2) },
-            arrayOf<Factor>(Circuit(intArrayOf(0, 1, 2))),
-        )
+        val problem = intProblem(Array(3) { IntDomain(0, 2) }, Circuit(intArrayOf(0, 1, 2)))
         val relaxer = CpToLpRelaxation(
             problem,
             LinearObjective(intCoefficients = longArrayOf(0, 0, 0)),
@@ -118,11 +111,9 @@ class CpLpAdapterRebuildTest {
 
     @Test
     fun `adapter should reproduce a table hull when a tuple becomes infeasible`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 4), IntDomain(0, 5)),
-            arrayOf<Factor>(Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, 5, 2, 2, 4, 0))),
+            Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, 5, 2, 2, 4, 0)),
         )
         val relaxer = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1, 0)), tableHull = true)
         val base = relaxer.build(PropagationSession(problem))
@@ -137,11 +128,9 @@ class CpLpAdapterRebuildTest {
     fun `adapter should reproduce a table hull over values beyond Int range`() {
         // A truncated presence value would test membership of the wrong value.
         val b = 4_000_000_000L
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(b, b + 4), IntDomain(0, 5)),
-            arrayOf<Factor>(Table(xs = intArrayOf(0, 1), tuples = longArrayOf(b, 5, b + 2, 2, b + 4, 0))),
+            Table(xs = intArrayOf(0, 1), tuples = longArrayOf(b, 5, b + 2, 2, b + 4, 0)),
         )
         val relaxer = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1, 0)), tableHull = true)
         val base = relaxer.build(PropagationSession(problem))
@@ -169,27 +158,23 @@ class CpLpAdapterRebuildTest {
 
     @Test
     fun `adapter should reproduce a mixed integer per-node rebuild bit for bit`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-            factors = arrayOf<Factor>(
-                Linear.exact(
-                    intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofIntVar(0), Term.ofRealVar(0)),
-                    listOf(BigFraction.ONE, BigFraction.ofLong(2L), assertNotNull(BigFraction.ofDouble(0.5))),
-                    LinearOp.GE,
-                    assertNotNull(BigFraction.ofDouble(3.5)),
-                ),
-                Linear(
-                    intArrayOf(1),
-                    doubleArrayOf(1.0),
-                    intArrayOf(1),
-                    doubleArrayOf(-1.0),
-                    LinearOp.LE,
-                    4.0,
-                ),
+        val problem = realProblem(
+            Linear.exact(
+                intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofIntVar(0), Term.ofRealVar(0)),
+                listOf(BigFraction.ONE, BigFraction.ofLong(2L), assertNotNull(BigFraction.ofDouble(0.5))),
+                LinearOp.GE,
+                assertNotNull(BigFraction.ofDouble(3.5)),
             ),
-            numRealVars = 2,
+            Linear(
+                intArrayOf(1),
+                doubleArrayOf(1.0),
+                intArrayOf(1),
+                doubleArrayOf(-1.0),
+                LinearOp.LE,
+                4.0,
+            ),
+            numBoolVars = 1,
+            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
             realLower = doubleArrayOf(0.25, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 5.5),
         )

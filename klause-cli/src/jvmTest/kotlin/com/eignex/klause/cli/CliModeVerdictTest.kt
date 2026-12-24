@@ -21,9 +21,10 @@ import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.OpenTheoryExecution
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.source
 import com.eignex.klause.stats.ConflictAnalysisStats
 import com.eignex.klause.stats.OpenTheoryClauseStats
 import com.eignex.klause.stats.RunStats
@@ -34,7 +35,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import org.junit.BeforeClass
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -107,8 +107,7 @@ class CliModeVerdictTest {
             }
         }
 
-        assertTrue("; klause-source-semantics: format=SMTLIB" in out, out)
-        assertTrue("unbounded-real-lo=open unbounded-real-hi=1/3" in out, out)
+        assertMentions(out, "; klause-source-semantics: format=SMTLIB", "unbounded-real-lo=open unbounded-real-hi=1/3")
         assertTrue(out.endsWith("unsat\n"), out)
     }
 
@@ -173,8 +172,7 @@ class CliModeVerdictTest {
                     }
                 }
 
-                assertTrue("unbounded-real-lo=$text unbounded-real-hi=open" in out, out)
-                assertTrue("no default-source proof" in out, out)
+                assertMentions(out, "unbounded-real-lo=$text unbounded-real-hi=open", "no default-source proof")
                 assertTrue("=====UNSATISFIABLE=====" !in out && "=====UNBOUNDED=====" !in out, out)
                 assertTrue("==========" !in out, out)
             }
@@ -253,35 +251,31 @@ class CliModeVerdictTest {
 
         val out = solveFlatZinc(source)
 
-        assertTrue("----------" in out.lines(), out)
-        assertTrue("==========" in out.lines(), out)
+        assertPrints(out, "----------", "==========")
         assertFalse("=====UNKNOWN=====" in out.lines(), out)
     }
 
     @Test
     fun `incomplete engines should accept a FlatZinc float bound that tolerance admits`() {
-        val source = File.createTempFile("rounded-bound", ".fzn").apply {
-            writeText("var 0.0..2.0: y :: output_var; var 200..200: n; var 0.0..200.0: nf; " +
-                "constraint int2float(n,nf); constraint float_lin_eq([0.01,-1.0],[nf,y],0.0); solve satisfy;")
-        }
-        try {
-            for (name in listOf("localsearch", "alns")) {
-                val context = RunContext(
-                    CliOptions(
-                        engine = name,
-                        parallel = 1,
-                        randomSeed = 17,
-                    ),
-                )
-                val session = MiniZincMode.newSession()
-                val solvable = session.load(source.absolutePath, context)
+        val source = sourceFile(
+            ".fzn",
+            "var 0.0..2.0: y :: output_var; var 200..200: n; var 0.0..200.0: nf; " +
+                "constraint int2float(n,nf); constraint float_lin_eq([0.01,-1.0],[nf,y],0.0); solve satisfy;",
+        )
+        for (name in listOf("localsearch", "alns")) {
+            val context = RunContext(
+                CliOptions(
+                    engine = name,
+                    parallel = 1,
+                    randomSeed = 17,
+                ),
+            )
+            val session = MiniZincMode.newSession()
+            val solvable = session.load(source.absolutePath, context)
 
-                val out = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
+            val out = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
 
-                assertTrue("y = 2.0;" in out.lines() && "=====UNSATISFIABLE=====" !in out, "$name: $out")
-            }
-        } finally {
-            source.delete()
+            assertTrue("y = 2.0;" in out.lines() && "=====UNSATISFIABLE=====" !in out, "$name: $out")
         }
     }
 
@@ -483,10 +477,7 @@ class CliModeVerdictTest {
             )
         }
 
-        assertTrue("; learned=5" in out, out)
-        assertTrue("; caNotApplicable=3" in out, out)
-        assertTrue("; caNonAsserting=2" in out, out)
-        assertTrue("; openLearned=7" in out, out)
+        assertMentions(out, "; learned=5", "; caNotApplicable=3", "; caNonAsserting=2", "; openLearned=7")
     }
 
     @Test
@@ -547,19 +538,15 @@ class CliModeVerdictTest {
 }
 
 internal fun solveFlatZinc(model: String, vararg args: String): String {
-    val source = File.createTempFile("klause-flatzinc", ".fzn").apply { writeText(model) }
-    try {
-        val parsed = parseSolveOptions(arrayOf(*args))
-        val options = parsed.copy(
-            engine = parsed.engine ?: "cp",
-            parallel = parsed.parallel ?: 1,
-            randomSeed = parsed.randomSeed ?: 17,
-        )
-        val context = RunContext(options)
-        val session = MiniZincMode.newSession()
-        val solvable = session.load(source.absolutePath, context)
-        return captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
-    } finally {
-        source.delete()
-    }
+    val source = sourceFile(".fzn", model)
+    val parsed = parseSolveOptions(arrayOf(*args))
+    val options = parsed.copy(
+        engine = parsed.engine ?: "cp",
+        parallel = parsed.parallel ?: 1,
+        randomSeed = parsed.randomSeed ?: 17,
+    )
+    val context = RunContext(options)
+    val session = MiniZincMode.newSession()
+    val solvable = session.load(source.absolutePath, context)
+    return captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
 }

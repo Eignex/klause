@@ -1,7 +1,11 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalInterval
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -614,11 +618,7 @@ class AlgebraicArithmeticTest {
     fun `completed root counts should fit negative affine transforms in remaining caller work`() {
         var spent = 0L
         var limit = Long.MAX_VALUE
-        val meter = WorkMeter { spent += it }
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= limit
-            override val accounting: WorkMeter get() = meter
-        }
+        val cancellation = ExecutionControl(Cancellation { spent >= limit }, WorkMeter { spent += it })
         val counted = AlgebraicArithmetic(PolynomialArithmetic(cancellation))
         val root = counted.roots(RationalPolynomial.of(-2, 0, 1)).last()
         limit = spent + 64
@@ -714,11 +714,7 @@ class AlgebraicArithmeticTest {
         )
         var spent = 0L
         var limit = Long.MAX_VALUE
-        val meter = WorkMeter { spent += it }
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= limit
-            override val accounting: WorkMeter get() = meter
-        }
+        val cancellation = ExecutionControl(Cancellation { spent >= limit }, WorkMeter { spent += it })
         val counted = AlgebraicArithmetic(PolynomialArithmetic(cancellation))
         val point = counted.pointEvaluation(mapOf(0 to root))
         point.evaluate(source)

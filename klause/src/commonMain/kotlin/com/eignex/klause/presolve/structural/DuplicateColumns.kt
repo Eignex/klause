@@ -8,7 +8,7 @@ import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceRebuilds
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
@@ -49,14 +49,7 @@ internal object DuplicateColumns {
         isFinite: Boolean,
         control: ExecutionControl = ExecutionControl.Never,
     ): DuplicateColumnsResult {
-        if (matrix.infeasible || matrix.numIntVars < 2) {
-            matrix.syncCursor(cursor)
-            return DuplicateColumnsResult(changed = false, interrupted = false)
-        }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingIntCols(cursor)
-        ) {
+        if (matrix.idleSince(cursor, empty = matrix.infeasible || matrix.numIntVars < 2, ints = true)) {
             return DuplicateColumnsResult(changed = false, interrupted = false)
         }
         if (control()) return DuplicateColumnsResult(changed = false, interrupted = true)

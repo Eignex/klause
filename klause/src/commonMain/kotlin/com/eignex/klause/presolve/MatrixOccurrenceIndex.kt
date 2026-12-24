@@ -5,6 +5,7 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 
@@ -22,12 +23,9 @@ internal class MatrixOccurrenceIndex(
     private val ints = ColumnOccurrences(numIntVars)
     private val reals = ColumnOccurrences(numRealVars)
 
-    // Reusable O(1)-reset stamp buffers for deduplication during factor indexing and list compaction.
-    private var varStamp = IntArray(maxOf(numBoolVars, numIntVars, numRealVars))
-    private var varStampGen = 0
-
-    private var slotStamp = IntArray(16)
-    private var slotStampGen = 0
+    // Deduplicate during factor indexing and list compaction.
+    private val varMarks = GenerationMarks(maxOf(numBoolVars, numIntVars, numRealVars))
+    private val slotMarks = GenerationMarks(16)
 
     fun boolDegree(v: Int): Int = bools.degree(v)
 
@@ -41,10 +39,7 @@ internal class MatrixOccurrenceIndex(
         if (newCount <= numBoolVars) return
         bools.resize(newCount)
         numBoolVars = newCount
-        if (varStamp.size < newCount) {
-            varStamp = IntArray(maxOf(newCount, varStamp.size * 2))
-            varStampGen = 0
-        }
+        varMarks.ensureCapacity(newCount)
     }
 
     internal fun shrinkBoolVars(targetCount: Int) {
@@ -142,11 +137,10 @@ internal class MatrixOccurrenceIndex(
         action: (ColumnOccurrences, Int) -> Unit,
     ): Int {
         if (variables.isEmpty()) return 0
-        val stamp = nextVarStamp()
+        varMarks.clear()
         var count = 0
         for (v in variables) {
-            if (varStamp[v] == stamp) continue
-            varStamp[v] = stamp
+            if (!varMarks.add(v)) continue
             action(columns, v)
             count++
         }
@@ -222,12 +216,13 @@ internal class MatrixOccurrenceIndex(
     }
 
     private inline fun compact(list: IntArrayList, matrix: PresolveMatrix, mentions: (Int) -> Boolean) {
-        val stamp = nextSlotStamp(matrix.slotCount)
+        slotMarks.ensureCapacity(matrix.slotCount)
+        slotMarks.clear()
         var write = 0
         for (read in 0 until list.size) {
             val slot = list[read]
-            if (slot < matrix.slotCount && matrix.isLive(slot) && slotStamp[slot] != stamp && mentions(slot)) {
-                slotStamp[slot] = stamp
+            if (slot < matrix.slotCount && matrix.isLive(slot) && slot !in slotMarks && mentions(slot)) {
+                slotMarks.add(slot)
                 list[write++] = slot
             }
         }
@@ -243,30 +238,6 @@ internal class MatrixOccurrenceIndex(
     private fun removeTermOnEdit(ref: Int, slot: Int, newRow: MatrixRow) {
         if (Term.isBool(ref) && Lit.variable(Term.lit(ref)) == newRow.activator) return
         atTerm(ref) { columns, v -> columns.removeOnEdit(v, slot) }
-    }
-
-    private fun nextVarStamp(): Int {
-        var next = varStampGen + 1
-        if (next == Int.MAX_VALUE) {
-            varStamp.fill(0)
-            next = 1
-        }
-        varStampGen = next
-        return next
-    }
-
-    private fun nextSlotStamp(slotCount: Int): Int {
-        if (slotStamp.size < slotCount) {
-            slotStamp = IntArray(maxOf(slotCount, slotStamp.size * 2))
-            slotStampGen = 0
-        }
-        var next = slotStampGen + 1
-        if (next == Int.MAX_VALUE) {
-            slotStamp.fill(0)
-            next = 1
-        }
-        slotStampGen = next
-        return next
     }
 
     companion object {

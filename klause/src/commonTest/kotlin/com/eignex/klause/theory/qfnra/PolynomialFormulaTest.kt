@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.polynomialSource
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -35,10 +36,9 @@ class PolynomialFormulaTest {
             ">" to "<", ">=" to "<=")
         for ((left, reversed) in relations) {
             for ((right, scalar) in listOf(left to "3", reversed to "(- 3)")) {
-                val source = SmtLibPolynomial.parse(
-                    "(declare-const x Real) (declare-const y Real) (declare-const b Bool) (declare-const c Bool) " +
-                        "(assert (and (= b ($left (- x y) 0)) (= c ($right (* $scalar (- x y)) 0)) " +
-                        "(not (= b c))))",
+                val source = polynomialSource(
+                    "(and (= b ($left (- x y) 0)) (= c ($right (* $scalar (- x y)) 0)) (not (= b c)))",
+                    reals = "x y", bools = "b c",
                 )
                 val arithmetic = PolynomialArithmetic()
                 val formula = PolynomialFormula.normalize(source.formula, arithmetic)
@@ -53,9 +53,8 @@ class PolynomialFormulaTest {
     @Test
     fun `complementary scalar comparisons cannot have equal Boolean truth`() {
         for ((left, right) in listOf("=" to "distinct", "<" to ">=", "<=" to ">")) {
-            val source = SmtLibPolynomial.parse(
-                "(declare-const x Real) (declare-const y Real) (declare-const b Bool) (declare-const c Bool) " +
-                    "(assert (and (= b ($left (- x y) 0)) (= c ($right (* 3 (- x y)) 0)) (= b c)))",
+            val source = polynomialSource(
+                "(and (= b ($left (- x y) 0)) (= c ($right (* 3 (- x y)) 0)) (= b c))", reals = "x y", bools = "b c",
             )
             val arithmetic = PolynomialArithmetic()
             val formula = PolynomialFormula.normalize(source.formula, arithmetic)
@@ -68,14 +67,12 @@ class PolynomialFormulaTest {
 
     @Test
     fun `weak and strict comparisons retain different truth at zero`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const b Bool) (declare-const c Bool) " +
-                "(assert (and (= x 0) (= b (<= x 0)) (= c (< x 0)) b (not c)))",
+        val source = polynomialSource(
+            "(and (= x 0) (= b (<= x 0)) (= c (< x 0)) b (not c))", reals = "x", bools = "b c",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val point = source.satisfyingAssignment()
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ZERO, point.realValue(0).rational)
         assertEquals(true, point.boolValue(0))
         assertEquals(false, point.boolValue(1))
@@ -83,14 +80,12 @@ class PolynomialFormulaTest {
 
     @Test
     fun `a variable factor retains its singular Boolean truth`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (declare-const b Bool) (declare-const c Bool) " +
-                "(assert (and (= x 0) (= y 1) (= b (= (* x y) 0)) (= c (= y 0)) b (not c)))",
+        val source = polynomialSource(
+            "(and (= x 0) (= y 1) (= b (= (* x y) 0)) (= c (= y 0)) b (not c))", reals = "x y", bools = "b c",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount)
+        val point = source.satisfyingAssignment()
 
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ZERO, point.realValue(0).rational)
         assertEquals(BigFraction.ONE, point.realValue(1).rational)
         assertEquals(true, point.boolValue(0))
@@ -99,14 +94,12 @@ class PolynomialFormulaTest {
 
     @Test
     fun `total graph substitution preserves equivalent predicate truth across alternatives`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const z Real) (declare-const b Bool) (declare-const c Bool) " +
-                "(assert (and (= z (+ (* 2 x) 1)) (= b (< z 1)) (= c (< x 0)) (not (= b c))))",
+        val source = polynomialSource(
+            "(and (= z (+ (* 2 x) 1)) (= b (< z 1)) (= c (< x 0)) (not (= b c)))", reals = "x z", bools = "b c",
         )
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val reduction = PolynomialFormulaReduction.prepare(formula, source.realCount, arithmetic)
-            .asSequence().filterNotNull().single()
+        val reduction = formula.reduced(source.realCount, arithmetic)
 
         val regions = reduction.formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
 
@@ -115,10 +108,7 @@ class PolynomialFormulaTest {
 
     @Test
     fun `shared scalar predicates retract conditioned Boolean pins`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const b Bool) (declare-const c Bool) " +
-                "(assert (and (= b (> x 0)) (= c (< (* (- 3) x) 0))))",
-        )
+        val source = polynomialSource("(and (= b (> x 0)) (= c (< (* (- 3) x) 0)))", reals = "x", bools = "b c")
         val invocation = PolynomialTheoryService(source.formula, source.boolCount, source.realCount).invocation()
         val fixed = mapOf(0 to BigFraction.ONE)
 
@@ -141,12 +131,8 @@ class PolynomialFormulaTest {
 
     @Test
     fun `witness guidance retains only unconditional signed atoms`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const y Real)
-            (assert (and (= y (* x x)) (not (<= x 0))
-              (or (= y 5) (= x 6)) (not (and (< x 0) (< y 0)))))
-            """.trimIndent(),
+        val source = polynomialSource(
+            "(and (= y (* x x)) (not (<= x 0)) (or (= y 5) (= x 6)) (not (and (< x 0) (< y 0))))", reals = "x y",
         )
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
@@ -160,9 +146,7 @@ class PolynomialFormulaTest {
 
     @Test
     fun `witness guidance admission withholds partial atoms`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (assert (and (> x 0) (> y 0)))",
-        )
+        val source = polynomialSource("(and (> x 0) (> y 0))", reals = "x y")
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
@@ -173,33 +157,17 @@ class PolynomialFormulaTest {
 
     @Test
     fun `private selections should preserve shared Boolean branch correlation`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const b Bool)
-            (assert (= (ite b (* x x) 3) 4))
-            (assert (= (ite b 5 (* x x)) 4))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(= (ite b (* x x) 3) 4)", "(= (ite b 5 (* x x)) 4)", reals = "x", bools = "b")
         val fixed = mapOf(0 to BigFraction.ofLong(2), 1 to BigFraction.ofLong(4), 2 to BigFraction.ofLong(4))
 
-        val result = solveQfNra(
-            source.formula,
-            source.boolCount,
-            source.realCount,
-            condition = PolynomialCondition(lower = fixed, upper = fixed),
-        )
+        val result = source.solve(condition = PolynomialCondition(lower = fixed, upper = fixed))
 
         assertIs<QfNraResult.Unsatisfiable>(result)
     }
 
     @Test
     fun `selection invocations should retract Boolean pins between exact completions`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const r Real) (declare-const b Bool)
-            (assert (= r (ite b (* x x) 3)))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(= r (ite b (* x x) 3))", reals = "x r", bools = "b")
         val invocation = PolynomialTheoryService(
             source.formula,
             source.boolCount,
@@ -252,10 +220,7 @@ class PolynomialFormulaTest {
         val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
         var spent = 0L
         val meter = WorkMeter { spent += it }
-        val cancellation = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= 100_000L
-            override val accounting: WorkMeter get() = meter
-        }
+        val cancellation = ExecutionControl({ spent >= 100_000L }, meter)
         val algebraic = AlgebraicArithmetic()
 
         val witness = checkSample(
@@ -292,7 +257,7 @@ class PolynomialFormulaTest {
 
     @Test
     fun `Boolean completion handles formulas with no active Boolean variables`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (> x 0))")
+        val source = polynomialSource("(> x 0)", reals = "x")
         val arithmetic = PolynomialArithmetic()
         val algebraic = AlgebraicArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)

@@ -2,7 +2,7 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.FiniteFactorEnforcement
@@ -17,6 +17,7 @@ import com.eignex.klause.solver.search.SearchModelKey
 import com.eignex.klause.solver.search.completedSearchSample
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.awaitResult
 import com.eignex.util.numbers.BigFraction
 
 internal class PolynomialSearchComponent(
@@ -54,7 +55,9 @@ internal class PolynomialSearchComponent(
         return propagate(context)
     }
 
-    override fun prepareInitialization(context: SearchContext): Iterator<ComponentResult?> = sequence {
+    override fun prepareInitialization(
+        context: SearchContext,
+    ): Iterator<ComponentResult?> = sequence<ComponentResult?> {
         attached = true
         if (context.cancelled() || !context.consumeCheck()) {
             yield(ComponentResult.Indeterminate)
@@ -67,11 +70,7 @@ internal class PolynomialSearchComponent(
         }
         val current = bounds.signature(context)
         val pending = invocation.prepareCheck(bounds.condition(current), ExecutionControl { context.cancelled() })
-        var result: QfNraResult? = null
-        while (result == null) {
-            result = pending.next()
-            if (result == null) yield(null)
-        }
+        val result = awaitResult(pending)
         retain(current, result)
         yield(when (result) {
             is QfNraResult.Satisfiable -> ComponentResult.Consistent

@@ -1,10 +1,10 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.factor.RescoredInvariant
 import com.eignex.klause.factor.compressViolation
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.solution.Move
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
@@ -20,7 +20,7 @@ import com.eignex.util.numbers.saturatedDistance
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
-internal class DivModInvariant(private val relation: DivMod) : Invariant {
+internal class DivModInvariant(private val relation: DivMod) : RescoredInvariant() {
     private fun error(expected: BigInt, actual: Long): Long =
         if (expected.fitsLong()) saturatedDistance(expected.toLongExact(), actual) else Long.MAX_VALUE
 
@@ -43,21 +43,11 @@ internal class DivModInvariant(private val relation: DivMod) : Invariant {
             error(outputs.second, value(relation.remainder))), state.violationSoftCap)
     }
 
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
-        grade(state, state.assignment::intValue) != 0
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int = grade(state, state.assignment::intValue)
-
-    override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int =
-        grade(state) { if (it == intVar) newValue else state.assignment.intValue(it) } -
-            grade(state, state.assignment::intValue)
-
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int =
-        grade(state, state.assignment::intValue) -
-            grade(state) { if (it == intVar) oldValue else state.assignment.intValue(it) }
+    override fun score(state: LocalSearchState, changed: Int, value: Long): Int =
+        grade(state) { if (it == changed) value else state.assignment.intValue(it) }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        val current = grade(state, state.assignment::intValue)
+        val current = score(state)
         if (current == 0) return
         val a = state.assignment.intValue(relation.dividend)
         val b = relation.divisor?.let { bigIntOf(state.assignment.intValue(it)) }
@@ -68,9 +58,7 @@ internal class DivModInvariant(private val relation: DivMod) : Invariant {
             if (!value.fitsLong()) return
             val target = value.toLongExact()
             if (target !in state.rootDomains[variable] || target == state.assignment.intValue(variable)) return
-            if (grade(state) { if (it == variable) target else state.assignment.intValue(it) } <= current) {
-                sink.addChannelingIntSet(state, variable, target)
-            }
+            if (score(state, variable, target) <= current) sink.addChannelingIntSet(state, variable, target)
         }
         if (outputs != null) {
             candidate(relation.quotient, outputs.first)

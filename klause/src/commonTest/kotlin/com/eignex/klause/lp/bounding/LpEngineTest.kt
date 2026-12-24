@@ -5,7 +5,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.lp.LpHints
 import com.eignex.klause.backtrack.lp.lpBranchPick
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -29,10 +29,11 @@ import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -359,9 +360,7 @@ class LpEngineTest {
             sink, LpSolveContext(factory),
             nodeWorkAllowance = { offeredWork }).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
             offeredWork = 1_000_000L
             assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
@@ -442,9 +441,7 @@ class LpEngineTest {
             })
         engine.use {
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             val before = engine.totalSolveWork()
             assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
             val rootCost = engine.totalSolveWork() - before
@@ -468,9 +465,7 @@ class LpEngineTest {
             LpSolveContext(ProductionLpEngineFactory, numericalDeductions = true),
             nodeWorkAllowance = { 1_000_000L }).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
             assertNotNull(engine.propagator.componentOwnerIdentity)
             assertEquals(1.0, sink.snapshot().lp.nodePasses.sum)
@@ -521,9 +516,7 @@ class LpEngineTest {
         )
         engine.use {
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             assertFalse(engine.pruneNode(cp.session, 1000.0, -1, true))
             assertNotNull(engine.propagator.componentOwnerIdentity)
             assertEquals(1.0, sink.snapshot().lp.solves.sum)
@@ -570,9 +563,7 @@ class LpEngineTest {
                 rootCutHarvest = false)), SolveStatsSink("refreshed-root-preferences"),
             LpSolveContext(factory)).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
             assertTrue(engine.retainRootPrimalTargets(ExecutionControl.Never))
             engine.rootRoundingWarmStart = null
@@ -602,9 +593,7 @@ class LpEngineTest {
                 rootCutHarvest = false)), SolveStatsSink("nested-root-preference-refresh"),
             LpSolveContext(factory)).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
             engine.rootRoundingWarmStart = null
             shared.push(SearchDecision.IntAtLeast(0, 1L))
@@ -642,8 +631,7 @@ class LpEngineTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(1, 2)), emptyList())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val session = PropagationSession(problem)
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink("deferred-simplex-objective-bound")).use { engine ->
+        boundingEngine(problem, objective, SolveStatsSink("deferred-simplex-objective-bound")).use { engine ->
 
             val pruned = engine.pruneNode(session, 1.0, -1, true, deferSimplex = true)
 
@@ -656,8 +644,7 @@ class LpEngineTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(1, 2)), emptyList())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val session = PropagationSession(problem)
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)),
-            SolveStatsSink("held-cutoff-row")).use { engine ->
+        boundingEngine(problem, objective, SolveStatsSink("held-cutoff-row")).use { engine ->
             engine.heldObjectiveCutoff = 1.0
 
             val pruned = engine.pruneNode(session, 1.0, -1, true, deferSimplex = true)
@@ -722,8 +709,7 @@ class LpEngineTest {
                 probe = false, rootCutHarvest = false)), SolveStatsSink("retained-root-preparation"),
             projections = FactorProjectionProviders.Default.prepare(problem)).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            SearchSession(listOf(cp, engine.propagator)).initialize()
+            engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
 
@@ -744,9 +730,7 @@ class LpEngineTest {
                 probe = false, rootCutHarvest = false)),
             SolveStatsSink("unconditional-source-root")).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            val shared = SearchSession(listOf(cp, engine.propagator))
-            shared.initialize()
+            val shared = engine.initializedSearch(cp)
             assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
             shared.push(SearchDecision.IntAtLeast(0, 1L))
 
@@ -927,8 +911,7 @@ class LpEngineTest {
                 probe = false, rootCutHarvest = false), solveBudgetMillis = 30_000L),
             sink, LpSolveContext(factory)).use { engine ->
             val cp = CpSearchComponent(PropagationSession(problem))
-            engine.cpAdapter.attach(cp.session, feasibility = false)
-            SearchSession(listOf(cp, engine.propagator)).initialize()
+            engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             val base = relaxer.build(cp.session)
             val cut = engine.dualSimplex(base.model, ExecutionControl.Never).use { simplex ->
@@ -951,21 +934,8 @@ class LpEngineTest {
 
     @Test
     fun `fixed fractional real leaf should retain its exact contradiction`() {
-        val problem = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(0.1),
-                    LinearOp.EQ,
-                    0.010000000000000002,
-                ),
-            ),
-            numRealVars = 1,
+        val problem = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(0.1), LinearOp.EQ, 0.010000000000000002),
             realLower = doubleArrayOf(0.1),
             realUpper = doubleArrayOf(0.1),
         )
@@ -988,9 +958,11 @@ class LpEngineTest {
 
     @Test
     fun `a leaf whose relaxation assembly is cancelled should be indeterminate`() {
-        val problem = Problem(0, 0, emptyArray(), arrayOf<Factor>(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0),
-        ), numRealVars = 2, realLower = DoubleArray(2), realUpper = DoubleArray(2) { 1.0 })
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0),
+            realLower = DoubleArray(2),
+            realUpper = DoubleArray(2) { 1.0 },
+        )
         val params = LpParams(lpPlan = LpPlan(bounding = true, realResidual = true),
             cancellation = ExecutionControl { true })
 
@@ -1004,8 +976,11 @@ class LpEngineTest {
     @Test
     fun `size budget should scale linearly in nonzeros without overflowing on large sparse dimensions`() {
         val problem = boundedLpEngineProblem()
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L }),
-            LpParams(lpPlan = LpPlan(bounding = true)), SolveStatsSink("nnz-size-budget")).use { engine ->
+        boundingEngine(
+            problem,
+            LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L }),
+            SolveStatsSink("nnz-size-budget"),
+        ).use { engine ->
             val sparse = engine.sizeBudget(columns = 50_000, rows = 50_000, nonzeros = 150_000L)
             val denser = engine.sizeBudget(columns = 50_000, rows = 50_000, nonzeros = 400_000L)
             val extreme = engine.sizeBudget(columns = Int.MAX_VALUE, rows = Int.MAX_VALUE, nonzeros = Long.MAX_VALUE)
@@ -1022,13 +997,9 @@ class LpEngineTest {
     }
 }
 
-internal fun boundedLpEngineProblem(): Problem = Problem(
-    numBoolVars = 0,
-    numIntVars = 3,
-    intDomains = Array(3) { IntDomain(0, 1) },
-    factors = arrayOf<Factor>(
-        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-        Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-        Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-    ),
+internal fun boundedLpEngineProblem(): Problem = intProblem(
+    Array(3) { IntDomain(0, 1) },
+    Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+    Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+    Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
 )

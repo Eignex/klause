@@ -1,14 +1,13 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.pipeline.IntVariableOwner
-import com.eignex.klause.solver.pipeline.ProblemPipeline
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.pipelineRoute
 import com.eignex.klause.solver.pipeline.sourceRoute
+import com.eignex.klause.solver.plan.IntVariableOwner
+import com.eignex.klause.solver.plan.ProblemPipeline
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -59,12 +58,9 @@ class MpsCompilerRoutingTest {
 
     @Test
     fun `an open integer row should stay on the exact LIA route`() {
-        val compiled = MpsModel(
-            "m",
-            ObjectiveSense.MINIMIZE,
-            MpsObjective("", IntArray(0), DoubleArray(0), 0.0),
+        val compiled = mpsModel(
             listOf(MpsVar("x", integer = true, lower = null, upper = null)),
-            listOf(MpsConstraint("c", intArrayOf(0), doubleArrayOf(2.0), lower = 3.0, upper = 3.0)),
+            MpsConstraint("c", intArrayOf(0), doubleArrayOf(2.0), lower = 3.0, upper = 3.0),
         ).toProblem()
 
         assertTrue(compiled.model.intBounds.isOpenLower(0))
@@ -74,15 +70,12 @@ class MpsCompilerRoutingTest {
 
     @Test
     fun `an open mixed MPS model should route to the exact LIRA core`() {
-        val compiled = MpsModel(
-            "m",
-            ObjectiveSense.MINIMIZE,
-            MpsObjective("", IntArray(0), DoubleArray(0), 0.0),
+        val compiled = mpsModel(
             listOf(
                 MpsVar("x", integer = true, lower = null, upper = null),
                 MpsVar("y", integer = false, lower = null, upper = null),
             ),
-            listOf(MpsConstraint("c", intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 0.0, upper = null)),
+            MpsConstraint("c", intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 0.0, upper = null),
         ).toProblem()
 
         assertEquals(ProblemPipeline.EXACT_LIRA, compiled.model.sourceRoute())
@@ -90,15 +83,12 @@ class MpsCompilerRoutingTest {
 
     @Test
     fun `a finite mixed MPS model should stay on the CP pipeline`() {
-        val compiled = MpsModel(
-            "m",
-            ObjectiveSense.MINIMIZE,
-            MpsObjective("", IntArray(0), DoubleArray(0), 0.0),
+        val compiled = mpsModel(
             listOf(
                 MpsVar("x", integer = true, lower = 0.0, upper = 5.0),
                 MpsVar("y", integer = false, lower = null, upper = null),
             ),
-            listOf(MpsConstraint("c", intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 0.0, upper = null)),
+            MpsConstraint("c", intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 0.0, upper = null),
         ).toProblem()
 
         assertEquals(ProblemPipeline.FINITE_CP, compiled.model.sourceRoute())
@@ -106,23 +96,18 @@ class MpsCompilerRoutingTest {
 
     @Test
     fun `a finite continuous indicated source row should be retained`() {
-        val compiled = MpsModel(
-            "m",
-            ObjectiveSense.MINIMIZE,
-            MpsObjective("", IntArray(0), DoubleArray(0), 0.0),
+        val compiled = mpsModel(
             listOf(
                 MpsVar("b", integer = true, lower = 0.0, upper = 1.0),
                 MpsVar("x", integer = false, lower = 0.0, upper = 10.0),
             ),
-            listOf(
-                MpsConstraint(
-                    "gated",
-                    intArrayOf(1),
-                    doubleArrayOf(1.0),
-                    lower = null,
-                    upper = 4.0,
-                    indicator = MpsIndicator(column = 0, whenOne = true),
-                ),
+            MpsConstraint(
+                "gated",
+                intArrayOf(1),
+                doubleArrayOf(1.0),
+                lower = null,
+                upper = 4.0,
+                indicator = MpsIndicator(column = 0, whenOne = true),
             ),
         ).toProblem()
 

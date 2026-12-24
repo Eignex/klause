@@ -6,21 +6,35 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.realSource
-import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.plan.ExecutionClaimAuthority
+import com.eignex.klause.solver.plan.ExecutionDeclineCause
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.ProcedureCompleteness
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget
-import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -31,12 +45,7 @@ import kotlin.test.assertTrue
 class ExecutionCapabilitiesTest {
     @Test
     fun `finite counting should select complete cells independently of sampling backend`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(AllDifferent(intArrayOf(0, 1), 0, 3)),
-        )
+        val source = intProblem(AllDifferent(intArrayOf(0, 1), 0, 3), IntDomain(0, 2), IntDomain(0, 2))
         val plan = source.prepareExecutionPlan(preferFinite = true)
 
         val admission = plan.capabilities.admission(FiniteEngine.LOCAL_SEARCH, ExecutionOperation.EXACT_COUNT)
@@ -65,13 +74,10 @@ class ExecutionCapabilitiesTest {
 
     @Test
     fun `unsupported open polynomial ownership should stay distinct from exhausted arithmetic work`() {
-        val open = Bits(1).also { it.set(0) }
-        val source = Problem(
-            0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
-            factors = arrayOf(Product.real(0, 0, 0),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)),
-            numRealVars = 1,
+        val source = realProblem(
+            Product.real(0, 0, 0),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            intBounds = openBounds(),
             realLower = doubleArrayOf(1.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -117,15 +123,7 @@ class ExecutionCapabilitiesTest {
 
     @Test
     fun `affine polynomial admission should consume the installed exact objective bridge`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(Product.real(0, 0, 0)),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val source = realProblem(Product.real(0, 0, 0), realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val plan = source.prepareExecutionPlan(LinearObjective(realCoefficients = doubleArrayOf(1.0)))
 
         val satisfaction = plan.capabilities.admission(FiniteEngine.BACKTRACK)

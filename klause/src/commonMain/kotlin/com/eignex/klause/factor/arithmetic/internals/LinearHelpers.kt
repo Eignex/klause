@@ -577,11 +577,7 @@ internal fun propagateWordSafeLinearUpperBound(
         state.work += vars.size
         return true
     }
-    return tightenLinearTerms(
-        state, coeffs, vars, lower = 0L, upper = bound, hasLower = false, hasUpper = true,
-        sumLo = minimum, sumHi = 0L, loOverflow = false, hiOverflow = false,
-        extraLit = extraLit, includeExtraLit = includeExtraLit, factorId = -1,
-    )
+    return propagateWordSafeLinearUpperBoundFrom(state, coeffs, vars, bound, minimum, extraLit, includeExtraLit)
 }
 
 // [propagateWordSafeLinearUpperBound] from a maintained least activity, which must equal the sum of the current bounds

@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
@@ -14,13 +13,26 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.openBounds
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceRebuilds
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.realProblem
+import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheorySolveState
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.lift
 import com.eignex.klause.solver.pipeline.sourceRoute
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.plan.IntVariableOwner
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchRunEvent
@@ -28,7 +40,9 @@ import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qflra.ExactLraAssignment
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
@@ -48,6 +62,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OpenTheorySolverTest {
+    private fun openAboveProblem() = Problem(
+        numBoolVars = 1,
+        intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, Bits(1).also { it.set(0) }),
+        factors = emptyArray(),
+    )
+
     @Test
     fun `default ordinary traversal should consume a shared affine bound`() {
         val model = Problem(3, 0, emptyArray(), arrayOf(
@@ -128,9 +148,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `a spent node allowance should stop open traversal before a decision`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        val model = Problem(1, IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
-            emptyArray())
+        val model = openAboveProblem()
         val budget = NodeBudget(0)
 
         val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
@@ -143,9 +161,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `the same node allowance should span separate open feasibility rounds`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        val model = Problem(1, IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
-            emptyArray())
+        val model = openAboveProblem()
         val budget = NodeBudget(1)
         val params = TheoryParams(nodeBudget = budget)
         val engine = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
@@ -161,10 +177,9 @@ class OpenTheorySolverTest {
 
     @Test
     fun `integer difference openings should publish a shared linear witness`() {
-        val open = Bits.full(2)
         val model = Problem(
             numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(
                 Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
                 Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
@@ -182,10 +197,9 @@ class OpenTheorySolverTest {
 
     @Test
     fun `a signed integer path reason should retract before the opposite sibling`() {
-        val open = Bits.full(3)
         val model = Problem(
             numBoolVars = 3,
-            intBounds = IntBounds.fromModelBounds(LongArray(3), LongArray(3), open, open),
+            intBounds = openBounds(3),
             factors = arrayOf(
                 Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
                 Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
@@ -257,10 +271,9 @@ class OpenTheorySolverTest {
 
     @Test
     fun `transient integer bounds should not prevent a sibling witness`() {
-        val open = Bits.full(1)
         val model = Problem(
             numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), open, open),
+            intBounds = openBounds(),
             factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)),
         )
         model.componentPlan().search(model, emptyMap()).use { planned ->
@@ -282,10 +295,9 @@ class OpenTheorySolverTest {
     @Test
     fun `settled Boolean sources should complete relative graphs without arithmetic decisions`() {
         for (width in listOf(1L, 256L)) {
-            val open = Bits.full(2)
             val model = Problem(
                 numBoolVars = 0,
-                intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
+                intBounds = openBounds(2),
                 factors = arrayOf(
                     Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, width),
                     Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
@@ -300,21 +312,24 @@ class OpenTheorySolverTest {
         }
     }
 
+    // Three columns within [r, r + 1], where x differs from y and y differs from z.
+    private fun alternatingOffsets(relation: String) = admitSmt(
+        """
+            (set-logic QF_IDL)
+            (declare-const x Int) (declare-const y Int) (declare-const z Int) (declare-const r Int)
+            (assert (and (>= (- x r) 0) (<= (- x r) 1)))
+            (assert (and (>= (- y r) 0) (<= (- y r) 1)))
+            (assert (and (>= (- z r) 0) (<= (- z r) 1)))
+            (assert (not (= (- x y) 0)))
+            (assert (not (= (- y z) 0)))
+            (assert $relation)
+            (check-sat)
+        """.trimIndent(),
+    )
+
     @Test
     fun `relative integer choices should keep guarded source equalities and disequalities`() {
-        val parsed = admitSmt(
-            """
-                (set-logic QF_IDL)
-                (declare-const x Int) (declare-const y Int) (declare-const z Int) (declare-const r Int)
-                (assert (and (>= (- x r) 0) (<= (- x r) 1)))
-                (assert (and (>= (- y r) 0) (<= (- y r) 1)))
-                (assert (and (>= (- z r) 0) (<= (- z r) 1)))
-                (assert (not (= (- x y) 0)))
-                (assert (not (= (- y z) 0)))
-                (assert (= (- x z) 0))
-                (check-sat)
-            """.trimIndent(),
-        )
+        val parsed = alternatingOffsets("(= (- x z) 0)")
 
         val result = OpenTheoryPipeline.engineFor(OpenTheoryRequest(parsed.model)).solve()
 
@@ -326,23 +341,22 @@ class OpenTheorySolverTest {
 
     @Test
     fun `relative integer traversal should refute incompatible source disequalities`() {
-        val parsed = admitSmt(
-            """
-                (set-logic QF_IDL)
-                (declare-const x Int) (declare-const y Int) (declare-const z Int) (declare-const r Int)
-                (assert (and (>= (- x r) 0) (<= (- x r) 1)))
-                (assert (and (>= (- y r) 0) (<= (- y r) 1)))
-                (assert (and (>= (- z r) 0) (<= (- z r) 1)))
-                (assert (not (= (- x y) 0)))
-                (assert (not (= (- y z) 0)))
-                (assert (not (= (- x z) 0)))
-                (check-sat)
-            """.trimIndent(),
-        )
+        val parsed = alternatingOffsets("(not (= (- x z) 0))")
 
         val result = OpenTheoryPipeline.engineFor(OpenTheoryRequest(parsed.model)).solve()
 
         assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    // Decides a source whose presolve phase starts stopped, or out of work when [workLimited].
+    private fun solveAfterSpentPresolve(model: Problem, workLimited: Boolean): OpenTheoryResult {
+        val budget = if (workLimited) PresolveBudget(0) else null
+        val request = OpenTheoryRequest(model).withPresolve(
+            PresolveConfig.DEFAULT,
+            cancellation = budget?.orSpent(ExecutionControl.Never) ?: ExecutionControl { true },
+            budget = budget,
+        )
+        return OpenTheoryPipeline.engineFor(request).solve()
     }
 
     @Test
@@ -358,14 +372,7 @@ class OpenTheorySolverTest {
             """.trimIndent(),
         )
         for (workLimited in listOf(false, true)) {
-            val budget = if (workLimited) PresolveBudget(0) else null
-            val request = OpenTheoryRequest(parsed.model).withPresolve(
-                PresolveConfig.DEFAULT,
-                cancellation = budget?.orSpent(ExecutionControl.Never) ?: ExecutionControl { true },
-                budget = budget,
-            )
-
-            val result = OpenTheoryPipeline.engineFor(request).solve()
+            val result = solveAfterSpentPresolve(parsed.model, workLimited)
 
             val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
             val x = assignment.intValue(0).toLong()
@@ -388,14 +395,7 @@ class OpenTheorySolverTest {
             """.trimIndent(),
         )
         for (workLimited in listOf(false, true)) {
-            val budget = if (workLimited) PresolveBudget(0) else null
-            val request = OpenTheoryRequest(parsed.model).withPresolve(
-                PresolveConfig.DEFAULT,
-                cancellation = budget?.orSpent(ExecutionControl.Never) ?: ExecutionControl { true },
-                budget = budget,
-            )
-
-            val result = OpenTheoryPipeline.engineFor(request).solve()
+            val result = solveAfterSpentPresolve(parsed.model, workLimited)
 
             assertIs<OpenTheoryResult.Unsat>(result)
         }
@@ -416,10 +416,7 @@ class OpenTheorySolverTest {
             cancellation = ExecutionControl { true },
         )
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = charged > 0L
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(Cancellation { charged > 0L }, WorkMeter { charged += it })
 
         val result = OpenTheoryPipeline.engineFor(request).solve(TheoryParams(cancellation = stop))
 
@@ -430,10 +427,9 @@ class OpenTheorySolverTest {
 
     @Test
     fun `the open route should replan after a source factor rewrite`() {
-        val open = Bits(3).also { bits -> repeat(3) { bits.set(it) } }
         val model = Problem(
             numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(LongArray(3), LongArray(3), open, open.copy()),
+            intBounds = openBounds(3),
             factors = arrayOf(
                 Linear(longArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
                 Linear(longArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 4),
@@ -445,12 +441,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `the open route should distinguish external cancellation from a wall timeout`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
-            factors = emptyArray(),
-        )
+        val model = openAboveProblem()
 
         val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
             .solve(TheoryParams(cancellation = ExecutionControl { true }))
@@ -462,12 +453,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `a spent shared decision allowance should report budget exhaustion`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
-            factors = emptyArray(),
-        )
+        val model = openAboveProblem()
 
         val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
             .solve(TheoryParams(maxDecisions = 0))
@@ -479,12 +465,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `the shared decision allowance should span feasibility rounds`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
-            factors = emptyArray(),
-        )
+        val model = openAboveProblem()
         val params = TheoryParams(maxDecisions = 1)
         val state = OpenTheorySolveState(params)
         val engine = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
@@ -524,21 +505,10 @@ class OpenTheorySolverTest {
 
     @Test
     fun `the open exact LRA route should assemble its theory assignment`() {
-        val model = Problem(
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 2.0),
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = arrayOf(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    intVars = intArrayOf(),
-                    intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.LE,
-                    bound = 2.0,
-                ),
-            ),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(3.0),
         )

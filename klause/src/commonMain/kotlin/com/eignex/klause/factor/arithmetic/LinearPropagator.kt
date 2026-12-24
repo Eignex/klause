@@ -3,7 +3,6 @@ package com.eignex.klause.factor.arithmetic
 import com.eignex.klause.factor.arithmetic.internals.collectLinearDirAntecedents
 import com.eignex.klause.factor.arithmetic.internals.collectLinearLiftedAntecedents
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
-import com.eignex.klause.factor.arithmetic.internals.explainLinearBound
 import com.eignex.klause.factor.arithmetic.internals.linearSumRange
 import com.eignex.klause.factor.arithmetic.internals.propagateLinearBounds
 import com.eignex.klause.factor.arithmetic.internals.wideEnforceRow
@@ -12,23 +11,17 @@ import com.eignex.klause.factor.arithmetic.internals.wideSumRange
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.Propagator
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 
 internal class LinearPropagator private constructor(
-    val boolVars: IntArray,
-    val intVars: IntArray,
-    private val compactCoeffs: LongArray?,
-    private val wideCoeffs: Array<BigInt>?,
-    val vars: IntArray,
-    val op: LinearOp,
-    private val compactBound: Long,
-    private val wideBound: BigInt?,
+    boolVars: IntArray,
+    intVars: IntArray,
+    body: LinearRowBody,
     private val termIndex: IntArray?,
-) : Propagator {
+) : LinearRowPropagator(boolVars, intVars, body) {
 
     // A delegate over part of a row passes each term's index in that row as `termIndex`: its lazy reasons name terms
     // by it, so only the row's own factor explains them.
@@ -40,7 +33,7 @@ internal class LinearPropagator private constructor(
         op: LinearOp,
         bound: Long,
         termIndex: IntArray? = null,
-    ) : this(boolVars, intVars, coeffs, null, vars, op, bound, null, termIndex)
+    ) : this(boolVars, intVars, LinearRowBody(coeffs, vars, op, bound), termIndex)
 
     constructor(
         intVars: IntArray,
@@ -48,23 +41,9 @@ internal class LinearPropagator private constructor(
         coeffs: Array<BigInt>,
         op: LinearOp,
         bound: BigInt,
-    ) : this(emptyIntArray(), intVars, null, coeffs, vars, op, 0L, bound, null)
+    ) : this(emptyIntArray(), intVars, LinearRowBody(coeffs, vars, op, bound), null)
 
-    val isWide: Boolean get() = compactCoeffs == null
-
-    val coeffs: LongArray get() = checkNotNull(compactCoeffs) { "wide linear propagator has no Long coeffs" }
-
-    val bound: Long
-        get() {
-            checkNotNull(compactCoeffs) { "wide linear propagator has no Long bound" }
-            return compactBound
-        }
-
-    val wideCoeffsOrNull: Array<BigInt>? get() = wideCoeffs
-
-    val exactBound: BigInt get() = wideBound ?: bigIntOf(compactBound)
-
-    fun exactCoeff(k: Int): BigInt = wideCoeffs?.get(k) ?: bigIntOf(checkNotNull(compactCoeffs)[k])
+    fun exactCoeff(k: Int): BigInt = wideCoeffsOrNull?.get(k) ?: bigIntOf(checkNotNull(compactCoeffs)[k])
 
     // Propagation reads only bounds, so interior VALUE_REMOVED wakes are skipped. Terms are coalesced,
     // so each variable is watched once.
@@ -81,12 +60,9 @@ internal class LinearPropagator private constructor(
         return if (compact != null) {
             propagateLinearBounds(state, compact, vars, op, compactBound, factorId = factorId, termIndex = termIndex)
         } else {
-            wideEnforceRow(state, vars, checkNotNull(wideCoeffs), op, checkNotNull(wideBound), auxLit = null)
+            wideEnforceRow(state, vars, checkNotNull(wideCoeffsOrNull), op, checkNotNull(wideBound), auxLit = null)
         }
     }
-
-    override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
-        explainLinearBound(state, checkNotNull(compactCoeffs), vars, payload, atTrail, atLevel)
 
     // Exactly one sum extreme breaches `bound`, so citing only that side's bounds, weakened by the excess,
     // gives a sharper nogood. NE needs both bounds of every variable.
@@ -111,7 +87,7 @@ internal class LinearPropagator private constructor(
                 collectLinearLiftedAntecedents(state, compact, vars, useLo, slack)
             }
         }
-        val wide = checkNotNull(wideCoeffs)
+        val wide = checkNotNull(wideCoeffsOrNull)
         val exact = checkNotNull(wideBound)
         val (sumLo, sumHi) = wideSumRange(state, vars, wide)
         val useLo = when (op) {

@@ -72,6 +72,13 @@ internal data class LabSettings(val parameters: Map<String, String>) {
         }
     }
 
+    // One case per engine, seed and repetition. The variant names the engine only when several are compared.
+    inline fun <T> expand(case: (engine: String, variant: String, seed: Long, repeat: Int) -> T): List<T> =
+        engines.flatMap { engine ->
+            val variant = if (engines.size > 1) "$engine/" else ""
+            seeds.flatMap { seed -> (0 until repeats).map { case(engine, variant, seed, it) } }
+        }
+
     // A case whose inputs include this machine's staged MiniZinc compiler (`compilerStaged`) runs only on its
     // platform, because the plan pins that platform's binaries. Every other case runs wherever the lab places it.
     fun resources(compilerStaged: Boolean = true) = BenchResources(

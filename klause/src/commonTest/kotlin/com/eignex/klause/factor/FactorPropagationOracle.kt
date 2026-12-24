@@ -5,12 +5,12 @@ import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchProblem
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.propagate
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -50,7 +50,7 @@ object FactorPropagationOracle {
                 )
             }
         }
-        result.forEachIntMin { v, lo ->
+        result.deductions.forEachIntMin { v, lo ->
             for (s in samples) {
                 assertTrue(
                     s.ints[v] >= lo,
@@ -58,7 +58,7 @@ object FactorPropagationOracle {
                 )
             }
         }
-        result.forEachIntMax { v, hi ->
+        result.deductions.forEachIntMax { v, hi ->
             for (s in samples) {
                 assertTrue(
                     s.ints[v] <= hi,
@@ -66,7 +66,7 @@ object FactorPropagationOracle {
                 )
             }
         }
-        result.forEachIntHole { v, value ->
+        result.deductions.forEachIntHole { v, value ->
             for (s in samples) {
                 assertTrue(
                     s.ints[v] != value,

@@ -16,7 +16,6 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 import java.util.HexFormat
@@ -38,13 +37,10 @@ internal object LabInputs {
     }
 
     private fun declared(source: ProblemSource, role: String): BenchInput? {
-        val collection = when (source) {
-            is ProblemSource.External -> source.collection
-            is ProblemSource.ExternalIndexed -> source.collection
-            else -> return null
-        }
+        if (source !is ProblemSource.External) return null
+        val collection = source.collection
         val index = CorpusFetcher.knownIndex(collection)
-        val entry = if (source is ProblemSource.External && index != null) {
+        val entry = if (index != null) {
             index.entry(CorpusFiles.plainPath(source.relPath))
         } else {
             val view = CorpusFetcher.indexed(collection) ?: return null
@@ -97,11 +93,7 @@ internal object LabInputs {
     }.distinct()
 
     private fun indexedContent(source: ProblemSource, file: File): CorpusIndex.Entry? {
-        val collection = when (source) {
-            is ProblemSource.External -> source.collection
-            is ProblemSource.ExternalIndexed -> source.collection
-            else -> return null
-        }
+        val collection = (source as? ProblemSource.External)?.collection ?: return null
         val index = CorpusFetcher.knownIndex(collection) ?: return null
         val relative = file.relativeTo(File(CorpusFetcher.cacheRoot, collection.id)).invariantSeparatorsPath
         return index.entry(CorpusFiles.plainPath(relative))
@@ -248,13 +240,9 @@ internal object LabInputs {
         if (Files.isRegularFile(target, NOFOLLOW_LINKS) && runCatching { checksum(target) }.getOrNull() == sha256) {
             return false
         }
-        val pending = Files.createTempFile(target.parent, ".input-", suffix)
-        try {
+        CorpusFiles.replace(target.toFile(), ".input-", suffix) { pending ->
             Files.copy(content, pending, REPLACE_EXISTING)
             require(checksum(pending) == sha256) { "Input changed while staging: $target" }
-            Files.move(pending, target, ATOMIC_MOVE, REPLACE_EXISTING)
-        } finally {
-            Files.deleteIfExists(pending)
         }
         return true
     }

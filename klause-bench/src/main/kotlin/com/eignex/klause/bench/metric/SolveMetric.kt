@@ -180,19 +180,8 @@ internal object SolveMetric {
     ): SolveRecord {
         val reason = (failure.message ?: failure::class.simpleName.orEmpty()).take(REASON_CAP).lineSequence()
             .map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" / ").take(REASON_CAP)
-        return SolveRecord(
-            problem = ref.name,
-            solver = SolverInvocation.KLAUSE,
-            engine = s.engine,
-            processors = s.processors ?: 1,
-            seed = s.seed,
-            budgetMs = budget.timeoutMillis,
-            kind = if (runCatching { ProblemKind.isCop(ref) }.getOrDefault(false)) "optimize" else "satisfy",
-            maximize = false,
-            feasible = null,
-            objective = null,
-            timeToBestMs = null,
-            proven = false,
+        val kind = if (runCatching { ProblemKind.isCop(ref) }.getOrDefault(false)) "optimize" else "satisfy"
+        return unsolvedRecord(ref.name, s, budget, kind, maximize = false, timestamp, sha, "LOAD").copy(
             stats = buildMap {
                 put((if (declined(failure)) "unsupported" else "loadError"), reason)
                 if (failure is MiniZincCompileFailure) {
@@ -205,9 +194,6 @@ internal object SolveMetric {
                 ?: runCatching { SolveEvidence.sourceHashes(ref) }.getOrDefault(emptyMap()),
             compilerIdentity = (failure as? MiniZincCompileFailure)?.compiler,
             compilerDiscovery = (failure as? MiniZincIdentityFailure)?.evidence,
-            gitSha = sha,
-            timestamp = timestamp,
-            command = "LOAD",
         )
     }
 
@@ -281,7 +267,7 @@ internal object SolveMetric {
                 loadFailureRecord(entry.ref, settings, budget, timestamp, sha, failure, sourceHashes)
             } else {
                 invocation?.let { record(entry, settings, budget, kind, timestamp, sha, it) }
-                    ?: errorRecord(entry, settings, budget, kind, timestamp, sha)
+                    ?: unsolvedRecord(entry.name, settings, budget, kind, entry.maximize, timestamp, sha, "ERROR")
             }
             val record = failed
                 .copy(
@@ -366,15 +352,7 @@ internal object SolveMetric {
         }
         val (firstFeasibleMs, bestMs) = timings(r, maximize)
         val (processFirstMs, processBestMs) = processTimings(r, maximize)
-        return SolveRecord(
-            problem = entry.name,
-            solver = SolverInvocation.KLAUSE,
-            engine = s.engine,
-            processors = s.processors ?: 1,
-            seed = s.seed,
-            budgetMs = budget.timeoutMillis,
-            kind = recordedKind,
-            maximize = maximize,
+        return unsolvedRecord(entry.name, s, budget, recordedKind, maximize, timestamp, sha, r.command).copy(
             feasible = r.feasible,
             objective = r.objective,
             exactObjective = r.exactObjective,
@@ -394,9 +372,6 @@ internal object SolveMetric {
             proven = r.proven,
             stats = r.stats,
             attribution = r.attribution,
-            gitSha = sha,
-            timestamp = timestamp,
-            command = r.command,
             buildProvenance = r.buildProvenance,
             buildFingerprint = r.buildProvenance?.fingerprint,
             stderr = r.stderr,
@@ -432,29 +407,30 @@ internal object SolveMetric {
         return attribution.maxWithOrNull(if (maximize) comparator else comparator.reversed()) ?: attribution.last()
     }
 
-    private fun errorRecord(
-        entry: ResolvedProblem,
+    private fun unsolvedRecord(
+        problem: String,
         s: SolverInvocation.Settings,
         budget: Budget,
         kind: String,
+        maximize: Boolean,
         timestamp: String,
         sha: String?,
+        command: String,
     ): SolveRecord = SolveRecord(
-        problem = entry.name,
+        problem = problem,
         solver = SolverInvocation.KLAUSE,
         engine = s.engine,
         processors = s.processors ?: 1,
         seed = s.seed,
         budgetMs = budget.timeoutMillis,
         kind = kind,
-        maximize = entry.maximize,
+        maximize = maximize,
         feasible = null,
         objective = null,
         timeToBestMs = null,
         proven = false,
-        stats = emptyMap(),
         gitSha = sha,
         timestamp = timestamp,
-        command = "ERROR",
+        command = command,
     )
 }

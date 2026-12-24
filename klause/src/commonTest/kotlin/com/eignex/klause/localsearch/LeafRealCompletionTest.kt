@@ -9,7 +9,6 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -24,8 +23,10 @@ import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
@@ -49,15 +50,10 @@ import kotlin.test.assertTrue
 class LeafRealCompletionTest {
 
     // x + k = 2.5 and x ≤ 1 over a continuous x in [0, 10] and an integer k in [0, 5].
-    private val problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 1,
+    private val problem = realProblem(
+        Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 2.5),
+        realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
         intDomains = arrayOf(IntDomain(0, 5)),
-        factors = arrayOf<Factor>(
-            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 2.5),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
-        ),
-        numRealVars = 1,
         realLower = doubleArrayOf(0.0),
         realUpper = doubleArrayOf(10.0),
     )
@@ -338,7 +334,7 @@ class LeafRealCompletionTest {
     // `v >= 1` over `v` in `[0, bound]`, within a slack of 1/1024.
     private fun completeGap(bound: Double): Completion {
         val source = tolerantReals(
-            arrayOf(Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0)),
+            arrayOf(realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0)),
             doubleArrayOf(0.0), doubleArrayOf(bound),
         )
         return LeafRealCompletion(source, null, tolerantAcceptance(source))

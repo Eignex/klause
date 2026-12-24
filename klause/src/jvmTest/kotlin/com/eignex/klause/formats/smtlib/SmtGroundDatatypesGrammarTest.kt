@@ -1,10 +1,10 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.solver.open.OpenTheoryResult
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
-import kotlin.test.assertIs
 
 @RunWith(Parameterized::class)
 class SmtGroundDatatypesGrammarTest(private val source: String) {
@@ -21,10 +21,6 @@ class SmtGroundDatatypesGrammarTest(private val source: String) {
 
     @Test
     fun `quoted grammar datatype operators retain their symbol meaning`() {
-        val parsed = admitSmt(source)
-
-        val result = SmtGroundDatatypesTest().solve(parsed)
-
-        assertIs<OpenTheoryResult.Sat>(result)
+        assertSolves<OpenTheoryResult.Sat>(source, BacktrackParams())
     }
 }

@@ -1,7 +1,7 @@
 package com.eignex.klause.theory.qfnra
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicReal
-import com.eignex.klause.solver.snapshotValues
+import com.eignex.klause.solution.snapshotValues
+import com.eignex.klause.util.AlgebraicReal
 
 /** An owned exact polynomial-real witness, including irrational coordinates. */
 class ExactNraAssignment(

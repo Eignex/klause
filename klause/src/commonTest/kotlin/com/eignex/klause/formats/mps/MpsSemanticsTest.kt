@@ -13,6 +13,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.ir.linearRows
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -385,8 +386,7 @@ class MpsSemanticsTest {
         )
 
         val compiled = source.toProblem()
-        val witness = assertNotNull(assertNotNull(source.toLinearSourceProblem())
-            .checkMpsWitness(listOf(BigFraction.ofLong(3).reciprocal())))
+        val witness = source.acceptedWitness(listOf(BigFraction.ofLong(3).reciprocal()))
 
         assertTrue(compiled.sourceExact)
         assertTrue(witness.exact)
@@ -471,11 +471,7 @@ class MpsSemanticsTest {
         // The row scale is fixed per source; building it first leaves every charge below to the point check.
         source.toleranceRowScale(ExecutionControl.Never)
         var charged = 0L
-        val meter = WorkMeter { charged += it }
-        val stop = object : ExecutionControl() {
-            override val accounting: WorkMeter get() = meter
-            override fun isCancelled(): Boolean = charged >= 3L
-        }
+        val stop = ExecutionControl(Cancellation { charged >= 3L }, WorkMeter { charged += it })
 
         assertNull(source.checkMpsWitness(listOf(BigFraction.ONE), stop))
     }

@@ -9,25 +9,22 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.boundingEngine
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatTermination
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.TableauCutSolver
-import com.eignex.klause.propagation.NoPropagator
-import com.eignex.klause.propagation.PropagationProjection
+import com.eignex.klause.lp.engine.tableauEngineFactory
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.AssignmentCheckCapability
+import com.eignex.klause.propagation.inertPropagation
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.PropagationCapability
-import com.eignex.klause.solver.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
@@ -52,7 +49,7 @@ class LpPrimalHeuristicsTest {
             val sink = SolveStatsSink(backend = "pump-test")
             var declined: Long? = null
 
-            val sample = LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+            val sample = boundingEngine(problem, objective, sink).use { engine ->
                 assertNotNull(
                     engine.lpFeasibilityPump(objective, ExecutionControl.Never) { sample ->
                         if (declined == null) declined = sample.ints.single()
@@ -73,7 +70,7 @@ class LpPrimalHeuristicsTest {
         val proposed = ArrayList<List<Long>>()
         val sink = SolveStatsSink(backend = "pump-test")
 
-        val sample = LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+        val sample = boundingEngine(problem, objective, sink).use { engine ->
             assertNotNull(
                 engine.lpFeasibilityPump(objective, ExecutionControl.Never, initial = initial) { sample ->
                     proposed += sample.ints.toList()
@@ -93,40 +90,17 @@ class LpPrimalHeuristicsTest {
             val objective = LinearObjective(intCoefficients = longArrayOf(1))
             val sink = SolveStatsSink(backend = "stopped-primal")
             var offered = 0
-            val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-                override fun newTableauSolver(
-                    model: LpModel,
-                    cancellation: ExecutionControl,
-                    iterationLimit: Int,
-                    workLimit: Long,
-                    trackDegeneracy: Boolean,
-                    pricing: LpPricingOptions,
-                ): TableauCutSolver {
-                    val delegate = ProductionLpEngineFactory.newTableauSolver(
-                        model,
-                        cancellation,
-                        iterationLimit,
-                        workLimit,
-                        trackDegeneracy,
-                        pricing,
-                    )
-                    return object : TableauCutSolver by delegate {
-                        override val lastTermination = LpFloatTermination.WORK
-                        override fun solve(warm: Basis?): FloatLpResult? = delegate.solve(warm)?.let { result ->
-                            FloatLpResult(result.basis, result.objective, result.duals, result.primal, optimal = false)
-                        }
-                        override fun solvePrimal(warm: Basis?): FloatLpResult? = solve(warm)
+            val factory = tableauEngineFactory { delegate, _ ->
+                object : TableauCutSolver by delegate {
+                    override val lastTermination = LpFloatTermination.WORK
+                    override fun solve(warm: Basis?): FloatLpResult? = delegate.solve(warm)?.let { result ->
+                        FloatLpResult(result.basis, result.objective, result.duals, result.primal, optimal = false)
                     }
+                    override fun solvePrimal(warm: Basis?): FloatLpResult? = solve(warm)
                 }
             }
 
-            val proposal = LpEngine(
-                problem,
-                objective,
-                LpParams(lpPlan = LpPlan(bounding = true)),
-                sink,
-                LpSolveContext(factory),
-            ).use { engine ->
+            val proposal = boundingEngine(problem, objective, sink, LpSolveContext(factory)).use { engine ->
                 if (pump) {
                     engine.lpFeasibilityPump(objective, ExecutionControl.Never) {
                         offered++
@@ -151,31 +125,14 @@ class LpPrimalHeuristicsTest {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val limits = ArrayList<Long>()
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
-            override fun newTableauSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-            ): TableauCutSolver {
-                limits += workLimit
-                val delegate = ProductionLpEngineFactory.newTableauSolver(
-                    model,
-                    cancellation,
-                    iterationLimit,
-                    workLimit,
-                    trackDegeneracy,
-                    pricing,
-                )
-                return object : TableauCutSolver by delegate {
-                    private var spent = 0L
-                    override val lastMetrics get() = LpSolveMetrics(workOps = spent)
-                    override fun solvePrimal(warm: Basis?): FloatLpResult? {
-                        spent = 5_000L
-                        return null
-                    }
+        val factory = tableauEngineFactory { delegate, workLimit ->
+            limits += workLimit
+            object : TableauCutSolver by delegate {
+                private var spent = 0L
+                override val lastMetrics get() = LpSolveMetrics(workOps = spent)
+                override fun solvePrimal(warm: Basis?): FloatLpResult? {
+                    spent = 5_000L
+                    return null
                 }
             }
         }
@@ -199,29 +156,17 @@ class LpPrimalHeuristicsTest {
 
     @Test
     fun `directed rounding should reuse its LP solve after a declined mixed proposal`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 5)),
-            arrayOf<Factor>(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(-1.0),
-                    LinearOp.GE,
-                    0.0,
-                ),
-                Linear(
-                    IntArray(0),
-                    DoubleArray(0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    0.4,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                intArrayOf(0),
+                doubleArrayOf(-1.0),
+                LinearOp.GE,
+                0.0,
             ),
-            numRealVars = 1,
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.4),
+            intDomains = arrayOf(IntDomain(0, 5)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -229,7 +174,7 @@ class LpPrimalHeuristicsTest {
         val sink = SolveStatsSink(backend = "rounding-test")
         val proposed = ArrayList<Long>()
 
-        LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink).use { engine ->
+        boundingEngine(problem, objective, sink).use { engine ->
             assertNotNull(
                 engine.lpRoundingProbe(objective, ExecutionControl.Never) { sample ->
                     proposed += sample.ints.single()
@@ -294,11 +239,7 @@ class LpPrimalHeuristicsTest {
     fun `pinned leaves should obey the session inert relation checks`() {
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
-                PropagationProjection(
-                    PropagationCapability.INERT,
-                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "Original source certification enforces the clause.",
-                ) { NoPropagator }
+                inertPropagation("Original source certification enforces the clause.")
             },
         )
         val problem = Problem(2, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2)))).bake(providers)

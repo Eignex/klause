@@ -1,6 +1,5 @@
 package com.eignex.klause.arithmetic.nonlinear
 
-import com.eignex.klause.arithmetic.transcendental.CircularFunction
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.atan2Image
@@ -10,6 +9,7 @@ import com.eignex.klause.arithmetic.transcendental.expRelaxation
 import com.eignex.klause.arithmetic.transcendental.logRelaxation
 import com.eignex.klause.arithmetic.transcendental.numericalExponential
 import com.eignex.klause.arithmetic.transcendental.trigRelaxation
+import com.eignex.klause.util.CircularFunction
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.nextDown
@@ -51,26 +51,21 @@ internal object NonlinearFunctionTable {
             NonlinearOperator.Log -> numericalLogBox(args[0], step)
             is NonlinearOperator.LogBase -> numericalLogBaseBox(args[0], op.base, step)
             NonlinearOperator.Logistic -> numericalLogisticBox(args[0], step)
-            NonlinearOperator.Sin -> circularImage(CircularFunction.SIN, args[0].lower, args[0].upper, step)
-                ?.let(RealBox::fromFloatInterval) ?: RealBox.UNIT
-            NonlinearOperator.Cos -> circularImage(CircularFunction.COS, args[0].lower, args[0].upper, step)
-                ?.let(RealBox::fromFloatInterval) ?: RealBox.UNIT
-            NonlinearOperator.Tan -> circularImage(CircularFunction.TAN, args[0].lower, args[0].upper, step)
-                ?.let(RealBox::fromFloatInterval) ?: RealBox.ENTIRE
+            NonlinearOperator.Sin -> circularBox(CircularFunction.SIN, args[0], step) ?: RealBox.UNIT
+            NonlinearOperator.Cos -> circularBox(CircularFunction.COS, args[0], step) ?: RealBox.UNIT
+            NonlinearOperator.Tan -> circularBox(CircularFunction.TAN, args[0], step) ?: RealBox.ENTIRE
             NonlinearOperator.Asin -> {
                 val dom = args[0].intersect(RealBox.UNIT)
                 if (dom.isEmpty) RealBox.EMPTY
-                else circularImage(CircularFunction.ASIN, dom.lower, dom.upper, step)
-                    ?.let(RealBox::fromFloatInterval) ?: RealBox.EMPTY
+                else circularBox(CircularFunction.ASIN, dom, step) ?: RealBox.EMPTY
             }
             NonlinearOperator.Acos -> {
                 val dom = args[0].intersect(RealBox.UNIT)
                 if (dom.isEmpty) RealBox.EMPTY
-                else circularImage(CircularFunction.ACOS, dom.lower, dom.upper, step)
-                    ?.let(RealBox::fromFloatInterval) ?: RealBox.EMPTY
+                else circularBox(CircularFunction.ACOS, dom, step) ?: RealBox.EMPTY
             }
-            NonlinearOperator.Atan -> circularImage(CircularFunction.ATAN, args[0].lower, args[0].upper, step)
-                ?.let(RealBox::fromFloatInterval) ?: RealBox(-halfPiBox.upper, halfPiBox.upper)
+            NonlinearOperator.Atan -> circularBox(CircularFunction.ATAN, args[0], step)
+                ?: RealBox(-halfPiBox.upper, halfPiBox.upper)
             is NonlinearOperator.Atan2 -> {
                 val img = atan2Image(
                     args[0].lower, args[0].upper, args[1].lower, args[1].upper,
@@ -90,15 +85,7 @@ internal object NonlinearFunctionTable {
                 for (arg in args) sumSq = sumSq.plusOutward(arg.squareOutward())
                 sumSq.sqrtOutward()
             }
-            NonlinearOperator.Abs -> {
-                val a = args[0]
-                val lo = when {
-                    a.lower > 0.0 -> a.lower
-                    a.upper < 0.0 -> -a.upper
-                    else -> 0.0
-                }
-                RealBox(lo, maxOf(abs(a.lower), abs(a.upper)))
-            }
+            NonlinearOperator.Abs -> RealBox(args[0].nearestMagnitude(), args[0].farthestMagnitude())
             is NonlinearOperator.Minimum -> {
                 var lo = Double.POSITIVE_INFINITY
                 var hi = Double.POSITIVE_INFINITY
@@ -196,20 +183,10 @@ internal object NonlinearFunctionTable {
                 }
             }
             NonlinearOperator.Log -> {
-                val base = args[0].intersect(RealBox.NONNEGATIVE)
-                if (base.isEmpty || base.upper <= 0.0) return null
-                val expImg = numericalExpBox(image, step)
-                val tightened = base.intersect(expImg)
-                if (tightened.isEmpty || tightened.upper <= 0.0) return null
-                listOf(tightened)
+                listOf(backwardLogNumerical(args[0]) { numericalExpBox(image, step) } ?: return null)
             }
             is NonlinearOperator.LogBase -> {
-                val base = args[0].intersect(RealBox.NONNEGATIVE)
-                if (base.isEmpty || base.upper <= 0.0) return null
-                val expImg = numericalExpBaseBox(image, op.base, step)
-                val tightened = base.intersect(expImg)
-                if (tightened.isEmpty || tightened.upper <= 0.0) return null
-                listOf(tightened)
+                listOf(backwardLogNumerical(args[0]) { numericalExpBaseBox(image, op.base, step) } ?: return null)
             }
             NonlinearOperator.Logistic -> {
                 val inv = numericalLogisticInverse(image, step)
@@ -222,23 +199,19 @@ internal object NonlinearFunctionTable {
             NonlinearOperator.Asin -> {
                 val y = image.intersect(RealBox(-halfPiBox.upper, halfPiBox.upper))
                 if (y.isEmpty) return null
-                val sinY = circularImage(CircularFunction.SIN, y.lower, y.upper, step)
-                    ?.let(RealBox::fromFloatInterval) ?: RealBox.UNIT
+                val sinY = circularBox(CircularFunction.SIN, y, step) ?: RealBox.UNIT
                 listOf(args[0].intersect(RealBox.UNIT).intersect(sinY))
             }
             NonlinearOperator.Acos -> {
                 val y = image.intersect(RealBox(0.0, piBox.upper))
                 if (y.isEmpty) return null
-                val cosY = circularImage(CircularFunction.COS, y.lower, y.upper, step)
-                    ?.let(RealBox::fromFloatInterval) ?: RealBox.UNIT
+                val cosY = circularBox(CircularFunction.COS, y, step) ?: RealBox.UNIT
                 listOf(args[0].intersect(RealBox.UNIT).intersect(cosY))
             }
             NonlinearOperator.Atan -> {
                 if (image.upper <= -halfPiBox.upper || image.lower >= halfPiBox.upper) return null
                 val tightened = if (image.lower > -halfPiBox.lower && image.upper < halfPiBox.lower) {
-                    val tanY = circularImage(CircularFunction.TAN, image.lower, image.upper, step)
-                        ?.let(RealBox::fromFloatInterval) ?: RealBox.ENTIRE
-                    args[0].intersect(tanY)
+                    args[0].intersect(circularBox(CircularFunction.TAN, image, step) ?: RealBox.ENTIRE)
                 } else args[0]
                 listOf(tightened)
             }
@@ -391,17 +364,13 @@ internal object NonlinearFunctionTable {
             NonlinearOperator.Product -> productNumericalEstimators(args[0], args[1])
             NonlinearOperator.Reciprocal -> {
                 val box = args[0]
+                val eval: (Double) -> RealBox = { x -> numericalReciprocalBox(RealBox.point(x)) }
+                val deriv: (Double) -> RealBox = { x ->
+                    numericalReciprocalBox(RealBox.point(x).squareOutward()).negate()
+                }
                 when {
-                    box.lower > 0.0 -> convexNumericalEstimators(
-                        box, a0,
-                        eval = { x -> numericalReciprocalBox(RealBox.point(x)) },
-                        deriv = { x -> numericalReciprocalBox(RealBox.point(x).squareOutward()).negate() },
-                    )
-                    box.upper < 0.0 -> concaveNumericalEstimators(
-                        box, a0,
-                        eval = { x -> numericalReciprocalBox(RealBox.point(x)) },
-                        deriv = { x -> numericalReciprocalBox(RealBox.point(x).squareOutward()).negate() },
-                    )
+                    box.lower > 0.0 -> convexNumericalEstimators(box, a0, eval, deriv)
+                    box.upper < 0.0 -> concaveNumericalEstimators(box, a0, eval, deriv)
                     else -> emptyList()
                 }
             }
@@ -437,10 +406,9 @@ internal object NonlinearFunctionTable {
                 val box = args[0]
                 if (!box.isBounded || box.isPoint) emptyList()
                 else {
-                    val deriv = circularImage(CircularFunction.COS, box.lower, box.upper, step)
-                        ?.let(RealBox::fromFloatInterval) ?: RealBox.UNIT
+                    val deriv = circularBox(CircularFunction.COS, box, step) ?: RealBox.UNIT
                     mvtStripNumericalEstimators(box, a0, deriv) { x ->
-                        circularImage(CircularFunction.SIN, x, x, step)?.let(RealBox::fromFloatInterval) ?: RealBox.UNIT
+                        circularBox(CircularFunction.SIN, RealBox(x, x), step) ?: RealBox.UNIT
                     }
                 }
             }
@@ -448,10 +416,9 @@ internal object NonlinearFunctionTable {
                 val box = args[0]
                 if (!box.isBounded || box.isPoint) emptyList()
                 else {
-                    val deriv = circularImage(CircularFunction.SIN, box.lower, box.upper, step)
-                        ?.let(RealBox::fromFloatInterval)?.negate() ?: RealBox.UNIT
+                    val deriv = circularBox(CircularFunction.SIN, box, step)?.negate() ?: RealBox.UNIT
                     mvtStripNumericalEstimators(box, a0, deriv) { x ->
-                        circularImage(CircularFunction.COS, x, x, step)?.let(RealBox::fromFloatInterval) ?: RealBox.UNIT
+                        circularBox(CircularFunction.COS, RealBox(x, x), step) ?: RealBox.UNIT
                     }
                 }
             }
@@ -461,13 +428,11 @@ internal object NonlinearFunctionTable {
                 sCurveNumericalEstimators(
                     box, a0, convexBelowInflection = false, inflection = 0.0,
                     eval = { x ->
-                        circularImage(CircularFunction.ASIN, x, x, step)?.let(RealBox::fromFloatInterval)
+                        circularBox(CircularFunction.ASIN, RealBox(x, x), step)
                             ?: RealBox(-halfPiBox.upper, halfPiBox.upper)
                     },
                     deriv = { x ->
-                        val denom = RealBox.ONE.minusOutward(RealBox.point(x).squareOutward()).sqrtOutward()
-                        if (denom.lower <= 0.0) RealBox(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
-                        else numericalReciprocalBox(denom)
+                        reciprocalSlope(RealBox.ONE.minusOutward(RealBox.point(x).squareOutward()).sqrtOutward())
                     },
                 )
             }
@@ -476,20 +441,18 @@ internal object NonlinearFunctionTable {
                 sCurveNumericalEstimators(
                     box, a0, convexBelowInflection = true, inflection = 0.0,
                     eval = { x ->
-                        circularImage(CircularFunction.ACOS, x, x, step)?.let(RealBox::fromFloatInterval)
-                            ?: RealBox(0.0, piBox.upper)
+                        circularBox(CircularFunction.ACOS, RealBox(x, x), step) ?: RealBox(0.0, piBox.upper)
                     },
                     deriv = { x ->
-                        val denom = RealBox.ONE.minusOutward(RealBox.point(x).squareOutward()).sqrtOutward()
-                        if (denom.lower <= 0.0) RealBox(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY)
-                        else numericalReciprocalBox(denom).negate()
+                        reciprocalSlope(RealBox.ONE.minusOutward(RealBox.point(x).squareOutward()).sqrtOutward())
+                            .negate()
                     },
                 )
             }
             NonlinearOperator.Atan -> sCurveNumericalEstimators(
                 args[0], a0, convexBelowInflection = true, inflection = 0.0,
                 eval = { x ->
-                    circularImage(CircularFunction.ATAN, x, x, step)?.let(RealBox::fromFloatInterval)
+                    circularBox(CircularFunction.ATAN, RealBox(x, x), step)
                         ?: RealBox(-halfPiBox.upper, halfPiBox.upper)
                 },
                 deriv = { x -> numericalReciprocalBox(RealBox.ONE.plusOutward(RealBox.point(x).squareOutward())) },
@@ -523,9 +486,7 @@ internal object NonlinearFunctionTable {
                     box, a0,
                     eval = { x -> numericalAcoshBox(RealBox.point(x), step) },
                     deriv = { x ->
-                        val denom = RealBox.point(x).squareOutward().minusOutward(RealBox.ONE).sqrtOutward()
-                        if (denom.lower <= 0.0) RealBox(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
-                        else numericalReciprocalBox(denom)
+                        reciprocalSlope(RealBox.point(x).squareOutward().minusOutward(RealBox.ONE).sqrtOutward())
                     },
                 )
             }
@@ -534,11 +495,7 @@ internal object NonlinearFunctionTable {
                 sCurveNumericalEstimators(
                     box, a0, convexBelowInflection = false, inflection = 0.0,
                     eval = { x -> numericalAtanhBox(RealBox.point(x), step) },
-                    deriv = { x ->
-                        val denom = RealBox.ONE.minusOutward(RealBox.point(x).squareOutward())
-                        if (denom.lower <= 0.0) RealBox(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
-                        else numericalReciprocalBox(denom)
-                    },
+                    deriv = { x -> reciprocalSlope(RealBox.ONE.minusOutward(RealBox.point(x).squareOutward())) },
                 )
             }
             is NonlinearOperator.EuclideanNorm -> euclideanNormNumericalEstimators(args, anchor)
@@ -608,13 +565,10 @@ internal object NonlinearFunctionTable {
                 else ExactBox.fromEnclosure(arithmetic.acos(checkNotNull(dom.toEnclosure()), terms))
             }
             NonlinearOperator.Atan -> {
-                val half = RationalEnclosure.point(BigFraction.of(1L, 2L))
-                val halfPi = arithmetic.multiply(arithmetic.pi(terms), half)
-                val lo = args[0].lower?.let { arithmetic.atan(RationalEnclosure.point(it), terms).lower }
-                    ?: halfPi.upper.negated()
-                val hi = args[0].upper?.let { arithmetic.atan(RationalEnclosure.point(it), terms).upper }
-                    ?: halfPi.upper
-                ExactBox(lo, hi)
+                val halfPi = arithmetic.exactHalfPi(terms)
+                increasingImage(args[0], halfPi.upper.negated(), halfPi.upper) {
+                    arithmetic.atan(RationalEnclosure.point(it), terms)
+                }
             }
             is NonlinearOperator.Atan2 -> arithmetic.exactAtan2Box(args[0], args[1], terms)
             NonlinearOperator.Sinh -> arithmetic.exactSinhBox(args[0], terms)
@@ -628,20 +582,7 @@ internal object NonlinearFunctionTable {
                 for (arg in args) sumSq = arithmetic.exactBoxAdd(sumSq, arithmetic.exactBoxSquare(arg))
                 arithmetic.exactSqrtBox(sumSq, terms)
             }
-            NonlinearOperator.Abs -> {
-                val a = args[0]
-                val lo = when {
-                    a.lower != null && a.lower > BigFraction.ZERO -> a.lower
-                    a.upper != null && a.upper < BigFraction.ZERO -> a.upper.negated()
-                    else -> BigFraction.ZERO
-                }
-                val hi = if (a.lower != null && a.upper != null) {
-                    val x = if (a.lower.signum() < 0) a.lower.negated() else a.lower
-                    val y = if (a.upper.signum() < 0) a.upper.negated() else a.upper
-                    if (x >= y) x else y
-                } else null
-                ExactBox(lo, hi)
-            }
+            NonlinearOperator.Abs -> ExactBox(args[0].nearestMagnitude(), args[0].farthestMagnitude())
             is NonlinearOperator.Minimum -> {
                 var lo: BigFraction? = args[0].lower
                 var hi: BigFraction? = args[0].upper
@@ -701,12 +642,10 @@ internal object NonlinearFunctionTable {
             NonlinearOperator.Product -> {
                 val a = args[0]
                 val b = args[1]
-                val newA = if ((b.lower != null && b.lower.signum() > 0) || (b.upper != null && b.upper.signum() < 0)) {
+                val newA = if (b.hasStrictSign) {
                     a.intersect(arithmetic.exactQuotientBox(image, b))
                 } else a
-                val newB = if ((newA.lower != null && newA.lower.signum() > 0) ||
-                    (newA.upper != null && newA.upper.signum() < 0)
-                ) {
+                val newB = if (newA.hasStrictSign) {
                     b.intersect(arithmetic.exactQuotientBox(image, newA))
                 } else b
                 listOf(newA, newB)
@@ -720,9 +659,7 @@ internal object NonlinearFunctionTable {
                 val v = args[1]
                 if (v.isPoint && v.lower == BigFraction.ZERO) return null
                 val newU = u.intersect(arithmetic.exactBoxMul(image, v))
-                val newV = if ((image.lower != null && image.lower.signum() > 0) ||
-                    (image.upper != null && image.upper.signum() < 0)
-                ) {
+                val newV = if (image.hasStrictSign) {
                     v.intersect(arithmetic.exactQuotientBox(newU, image))
                 } else v
                 if (newV.isPoint && newV.lower == BigFraction.ZERO) return null
@@ -756,18 +693,10 @@ internal object NonlinearFunctionTable {
                 }
             }
             NonlinearOperator.Log -> {
-                val base = args[0].intersect(ExactBox.NONNEGATIVE)
-                if (base.isEmpty || (base.upper != null && base.upper.signum() <= 0)) return null
-                val t = base.intersect(arithmetic.exactExpBox(image, terms))
-                if (t.isEmpty || (t.upper != null && t.upper.signum() <= 0)) return null
-                listOf(t)
+                listOf(backwardLogExact(args[0]) { arithmetic.exactExpBox(image, terms) } ?: return null)
             }
             is NonlinearOperator.LogBase -> {
-                val base = args[0].intersect(ExactBox.NONNEGATIVE)
-                if (base.isEmpty || (base.upper != null && base.upper.signum() <= 0)) return null
-                val t = base.intersect(arithmetic.exactExpBaseBox(image, op.base, terms))
-                if (t.isEmpty || (t.upper != null && t.upper.signum() <= 0)) return null
-                listOf(t)
+                listOf(backwardLogExact(args[0]) { arithmetic.exactExpBaseBox(image, op.base, terms) } ?: return null)
             }
             NonlinearOperator.Logistic -> {
                 val inv = arithmetic.exactLogisticInverse(image, terms)
@@ -780,8 +709,7 @@ internal object NonlinearFunctionTable {
             }
             NonlinearOperator.Tan -> listOf(args[0])
             NonlinearOperator.Asin -> {
-                val half = RationalEnclosure.point(BigFraction.of(1L, 2L))
-                val halfPi = arithmetic.multiply(arithmetic.pi(terms), half)
+                val halfPi = arithmetic.exactHalfPi(terms)
                 val y = image.intersect(ExactBox(halfPi.upper.negated(), halfPi.upper))
                 if (y.isEmpty) return null
                 val sinY = y.toEnclosure()?.let { ExactBox.fromEnclosure(arithmetic.sin(it, terms)) } ?: ExactBox.UNIT
@@ -795,8 +723,7 @@ internal object NonlinearFunctionTable {
                 listOf(args[0].intersect(ExactBox.UNIT).intersect(cosY))
             }
             NonlinearOperator.Atan -> {
-                val half = RationalEnclosure.point(BigFraction.of(1L, 2L))
-                val halfPi = arithmetic.multiply(arithmetic.pi(terms), half)
+                val halfPi = arithmetic.exactHalfPi(terms)
                 if (image.upper != null && image.upper <= halfPi.upper.negated()) return null
                 if (image.lower != null && image.lower >= halfPi.upper) return null
                 val tightened = if (image.lower != null && image.upper != null &&
@@ -948,21 +875,17 @@ internal object NonlinearFunctionTable {
             NonlinearOperator.Product -> arithmetic.exactProductEstimators(args[0], args[1])
             NonlinearOperator.Reciprocal -> {
                 val box = args[0]
+                val eval: (BigFraction) -> RationalEnclosure = { x ->
+                    RationalEnclosure.point(arithmetic.divide(BigFraction.ONE, x))
+                }
+                val deriv: (BigFraction) -> RationalEnclosure = { x ->
+                    RationalEnclosure.point(arithmetic.divide(BigFraction.MINUS_ONE, arithmetic.multiply(x, x)))
+                }
                 when {
-                    box.lower != null && box.lower.signum() > 0 -> arithmetic.exactConvexEstimators(
-                        box, a0,
-                        eval = { x -> RationalEnclosure.point(arithmetic.divide(BigFraction.ONE, x)) },
-                        deriv = { x ->
-                            RationalEnclosure.point(arithmetic.divide(BigFraction.MINUS_ONE, arithmetic.multiply(x, x)))
-                        },
-                    )
-                    box.upper != null && box.upper.signum() < 0 -> arithmetic.exactConcaveEstimators(
-                        box, a0,
-                        eval = { x -> RationalEnclosure.point(arithmetic.divide(BigFraction.ONE, x)) },
-                        deriv = { x ->
-                            RationalEnclosure.point(arithmetic.divide(BigFraction.MINUS_ONE, arithmetic.multiply(x, x)))
-                        },
-                    )
+                    box.lower != null && box.lower.signum() > 0 ->
+                        arithmetic.exactConvexEstimators(box, a0, eval, deriv)
+                    box.upper != null && box.upper.signum() < 0 ->
+                        arithmetic.exactConcaveEstimators(box, a0, eval, deriv)
                     else -> emptyList()
                 }
             }
@@ -1009,10 +932,7 @@ internal object NonlinearFunctionTable {
             }
             is NonlinearOperator.ExpBase -> {
                 if (op.base == BigFraction.ONE) {
-                    listOf(
-                        ExactLinearCut(intArrayOf(), emptyList(), BigFraction.ONE, BigFraction.ONE),
-                        ExactLinearCut(intArrayOf(), emptyList(), BigFraction.MINUS_ONE, BigFraction.MINUS_ONE),
-                    )
+                    resultIsOneExact()
                 } else {
                     val lnBase = arithmetic.log(RationalEnclosure.point(op.base), terms)
                     arithmetic.exactConvexEstimators(
@@ -1241,6 +1161,24 @@ internal object NonlinearFunctionTable {
     // Private helpers for backward propagation & specialized estimators
     // -------------------------------------------------------------------------
 
+    private fun circularBox(function: CircularFunction, box: RealBox, step: () -> Unit): RealBox? =
+        circularImage(function, box.lower, box.upper, step)?.let(RealBox::fromFloatInterval)
+
+    // The slope is infinite at an endpoint where the denominator reaches zero.
+    private fun reciprocalSlope(denominator: RealBox): RealBox =
+        if (denominator.lower <= 0.0) RealBox(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
+        else numericalReciprocalBox(denominator)
+
+    private fun resultIsOneNumerical() = listOf(
+        NumericalLinearCut(intArrayOf(), doubleArrayOf(), 1.0, 1.0),
+        NumericalLinearCut(intArrayOf(), doubleArrayOf(), -1.0, -1.0),
+    )
+
+    private fun resultIsOneExact() = listOf(
+        ExactLinearCut(intArrayOf(), emptyList(), BigFraction.ONE, BigFraction.ONE),
+        ExactLinearCut(intArrayOf(), emptyList(), BigFraction.MINUS_ONE, BigFraction.MINUS_ONE),
+    )
+
     private fun intersectSymmetricMagnitude(box: RealBox, rLo: Double, rHi: Double): RealBox {
         val pos = box.intersect(RealBox(rLo, rHi))
         val neg = box.intersect(RealBox(-rHi, -rLo))
@@ -1251,6 +1189,19 @@ internal object NonlinearFunctionTable {
         val pos = box.intersect(ExactBox(rLo ?: BigFraction.ZERO, rHi))
         val neg = box.intersect(ExactBox(rHi?.negated(), rLo?.negated() ?: BigFraction.ZERO))
         return pos.hull(neg)
+    }
+
+    // The part of a logarithm's argument in `preimage`, or null when no positive value is left.
+    private inline fun backwardLogNumerical(arg: RealBox, preimage: () -> RealBox): RealBox? {
+        val base = arg.intersect(RealBox.NONNEGATIVE)
+        if (base.isEmpty || base.upper <= 0.0) return null
+        return base.intersect(preimage()).takeUnless { it.isEmpty || it.upper <= 0.0 }
+    }
+
+    private inline fun backwardLogExact(arg: ExactBox, preimage: () -> ExactBox): ExactBox? {
+        val base = arg.intersect(ExactBox.NONNEGATIVE)
+        if (base.isEmpty || (base.upper != null && base.upper.signum() <= 0)) return null
+        return base.intersect(preimage()).takeUnless { it.isEmpty || (it.upper != null && it.upper.signum() <= 0) }
     }
 
     @Suppress("CyclomaticComplexMethod")
@@ -1381,7 +1332,7 @@ internal object NonlinearFunctionTable {
         if (y.lower > -halfPiBox.lower && y.upper < halfPiBox.lower) {
             newAbs = newAbs.intersect(RealBox.NONNEGATIVE)
             if (newAbs.lower > 0.0) {
-                val tanY = circularImage(CircularFunction.TAN, y.lower, y.upper, step)?.let(RealBox::fromFloatInterval)
+                val tanY = circularBox(CircularFunction.TAN, y, step)
                 if (tanY != null) {
                     newOrd = newOrd.intersect(newAbs.timesOutward(tanY))
                     if (tanY.lower > 0.0 || tanY.upper < 0.0) {
@@ -1404,10 +1355,7 @@ internal object NonlinearFunctionTable {
     ): List<NumericalLinearCut> {
         if (box.isEmpty || box.isPoint) return emptyList()
         if (exponent == 0) {
-            return listOf(
-                NumericalLinearCut(intArrayOf(), doubleArrayOf(), 1.0, 1.0),
-                NumericalLinearCut(intArrayOf(), doubleArrayOf(), -1.0, -1.0),
-            )
+            return resultIsOneNumerical()
         }
         if (exponent == 1) {
             return listOf(
@@ -1557,10 +1505,7 @@ internal object NonlinearFunctionTable {
         step: () -> Unit,
     ): List<NumericalLinearCut> {
         if (base == BigFraction.ONE) {
-            return listOf(
-                NumericalLinearCut(intArrayOf(), doubleArrayOf(), 1.0, 1.0),
-                NumericalLinearCut(intArrayOf(), doubleArrayOf(), -1.0, -1.0),
-            )
+            return resultIsOneNumerical()
         }
         val lnBase = numericalLogBox(base.outwardRealBox(), step)
         if (!lnBase.isBounded) return emptyList()
@@ -1614,11 +1559,10 @@ internal object NonlinearFunctionTable {
 
     private fun tanNumericalEstimators(box: RealBox, anchor: Double?, step: () -> Unit): List<NumericalLinearCut> {
         if (!box.isBounded || box.isPoint) return emptyList()
-        val img = circularImage(CircularFunction.TAN, box.lower, box.upper, step)?.let(RealBox::fromFloatInterval)
-            ?: return emptyList()
+        val img = circularBox(CircularFunction.TAN, box, step) ?: return emptyList()
         val derivRange = RealBox.ONE.plusOutward(img.squareOutward())
         val eval: (Double) -> RealBox = { x ->
-            circularImage(CircularFunction.TAN, x, x, step)?.let(RealBox::fromFloatInterval) ?: img
+            circularBox(CircularFunction.TAN, RealBox(x, x), step) ?: img
         }
         val deriv: (Double) -> RealBox = { x -> RealBox.ONE.plusOutward(eval(x).squareOutward()) }
         return when {
@@ -1759,11 +1703,10 @@ internal object NonlinearFunctionTable {
         ) {
             val lnY = arithmetic.exactLogBox(posImg, terms)
             val lnX = arithmetic.exactLogBox(newBase, terms)
-            if ((lnX.lower != null && lnX.lower.signum() > 0) || (lnX.upper != null && lnX.upper.signum() < 0)) {
+            if (lnX.hasStrictSign) {
                 newExp = newExp.intersect(arithmetic.exactQuotientBox(lnY, lnX))
             }
-            if ((newExp.lower != null && newExp.lower.signum() > 0) ||
-                (newExp.upper != null && newExp.upper.signum() < 0)) {
+            if (newExp.hasStrictSign) {
                 newBase = newBase.intersect(arithmetic.exactExpBox(arithmetic.exactQuotientBox(lnY, newExp), terms))
             }
         }
@@ -1780,8 +1723,7 @@ internal object NonlinearFunctionTable {
     ) {
         val domain = box.toEnclosure() ?: return
         if (domain.isPoint) return
-        val at = anchor?.takeIf { domain.contains(it) }
-            ?: arithmetic.divide(arithmetic.add(domain.lower, domain.upper), BigFraction.ofLong(2L))
+        val at = arithmetic.anchorOrMidpoint(domain, anchor)
         val rel = relax(domain, at)
         exactRelaxationCut(domain, rel.lowerSlope, rel.lowerIntercept, false, roundCoefficients, arithmetic)
             ?.let(out::add)
@@ -1795,13 +1737,13 @@ internal object NonlinearFunctionTable {
         arithmetic: TranscendentalArithmetic,
         terms: Int,
     ) {
-        val rounded = roundDyadic(anchor, upper = false, arithmetic)
+        val rounded = arithmetic.roundOutward(anchor, upper = false)
         val rawSlope = arithmetic.exp(RationalEnclosure.point(rounded), terms).lower
-        val slope = roundDyadic(rawSlope, upper = true, arithmetic)
+        val slope = arithmetic.roundOutward(rawSlope, upper = true)
         if (slope.signum() <= 0 || !slope.fitsExactLp()) return
         val atSlope = arithmetic.log(RationalEnclosure.point(slope), terms)
         val rawIntercept = arithmetic.multiply(slope, arithmetic.add(BigFraction.ONE, atSlope.upper.negated()))
-        val intercept = roundDyadic(rawIntercept, upper = false, arithmetic)
+        val intercept = arithmetic.roundOutward(rawIntercept, upper = false)
         if (intercept.fitsExactLp()) {
             out += ExactLinearCut(intArrayOf(0), listOf(slope), BigFraction.MINUS_ONE, intercept.negated())
         }
@@ -1813,21 +1755,14 @@ internal object NonlinearFunctionTable {
         arithmetic: TranscendentalArithmetic,
         terms: Int,
     ) {
-        val rounded = roundDyadic(anchor, upper = true, arithmetic)
+        val rounded = arithmetic.roundOutward(anchor, upper = true)
         if (rounded.signum() <= 0) return
         val slope = arithmetic.divide(BigFraction.ONE, rounded)
         val ymax = arithmetic.log(RationalEnclosure.point(rounded), terms).upper
-        val intercept = roundDyadic(arithmetic.add(ymax, BigFraction.MINUS_ONE), upper = true, arithmetic)
+        val intercept = arithmetic.roundOutward(arithmetic.add(ymax, BigFraction.MINUS_ONE), upper = true)
         if (slope.fitsExactLp() && intercept.fitsExactLp()) {
             out += ExactLinearCut(intArrayOf(0), listOf(slope.negated()), BigFraction.ONE, intercept)
         }
-    }
-
-    private fun roundDyadic(value: BigFraction, upper: Boolean, arithmetic: TranscendentalArithmetic): BigFraction {
-        val scale = BigFraction.ofLong(1L shl 32)
-        val scaled = arithmetic.multiply(if (upper) value else value.negated(), scale)
-        val ceiled = scaled.ceil()
-        return arithmetic.divide(if (upper) ceiled else ceiled.negated(), scale)
     }
 
     private fun exactRelaxationCut(
@@ -1856,10 +1791,7 @@ internal object NonlinearFunctionTable {
     ): List<ExactLinearCut> {
         if (box.isEmpty || box.isPoint) return emptyList()
         if (exponent == 0) {
-            return listOf(
-                ExactLinearCut(intArrayOf(), emptyList(), BigFraction.ONE, BigFraction.ONE),
-                ExactLinearCut(intArrayOf(), emptyList(), BigFraction.MINUS_ONE, BigFraction.MINUS_ONE),
-            )
+            return resultIsOneExact()
         }
         if (exponent == 1) {
             return listOf(
@@ -1973,10 +1905,8 @@ internal object NonlinearFunctionTable {
         val bEnc = base.toEnclosure() ?: return emptyList()
         val eEnc = exp.toEnclosure() ?: return emptyList()
         if (bEnc.lower.signum() <= 0) return emptyList()
-        val xa = anchor?.getOrNull(0)?.takeIf { bEnc.contains(it) }
-            ?: arithmetic.divide(arithmetic.add(bEnc.lower, bEnc.upper), BigFraction.ofLong(2L))
-        val za = anchor?.getOrNull(1)?.takeIf { eEnc.contains(it) }
-            ?: arithmetic.divide(arithmetic.add(eEnc.lower, eEnc.upper), BigFraction.ofLong(2L))
+        val xa = arithmetic.anchorOrMidpoint(bEnc, anchor?.getOrNull(0))
+        val za = arithmetic.anchorOrMidpoint(eEnc, anchor?.getOrNull(1))
         val fAt = arithmetic.exactVariablePowerBox(ExactBox.point(xa), ExactBox.point(za), terms).toEnclosure()
             ?: return emptyList()
         val fBox = arithmetic.exactVariablePowerBox(base, exp, terms).toEnclosure() ?: return emptyList()
@@ -2001,10 +1931,8 @@ internal object NonlinearFunctionTable {
             arithmetic.exactBoxAdd(arithmetic.exactBoxSquare(ord), arithmetic.exactBoxSquare(absBox)).toEnclosure()
                 ?: return emptyList()
         if (rSq.lower.signum() <= 0) return emptyList()
-        val ya = anchor?.getOrNull(0)?.takeIf { oEnc.contains(it) }
-            ?: arithmetic.divide(arithmetic.add(oEnc.lower, oEnc.upper), BigFraction.ofLong(2L))
-        val xa = anchor?.getOrNull(1)?.takeIf { aEnc.contains(it) }
-            ?: arithmetic.divide(arithmetic.add(aEnc.lower, aEnc.upper), BigFraction.ofLong(2L))
+        val ya = arithmetic.anchorOrMidpoint(oEnc, anchor?.getOrNull(0))
+        val xa = arithmetic.anchorOrMidpoint(aEnc, anchor?.getOrNull(1))
         val fAt =
             arithmetic.exactAtan2Box(ExactBox.point(ya), ExactBox.point(xa), terms).toEnclosure() ?: return emptyList()
         val invR = arithmetic.reciprocal(rSq)
@@ -2029,18 +1957,10 @@ internal object NonlinearFunctionTable {
         val m0 = arithmetic.roundOutward(g0Mid, upper = false)
         val m1 = arithmetic.roundOutward(g1Mid, upper = false)
         if (!m0.fitsExactLp() || !m1.fitsExactLp()) return emptyList()
-        val e0a = arithmetic.add(m0, g0Enc.lower.negated())
-        val e0b = arithmetic.add(g0Enc.upper, m0.negated())
-        val e0 = if (e0a >= e0b) e0a else e0b
-        val e1a = arithmetic.add(m1, g1Enc.lower.negated())
-        val e1b = arithmetic.add(g1Enc.upper, m1.negated())
-        val e1 = if (e1a >= e1b) e1a else e1b
-        val d0a = arithmetic.add(a0, x0Enc.lower.negated())
-        val d0b = arithmetic.add(x0Enc.upper, a0.negated())
-        val d0 = if (d0a >= d0b) d0a else d0b
-        val d1a = arithmetic.add(a1, x1Enc.lower.negated())
-        val d1b = arithmetic.add(x1Enc.upper, a1.negated())
-        val d1 = if (d1a >= d1b) d1a else d1b
+        val e0 = arithmetic.farthestDistance(g0Enc, m0)
+        val e1 = arithmetic.farthestDistance(g1Enc, m1)
+        val d0 = arithmetic.farthestDistance(x0Enc, a0)
+        val d1 = arithmetic.farthestDistance(x1Enc, a1)
         val err = arithmetic.add(arithmetic.multiply(e0, d0), arithmetic.multiply(e1, d1))
         val lin = arithmetic.add(arithmetic.multiply(m0, a0), arithmetic.multiply(m1, a1))
         val loBase = arithmetic.add(arithmetic.add(fAt.lower, lin.negated()), err.negated())

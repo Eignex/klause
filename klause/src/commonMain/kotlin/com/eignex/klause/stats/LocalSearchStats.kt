@@ -40,8 +40,8 @@ data class LocalSearchStats(
 ) {
     /** Combine two workers: moves/stalls add, earliest time-to-best wins, incumbent from the lower violation. */
     fun mergedWith(o: LocalSearchStats): LocalSearchStats = LocalSearchStats(
-        moves = SumResult(moves.sum + o.moves.sum),
-        stalls = SumResult(stalls.sum + o.stalls.sum),
+        moves = moves + o.moves,
+        stalls = stalls + o.stalls,
         timeToBestMs = when {
             timeToBestMs < 0L -> o.timeToBestMs
             o.timeToBestMs < 0L -> timeToBestMs
@@ -54,12 +54,12 @@ data class LocalSearchStats(
             o.incumbentObjective,
         ),
         incumbentViolation = naNDeferring(incumbentViolation, o.incumbentViolation, ::minOf),
-        completions = SumResult(completions.sum + o.completions.sum),
-        completionsRefuted = SumResult(completionsRefuted.sum + o.completionsRefuted.sum),
-        completionsUndecided = SumResult(completionsUndecided.sum + o.completionsUndecided.sum),
-        completionsPrecheckRefuted = SumResult(completionsPrecheckRefuted.sum + o.completionsPrecheckRefuted.sum),
-        completionsProviderRefuted = SumResult(completionsProviderRefuted.sum + o.completionsProviderRefuted.sum),
-        completionsPostcheckRefuted = SumResult(completionsPostcheckRefuted.sum + o.completionsPostcheckRefuted.sum),
+        completions = completions + o.completions,
+        completionsRefuted = completionsRefuted + o.completionsRefuted,
+        completionsUndecided = completionsUndecided + o.completionsUndecided,
+        completionsPrecheckRefuted = completionsPrecheckRefuted + o.completionsPrecheckRefuted,
+        completionsProviderRefuted = completionsProviderRefuted + o.completionsProviderRefuted,
+        completionsPostcheckRefuted = completionsPostcheckRefuted + o.completionsPostcheckRefuted,
         bestResidual = when {
             bestResidual == null -> o.bestResidual
             o.bestResidual == null -> bestResidual

@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.OptimalityTolerance
@@ -15,14 +14,25 @@ import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.closeOpenBounds
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.PreparedFactorProjections
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.evidence.SourceValue
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
-import com.eignex.klause.solver.result.LinearOptimizationResult
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheorySolveState
+import com.eignex.klause.solver.open.SourceCoordinateWitness
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.TranscendentalAssignment
+import com.eignex.klause.solver.open.minimizingWitnessExchange
+import com.eignex.klause.solver.open.withSourceSemantics
+import com.eignex.klause.solver.plan.ComponentPlan
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.backendName
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.EncoderDecline
@@ -39,89 +49,6 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
-
-/**
- * What an optimizing open-model route answers.
- *
- * [linearResult] retains exact source bounds, unattained limits and full lattice rays independently of
- * the incumbent. Rational scores use minimized units; exact nonrational values and linear evidence
- * use the original objective direction.
- */
-sealed interface OpenTheoryOptimum {
-    /** Source interpretation captured by a model-facing invocation, absent on an unbound value. */
-    val semantics: EffectiveSourceSemantics?
-
-    /** Statistics collected while optimizing. */
-    val stats: SolveStats
-
-    /** Checked original-source linear authority, when this invocation used the affine adapter. */
-    val linearResult: LinearOptimizationResult? get() = null
-
-    /** An assignment with a closed objective bound, or a declared-gap completion carrying [gapBound]. */
-    data class Optimal(
-        /** The accepted assignment. */
-        val assignment: OpenTheoryAssignment,
-        /** Its objective value. */
-        val value: BigFraction,
-        override val stats: SolveStats,
-        override val linearResult: LinearOptimizationResult? = null,
-        override val semantics: EffectiveSourceSemantics? = linearResult?.semantics,
-        /** Proved minimized bound when completion used the declared gap; null means exact closure. */
-        val gapBound: BigFraction? = null,
-    ) : OpenTheoryOptimum
-
-    /** An attained optimum whose checked value has no rational representation. */
-    data class ExactOptimal(
-        /** The accepted original-source assignment. */
-        val assignment: OpenTheoryAssignment,
-        /** Its exact objective in the original objective direction. */
-        val value: SourceValue,
-        override val stats: SolveStats,
-        override val semantics: EffectiveSourceSemantics? = null,
-    ) : OpenTheoryOptimum
-
-    /** The model has no feasible assignment, at any objective value. */
-    data class Infeasible(
-        override val stats: SolveStats,
-        override val linearResult: LinearOptimizationResult? = null,
-        override val semantics: EffectiveSourceSemantics? = linearResult?.semantics,
-    ) : OpenTheoryOptimum
-
-    /**
-     * The model is feasible and its objective descends without limit, so it has no optimum.
-     *
-     * [witness] proves the model feasible and [value] is what the objective takes on it. Neither is a
-     * bound: a feasible ray supplies arbitrarily low objective values while preserving source integrality.
-     */
-    data class Unbounded(
-        /** An assignment proving the model feasible. */
-        val witness: OpenTheoryAssignment,
-        /** The objective value at [witness], distinct from the arbitrarily improving ray values. */
-        val value: BigFraction,
-        override val stats: SolveStats,
-        override val linearResult: LinearOptimizationResult? = null,
-        override val semantics: EffectiveSourceSemantics? = linearResult?.semantics,
-    ) : OpenTheoryOptimum
-
-    /**
-     * A checked incumbent whose global optimality remains open.
-     * [linearResult] may retain a separate limit or bound.
-     */
-    data class Bounded(
-        /** Best assignment proved feasible, or null when none was. */
-        val incumbent: OpenTheoryAssignment?,
-        /**
-         * The rational objective of [incumbent].
-         * [OpenTheoryExecution.Optimize.acceptedIncumbent] also carries checked nonrational values.
-         */
-        val value: BigFraction?,
-        /** Completion or interruption reason, separate from any typed linear claim. */
-        val reason: TerminationReason,
-        override val stats: SolveStats,
-        override val linearResult: LinearOptimizationResult? = null,
-        override val semantics: EffectiveSourceSemantics? = linearResult?.semantics,
-    ) : OpenTheoryOptimum
-}
 
 internal fun BigInt.asFraction(): BigFraction = BigFraction.of(this, BIG_ONE)
 

@@ -1,6 +1,7 @@
 package com.eignex.klause.meta.coreguided
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
@@ -8,10 +9,10 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -44,9 +45,7 @@ class CoreRefinementTest {
 
     @Test
     fun `refinement checks every trial under caller conditions`() {
-        val problem = Problem(3, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-        )).bake()
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true)))).bake()
         val literals = intArrayOf(Lit.make(1, true), Lit.make(2, true))
 
         val refined = CoreRefinement.refine(problem, literals, Assumptions(bools = mapOf(0 to false)),
@@ -98,9 +97,7 @@ class CoreRefinementTest {
 
     @Test
     fun `oll consumes a smaller weighted core`() {
-        val problem = Problem(3, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-        )).bake()
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true)))).bake()
         val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(1, 100, 100)),
             BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
 
@@ -158,9 +155,7 @@ class CoreRefinementTest {
 
     @Test
     fun `caller pins remain attached to projected cores`() {
-        val problem = Problem(3, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-        )).bake()
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true)))).bake()
         val search = CoreGuidedSearch(problem, LinearObjective(longArrayOf(0, 1, 1)),
             BacktrackParams(
                 randomSeed = 0L,

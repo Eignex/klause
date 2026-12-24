@@ -3,7 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.AtomPremiseVisit
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -114,13 +114,7 @@ class CpSearchComponent(
     private fun integerRowUnusable(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): IntegerRowUnusable? {
         try {
             val context = sharedContext as? SearchSession ?: return IntegerRowUnusable.SharedContext
-            var nativeTarget = sharedRootLevel
-            for (level in minOf(nativeLevelBySharedLevel.size - 1, analysisSharedLevel - 1) downTo 0) {
-                if (nativeLevelBySharedLevel[level] <= learned.backjumpLevel) {
-                    nativeTarget = nativeLevelBySharedLevel[level]
-                    break
-                }
-            }
+            val nativeTarget = nativeTargetOf(learned)
             val state = session.explanationState
             val trail = state.integerLearningTrailAtLevel?.invoke(nativeTarget) ?: return IntegerRowUnusable.TargetTrail
             if (!learned.row.assertsAt(state, trail)) return IntegerRowUnusable.MappedAssertion
@@ -142,26 +136,25 @@ class CpSearchComponent(
                     SearchAtomPremise.All(listOf(context.intLowerBoundPremise(source),
                         context.intUpperBoundPremise(source)))
                 }
-                if (!context.canExplainAtoms(premise, maxNodes = 128)) {
+                if (!context.canExplainAtoms(premise)) {
                     return IntegerRowUnusable.GuardPremise
                 }
             }
-            for (variable in learned.row.variables) {
+            for (index in learned.row.variables.indices) {
                 if (context.cancelled()) return IntegerRowUnusable.Cancelled
+                val variable = learned.row.variables[index]
                 if (isBoolRowVar(variable)) {
                     val boolVar = rowBoolVar(variable)
-                    if (context.boolValue(boolVar) != null &&
-                        !context.supportsNativeBooleanAnalysis(boolVar, this, session.problem.numBoolVars)
-                    ) {
-                        return IntegerRowUnusable.BoundPremiseUnavailable
-                    }
+                    if (!context.canAnalyze(boolVar)) return IntegerRowUnusable.BoundPremiseUnavailable
                     continue
                 }
                 val source = sourceIntId(variable)
-                boundPremiseUnusable(context.atomPremiseVisit(context.intLowerBoundPremise(source), maxNodes = 128))
-                    ?.let { return it }
-                boundPremiseUnusable(context.atomPremiseVisit(context.intUpperBoundPremise(source), maxNodes = 128))
-                    ?.let { return it }
+                val premise = if (learned.row.coefficients[index] > BIG_ZERO) {
+                    context.intLowerBoundPremise(source)
+                } else {
+                    context.intUpperBoundPremise(source)
+                }
+                boundPremiseUnusable(context.atomPremiseVisit(premise))?.let { return it }
             }
             return if (context.cancelled()) IntegerRowUnusable.Cancelled else null
         } catch (_: CheckedLongOverflowException) {
@@ -171,6 +164,17 @@ class CpSearchComponent(
             return IntegerRowUnusable.Cancelled
         }
     }
+
+    // Latest retained native level not above the backjump of [learned], or the shared root.
+    private fun nativeTargetOf(learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint): Int {
+        for (level in minOf(nativeLevelBySharedLevel.size - 1, analysisSharedLevel - 1) downTo 0) {
+            if (nativeLevelBySharedLevel[level] <= learned.backjumpLevel) return nativeLevelBySharedLevel[level]
+        }
+        return sharedRootLevel
+    }
+
+    private fun SearchSession.canAnalyze(variable: Int): Boolean = boolValue(variable) == null ||
+        supportsNativeBooleanAnalysis(variable, this@CpSearchComponent, session.problem.numBoolVars)
 
     private fun boundPremiseUnusable(visit: AtomPremiseVisit): IntegerRowUnusable? = when (visit) {
         AtomPremiseVisit.Complete -> null
@@ -192,13 +196,7 @@ class CpSearchComponent(
 
     private fun checkMixedPb(learned: ConflictAnalyzer.AnalysisResult.LearnedPb): Boolean {
         val context = sharedContext as? SearchSession ?: return false
-        var nativeTarget = sharedRootLevel
-        for (level in minOf(nativeLevelBySharedLevel.size - 1, analysisSharedLevel - 1) downTo 0) {
-            if (nativeLevelBySharedLevel[level] <= learned.backjumpLevel) {
-                nativeTarget = nativeLevelBySharedLevel[level]
-                break
-            }
-        }
+        val nativeTarget = nativeTargetOf(learned)
         val state = session.explanationState
         val compact = learned.compactWeights
         if (compact != null) {
@@ -208,12 +206,7 @@ class CpSearchComponent(
                 if (context.cancelled()) return false
                 val literal = learned.literals[i]
                 val variable = Lit.variable(literal)
-                val sharedValue = context.boolValue(variable)
-                if (sharedValue != null &&
-                    !context.supportsNativeBooleanAnalysis(variable, this, session.problem.numBoolVars)
-                ) {
-                    return false
-                }
+                if (!context.canAnalyze(variable)) return false
                 val freed = !state.boolAssignedAt(variable) || state.booleanReasons.levelAt(variable) > nativeTarget
                 val w = compact[i]
                 if (freed || state.boolValueAt(variable) == Lit.isPositive(literal)) available += w
@@ -229,12 +222,7 @@ class CpSearchComponent(
             if (context.cancelled()) return false
             val literal = learned.literals[i]
             val variable = Lit.variable(literal)
-            val sharedValue = context.boolValue(variable)
-            if (sharedValue != null &&
-                !context.supportsNativeBooleanAnalysis(variable, this, session.problem.numBoolVars)
-            ) {
-                return false
-            }
+            if (!context.canAnalyze(variable)) return false
             val freed = !state.boolAssignedAt(variable) || state.booleanReasons.levelAt(variable) > nativeTarget
             if (freed || state.boolValueAt(variable) == Lit.isPositive(literal)) available += exactWeights[i]
             if (freed) maxFree = maxOf(maxFree, exactWeights[i])
@@ -362,21 +350,9 @@ class CpSearchComponent(
             }
         }
         val result = when (decision) {
-            is SearchDecision.Bool -> when (
-                val result = session.pinBool(
-                    Lit.variable(decision.literal),
-                    Lit.isPositive(decision.literal),
-                )
-            ) {
-                is PropagationResult.Implied -> {
-                    lastResult = result
-                    publish(result, context, Lit.variable(decision.literal))
-                }
-
-                is PropagationResult.Unsat -> {
-                    lastResult = result
-                    conflict(result)
-                }
+            is SearchDecision.Bool -> {
+                val variable = Lit.variable(decision.literal)
+                result(session.pinBool(variable, Lit.isPositive(decision.literal)), context, variable)
             }
 
             is SearchDecision.IntAtMost -> cpIntId(decision.variable)?.let {
@@ -444,10 +420,11 @@ class CpSearchComponent(
     private fun result(
         result: PropagationResult,
         context: com.eignex.klause.solver.search.SearchContext,
+        skippedVariable: Int = -1,
     ): ComponentResult = when (result) {
         is PropagationResult.Implied -> {
             lastResult = result
-            publish(result, context)
+            publish(result, context, skippedVariable)
         }
 
         is PropagationResult.Unsat -> {
@@ -457,13 +434,7 @@ class CpSearchComponent(
     }
 
     private fun conflict(result: PropagationResult.Unsat): ComponentResult.Conflict = ComponentResult.Conflict(
-        (when (val learned = result.learnedClause) {
-            is ConflictAnalyzer.AnalysisResult.Learned -> learned
-            is ConflictAnalyzer.AnalysisResult.LearnedPb -> learned.fallbackClause
-            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> learned.fallbackClause
-            else -> null
-        })
-            ?.literals
+        result.booleanConflictClause()
             ?.takeIf { literals -> literals.all { Lit.variable(it) < session.problem.numBoolVars } }
             ?.let(::SearchExplanation),
     )
@@ -595,9 +566,10 @@ class CpSearchComponent(
             publish(SearchDecision.IntEqual(source, value), premise)
         }
         if (integers !is ComponentResult.Consistent) return integers
+        val deductions = result.deductions
         val minOffset = result.boolKeys.size + result.intKeys.size
-        val minima = publishFacts(result.intMinKeys, minOffset, cursor) { variable, index ->
-            val value = result.intMinValues[index]
+        val minima = publishFacts(deductions.intMinKeys, minOffset, cursor) { variable, index ->
+            val value = deductions.intMinValues[index]
             val source = sourceIntId(variable)
             if (context.intLowerBound(source)?.let { it >= value } == true) {
                 return@publishFacts ComponentResult.Consistent
@@ -607,8 +579,8 @@ class CpSearchComponent(
             publish(SearchDecision.IntAtLeast(source, value), premise)
         }
         if (minima !is ComponentResult.Consistent) return minima
-        return publishFacts(result.intMaxKeys, minOffset + result.intMinKeys.size, cursor) { variable, index ->
-            val value = result.intMaxValues[index]
+        return publishFacts(deductions.intMaxKeys, minOffset + deductions.intMinKeys.size, cursor) { variable, index ->
+            val value = deductions.intMaxValues[index]
             val source = sourceIntId(variable)
             if (context.intUpperBound(source)?.let { it <= value } == true) {
                 return@publishFacts ComponentResult.Consistent
@@ -767,64 +739,43 @@ class CpSearchComponent(
             this@CpSearchComponent.session.explanationState.arithmeticLearningTrace?.record(
                 "analysis.mapped-target", learned.backjumpLevel.toLong(), decisionLevel.toLong(),
                 this@CpSearchComponent.session.decisionLevel.toLong())
-            val result = when (learned) {
-                is ConflictAnalyzer.AnalysisResult.Learned -> this@CpSearchComponent.session.addLearnedClause(
-                    Clause(learned.literals),
-                    learned.lbd,
-                )
-
-                is ConflictAnalyzer.AnalysisResult.LearnedPb -> {
-                    val compact = learned.compactWeights
-                    if (compact != null) {
-                        this@CpSearchComponent.session.addLearnedPb(
-                            compact,
-                            learned.literals,
-                            learned.compactDegree,
-                            learned.lbd,
-                        )
-                    } else {
-                        this@CpSearchComponent.session.addLearnedPb(
-                            learned.weights,
-                            learned.literals,
-                            learned.degree,
-                            learned.lbd,
-                        )
-                    }
-                }
-
-                is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow ->
-                    this@CpSearchComponent.session.addLearnedIntegerRow(learned)
-            }
+            val result = this@CpSearchComponent.session.addLearned(learned)
             lastResult = result
-            return when (result) {
-                is PropagationResult.Implied -> {
-                    // The clause stays in this component's own database. Copying it into the shared one
-                    // would give the same clause two watch indexes and two reduction policies, and the
-                    // shared analyzer reaches this component's reasoning through `reasonFor` instead.
-                    when (import(result, session)) {
-                        ComponentResult.Consistent -> when (session.propagate()) {
-                            ComponentResult.Consistent -> SearchLearnedConflictResult.Resume
-                            is ComponentResult.Conflict -> SearchLearnedConflictResult.Chronological
-                            ComponentResult.Indeterminate -> SearchLearnedConflictResult.Indeterminate
-                        }
+            if (result is PropagationResult.Unsat) {
+                cascadeConflictObserver?.invoke(result)
+                if (this@CpSearchComponent.session.fixpointCancelled) session.requestCancellationPoll()
+            }
+            return afterLearned(result, session, { it.propagate() }) { CpLearnedConflict(it) }
+        }
+    }
 
-                        is ComponentResult.Conflict -> SearchLearnedConflictResult.Chronological
+    // Carries an implied consequence into the shared search, or maps a further conflict to the next consequence.
+    internal inline fun afterLearned(
+        result: PropagationResult,
+        session: SearchSession,
+        propagate: (SearchSession) -> ComponentResult,
+        next: (ConflictAnalyzer.AnalysisResult.LearnedConstraint) -> SearchLearnedConflict,
+    ): SearchLearnedConflictResult = when (result) {
+        // The clause stays in this component's own database. Copying it into the shared one would give the same
+        // clause two watch indexes and two reduction policies, and the shared analyzer reaches this component's
+        // reasoning through `reasonFor` instead.
+        is PropagationResult.Implied -> {
+            val imported = import(result, session)
+            when (if (imported == ComponentResult.Consistent) propagate(session) else imported) {
+                ComponentResult.Consistent -> SearchLearnedConflictResult.Resume
+                is ComponentResult.Conflict -> SearchLearnedConflictResult.Chronological
+                ComponentResult.Indeterminate -> SearchLearnedConflictResult.Indeterminate
+            }
+        }
 
-                        ComponentResult.Indeterminate -> SearchLearnedConflictResult.Indeterminate
-                    }
-                }
-
-                is PropagationResult.Unsat -> {
-                    cascadeConflictObserver?.invoke(result)
-                    if (this@CpSearchComponent.session.fixpointCancelled) session.requestCancellationPoll()
-                    val next = mappedLearnedConstraint(
-                        result.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint)
-                    when {
-                        next == null -> SearchLearnedConflictResult.Chronological
-                        next.backjumpLevel == 0 && next.isContradiction -> SearchLearnedConflictResult.Exhausted
-                        else -> SearchLearnedConflictResult.Backjump(CpLearnedConflict(next))
-                    }
-                }
+        is PropagationResult.Unsat -> {
+            val learned = mappedLearnedConstraint(
+                result.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint,
+            )
+            when {
+                learned == null -> SearchLearnedConflictResult.Chronological
+                learned.backjumpLevel == 0 && learned.isContradiction -> SearchLearnedConflictResult.Exhausted
+                else -> SearchLearnedConflictResult.Backjump(next(learned))
             }
         }
     }

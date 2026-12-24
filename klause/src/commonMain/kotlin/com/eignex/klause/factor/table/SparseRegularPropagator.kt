@@ -6,6 +6,7 @@ import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.restrictIntToSurvivors
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
@@ -18,29 +19,12 @@ internal class SparseRegularCsr(
     val isAccepting: BooleanArray,
 ) {
     fun transition(state: Int, symbol: Long): Int {
-        var lo = outStart[state]
-        var hi = outStart[state + 1] - 1
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            val s = outSym[mid]
-            when {
-                s < symbol -> lo = mid + 1
-                s > symbol -> hi = mid - 1
-                else -> return outDst[mid]
-            }
-        }
-        return 0
+        val index = lowerBound(state, symbol)
+        return if (index < outStart[state + 1] && outSym[index] == symbol) outDst[index] else 0
     }
 
-    fun lowerBound(state: Int, symbol: Long): Int {
-        var lo = outStart[state]
-        var hi = outStart[state + 1]
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (outSym[mid] < symbol) lo = mid + 1 else hi = mid
-        }
-        return lo
-    }
+    fun lowerBound(state: Int, symbol: Long): Int =
+        partitionPoint(outStart[state], outStart[state + 1]) { outSym[it] < symbol }
 
     companion object {
         fun build(
@@ -91,8 +75,6 @@ internal class SparseRegularCsr(
 }
 
 internal class SparseRegularPropagator(
-    val boolVars: IntArray,
-    val intVars: IntArray,
     private val seq: IntArray,
     private val numStates: Int,
     srcStates: IntArray,

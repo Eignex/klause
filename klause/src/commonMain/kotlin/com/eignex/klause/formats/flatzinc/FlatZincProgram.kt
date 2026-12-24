@@ -3,9 +3,11 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.lowering.FloatRepresentation
 import com.eignex.klause.lowering.SetLayout
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.collections.LongArrayList
 
 /** Compiled FlatZinc model plus metadata used by solution writing and search configuration. */
@@ -26,7 +28,7 @@ data class FlatZincProgram(
     /** Ordered output items, empty for an empty solution block, or null to render all scalar coordinates. */
     val outputItems: List<OutputItem>?,
     /** Search hints inferred from search annotations. */
-    val searchHints: FlatZincSearchHints?,
+    val searchHints: SearchHints?,
     /** Enum labels preserved by the FlatZinc frontend. */
     val enumLabelsByVar: Map<String, List<String>> = emptyMap(),
     /** Set variable layouts by name. */
@@ -197,17 +199,8 @@ class FlatZincIntSet internal constructor(
 
     /** True iff [value] belongs to one of the intervals. */
     operator fun contains(value: Long): Boolean {
-        var lo = 0
-        var hi = starts.size - 1
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            when {
-                value < starts[mid] -> hi = mid - 1
-                value > ends[mid] -> lo = mid + 1
-                else -> return true
-            }
-        }
-        return false
+        val interval = partitionPoint(0, starts.size) { ends[it] < value }
+        return interval < starts.size && starts[interval] <= value
     }
 
     internal fun sizeOrNull(limit: Long = Int.MAX_VALUE.toLong()): Long? {

@@ -4,10 +4,10 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
 import com.eignex.klause.theory.qfnra.PolynomialSigns.ALL_SIGNS
 import com.eignex.klause.theory.qfnra.PolynomialSigns.NEGATIVE_SIGN
-import com.eignex.klause.theory.qfnra.PolynomialSigns.NONZERO_SIGNS
 import com.eignex.klause.theory.qfnra.PolynomialSigns.POSITIVE_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.ZERO_SIGN
 import com.eignex.klause.theory.qfnra.PolynomialSigns.addSigns
+import com.eignex.klause.theory.qfnra.PolynomialSigns.evenPowerSigns
 import com.eignex.klause.theory.qfnra.PolynomialSigns.multiplySigns
 import com.eignex.klause.theory.qfnra.PolynomialSigns.relationSigns
 import com.eignex.util.collections.IntArrayDeque
@@ -250,10 +250,7 @@ private fun possibleSigns(
             arithmetic.step()
             val variable = factorVars[f]
             var factor = if (variable == fixedVariable) fixedSign else domains[variable]
-            if (factorEven[f]) {
-                factor = (factor and ZERO_SIGN) or
-                    if (factor and NONZERO_SIGNS == 0) 0 else POSITIVE_SIGN
-            }
+            if (factorEven[f]) factor = evenPowerSigns(factor)
             product = multiplySigns(product, factor)
             if (product == ZERO_SIGN) break
         }
@@ -276,10 +273,7 @@ private fun possibleSigns(
         for (f in 0 until monomial.variableCount) {
             arithmetic.step()
             var factor = domains[monomial.variableAt(f)]
-            if (monomial.degreeAt(f) and 1 == 0) {
-                factor = (factor and ZERO_SIGN) or
-                    if (factor and NONZERO_SIGNS == 0) 0 else POSITIVE_SIGN
-            }
+            if (monomial.degreeAt(f) and 1 == 0) factor = evenPowerSigns(factor)
             product = multiplySigns(product, factor)
             if (product == ZERO_SIGN) break
         }

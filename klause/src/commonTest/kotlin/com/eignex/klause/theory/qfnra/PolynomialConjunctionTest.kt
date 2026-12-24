@@ -79,10 +79,8 @@ class PolynomialConjunctionTest {
                 "(and b (= (* x0 x0) 4) (> (* x0 x0) 2))))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 100_000))
+        val witness = source.satisfyingAssignment(QfNraParams(maximumWork = 100_000))
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result, result.toString()).assignment
         val algebraic = AlgebraicArithmetic()
         assertTrue(witness.boolValue(0))
         assertEquals(0, algebraic.compare(algebraic.power(witness.realValue(0), 2),
@@ -205,10 +203,8 @@ class PolynomialConjunctionTest {
             "$declarations (assert (and (<= (* x0 x1) 0) (>= (* x0 x1) 0) (= x1 0) (> x0 0)))",
         )
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 100_000))
+        val witness = source.satisfyingAssignment(QfNraParams(maximumWork = 100_000))
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ZERO, witness.realValue(1).rational)
         assertTrue(checkNotNull(witness.realValue(0).rational).signum() > 0)
     }
@@ -232,11 +228,9 @@ class PolynomialConjunctionTest {
         val source = SmtLibPolynomial.parse(
             "$declarations (assert (and (<= (- x0 x1) 0) (>= (- x0 x1) 0) (distinct x0 x1)))",
         )
-        val completed = assertIs<QfNraResult.Unsatisfiable>(solveQfNra(source.formula, source.boolCount,
-            source.realCount, QfNraParams(maximumWork = 100_000)))
+        val completed = assertIs<QfNraResult.Unsatisfiable>(source.solve(QfNraParams(maximumWork = 100_000)))
 
-        val result = solveQfNra(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = completed.stats.workSpent - 1))
+        val result = source.solve(QfNraParams(maximumWork = completed.stats.workSpent - 1))
 
         assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(result).reason)
     }

@@ -40,21 +40,11 @@ class RevisedSimplexPrimalTest {
 
     @Test
     fun `native lower upper free and fixed seats should certify their source optimum`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val three = ExactLpNumber.of(3L)
-        val model = ExactLpModel(
-            List(4) { listOf(ExactLpEntry(0, one)) },
-            listOf(ExactLpNumber.of(10L)),
-            listOf(
-                ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(2L)))),
-                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(ExactLpNumber.of(-1L)))),
-                ExactLpColumn(ExactLpBounds()),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(three), ExactLpSide(three))),
-                ExactLpColumn(ExactLpBounds()),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(one, ExactLpNumber.of(-1L), zero, ExactLpNumber.of(7L), zero)),
+        val model = exactModel(
+            listOf(exactColumn(2L), exactColumn(upper = -1L), exactColumn(), exactColumn(3L, 3L), exactColumn()),
+            matrix = List(4) { exactEntries(1L) },
+            rhs = longArrayOf(10L),
+            costs = longArrayOf(1L, -1L, 0L, 7L, 0L),
         )
 
         val certified = solveAndCertify(model)
@@ -76,12 +66,11 @@ class RevisedSimplexPrimalTest {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val box = ExactLpBounds(ExactLpSide(zero), ExactLpSide(one))
-        val model = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(one),
+        val model = exactModel(
             listOf(ExactLpColumn(box), ExactLpColumn(box)),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(zero, one)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(1L),
+            costs = longArrayOf(0L, 1L),
         )
 
         val certified = solveAndCertify(model)
@@ -93,19 +82,13 @@ class RevisedSimplexPrimalTest {
 
     @Test
     fun `distinct exact endpoints sharing a double should not export a fixed status`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
         val lower = ExactLpNumber.of(9007199254740992L)
         val upper = ExactLpNumber.of(9007199254740993L)
-        val model = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, one))),
-            listOf(lower),
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(lower), ExactLpSide(upper))),
-                ExactLpColumn(ExactLpBounds()),
-            ),
-            listOf(ExactLpRow()),
-            ExactLpObjective(listOf(one, zero)),
+        val model = exactModel(
+            listOf(exactColumn(9007199254740992L, 9007199254740993L), exactColumn()),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(9007199254740992L),
+            costs = longArrayOf(1L, 0L),
         )
 
         val certified = solveAndCertify(model)
@@ -121,11 +104,10 @@ class RevisedSimplexPrimalTest {
     @Test
     fun `the bound-flipping ratio test should flip entering variables to their upper bound`() {
         // The loose row never blocks, so both pivots are bound flips.
-        val b = LpBuilder()
-        b.addVar(0L, 1L, cost = -1L)
-        b.addVar(0L, 1L, cost = -1L)
-        b.addRow(intArrayOf(0, 1), longArrayOf(1L, 1L), Relation.LE, 5L)
-        val model = b.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L, 1L), Relation.LE, 5L) {
+            addVar(0L, 1L, cost = -1L)
+            addVar(0L, 1L, cost = -1L)
+        }
         val result = RevisedSimplex(model).solvePrimal()
         assertTrue(result != null)
         assertEquals(-2.0, result.objective, 1e-9)

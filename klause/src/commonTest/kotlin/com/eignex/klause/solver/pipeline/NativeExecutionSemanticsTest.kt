@@ -8,6 +8,10 @@ import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertIs
@@ -22,9 +26,7 @@ class NativeExecutionSemanticsTest {
                 upper = BoundOverride.Value(SemanticRational.ONE),
             )),
         )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
-            source.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
-        ))
+        val invocation = prepareSource(source.source)
 
         val completed = SourceSetup.execute(SourceExecutionRequest(invocation,
             polynomial = PolynomialTheoryParams(cancellation = ExecutionControl { true })))

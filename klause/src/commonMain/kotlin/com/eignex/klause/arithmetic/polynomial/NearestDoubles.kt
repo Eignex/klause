@@ -1,6 +1,9 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.BinaryRounding
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.complete
 
 // `values` with each root narrowed under `control` until `AlgebraicReal.nearestDouble` is settled. Each split
 // removes a rounding bound from the isolating interval and lands within one unit in the last place of its midpoint,
@@ -11,10 +14,7 @@ internal fun narrowToNearestDoubles(
     values: List<AlgebraicReal>,
     control: ExecutionControl,
     limits: PolynomialLimits = PolynomialLimits(),
-): List<AlgebraicReal> {
-    val pending = prepareNearestDoubles(values, control, limits)
-    while (true) pending.next()?.let { return it }
-}
+): List<AlgebraicReal> = prepareNearestDoubles(values, control, limits).complete()
 
 internal fun prepareNearestDoubles(
     values: List<AlgebraicReal>,

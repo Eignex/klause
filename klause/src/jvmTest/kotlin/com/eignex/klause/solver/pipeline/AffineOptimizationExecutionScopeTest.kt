@@ -3,17 +3,21 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.propagation.Assumptions
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
@@ -35,12 +39,11 @@ class AffineOptimizationExecutionScopeTest(private val engine: FiniteEngine, pri
 
     @Test
     fun `changed assumptions and affine objectives should keep finite global and source namespace semantics`() {
-        val source = Problem(
-            1,
-            2,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf(AllDifferent(intArrayOf(0, 1), 0, 2), Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            AllDifferent(intArrayOf(0, 1), 0, 2),
+            Product.real(0, 0, 1),
+            numBoolVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -60,14 +63,14 @@ class AffineOptimizationExecutionScopeTest(private val engine: FiniteEngine, pri
         val linear = LinearObjective(longArrayOf(-3), longArrayOf(7, 0), 11, doubleArrayOf(0.5, 0.0))
         val quadratic = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-3), QuadraticVariable.Bool(SourceBoolId(0))),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(7), QuadraticVariable.Int(SourceIntId(0))),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-3), QuadraticVariable.Bool(SourceBoolId(0))),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(7), QuadraticVariable.Int(SourceIntId(0))),
                 QuadraticObjectiveTerm(
-                    QuadraticCoefficient.of(BigFraction.ONE.num, BigFraction.ofLong(2).num),
+                    SemanticRational.of(BigFraction.ONE.num, BigFraction.ofLong(2).num),
                     QuadraticVariable.Real(SourceRealId(0)),
                 ),
             ),
-            QuadraticCoefficient.ofLong(11),
+            SemanticRational.ofLong(11),
         )
 
         val first = if (affine) {
@@ -82,7 +85,7 @@ class AffineOptimizationExecutionScopeTest(private val engine: FiniteEngine, pri
                 request,
                 QuadraticObjectiveSpec(
                     quadratic.terms,
-                    QuadraticCoefficient.ofLong(13),
+                    SemanticRational.ofLong(13),
                 ),
                 nextScope,
                 engine,

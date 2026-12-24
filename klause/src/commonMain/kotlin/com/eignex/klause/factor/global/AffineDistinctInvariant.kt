@@ -2,6 +2,7 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.violationChange
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.Invariant
@@ -100,8 +101,7 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         for (k in 0 until affected.size) delta += counts.change(affected[k], newValue, 1)
         for (k in affected.size - 1 downTo 0) counts.change(affected[k], newValue, -1)
         for (k in affected.size - 1 downTo 0) counts.change(affected[k], oldValue, 1)
-        return compressViolation((counts.excess + delta).toLong(), state.violationSoftCap) -
-            compressViolation(counts.excess.toLong(), state.violationSoftCap)
+        return state.violationChange(before = counts.excess.toLong(), after = (counts.excess + delta).toLong())
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
@@ -112,8 +112,7 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         val before = counts.excess
         for (k in 0 until affected.size) counts.excess += counts.change(affected[k], oldValue, -1)
         for (k in 0 until affected.size) counts.excess += counts.change(affected[k], newValue, 1)
-        return compressViolation(counts.excess.toLong(), state.violationSoftCap) -
-            compressViolation(before.toLong(), state.violationSoftCap)
+        return state.violationChange(before = before.toLong(), after = counts.excess.toLong())
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

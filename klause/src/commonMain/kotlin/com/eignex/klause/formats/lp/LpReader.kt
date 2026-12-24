@@ -98,8 +98,9 @@ private class Column(val name: String, val index: Int) {
         }
     }
 
-    fun snapshot(): LpParsedColumn =
-        LpParsedColumn(name, index, general, declaredBinary, semi, lower, upper, hasLower, hasUpper, guard != null)
+    fun snapshot(): LpParsedColumn = LpParsedColumn(
+        name, index, general, declaredBinary || logicalBinary, semi, lower, upper, hasLower, hasUpper, guard != null,
+    )
 }
 
 private class Expression {

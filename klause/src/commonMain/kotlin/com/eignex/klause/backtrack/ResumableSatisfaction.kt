@@ -1,22 +1,22 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.RetainedBooleanClause
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.SearchInitializationCancelled
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.lifetimeCancellation
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.followStopControl
+import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
-import com.eignex.util.numbers.saturatedAdd
 
 // Satisfaction driver for a single-threaded portfolio: one CpSatisfactionTraversal advanced a slice at a time.
 // A slice pauses at decision or LP iteration granularity and keeps learned clauses, trail and heuristics.
@@ -98,11 +98,6 @@ internal class ResumableSatisfaction(
 
     internal val propagationWork: Long get() = traversal.propagationWork()
 
-    internal val clauseWork: Long get() = saturatedAdd(
-        sink.search.searchWork.coerceAtMost(Long.MAX_VALUE / PROPAGATION_WORK_PER_NODE) * PROPAGATION_WORK_PER_NODE,
-        traversal.propagationWork(),
-    )
-
     override val initialWork: Long = slice.spent()
 
     init {
@@ -178,10 +173,6 @@ internal class ResumableSatisfaction(
     }
 
     private fun closeAfter(failure: Throwable) {
-        try {
-            close()
-        } catch (closeFailure: Throwable) {
-            failure.addSuppressed(closeFailure)
-        }
+        failure.suppressing { close() }
     }
 }

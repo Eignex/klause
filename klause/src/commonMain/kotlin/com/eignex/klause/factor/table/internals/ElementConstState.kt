@@ -80,33 +80,20 @@ internal class ElementConstState(
     private fun idFor(value: Long): Int = idOfValue.getOrDefault(value, -1)
 
     // A domain that gained a value since the last fire (a backtrack restored it) cannot be patched incrementally.
-    private fun widened(idxDom: IntDomain, resDom: IntDomain): Boolean {
-        val pi = domRefIdx.value
-        if (pi != null && idxDom !== pi) {
-            // Neither widening detection nor the delta walk can touch a domain too large to walk.
-            if (idxDom.spanOrNull(
-                    DEFAULT_DOMAIN_WALK_CAP,
-                ) == null || pi.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null
-            ) {
-                return true
-            }
-            var w = false
-            idxDom.values.forEach { v -> if (v !in pi) w = true }
-            if (w) return true
+    private fun widened(idxDom: IntDomain, resDom: IntDomain): Boolean =
+        gainedValue(idxDom, domRefIdx.value) || gainedValue(resDom, domRefResult.value)
+
+    private fun gainedValue(current: IntDomain, previous: IntDomain?): Boolean {
+        if (previous == null || current === previous) return false
+        // Neither widening detection nor the delta walk can touch a domain too large to walk.
+        if (current.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null ||
+            previous.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null
+        ) {
+            return true
         }
-        val pr = domRefResult.value
-        if (pr != null && resDom !== pr) {
-            if (resDom.spanOrNull(
-                    DEFAULT_DOMAIN_WALK_CAP,
-                ) == null || pr.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null
-            ) {
-                return true
-            }
-            var w = false
-            resDom.values.forEach { v -> if (v !in pr) w = true }
-            if (w) return true
-        }
-        return false
+        var gained = false
+        current.values.forEach { v -> if (v !in previous) gained = true }
+        return gained
     }
 
     private fun rebuild(state: PropagationState): Boolean {

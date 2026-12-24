@@ -2,32 +2,30 @@
 
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SearchStream
+import com.eignex.klause.engine.asSearchStream
 import com.eignex.klause.factor.objective.MutableObjectiveBound
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.movesource.GreedyInit
-import com.eignex.klause.localsearch.schedule.AdaptivePolicy
-import com.eignex.klause.localsearch.schedule.RoundAccumulator
 import com.eignex.klause.localsearch.strategy.Cbls
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.RootLpPoint
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SearchStream
-import com.eignex.klause.solver.SharedRootLpPoint
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.asSearchStream
-import com.eignex.klause.solver.objective.FunctionalObjective
+import com.eignex.klause.lp.bounding.RootLpPoint
+import com.eignex.klause.lp.bounding.SharedRootLpPoint
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.withSourceSemantics
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
 import com.eignex.klause.solver.validation.DiscreteFloatRows
-import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.concurrent.atomics.AtomicBoolean
@@ -57,8 +55,6 @@ internal class LocalSearchEngine(
         fun release() {
             if (released) return
             released = true
-            repairTrace?.finish(tracedRestart, RepairEndpoint.Censored)
-            tracedRestart = null
             searchOwned.store(false)
         }
     }
@@ -119,32 +115,8 @@ internal class LocalSearchEngine(
 
     internal val configuredRestart: RestartPolicy =
         strategy.schedule.restart ?: restartPolicy
-    internal var repairTrace: RepairTrace? = null
     internal var compoundTally: CompoundTally? = null
     internal var sharedRootLpPoint: SharedRootLpPoint? = null
-    private var tracedRestart: RepairTrace.Attempt? = null
-
-    internal fun traceStart(state: LocalSearchState, anchor: Sample?, seed: Long?, owner: String) {
-        val trace = repairTrace ?: return
-        if (!trace.admits(problem.numBoolVars, problem.numIntVars, problem.numRealVars)) return
-        tracedRestart = trace.begin(owner, seed, state.assignment.snapshot(), anchor)
-    }
-
-    internal fun traceStage(stage: String, state: LocalSearchState) {
-        if (tracedRestart != null) {
-            repairTrace?.record(
-                tracedRestart, stage, state.assignment.snapshot(),
-                state.cost.takeUnless { stage == "perturbed" },
-            )
-        }
-    }
-
-    internal fun traceEnd(endpoint: RepairEndpoint, state: LocalSearchState) {
-        if (tracedRestart != null) {
-            repairTrace?.finish(tracedRestart, endpoint, state.assignment.snapshot(), state.cost)
-            tracedRestart = null
-        }
-    }
 
     // Every restart call site gets the same post-randomization seeding, sweep and recompute.
     internal val restarts: RestartPolicy = if (definitionalSweep == null && !seedImplicitOnRestart) {
@@ -161,12 +133,9 @@ internal class LocalSearchEngine(
                 configuredRestart.onFeasibleStall(state, sample, objective)
 
             override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
-                val previousBest = state.bestCostSeen
                 configuredRestart.restart(state, bestSoFar)
-                traceStage("perturbed", state)
                 prepareAssignment(state)
                 state.recompute()
-                state.bestCostSeen = minOf(previousBest, state.cost)
             }
         }
     }
@@ -183,8 +152,7 @@ internal class LocalSearchEngine(
     ) {
         // These reset policies start from an unanchored random draw; scoring before the sweep is redundant.
         val randomDraw = configuredRestart is FixedCadenceRestart || configuredRestart is AdaptivePerturbationRestart ||
-            configuredRestart is IteratedLocalSearchRestart || configuredRestart is StagnationRestart ||
-            configuredRestart is LubyRestart
+            configuredRestart is IteratedLocalSearchRestart || configuredRestart is LubyRestart
         if (!randomDraw || (!slicedInitialization(checkpoint) && definitionalSweep == null && !seedImplicitOnRestart)) {
             restarts.restart(state, bestSoFar = null)
             return
@@ -686,24 +654,17 @@ internal class LocalSearchEngine(
         onPause: () -> Unit,
         lpSeed: RootLpPoint? = null,
     ) = state.phaseTimer.inPhase("seeding") {
-        traceEnd(RepairEndpoint.Restarted, state)
-        traceStart(state, anchor, params.randomSeed, "restart")
         if (lpSeed != null && anchor == null) {
             seedFromRootLpPoint(state, lpSeed)
         } else {
             restarts.restart(state, anchor)
         }
-        if (definitionalSweep == null && !seedImplicitOnRestart) {
-            traceStage("perturbed", state)
-        }
-        traceStage("prepared", state)
-        val repaired = !greedyRepairOnRestart || !isLargeEnoughForGreedy() ||
+        if (greedyRepairOnRestart && isLargeEnoughForGreedy()) {
             greedyRepairPass(state, params, checkpoint, onPause)
-        if (repaired) traceStage("repaired", state)
+        }
     }
 
     private fun seedFromRootLpPoint(state: LocalSearchState, point: RootLpPoint) {
-        val previousBest = state.bestCostSeen
         state.randomizeAssignment()
         val nBool = minOf(problem.numBoolVars, point.boolValues.size)
         for (b in 0 until nBool) {
@@ -731,7 +692,6 @@ internal class LocalSearchEngine(
         }
         prepareAssignment(state)
         state.recompute()
-        state.bestCostSeen = minOf(previousBest, state.cost)
     }
 
     // Tiny problems reach feasibility before the greedy sweep pays for itself.
@@ -758,51 +718,15 @@ internal class LocalSearchEngine(
         params: LocalSearchParams,
         checkpoint: LocalSearchCheckpoint?,
         onPause: () -> Unit = {},
-    ): Boolean {
+    ) {
         if (checkpoint == null) {
-            return greedyInit.pass(state).advance { params.cancellation() }
+            greedyInit.pass(state).advance { params.cancellation() }
+            return
         }
         val pass = preparedValue(greedyInit.preparation(state), params, checkpoint, onPause)
         while (!pass.advance { params.cancellation() }) {
             onPause()
             yield(null)
-        }
-        return true
-    }
-
-    // Created only for strategies that want round feedback, so non-adaptive ones allocate nothing. A restart ends
-    // the current round.
-    internal class RoundFeedback(
-        private val strategy: SourceDrivenStrategy?,
-        private val restartObserver: AdaptivePolicy?,
-    ) {
-        private val acc = RoundAccumulator()
-        private var sinceRound = 0
-
-        // A non-worsening move is the round's acceptance signal.
-        fun record(costBefore: Long, costAfter: Long, step: Long) {
-            acc.record((costAfter - costBefore).toDouble(), costAfter <= costBefore)
-            acc.observeCost(costAfter.toDouble())
-            if (++sinceRound >= ROUND_FEEDBACK_STEPS) {
-                strategy?.observeRound(acc, step)
-                // Temperature-agnostic restart policy keys off the round's cost trend.
-                restartObserver?.observe(acc.snapshot(temperature = 1.0, step = step))
-                acc.clear()
-                sinceRound = 0
-            }
-        }
-
-        fun endRound() {
-            acc.clear()
-            sinceRound = 0
-        }
-
-        companion object {
-            fun of(strategy: SourceDrivenStrategy, restart: RestartPolicy): RoundFeedback? {
-                val s = strategy.takeIf { it.wantsRoundFeedback }
-                val r = restart as? AdaptivePolicy
-                return if (s != null || r != null) RoundFeedback(s, r) else null
-            }
         }
     }
 }

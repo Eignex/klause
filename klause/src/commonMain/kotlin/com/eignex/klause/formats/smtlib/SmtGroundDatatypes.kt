@@ -111,12 +111,8 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                 setOf("declare-sort", "define-sort", "declare-const", "declare-fun")
         }
         val remaining = output.filter { it !in declarations }
-        val query = remaining.indexOfFirst {
-            (it as? SExpr.SList)?.polynomialHead() in
-                setOf("check-sat", "check-sat-assuming", "get-model", "get-value", "exit")
-        }
         val body = remaining.toMutableList()
-        body.addAll(if (query < 0) body.size else query, axioms)
+        body.addAll(remaining.firstQueryPosition(), axioms)
         return input.copy(commands = declarations + generated + body, privateBindings = privateBindings.toMap(),
             datatypes = SmtDatatypeReduction(registry.snapshot(ExecutionControl.Never),
                 explicit.toList() + defined.values, selectors.toList(), selectorDefinitions.toList()))
@@ -195,10 +191,9 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
                                 values.addLast(term)
                             }
                             "_" -> {
-                                val sort = smtIndexedBitVectorSort(node, emptyList())
-                                    ?: smtIndexedFloatingPointSort(node, emptyList())
-                                    ?: smtUnsupported("invalid indexed constant")
-                                values.addLast(Term(sort, node))
+                                val width = node.polynomialAtom(2).toIntOrNull()
+                                    ?: smtUnsupported("invalid indexed bitvector constant")
+                                values.addLast(Term(SmtSort.BitVector(width), node))
                             }
                             else -> {
                                 work.addLast(Frame.Combine(identifier, name,
@@ -420,13 +415,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
         }
     }
 
-    private fun freshName(): String {
-        var name: String
-        do {
-            name = "@klause.adt.${nextName++}"
-        } while (!usedNames.add(name))
-        return name
-    }
+    private fun freshName(): String = generateSequence { "@klause.adt.${nextName++}" }.first(usedNames::add)
 
     private fun literal(expression: SExpr.Atom): Term {
         val text = expression.text
@@ -434,7 +423,6 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
             text in setOf("true", "false") -> SmtSort.Bool
             text.startsWith("#b") -> SmtSort.BitVector(text.length - 2)
             text.startsWith("#x") -> SmtSort.BitVector((text.length - 2) * 4)
-            smtFloatingPointLiteralSort(polynomialSymbol(text)) != null -> SmtSort.RoundingMode
             text == "pi" || '.' in text -> SmtSort.Real
             text.isNotEmpty() && text.all { it in '0'..'9' } -> SmtSort.Int
             else -> smtUnsupported("unbound datatype-lowering symbol '$text'")
@@ -444,23 +432,12 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
 
     private fun lexicalLiteral(text: String): Boolean = text in setOf("true", "false") ||
         text.startsWith("#b") || text.startsWith("#x") ||
-        smtFloatingPointLiteralSort(polynomialSymbol(text)) != null ||
         (text.isNotEmpty() && text.all { it in '0'..'9' }) ||
         text.indexOf('.').let { dot ->
             dot > 0 && dot < text.lastIndex && text.indices.all { it == dot || text[it] in '0'..'9' }
         }
 
-    private fun collectNames() {
-        val work = ArrayDeque<SExpr>()
-        input.commands.forEach(work::addLast)
-        while (work.isNotEmpty()) {
-            step()
-            when (val expression = work.removeLast()) {
-                is SExpr.Atom -> usedNames += polynomialSymbol(expression.text)
-                is SExpr.SList -> expression.items.forEach(work::addLast)
-            }
-        }
-    }
+    private fun collectNames() = input.commands.forEachAtom(::step) { usedNames += polynomialSymbol(it.text) }
 
     private fun Term.name() = (expression as SExpr.Atom).text
     private fun step() = cancellation.polynomialSourceCheckpoint(1)

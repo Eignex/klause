@@ -42,8 +42,13 @@ internal val <T : Any> LinearRowSet<T>.singleBound: T
 internal val LinearRowSet<*>.singleStrict: Boolean
     get() = this is LinearRowSet.Interval && (lowerStrict || upperStrict)
 
-internal fun LinearConstants.comparisonSet(relation: LinearOp): LinearRowSet<*> = when (this) {
-    is IntegerConstants -> LinearRowSet.comparison(relation, bound, strict = false)
-    is WideConstants -> LinearRowSet.comparison(relation, bound, strict = false)
-    is RealConstants -> LinearRowSet.comparison(relation, bound, strict)
+// Whether stating the set takes two rows.
+internal val LinearRowSet<*>.isRange: Boolean
+    get() = this is LinearRowSet.Interval && lower != null && upper != null &&
+        (lower != upper || lowerStrict || upperStrict)
+
+internal inline fun <T : Any, R : Any> LinearRowSet<T>.mapBounds(transform: (T) -> R): LinearRowSet<R> = when (this) {
+    is LinearRowSet.Excluded -> LinearRowSet.Excluded(transform(point))
+    is LinearRowSet.Interval ->
+        LinearRowSet.Interval(lower?.let(transform), upper?.let(transform), lowerStrict, upperStrict)
 }

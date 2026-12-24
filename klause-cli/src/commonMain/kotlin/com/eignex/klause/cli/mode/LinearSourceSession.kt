@@ -17,6 +17,7 @@ import com.eignex.klause.cli.output.linearNumericalSemantics
 import com.eignex.klause.cli.output.linearOptimalityTolerance
 import com.eignex.klause.cli.output.parseKeyValueWitness
 import com.eignex.klause.cli.output.wholeOrDecimal
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.MipPreparedMetadata
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceProblem
@@ -28,11 +29,11 @@ import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.solver.evidence.SourceValue
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.DeferredSource
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.LinearSourceOutcome
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
@@ -105,33 +106,22 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
             is PolynomialRealProblem -> emptyMap<String, Int>() to original.realVarNames
             else -> null
         }
+        fun solvable(render: (Sample) -> String, renderOpen: (OpenTheoryAssignment) -> String) =
+            preparedSourceSolvable(invocation, render, renderOpen, lpStats, elapsedMs)
         if (namedMaps != null && functionColumns != null) {
-            val render = exactNamedRenderer(namedMaps.first, namedMaps.second, functionColumns)
-            return preparedSourceSolvable(
-                invocation,
+            return solvable(
                 render = { error("source requires its exact coordinate renderer") },
-                renderOpen = render,
-                routingLpStats = lpStats,
-                routingElapsedMs = elapsedMs,
+                renderOpen = exactNamedRenderer(namedMaps.first, namedMaps.second, functionColumns),
             )
         }
         val exactColumns = metadata?.exactColumns
         if (exactColumns != null) {
             val render = exactColumnRenderer(exactColumns)
-            return preparedSourceSolvable(
-                invocation,
-                render = { render(OpenTheoryAssignment.Sampled(it)) },
-                renderOpen = render,
-                routingLpStats = lpStats,
-                routingElapsedMs = elapsedMs,
-            )
+            return solvable({ render(OpenTheoryAssignment.Sampled(it)) }, render)
         }
-        return preparedSourceSolvable(
-            invocation,
+        return solvable(
             render = { error("declined deferred MIP source has no coordinate renderer") },
             renderOpen = { error("declined deferred MIP source has no coordinate renderer") },
-            routingLpStats = lpStats,
-            routingElapsedMs = elapsedMs,
         )
     }
 
@@ -302,38 +292,22 @@ internal class LinearSourceOutput(
 
     override fun formatArithmeticObjective(objective: SourceValue): String = decimalObjectiveText(objective, numerical)
 
-    override fun statusLine(verdict: Verdict): String = if (linearSource != null) {
-        when (verdict) {
+    override fun statusLine(verdict: Verdict): String {
+        val provesUnbounded = linearSource != null || analytic || quadratic is QuadraticOptimizationResult.Unbounded
+        return when (verdict) {
             Verdict.OPTIMAL -> if (best == null) "s UNKNOWN" else "s OPTIMUM FOUND"
             Verdict.SATISFIABLE, Verdict.BEST_FOUND -> if (best == null) "s UNKNOWN" else "s SATISFIABLE"
-            Verdict.UNBOUNDED -> if (best == null) "s UNKNOWN" else "s UNBOUNDED"
+            Verdict.UNBOUNDED -> if (best == null || !provesUnbounded) "s UNKNOWN" else "s UNBOUNDED"
             Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
             Verdict.UNKNOWN -> "s UNKNOWN"
         }
-    } else when (verdict) {
-        Verdict.SATISFIABLE, Verdict.BEST_FOUND, Verdict.OPTIMAL ->
-            when {
-                best == null -> "s UNKNOWN"
-                verdict == Verdict.OPTIMAL -> "s OPTIMUM FOUND"
-                else -> "s SATISFIABLE"
-            }
-
-        Verdict.UNSATISFIABLE -> "s UNSATISFIABLE"
-
-        Verdict.UNBOUNDED -> if ((analytic || quadratic is QuadraticOptimizationResult.Unbounded) && best != null) {
-            "s UNBOUNDED"
-        } else "s UNKNOWN"
-        Verdict.UNKNOWN -> "s UNKNOWN"
     }
 
     override fun lpStatisticPairs(stats: SolveStats): List<Pair<String, String>> {
         val pairs = super.lpStatisticPairs(stats)
         val qualified = linearSource
-        val key = if (qualified != null) when {
-            !qualified.nativeClaimsUnrestricted -> "restrictedModelLpRootBound"
-            qualified.nominalSourceExact -> "lpRootBound"
-            else -> "workingModelLpRootBound"
-        } else "lpRootBound"
+        val key = qualified?.byScope("restrictedModelLpRootBound", "lpRootBound", "workingModelLpRootBound")
+            ?: "lpRootBound"
         val scoped = pairs.map { (name, value) -> (if (name == "lpRootBound") key else name) to value }
         return if (pairs.any { it.first == "lpRootBound" }) {
             scoped + ("${key}Scale" to (qualified?.objectiveScale?.toString() ?: "1"))
@@ -368,7 +342,8 @@ internal class LinearSourceOutput(
             }
             if (source.nativeConclusion != LinearSourceConclusion.OPTIMAL) return emptyList()
             val status = if (source.nativeGapBound != null) "gap-optimum" else "attained-optimum"
-            return listOf("${source.nativeScope()}OptimizationStatus=$status")
+            val scope = source.byScope("restrictedModel", "nominalSource", "workingModel")
+            return listOf("${scope}OptimizationStatus=$status")
         }
         if (verdict != Verdict.OPTIMAL || best == null || sourceWitness() == null) return emptyList()
         return listOf("optimizationStatus=attained-optimum")
@@ -388,11 +363,7 @@ internal class LinearSourceOutput(
     private fun linearSourceReason(source: LinearSourceOutcome, cause: String?): String? {
         val declaration = if (effectiveDeclarations) "$format source scope=effective declaration defaults" else null
         val witness = source.incumbent?.let(::witnessQualification)
-        val scope = when {
-            !source.nativeClaimsUnrestricted -> "restricted-model"
-            source.nominalSourceExact -> "nominal"
-            else -> "working-model"
-        }
+        val scope = source.byScope("restricted-model", "nominal", "working-model")
         val qualification = when {
             !source.nativeClaimsUnrestricted && source.nativeConclusion in setOf(
                 LinearSourceConclusion.OPTIMAL, LinearSourceConclusion.UNSATISFIABLE,
@@ -424,8 +395,8 @@ internal class LinearSourceOutput(
     private val sourceScope: String get() = if (effectiveDeclarations) "effective" else "original"
 }
 
-private fun LinearSourceOutcome.nativeScope(): String = when {
-    !nativeClaimsUnrestricted -> "restrictedModel"
-    nominalSourceExact -> "nominalSource"
-    else -> "workingModel"
+private fun LinearSourceOutcome.byScope(restricted: String, nominal: String, working: String): String = when {
+    !nativeClaimsUnrestricted -> restricted
+    nominalSourceExact -> nominal
+    else -> working
 }

@@ -93,29 +93,14 @@ class SearchBranchSelectionTest {
         val commits = ArrayList<Int>()
         val installed = object : SearchBrancher, SearchBranchProposal {
             override val branchKind = SearchBranchKind.Arithmetic
-            override fun nextBranch(context: SearchContext): List<SearchDecision>? =
-                if (context.boolValue(1) == null) listOf(SearchDecision.Bool(2), SearchDecision.Bool(3)) else null
+            override fun nextBranch(context: SearchContext): List<SearchDecision>? = splitOn(1, context)
             override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
         }
-        val legacy = object : SearchBrancher {
-            override fun nextBranch(context: SearchContext): List<SearchDecision>? =
-                if (context.boolValue(2) == null) listOf(SearchDecision.Bool(4), SearchDecision.Bool(5)) else null
-        }
-        val independent = object : SearchBranchProposal {
-            override val branchKind = SearchBranchKind.Finite
-            override fun nextBranch(context: SearchContext): List<SearchDecision>? =
-                if (context.boolValue(3) == null) listOf(SearchDecision.Bool(6), SearchDecision.Bool(7)) else null
-        }
+        val legacy = branchWith { splitOn(2, it) }
+        val independent = proposal(SearchBranchKind.Finite) { splitOn(3, it) }
         val session = SearchComponentSet(listOf(installed), listOf(legacy), listOf(independent)).session()
         session.initialize()
-        val run = session.openRun(
-            1,
-            observer = object : SearchRunObserver {
-                override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
-                    commits += (decision as SearchDecision.Bool).literal ushr 1
-                }
-            },
-        )
+        val run = session.openRun(1, observer = recordVariables(commits))
 
         assertIs<SearchRunEvent.Satisfied>(run.next())
 
@@ -134,27 +119,15 @@ class SearchBranchSelectionTest {
                         initialized += index + 1
                         return ComponentResult.Consistent
                     }
-                    override fun nextBranch(context: SearchContext): List<SearchDecision>? =
-                        if (context.boolValue(index + 1) == null) {
-                            listOf(SearchDecision.Bool((index + 1) * 2), SearchDecision.Bool((index + 1) * 2 + 1))
-                        } else {
-                            null
-                        }
+                    override fun nextBranch(context: SearchContext): List<SearchDecision>? = splitOn(index + 1, context)
                     override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
                 }
             }
             val session = SearchSession(components)
             session.initialize()
             val order = listOf(first) + SearchBranchKind.entries.filter { it != first }
-            val run = session.openRun(
-                1,
-                branchSelection = SearchBranchSelection.Priority(order),
-                observer = object : SearchRunObserver {
-                    override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
-                        commits += (decision as SearchDecision.Bool).literal ushr 1
-                    }
-                },
-            )
+            val run = session.openRun(1, branchSelection = SearchBranchSelection.Priority(order),
+                observer = recordVariables(commits))
 
             assertIs<SearchRunEvent.Satisfied>(run.next())
 
@@ -172,17 +145,11 @@ class SearchBranchSelectionTest {
             ),
         )) {
             val checked = ArrayList<Boolean?>()
-            val component = object : SearchComponent {
-                override fun check(context: SearchContext): ComponentCheck {
-                    checked += context.boolValue(0)
-                    return ComponentCheck.Feasible
-                }
+            val component = leafCheck { context ->
+                checked += context.boolValue(0)
+                ComponentCheck.Feasible
             }
-            val proposal = object : SearchBranchProposal {
-                override val branchKind = SearchBranchKind.Arithmetic
-                override fun nextBranch(context: SearchContext): List<SearchDecision>? =
-                    if (context.boolValue(0) == null) listOf(SearchDecision.Bool(0), SearchDecision.Bool(1)) else null
-            }
+            val proposal = proposal(SearchBranchKind.Arithmetic) { splitOn(0, it) }
             val session = SearchComponentSet(listOf(component), proposals = listOf(proposal)).session()
             session.initialize()
             val run = session.openRun(0, branchSelection = selection)
@@ -197,18 +164,10 @@ class SearchBranchSelectionTest {
 
     @Test
     fun `an unknown selected leaf should prevent exhaustion from becoming a refutation`() {
-        val component = object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck = if (context.boolValue(0) == true) {
-                ComponentCheck.Indeterminate
-            } else {
-                ComponentCheck.Infeasible()
-            }
+        val component = leafCheck { context ->
+            if (context.boolValue(0) == true) ComponentCheck.Indeterminate else ComponentCheck.Infeasible()
         }
-        val proposal = object : SearchBranchProposal {
-            override val branchKind = SearchBranchKind.Arithmetic
-            override fun nextBranch(context: SearchContext): List<SearchDecision>? =
-                if (context.boolValue(0) == null) listOf(SearchDecision.Bool(0), SearchDecision.Bool(1)) else null
-        }
+        val proposal = proposal(SearchBranchKind.Arithmetic) { splitOn(0, it) }
         val session = SearchSession(listOf(component), proposals = listOf(proposal))
         session.initialize()
         val run = session.openRun(
@@ -223,13 +182,8 @@ class SearchBranchSelectionTest {
 
     @Test
     fun `an empty independent proposal should exhaust without checking a leaf`() {
-        val component = object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck = error("leaf was checked")
-        }
-        val proposal = object : SearchBranchProposal {
-            override val branchKind = SearchBranchKind.Arithmetic
-            override fun nextBranch(context: SearchContext): List<SearchDecision> = emptyList()
-        }
+        val component = leafCheck { error("leaf was checked") }
+        val proposal = proposal(SearchBranchKind.Arithmetic) { emptyList() }
         val session = SearchSession(listOf(component), proposals = listOf(proposal))
         session.initialize()
         val run = session.openRun(
@@ -244,10 +198,7 @@ class SearchBranchSelectionTest {
 
     @Test
     fun `cancellation should prevent consulting independent proposals`() {
-        val proposal = object : SearchBranchProposal {
-            override val branchKind = SearchBranchKind.Finite
-            override fun nextBranch(context: SearchContext): List<SearchDecision>? = error("proposal was consulted")
-        }
+        val proposal = proposal(SearchBranchKind.Finite) { error("proposal was consulted") }
         val session = SearchSession(emptyList(), cancellation = ExecutionControl { true }, proposals = listOf(proposal))
         val run = session.openRun(
             0,
@@ -257,5 +208,21 @@ class SearchBranchSelectionTest {
         )
 
         assertIs<SearchRunEvent.Indeterminate>(run.next())
+    }
+
+    private fun proposal(kind: SearchBranchKind, next: (SearchContext) -> List<SearchDecision>?) =
+        object : SearchBranchProposal {
+            override val branchKind = kind
+            override fun nextBranch(context: SearchContext): List<SearchDecision>? = next(context)
+        }
+
+    private fun splitOn(variable: Int, context: SearchContext): List<SearchDecision>? =
+        if (context.boolValue(variable) != null) null
+        else listOf(SearchDecision.Bool(variable * 2), SearchDecision.Bool(variable * 2 + 1))
+
+    private fun recordVariables(variables: MutableList<Int>) = object : SearchRunObserver {
+        override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+            variables += (decision as SearchDecision.Bool).literal ushr 1
+        }
     }
 }

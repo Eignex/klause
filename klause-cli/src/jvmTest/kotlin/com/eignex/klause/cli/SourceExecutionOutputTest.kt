@@ -6,25 +6,23 @@ import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.driver.preparedSourceSolvable
 import com.eignex.klause.cli.driver.reportNativeSatisfaction
 import com.eignex.klause.cli.mode.SmtLibOutput
-import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.cli.output.VerdictContext
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.solver.evidence.SourceValue
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.FiniteEngine
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.PolynomialTheoryExecution
-import com.eignex.klause.solver.pipeline.PolynomialTheoryStats
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialTheoryExecution
+import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.executionKind
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.stats.SolveStats
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,22 +39,13 @@ class SourceExecutionOutputTest {
         ))
         val rendering = SourceRendering.ExactSource(invocation) { error("a refutation has no witness") }
         val execution = PolynomialTheoryExecution(OpenTheoryResult.Unsat(SolveStats.EMPTY), PolynomialTheoryStats())
-        var completed: Verdict? = null
-        var verdictContext: VerdictContext? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onVerdictContext(context: VerdictContext) {
-                verdictContext = context
-            }
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
-            }
-        }
+        val output = RecordingOutput(SmtLibOutput())
 
         reportNativeSatisfaction(execution, rendering, output, false, 0L, completePool = false)
 
-        assertEquals(Verdict.UNSATISFIABLE, completed)
-        assertEquals(false, verdictContext?.completePool)
-        assertEquals(null, verdictContext?.terminationReason)
+        assertEquals(Verdict.UNSATISFIABLE, output.verdict)
+        assertEquals(false, output.verdictContext?.completePool)
+        assertEquals(null, output.verdictContext?.terminationReason)
     }
 
     @Test
@@ -72,21 +61,12 @@ class SourceExecutionOutputTest {
         val execution = PolynomialTheoryExecution(
             OpenTheoryResult.Unknown(TerminationReason.BudgetExhausted, SolveStats.EMPTY), PolynomialTheoryStats(),
         )
-        var completed: Verdict? = null
-        var verdictContext: VerdictContext? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
-            override fun onVerdictContext(context: VerdictContext) {
-                verdictContext = context
-            }
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
-            }
-        }
+        val output = RecordingOutput(SmtLibOutput())
 
         reportNativeSatisfaction(execution, rendering, output, false, 0L, completePool = false)
 
-        assertEquals(Verdict.UNKNOWN, completed)
-        assertEquals(TerminationReason.BudgetExhausted, verdictContext?.terminationReason)
+        assertEquals(Verdict.UNKNOWN, output.verdict)
+        assertEquals(TerminationReason.BudgetExhausted, output.verdictContext?.terminationReason)
     }
 
     @Test
@@ -101,8 +81,7 @@ class SourceExecutionOutputTest {
         val solvable = preparedSourceSolvable(invocation, { error("open source is not finite") }, { "point" })
         val context = RunContext(CliOptions(engine = "cp"))
         val points = mutableListOf<String>()
-        var completed: Verdict? = null
-        val output = object : ForwardingOutput(SmtLibOutput()) {
+        val output = object : RecordingOutput(SmtLibOutput()) {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean =
                 error("satisfaction has no source objective")
 
@@ -111,15 +90,11 @@ class SourceExecutionOutputTest {
                 assertEquals(null, objective)
                 assertEquals(null, continuousObjective)
             }
-
-            override fun onComplete(verdict: Verdict) {
-                completed = verdict
-            }
         }
 
         SolveCore.solve(solvable, context, output)
 
         assertEquals(listOf("point"), points)
-        assertEquals(Verdict.SATISFIABLE, completed)
+        assertEquals(Verdict.SATISFIABLE, output.verdict)
     }
 }

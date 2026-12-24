@@ -29,14 +29,7 @@ internal object SingletonInequalityProjection {
         objectiveIntVars: Set<Int>,
         control: ExecutionControl = ExecutionControl.Never,
     ): SingletonProjectionResult {
-        if (matrix.infeasible || matrix.numIntVars == 0) {
-            matrix.syncCursor(cursor)
-            return SingletonProjectionResult(changed = false, interrupted = false)
-        }
-        if (cursor.hasVisitedSlots &&
-            !matrix.changeLog.hasPendingSlots(cursor) &&
-            !matrix.changeLog.hasPendingIntCols(cursor)
-        ) {
+        if (matrix.idleSince(cursor, empty = matrix.infeasible || matrix.numIntVars == 0, ints = true)) {
             return SingletonProjectionResult(changed = false, interrupted = false)
         }
         if (control()) return SingletonProjectionResult(changed = false, interrupted = true)

@@ -2,6 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.foldTree
 
 internal fun reduceSmtGroundFunctions(input: SmtReduction, cancellation: ExecutionControl): SmtReduction {
     val pending = ArrayDeque<SExpr>()
@@ -170,17 +171,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             })
     }
 
-    private fun collectNames() {
-        val work = ArrayDeque<SExpr>()
-        for (command in input.commands) work.addLast(command)
-        while (work.isNotEmpty()) {
-            step()
-            when (val expression = work.removeLast()) {
-                is SExpr.Atom -> usedNames += polynomialSymbol(expression.text)
-                is SExpr.SList -> for (item in expression.items) work.addLast(item)
-            }
-        }
-    }
+    private fun collectNames() = input.commands.forEachAtom(::step) { usedNames += polynomialSymbol(it.text) }
 
     private fun declare(command: SExpr.SList) {
         val name = command.polynomialName(1)
@@ -322,26 +313,13 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         return values.single()
     }
 
-    private fun literalTerm(root: SExpr): Term {
-        val work = ArrayDeque<Pair<SExpr, Boolean>>()
-        val values = ArrayDeque<Term>()
-        work.addLast(root to false)
-        while (work.isNotEmpty()) {
-            step()
-            val (node, combine) = work.removeLast()
+    private fun literalTerm(root: SExpr): Term =
+        foldTree(root, ::step, { (it as? SExpr.SList)?.items.orEmpty().drop(1) }) { node, operands ->
             when (node) {
-                is SExpr.Atom -> values.addLast(atom(node.text))
-                is SExpr.SList -> if (combine) {
-                    val args = List(node.items.size - 1) { values.removeLast() }.reversed()
-                    values.addLast(intern(node.items[0], args))
-                } else {
-                    work.addLast(node to true)
-                    for (item in node.items.drop(1).asReversed()) work.addLast(item to false)
-                }
+                is SExpr.Atom -> atom(node.text)
+                is SExpr.SList -> intern(node.items[0], operands)
             }
         }
-        return values.single()
-    }
 
     private fun binding(name: String, environment: Environment): Binding? =
         bindings[name]?.takeIf { it.version < environment.version }
@@ -468,14 +446,10 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         return atom(name, encodedSort).also { coordinateSorts[it.id] = sort }
     }
 
-    private fun freshName(): String {
-        var name: String
-        do {
-            step()
-            name = "@klause.uf.${nextName++}"
-        } while (!usedNames.add(name))
-        return name
-    }
+    private fun freshName(): String = generateSequence {
+        step()
+        "@klause.uf.${nextName++}"
+    }.first(usedNames::add)
 
     private fun atom(text: String, sort: SmtSort? = null): Term {
         val literal = lexicalLiteral(text)
@@ -502,8 +476,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
 }
 
 private fun lexicalLiteral(text: String): Boolean = text in setOf("true", "false") ||
-    (text.isNotEmpty() && text[0] in '0'..'9') || text.startsWith('#') ||
-    smtFloatingPointLiteralSort(polynomialSymbol(text)) != null
+    (text.isNotEmpty() && text[0] in '0'..'9') || text.startsWith('#')
 
 private data class FreeSortReconstruction(val sort: SmtSort.Uninterpreted, val name: String) : SmtReconstruction {
     override fun reconstruct(values: SmtModelValues): SmtValue =

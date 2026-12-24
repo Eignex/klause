@@ -5,7 +5,7 @@ import com.eignex.klause.ir.randomValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationResult.Unsat
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.stats.ValueOrderingStatsSink
 import com.eignex.util.arrays.emptyLongArray

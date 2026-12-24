@@ -4,7 +4,6 @@ import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.storage.borrowBackingArray
 import com.eignex.util.collections.storage.primitiveCapacityBytes
 
 internal fun PropagationState.sharingMemory(sample: SharingMemoryObservation) {
@@ -19,7 +18,7 @@ internal fun PropagationState.sharingMemory(sample: SharingMemoryObservation) {
         sample.step()
         reasonSlots++
         if (reason != null) {
-            sample.owned(reason, reason.size.toLong() * Int.SIZE_BYTES, true)
+            sample.ownedArray(reason, true)
             if (sample.retain(reasons, reason)) reasonBytes += reason.size.toLong() * Int.SIZE_BYTES
         }
     }
@@ -49,8 +48,7 @@ internal fun PropagationState.sharingMemory(sample: SharingMemoryObservation) {
     sample.owned(atoms.threshold, atoms.threshold.primitiveCapacityBytes, true)
     for (column in atomColumns) {
         sample.step()
-        atomBytes += column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES
-        sample.owned(column.borrowBackingArray(), column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES, true)
+        atomBytes += sample.ownedArray(column, true)
     }
     for (indexes in listOf(atoms.byIntVar, atoms.watchedByVar)) {
         for (index in indexes) {
@@ -58,21 +56,10 @@ internal fun PropagationState.sharingMemory(sample: SharingMemoryObservation) {
             if (index == null || !sample.retain(atomRuns, index)) continue
             for (run in listOf(index.ge, index.le, index.eq)) {
                 sample.step()
-                atomBytes += run.mainKeys.primitiveCapacityBytes + run.pendKeys.primitiveCapacityBytes +
-                    (run.mainIds.borrowBackingArray().size.toLong() + run.pendIds.borrowBackingArray().size) *
-                    Int.SIZE_BYTES
+                atomBytes += run.mainKeys.primitiveCapacityBytes + run.pendKeys.primitiveCapacityBytes
                 sample.owned(run.mainKeys, run.mainKeys.primitiveCapacityBytes, true)
                 sample.owned(run.pendKeys, run.pendKeys.primitiveCapacityBytes, true)
-                sample.owned(
-                    run.mainIds.borrowBackingArray(),
-                    run.mainIds.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-                    true,
-                )
-                sample.owned(
-                    run.pendIds.borrowBackingArray(),
-                    run.pendIds.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-                    true,
-                )
+                atomBytes += sample.ownedArray(run.mainIds, true) + sample.ownedArray(run.pendIds, true)
             }
         }
     }
@@ -84,8 +71,7 @@ internal fun PropagationState.sharingMemory(sample: SharingMemoryObservation) {
     var channelBytes = 0L
     for (pending in pendingChanneling) {
         sample.step()
-        channelBytes += pending.size.toLong() * Int.SIZE_BYTES
-        sample.owned(pending, pending.size.toLong() * Int.SIZE_BYTES, true)
+        channelBytes += sample.ownedArray(pending, true)
     }
     sample.ownedReferences(pendingChanneling, pendingChanneling.size.toLong(), true)
     sample.record(mapOf(
@@ -111,26 +97,7 @@ private fun PropagationState.protectedLearnedMemory(
 ): SharingMemoryObservation.Seen<Int> {
     val protected = sample.seenIds()
     val count = nativeEngine?.count ?: learned.size
-    fun protect(fid: Int) {
-        sample.step()
-        val index = fid - baseFactorCount
-        if (index in 0 until count) sample.retain(protected, index)
-    }
-    booleanReasons.forEachFactorPage(sample::step) { it.forEach(::protect) }
-    intMinReason.forEach(::protect)
-    intMaxReason.forEach(::protect)
-    for (i in 0 until undo.size) {
-        sample.step()
-        if (undo.tagAt(i) == 1) {
-            protect(undo.minReason[i])
-            protect(undo.maxReason[i])
-        }
-    }
-    for (i in 0 until learned.pendingAttach.size) {
-        sample.step()
-        val fid = learned.pendingAttach[i]
-        if (learned.store[fid - baseFactorCount, GeneralLearnedRows.STAGES] and 2 == 0) protect(fid)
-    }
+    forEachLearnedReference(count, sample::step) { sample.retain(protected, it) }
     sample.record(mapOf("reasonProtectedObjects" to protected.size.toLong()))
     return protected
 }
@@ -211,12 +178,7 @@ private fun PropagationState.learnedSharingMemory(
     }
     for (column in columns) {
         sample.step()
-        metadata += column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES
-        sample.owned(
-            column.borrowBackingArray(),
-            column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-            protectedRows,
-        )
+        metadata += sample.ownedArray(column, protectedRows)
     }
     sample.ownedReferences(refPayloadStore, refPayloadStore.size.toLong(), baseFactorCount > 0 || protectedRows)
     learned.integerRows?.sharingMemory(sample, protectedInteger)
@@ -237,17 +199,7 @@ private fun PropagationState.learnedSharingMemory(
         val blockers = watches.blockersByLit[literal]
         val retained = protectedPosting(sample, posting, protected)
         protectedWatchIndex = protectedWatchIndex || retained
-        watchers += (posting.borrowBackingArray().size.toLong() + blockers.borrowBackingArray().size) * Int.SIZE_BYTES
-        sample.owned(
-            posting.borrowBackingArray(),
-            posting.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-            retained,
-        )
-        sample.owned(
-            blockers.borrowBackingArray(),
-            blockers.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-            retained,
-        )
+        watchers += sample.ownedArray(posting, retained) + sample.ownedArray(blockers, retained)
     }
     sample.owned(watches.pos, watches.pos.primitiveCapacityBytes, protectedWatchIndex)
     sample.ownedReferences(watches.pos, watches.pos.referenceCapacity, protectedWatchIndex)
@@ -257,30 +209,23 @@ private fun PropagationState.learnedSharingMemory(
         val posting = atoms.watchersByLit[literal] ?: continue
         val blockers = checkNotNull(atoms.blockersByLit[literal])
         val retained = protectedPosting(sample, posting, protected)
-        watchers += (posting.borrowBackingArray().size.toLong() + blockers.borrowBackingArray().size) * Int.SIZE_BYTES
-        sample.owned(posting.borrowBackingArray(), posting.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-            retained)
-        sample.owned(blockers.borrowBackingArray(), blockers.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-            retained)
+        watchers += sample.ownedArray(posting, retained) + sample.ownedArray(blockers, retained)
     }
     val events = intEvents
-    var eventBytes = (events.baseOffsets.size.toLong() + events.baseFlat.size + events.dirtyKinds.size) * Int.SIZE_BYTES
+    var eventBytes = 0L
     for (array in listOf(events.baseOffsets, events.baseFlat, events.dirtyKinds)) {
-        sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, true)
+        eventBytes += sample.ownedArray(array, true)
     }
     var eventRefCapacity = 0L
     for (overflow in listOf(events.overflow, boolRowAdvisors)) {
         if (overflow == null) continue
         var protectedEvents = false
         overflow.forEach({ units -> repeat(units.toInt()) { sample.step() } }) { _, posting ->
-            val array = posting.factors.borrowBackingArray()
             val retained = protectedPosting(sample, posting.factors, protected)
             protectedEvents = protectedEvents || retained
-            eventBytes += array.size.toLong() * Int.SIZE_BYTES
-            sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, retained)
+            eventBytes += sample.ownedArray(posting.factors, retained)
             posting.termArray?.let { terms ->
-                eventBytes += terms.size.toLong() * Int.SIZE_BYTES
-                sample.owned(terms, terms.size.toLong() * Int.SIZE_BYTES, retained)
+                eventBytes += sample.ownedArray(terms, retained)
                 sample.ownedReferences(posting, posting.advisorCapacity.toLong(), retained)
             }
         }
@@ -291,14 +236,7 @@ private fun PropagationState.learnedSharingMemory(
     }
     for (list in events.dirtyVars) {
         sample.step()
-        eventBytes += (list?.borrowBackingArray()?.size?.toLong() ?: 0L) * Int.SIZE_BYTES
-        if (list != null) {
-            sample.owned(
-                list.borrowBackingArray(),
-                list.borrowBackingArray().size.toLong() * Int.SIZE_BYTES,
-                true,
-            )
-        }
+        if (list != null) eventBytes += sample.ownedArray(list, true)
     }
     for (mark in events.dirtyMark) {
         sample.step()
@@ -344,14 +282,13 @@ private fun PropagationState.reasonIndexMemory(sample: SharingMemoryObservation)
     journalBytes += undo.observeEntryMemory(sample)
     for (column in journal) {
         sample.step()
-        journalBytes += column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES
-        sample.owned(column.borrowBackingArray(), column.borrowBackingArray().size.toLong() * Int.SIZE_BYTES, true)
+        journalBytes += sample.ownedArray(column, true)
     }
     val historyBytes = boundHistory.indexMemory(sample)
     assignments.observeContiguous(sample)
     val boolIndexBytes = booleanReasons.indexMemory(sample)
     for (array in listOf(intMinReason, intMaxReason)) {
-        sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, true)
+        sample.ownedArray(array, true)
     }
     booleanReasons.antecedentMemory(sample)
     for (refs in listOf(intMinAntecedents, intMaxAntecedents)) {

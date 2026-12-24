@@ -13,9 +13,9 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.exactBoundsInfeasible
 import com.eignex.klause.lp.longOrNull
 import com.eignex.klause.lp.openLpInfeasible
+import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.lp.structuralIntBounds
 import com.eignex.klause.lp.tightenOpenIntBounds
-import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.stats.PresolveLane
@@ -31,28 +31,8 @@ sealed interface OpenPresolveResult {
      *
      * @property spec the same model over tighter bounds; every other part of it is carried through.
      * @property closedSides how many open sides the phase proved a bound for.
-     * @property rebuild recovers the columns the phase eliminated, empty when it eliminated none.
      */
-    class Tightened internal constructor(
-        val spec: Problem,
-        val closedSides: Int,
-        internal val rebuild: SourceRebuilds,
-    ) : OpenPresolveResult {
-        /** A closing that eliminated no column, so a witness of [spec] is already one of the input. */
-        constructor(spec: Problem, closedSides: Int) : this(spec, closedSides, SourceRebuilds.NONE)
-
-        /**
-         * Recover into [bools] the Boolean columns the phase eliminated.
-         *
-         * A factor pass may resolve a Boolean away and leave its column unconstrained in [spec], so a
-         * witness of [spec] is a witness of the input only once this has run over it. [bools] holds the
-         * witness indexed by the input model's Boolean ids — the phase leaves an eliminated column in
-         * place rather than renumbering — and is written in place.
-         */
-        fun rebuildEliminatedBooleans(bools: BooleanArray) {
-            rebuild.rebuildInto(bools)
-        }
-    }
+    class Tightened(val spec: Problem, val closedSides: Int) : OpenPresolveResult
 
     /**
      * The model has no solution.
@@ -61,65 +41,6 @@ sealed interface OpenPresolveResult {
      * model itself — the distinction that makes this reportable as `unsat` rather than as `unknown`.
      */
     data object Refuted : OpenPresolveResult
-}
-
-/**
- * Presolve a model whose integer sides are open: source-safe factor passes, then [closeOpenBounds].
- *
- * The two are separable, and callers that route from the prepared model run them apart — the factor
- * passes decide which lane owns what, so they have to finish before ownership is selected.
- *
- * **State what the result is for.** Some source passes discard optimum-equivalent solutions, and what
- * they may discard depends on what the caller is about to do:
- *  - Deciding satisfiability needs nothing stated. Every reduction preserves it.
- *  - Optimizing needs [objective], in the minimize sense [LinearObjective] is written in and indexed in
- *    this model's own variable space. Dual fixing pins a column by the sign of its coefficient, so
- *    leaving this null makes every column cost nothing and pins it to whichever bound its rows allow —
- *    which is an optimum only by accident, and an objective built for a different model pins by whatever
- *    its coefficients happen to land on here.
- *  - Enumerating or counting needs [solutionSetSensitive], which holds every non-preserving pass back.
- *
- * A pass may also resolve a Boolean column away and leave it unconstrained, so a witness of the result
- * is a witness of this model only after [OpenPresolveResult.Tightened.rebuildEliminatedBooleans] has run
- * over it.
- *
- * [config] selects the passes, [cancellation] and [budget] bound them.
- */
-fun Problem.presolveOpen(
-    config: PresolveConfig = PresolveConfig.DEFAULT,
-    objective: LinearObjective? = null,
-    solutionSetSensitive: Boolean = false,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    budget: PresolveBudget? = null,
-): OpenPresolveResult {
-    val preparationCancellation = budget?.orSpent(cancellation) ?: cancellation
-    val source = PresolvePipeline.prepareSource(
-        this,
-        config,
-        objective,
-        solutionSetSensitive,
-        preparationCancellation,
-        budget,
-    )
-    if (source.infeasible) return OpenPresolveResult.Refuted
-    return when (val closed = source.problem.closeOpenBounds(preparationCancellation)) {
-        OpenPresolveResult.Refuted -> closed
-
-        is OpenPresolveResult.Tightened -> {
-            val totalClosedSides = countClosedOpenSides(this.intBounds, closed.spec.intBounds)
-            OpenPresolveResult.Tightened(closed.spec, totalClosedSides, source.rebuild)
-        }
-    }
-}
-
-private fun countClosedOpenSides(before: IntBounds, after: IntBounds): Int {
-    val count = minOf(before.size, after.size)
-    var closed = 0
-    for (v in 0 until count) {
-        if (before.isOpenLower(v) && !after.isOpenLower(v)) closed++
-        if (before.isOpenUpper(v) && !after.isOpenUpper(v)) closed++
-    }
-    return closed
 }
 
 // Closes what the model's own rows prove about its open integer sides, only ever narrowing bounds, so the
@@ -164,7 +85,8 @@ private fun Problem.closeDeclaredIntegerBounds(
             if (problem.intBounds.hasUpper(v)) problem.intBounds.upper(v) else null,
         )
     }
-    val rows = problem.openPresolveRows(cancellation)
+    val loaded = problem.openPresolveRows(cancellation)
+    val rows = loaded.rows
     val intRows = rows.filter { it.realVars.isEmpty() }
     // Exact arithmetic refutes ahead of the tightening below, which reads the same rows in `Long` and
     // `Double`. A coefficient times an open bound is the product that leaves 64 bits, so the systems
@@ -173,12 +95,13 @@ private fun Problem.closeDeclaredIntegerBounds(
             PresolvePreparationStage.OPEN_BOUND_INTEGER_REFUTATION, PresolveLane.SOURCE, problem, cancellation,
             preserveControl = true,
         ) { token, observation ->
-            exactBoundsInfeasible(declared, intRows, token).also { if (it) observation.preparationRefuted() }
+            (loaded.infeasible || exactBoundsInfeasible(declared, intRows, token))
+                .also { if (it) observation.preparationRefuted() }
         }
     ) return OpenPresolveResult.Refuted
     // The projected rows can merge distinct integer coefficients in binary64. Only exact mode certifies an LP
     // refutation at source routing, before the open solve owns the terminal verdict.
-    val lpContext = LpSolveContext.finite(numericalLp)
+    val lpContext = LpSolveContext.forProblem(problem, numericalLp)
     if (refutes && !numericalLp && budget.observePreparation(
             PresolvePreparationStage.OPEN_BOUND_LP_FEASIBILITY, PresolveLane.SOURCE, problem, cancellation,
             preserveControl = true,
@@ -235,10 +158,14 @@ private fun Problem.closeDeclaredIntegerBounds(
     return OpenPresolveResult.Tightened(tighter, closedSides = closed)
 }
 
-private fun Problem.openPresolveRows(cancellation: ExecutionControl): List<Linear> {
-    val matrix = PresolveMatrixCodec.load(this, foldSingleVar = false, control = cancellation) ?: return emptyList()
+private class OpenPresolveRows(val rows: List<Linear>, val infeasible: Boolean)
+
+private fun Problem.openPresolveRows(cancellation: ExecutionControl): OpenPresolveRows {
+    val matrix = PresolveMatrixCodec.load(this, foldSingleVar = false, control = cancellation)
+        ?: return OpenPresolveRows(emptyList(), infeasible = false)
     val cols = matrix.columns
     for (slot in 0 until matrix.slotCount) {
+        if (cols.infeasible) break
         val row = matrix.rowOrNull(slot) ?: continue
         if (row.isUnconditional) continue
         val reduced = row.substituteFixed(cols)
@@ -248,7 +175,11 @@ private fun Problem.openPresolveRows(cancellation: ExecutionControl): List<Linea
 
     fun emitRow(raw: MatrixRow) {
         val row = raw.substituteFixed(cols)
-        if (!row.isUnconditional || row.excluded || row.hasBools || row.size == 0) return
+        if (!row.isUnconditional || (row.size > 0 && (row.excluded || row.hasBools))) return
+        if (row.size == 0) {
+            row.foldUnconditional(cols)
+            return
+        }
         when (row) {
             is MatrixRow.LongRow -> if (!row.hasReals && row.lowerDivisor == com.eignex.util.numbers.BIG_ONE &&
                 row.upperDivisor == com.eignex.util.numbers.BIG_ONE
@@ -318,6 +249,7 @@ private fun Problem.openPresolveRows(cancellation: ExecutionControl): List<Linea
     }
 
     for (slot in 0 until matrix.slotCount) {
+        if (cols.infeasible) break
         if (!matrix.isLive(slot)) continue
         val row = matrix.rowOrNull(slot)
         if (row != null) {
@@ -336,7 +268,7 @@ private fun Problem.openPresolveRows(cancellation: ExecutionControl): List<Linea
             }
         }
     }
-    return out
+    return OpenPresolveRows(if (cols.infeasible) emptyList() else out, infeasible = cols.infeasible)
 }
 
 private fun roundIntegerRow(row: Linear): Linear {

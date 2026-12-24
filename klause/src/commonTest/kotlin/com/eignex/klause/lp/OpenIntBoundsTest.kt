@@ -33,26 +33,17 @@ class OpenIntBoundsTest : RuntimeInitializedTest() {
 
     @Test
     fun `obbt should close an upper side through free reals to the exact bound`() {
-        // n = r1 + r2, r1 = r2, r1 + r2 <= 7: every row has two open real terms, so only the LP bounds n.
-        val rows = listOf(
-            realRow(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0, -1.0), LinearOp.EQ, 0.0),
-            realRow(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 0.0),
-            realRow(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, 1.0), LinearOp.LE, 7.0),
-        )
-        val out = tightenOpenIntBounds(arrayOf(OpenIntBounds(0L, null)), emptyList(), realConstraints = rows)
-        assertEquals(7L, out.bounds[0].hi)
-    }
-
-    @Test
-    fun `obbt should descale a decimal real bound to the exact integer floor`() {
-        // r1 + r2 <= 6.6 rationalizes at scale 10 and divides back out to floor(6.6) = 6.
-        val rows = listOf(
-            realRow(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0, -1.0), LinearOp.EQ, 0.0),
-            realRow(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 0.0),
-            realRow(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, 1.0), LinearOp.LE, 6.6),
-        )
-        val out = tightenOpenIntBounds(arrayOf(OpenIntBounds(0L, null)), emptyList(), realConstraints = rows)
-        assertEquals(6L, out.bounds[0].hi)
+        for ((limit, bound) in listOf(7.0 to 7L, 6.6 to 6L)) {
+            // n = r1 + r2, r1 = r2, r1 + r2 <= limit: every row has two open real terms, so only the LP bounds n.
+            // A limit of 6.6 rationalizes at scale 10 and divides back out to floor(6.6) = 6.
+            val rows = listOf(
+                realRow(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0, -1.0), LinearOp.EQ, 0.0),
+                realRow(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 0.0),
+                realRow(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, 1.0), LinearOp.LE, limit),
+            )
+            val out = tightenOpenIntBounds(arrayOf(OpenIntBounds(0L, null)), emptyList(), realConstraints = rows)
+            assertEquals(bound, out.bounds[0].hi)
+        }
     }
 
     @Test

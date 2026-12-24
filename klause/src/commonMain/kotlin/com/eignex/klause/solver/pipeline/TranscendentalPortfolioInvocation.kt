@@ -1,14 +1,27 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
+import com.eignex.klause.portfolio.PortfolioInvocation
+import com.eignex.klause.portfolio.PortfolioInvocationControls
+import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TranscendentalAssignment
+import com.eignex.klause.solver.open.TranscendentalTheoryExecution
+import com.eignex.klause.solver.open.TranscendentalTheoryParams
+import com.eignex.klause.solver.open.TranscendentalTheoryRequest
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedExecution
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.arm
+import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkCreditPool
@@ -16,41 +29,6 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.WorkReservation
 import com.eignex.klause.util.reserveWork
 import com.eignex.kumulant.core.Concurrency
-
-private val transcendentalOptimizationUnavailable = ComponentStrategySupport(
-    ProcedureCompleteness.UNAVAILABLE, emptySet(),
-    listOf(ExecutionDecline(ExecutionDeclineCause.OBJECTIVE, "transcendental")),
-)
-
-internal fun transcendentalExecutionContract(): ComponentExecutionContract = ComponentExecutionContract(
-    ComponentStrategySupport(ProcedureCompleteness.WITNESS_SEARCH,
-        setOf(ExecutionClaimAuthority.WITNESS, ExecutionClaimAuthority.REFUTATION)),
-    ComponentStrategySupport(ProcedureCompleteness.WITNESS_SEARCH, witnessAuthority),
-    optimization = ComponentStrategySupport(ProcedureCompleteness.WITNESS_SEARCH,
-        setOf(ExecutionClaimAuthority.WITNESS, ExecutionClaimAuthority.REFUTATION, ExecutionClaimAuthority.OPTIMALITY)),
-    localOptimization = transcendentalOptimizationUnavailable,
-    adaptiveOptimization = transcendentalOptimizationUnavailable,
-)
-
-internal val transcendentalOperations = setOf(ExecutionOperation.SATISFY, ExecutionOperation.OPTIMIZE)
-
-internal fun TranscendentalProblem.prepareTranscendentalExecutionPlan(): PreparedSourcePlan = PreparedSourcePlan(
-    this, PreparedExecution.Transcendental(this),
-    listOf(
-        ExecutionComponentDescriptor(
-            "transcendental",
-            ComponentResponsibility.COMPLETION,
-            emptyList(),
-            integerCoordinates,
-            realCoordinates,
-            (0 until boolCount).toList(),
-            transcendentalExecutionContract(),
-        )
-    ),
-    boolCount, integerCoordinates.size, realCoordinates.size,
-    integerCoordinates = integerCoordinates, realCoordinates = realCoordinates,
-    operations = transcendentalOperations,
-)
 
 internal class TranscendentalPortfolioInvocation(
     private val request: TranscendentalTheoryRequest,
@@ -77,18 +55,9 @@ internal class TranscendentalPortfolioInvocation(
         val assumptions = backend.mergedWith(params.strategy.assumptions)
         val binding = EngineInvocation(plan, identity, sourceAssumptions = assumptions)
         val scope = TranscendentalNativeScope(params, cores)
-        val workers = ArrayList<NonlinearRealWorkerAdapter.Transcendental>()
-        val admitted = plan.capabilities.admission(engine).arms
-        val selected = if (engine == FiniteEngine.MIXED && ExecutionStrategy.COMPLETE in admitted) {
-            listOf(ExecutionStrategy.COMPLETE)
-        } else admitted
-        val factories = selected.map { strategy ->
-            val arm = when (strategy) {
-                ExecutionStrategy.COMPLETE -> 0
-                ExecutionStrategy.LOCAL_SEARCH -> 1
-                ExecutionStrategy.ALNS -> 2
-                ExecutionStrategy.MIXED -> error("admission supplies participating arms")
-            }
+        val workers = ArrayList<TranscendentalWorkerAdapter>()
+        val factories = plan.capabilities.admission(engine).portfolioArms(engine).map { strategy ->
+            val arm = strategy.arm
             val family = NonlinearRealWorkerAdapter.armFamily(arm)
             PortfolioArmFactory(plan, arm, family, binding = {
                 SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs)
@@ -109,7 +78,7 @@ internal class TranscendentalPortfolioInvocation(
                     ),
                 )
                 val selected = NonlinearRealWorkerAdapter.armEngine(arm)
-                val adapter = slot.own(NonlinearRealWorkerAdapter.Transcendental(completion?.problem ?: request.problem,
+                val adapter = slot.own(TranscendentalWorkerAdapter(completion?.problem ?: request.problem,
                     controls, selected, binding, completion))
                 workers += adapter
                 adapter.worker(arm, slot)

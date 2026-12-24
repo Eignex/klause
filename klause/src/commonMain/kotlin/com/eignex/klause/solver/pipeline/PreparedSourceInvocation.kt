@@ -2,8 +2,17 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedExecution
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.SourceDefinitionReferences
+import com.eignex.klause.solver.plan.StrategyAdmission
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.remapped
+import com.eignex.klause.solver.plan.sourceCoordinates
 import com.eignex.klause.solver.validation.readsToleranceSlack
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -124,15 +133,11 @@ class PreparedSourceInvocation internal constructor(
         ?.also { it.bindSourceInvocation(this) }
 
     private fun originalShape(): FiniteSolveShape? = (route as? SourceProblemRoute.Finite)?.let { selected ->
-        val objective = selection.finiteObjective
         FiniteSolveShape(
             problem = selected.problem,
             optimize = operation == ExecutionOperation.OPTIMIZE,
             maximize = request.maximize,
-            localSearchObjective = null,
-            linearObjective = objective,
-            objectiveIntVar = objective?.singleIntObjective()?.varId,
-            definitionalSweep = null,
+            linearObjective = selection.finiteObjective,
             searchHints = selection.finiteSearchHints,
             callerObjective = request.callerObjective,
             componentPlan = selected.componentPlan,

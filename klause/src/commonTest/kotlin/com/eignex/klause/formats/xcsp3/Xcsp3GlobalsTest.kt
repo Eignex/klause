@@ -1,9 +1,5 @@
 package com.eignex.klause.formats.xcsp3
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.brute.BruteForceParams
-import com.eignex.klause.brute.BruteForceSolver
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
 import com.eignex.klause.factor.global.BinPacking
@@ -18,15 +14,14 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.Presolver
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.random.Random
@@ -46,10 +41,7 @@ class Xcsp3GlobalsTest {
 
     private fun factorsOf(parsed: Xcsp3Problem): List<Factor> = parsed.problem.factors.toList()
 
-    private fun solutions(parsed: Xcsp3Problem, n: Int): Set<List<Long>> = BruteForceSolver(parsed.problem.bake())
-        .enumerate(BruteForceParams(randomSeed = 0L))
-        .map { s -> (0 until n).map { s.ints[it] } }
-        .toSet()
+    private fun solutions(parsed: Xcsp3Problem, n: Int): Set<List<Long>> = parsed.problem.solutions(n)
 
     private fun sweptState(
         parsed: Xcsp3Problem,
@@ -222,28 +214,9 @@ class Xcsp3GlobalsTest {
 
     @Test
     fun `cumulative with strict variable capacity should reject simultaneous load equal to capacity`() {
-        val strict = parse(
-            """
-            <cumulative>
-              <origins>s0 s1</origins>
-              <lengths>1 1</lengths>
-              <heights>1 1</heights>
-              <condition>(lt,c)</condition>
-            </cumulative>
-            """.trimIndent(),
-            """<var id="s0">0</var><var id="s1">0</var><var id="c">2</var>""",
-        )
-        val nonStrict = parse(
-            """
-            <cumulative>
-              <origins>s0 s1</origins>
-              <lengths>1 1</lengths>
-              <heights>1 1</heights>
-              <condition>(le,c)</condition>
-            </cumulative>
-            """.trimIndent(),
-            """<var id="s0">0</var><var id="s1">0</var><var id="c">2</var>""",
-        )
+        val vars = """<var id="s0">0</var><var id="s1">0</var><var id="c">2</var>"""
+        val strict = parse(unitCumulative("lt"), vars)
+        val nonStrict = parse(unitCumulative("le"), vars)
 
         assertEquals(emptySet(), solutions(strict, 3))
         assertEquals(setOf(listOf(0L, 0L, 2L)), solutions(nonStrict, 3))
@@ -269,17 +242,7 @@ class Xcsp3GlobalsTest {
             ),
         )
         for ((vars, expected, label) in cases) {
-            val parsed = parse(
-                """
-                <cumulative>
-                  <origins>s0 s1</origins>
-                  <lengths>1 1</lengths>
-                  <heights>1 1</heights>
-                  <condition>(lt,c)</condition>
-                </cumulative>
-                """.trimIndent(),
-                vars,
-            )
+            val parsed = parse(unitCumulative("lt"), vars)
 
             assertEquals(expected, solutions(parsed, 3), label)
         }
@@ -1056,50 +1019,19 @@ class Xcsp3GlobalsTest {
         val x = parsed.intVarNames.getValue("x")
         val y = parsed.intVarNames.getValue("y")
         val baked = parsed.problem.bake()
-        assertIs<SolveResult.Unsat>(
-            BacktrackSolver(baked).solve(BacktrackParams(
-                randomSeed = 0L,
-                assumptions = Assumptions(ints = mapOf(x to 0L, y to 0L)),
-            )),
-        )
-        assertIs<SolveResult.Sat>(
-            BacktrackSolver(baked).solve(
-                BacktrackParams(randomSeed = 0L, assumptions = Assumptions(ints = mapOf(x to 0L, y to 1_000_000_000L))),
-            ),
-        )
+        assertIs<SolveResult.Unsat>(baked.solve(x to 0L, y to 0L))
+        assertIs<SolveResult.Sat>(baked.solve(x to 0L, y to 1_000_000_000L))
 
         var polls = 0
-        val cancelled = PresolvePipeline.run(
-            parsed.problem,
-            null,
-            PresolveConfig.parse("off,+structural"),
-            solutionSetSensitive = true,
-            cancellation = ExecutionControl { ++polls > 2 },
-        )
+        val cancelled = parsed.problem.structurallyPresolved(ExecutionControl { ++polls > 2 })
         assertEquals(1, parsed.problem.factors.filterIsInstance<BinPacking>().size)
-        assertEquals(1, cancelled.problem.factors.filterIsInstance<BinPacking>().size)
+        assertEquals(1, cancelled.factors.filterIsInstance<BinPacking>().size)
 
-        val completed = PresolvePipeline.run(
-            parsed.problem,
-            null,
-            PresolveConfig.parse("off,+structural"),
-            solutionSetSensitive = true,
-        )
-        assertEquals(0, completed.problem.factors.filterIsInstance<BinPacking>().size)
-        val presolvedBaked = completed.problem.bake()
-        assertIs<SolveResult.Unsat>(
-            BacktrackSolver(presolvedBaked).solve(
-                BacktrackParams(
-                    randomSeed = 0L,
-                    assumptions = Assumptions(ints = mapOf(x to 1_000_000_000L, y to 1_000_000_000L)),
-                ),
-            ),
-        )
-        assertIs<SolveResult.Sat>(
-            BacktrackSolver(presolvedBaked).solve(
-                BacktrackParams(randomSeed = 0L, assumptions = Assumptions(ints = mapOf(x to 0L, y to 1_000_000_000L))),
-            ),
-        )
+        val completed = parsed.problem.structurallyPresolved()
+        assertEquals(0, completed.factors.filterIsInstance<BinPacking>().size)
+        val presolvedBaked = completed.bake()
+        assertIs<SolveResult.Unsat>(presolvedBaked.solve(x to 1_000_000_000L, y to 1_000_000_000L))
+        assertIs<SolveResult.Sat>(presolvedBaked.solve(x to 0L, y to 1_000_000_000L))
     }
 
     @Test
@@ -1123,15 +1055,10 @@ class Xcsp3GlobalsTest {
         val x = parsed.intVarNames.getValue("x")
         val y = parsed.intVarNames.getValue("y")
         val baked = parsed.problem.bake()
-        val sat = assertIs<SolveResult.Sat>(BacktrackSolver(baked).solve(BacktrackParams(randomSeed = 0L))).assignment
+        val sat = assertIs<SolveResult.Sat>(baked.solve()).assignment
         assertEquals(1_000_000_000L, sat.intValue(x))
         assertEquals(1_000_000_001L, sat.intValue(y))
-        assertIs<SolveResult.Unsat>(
-            BacktrackSolver(baked).solve(BacktrackParams(
-                randomSeed = 0L,
-                assumptions = Assumptions(ints = mapOf(x to 1_000_000_001L)),
-            )),
-        )
+        assertIs<SolveResult.Unsat>(baked.solve(x to 1_000_000_001L))
 
         val ls = assertIs<SolveResult.Sat>(
             LocalSearchSolver(baked).solve(
@@ -1158,19 +1085,13 @@ class Xcsp3GlobalsTest {
         )
         assertEquals(1, parsed.problem.factors.filterIsInstance<SparseRegular>().size)
 
-        val completed = PresolvePipeline.run(
-            parsed.problem,
-            null,
-            PresolveConfig.parse("off,+structural"),
-            solutionSetSensitive = true,
-        )
-        assertEquals(0, completed.problem.factors.filterIsInstance<SparseRegular>().size)
-        assertEquals(1, completed.problem.factors.filterIsInstance<Regular>().size)
+        val completed = parsed.problem.structurallyPresolved()
+        assertEquals(0, completed.factors.filterIsInstance<SparseRegular>().size)
+        assertEquals(1, completed.factors.filterIsInstance<Regular>().size)
 
         val x = parsed.intVarNames.getValue("x")
         val y = parsed.intVarNames.getValue("y")
-        val sat = assertIs<SolveResult.Sat>(BacktrackSolver(completed.problem.bake())
-            .solve(BacktrackParams(randomSeed = 0L))).assignment
+        val sat = assertIs<SolveResult.Sat>(completed.bake().solve()).assignment
         assertEquals(1L, sat.intValue(x))
         assertEquals(2L, sat.intValue(y))
     }
@@ -1184,17 +1105,16 @@ class Xcsp3GlobalsTest {
         )
         val x = parsed.intVarNames.getValue("x")
         val baked = parsed.problem.bake()
-        assertIs<SolveResult.Sat>(
-            BacktrackSolver(baked).solve(BacktrackParams(
-                randomSeed = 0L,
-                assumptions = Assumptions(ints = mapOf(x to -1L)),
-            )),
-        )
-        assertIs<SolveResult.Sat>(
-            BacktrackSolver(baked).solve(BacktrackParams(
-                randomSeed = 0L,
-                assumptions = Assumptions(ints = mapOf(x to 0L)),
-            )),
-        )
+        assertIs<SolveResult.Sat>(baked.solve(x to -1L))
+        assertIs<SolveResult.Sat>(baked.solve(x to 0L))
     }
+
+    private fun unitCumulative(comparison: String): String = """
+        <cumulative>
+          <origins>s0 s1</origins>
+          <lengths>1 1</lengths>
+          <heights>1 1</heights>
+          <condition>($comparison,c)</condition>
+        </cumulative>
+    """.trimIndent()
 }

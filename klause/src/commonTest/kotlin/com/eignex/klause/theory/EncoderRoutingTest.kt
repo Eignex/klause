@@ -11,6 +11,8 @@ import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.intProblem
+import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -21,6 +23,7 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceTolerance
@@ -36,48 +39,48 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
-import com.eignex.klause.propagation.NoPropagator
-import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.inertPropagation
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
-import com.eignex.klause.solver.AssignmentCheckCapability
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.PropagationCapability
-import com.eignex.klause.solver.ScoringCapability
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.pipeline.ExecutionStrategy
-import com.eignex.klause.solver.pipeline.FactorOwner
-import com.eignex.klause.solver.pipeline.FiniteEngine
-import com.eignex.klause.solver.pipeline.IntVariableOwner
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.pipeline.OpenPortfolio
-import com.eignex.klause.solver.pipeline.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.OpenTheoryRequest
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
-import com.eignex.klause.solver.pipeline.PreparedExecutionKind
-import com.eignex.klause.solver.pipeline.PreparedPlanDecline
-import com.eignex.klause.solver.pipeline.ProblemPipeline
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
-import com.eignex.klause.solver.pipeline.TheoryParams
-import com.eignex.klause.solver.pipeline.admission
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.linearNeighborhoodInvocation
 import com.eignex.klause.solver.pipeline.pipelineRoute
-import com.eignex.klause.solver.pipeline.polynomialRequest
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.klause.solver.pipeline.search
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.FactorOwner
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.IntVariableOwner
+import com.eignex.klause.solver.plan.PreparedExecutionKind
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBoolValue
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchResult
+import com.eignex.klause.solver.source
 import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.skema.SchemaDef
@@ -97,16 +100,11 @@ class EncoderRoutingTest {
     @Test
     fun `finite encoder only relations should participate in polynomial completion`() {
         val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)
-        val source = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 2) },
-            arrayOf<Factor>(
-                row,
-                Product.mixed(0, 0, 1),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            row,
+            Product.mixed(0, 0, 1),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
+            intDomains = Array(2) { IntDomain(0, 2) },
             realLower = doubleArrayOf(1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
         )
@@ -167,15 +165,10 @@ class EncoderRoutingTest {
         val relation = object : Factor by row {
             override val linearForm: LinearForm? = null
         }
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 1)),
-            arrayOf<Factor>(
-                relation,
-                Product.mixed(0, 0, 1),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            relation,
+            Product.mixed(0, 0, 1),
+            intDomains = arrayOf(IntDomain(1, 1)),
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -184,11 +177,7 @@ class EncoderRoutingTest {
                 if (factor !== relation) {
                     BuiltInPropagationProjectionProvider.select(factor)
                 } else {
-                    PropagationProjection(
-                        PropagationCapability.INERT,
-                        AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                        "The required arithmetic peer supplies whole-relation enforcement.",
-                    ) { NoPropagator }
+                    inertPropagation("The required arithmetic peer supplies whole-relation enforcement.")
                 }
             },
             scoring = ScoringProjectionProvider { factor ->
@@ -235,12 +224,8 @@ class EncoderRoutingTest {
 
     @Test
     fun `source polynomial work limits should include actual encoder installation`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(-1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -248,23 +233,13 @@ class EncoderRoutingTest {
             for (allowance in listOf(0L, 3L)) {
                 var installations = 0
                 var charged = 0L
-                val caller = object : ExecutionControl() {
-                    override fun isCancelled(): Boolean = false
-                    override val accounting: WorkMeter get() = WorkMeter { charged += it }
+                val caller = ExecutionControl(accounting = WorkMeter { charged += it })
+                val providers = wrappedEncoders(
+                    { _, target, _ -> target == EncodingTarget.POLYNOMIAL },
+                ) { selected, view, encoding ->
+                    installations++
+                    selected.install(view, encoding)
                 }
-                val providers = FactorProjectionProviders(
-                    encoder = EncoderProvider { factor, target ->
-                        val selected = BuiltInEncoderProvider.select(factor, target)
-                        if (target != EncodingTarget.POLYNOMIAL) {
-                            selected
-                        } else {
-                            Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                                installations++
-                                selected.install(view, encoding)
-                            }
-                        }
-                    },
-                )
 
                 val result = BacktrackSolver.source(source).withProjectionProviders(providers)
                     .solve(PolynomialTheoryParams(maximumWork = allowance, cancellation =
@@ -281,16 +256,11 @@ class EncoderRoutingTest {
 
     @Test
     fun `polynomial participation should correlate finite propagation with arithmetic relations`() {
-        val source = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 2) },
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Product.mixed(0, 0, 1),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Product.mixed(0, 0, 1),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 2),
+            intDomains = Array(2) { IntDomain(0, 2) },
             realLower = doubleArrayOf(1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
         )
@@ -310,15 +280,10 @@ class EncoderRoutingTest {
     fun `unavailable finite encodings should not replace missing polynomial enforcement`() {
         for (support in listOf(EncoderSupport.UNSUPPORTED, EncoderSupport.RELAXATION_ONLY)) {
             val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)
-            val source = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(0, 2)),
-                arrayOf<Factor>(
-                    row,
-                    Product.mixed(0, 0, 1),
-                ),
-                numRealVars = 2,
+            val source = realProblem(
+                row,
+                Product.mixed(0, 0, 1),
+                intDomains = arrayOf(IntDomain(0, 2)),
                 realLower = doubleArrayOf(1.0, 0.0),
                 realUpper = doubleArrayOf(1.0, 0.0),
             )
@@ -344,34 +309,20 @@ class EncoderRoutingTest {
 
     @Test
     fun `normal polynomial routing should expose the callers work meter to installation`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Product.real(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
         var spent = 0L
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= 4
-            override val accounting: WorkMeter get() = WorkMeter { spent += it }
+        val token = ExecutionControl(Cancellation { spent >= 4 }, WorkMeter { spent += it })
+        val providers = wrappedEncoders(
+            { _, target, _ -> target == EncodingTarget.POLYNOMIAL },
+        ) { selected, view, encoding ->
+            val result = selected.install(view, encoding)
+            encoding.cancellation.charge(4)
+            result
         }
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                if (target != EncodingTarget.POLYNOMIAL) {
-                    selected
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                        val result = selected.install(view, encoding)
-                        encoding.cancellation.charge(4)
-                        result
-                    }
-                }
-            },
-        )
 
         val route = assertIs<SourceProblemRoute.UnsupportedOpen>(
             source.pipelineRoute(
@@ -415,19 +366,12 @@ class EncoderRoutingTest {
             ),
         ).compile()
         var products = 0
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                if (factor !is Product || !factor.isReal || target != EncodingTarget.POLYNOMIAL) {
-                    selected
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                        products++
-                        selected.install(view, encoding)
-                    }
-                }
-            },
-        )
+        val providers = wrappedEncoders(
+            { factor, target, _ -> factor is Product && factor.isReal && target == EncodingTarget.POLYNOMIAL },
+        ) { selected, view, encoding ->
+            products++
+            selected.install(view, encoding)
+        }
         val plan = compiled.problem.prepareExecutionPlan(providers)
 
         val result = OpenTheoryPipeline.execute(plan.polynomialRequest()).result
@@ -457,13 +401,7 @@ class EncoderRoutingTest {
         val plan = source.prepareExecutionPlan(providers)
         val ownership = assertNotNull(plan.componentPlan)
 
-        val result = ownership.search(source, emptyMap()).use {
-            if (it.session.initialize() is ComponentResult.Conflict) {
-                SearchResult.Exhausted
-            } else {
-                it.session.solve(source.numBoolVars)
-            }
-        }
+        val result = ownership.solveSource(source)
 
         assertEquals(ProblemPipeline.EXACT_LIRA, ownership.theoryPipeline)
         assertIs<SearchResult.Exhausted>(result)
@@ -472,18 +410,10 @@ class EncoderRoutingTest {
     @Test
     fun `selected difference relations should compose beside an unencoded finite global`() {
         val open = Bits(3).also { it.set(2) }
-        val source = Problem(
-            0,
-            IntBounds.fromModelBounds(
-                longArrayOf(0, 0, 0),
-                longArrayOf(1, 1, 0),
-                null,
-                open,
-            ),
-            arrayOf<Factor>(
-                AllDifferent(intArrayOf(0, 1), 0, 2),
-                Linear(intArrayOf(1, -1), intArrayOf(2, 0), LinearOp.EQ, 1),
-            ),
+        val source = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0, 0, 0), longArrayOf(1, 1, 0), null, open),
+            AllDifferent(intArrayOf(0, 1), 0, 2),
+            Linear(intArrayOf(1, -1), intArrayOf(2, 0), LinearOp.EQ, 1),
         )
         val providers = FactorProjectionProviders(
             encoder = EncoderProvider { factor, target ->
@@ -512,33 +442,19 @@ class EncoderRoutingTest {
 
     @Test
     fun `bounded linear propagation and encoding should retain one finite choice owner`() {
-        val source = Problem(
-            0,
-            2,
+        val source = intProblem(
             Array(2) { IntDomain(0, 2) },
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1),
-            ),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1),
         )
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
-                PropagationProjection(
-                    PropagationCapability.INERT,
-                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "The selected arithmetic peer and original point check enforce the relation.",
-                ) { NoPropagator }
+                inertPropagation("The selected arithmetic peer and original point check enforce the relation.")
             },
         )
         val plan = assertNotNull(source.prepareExecutionPlan(providers).componentPlan)
 
-        val result = plan.search(source, plan.cpSourceDomains(source)).use {
-            if (it.session.initialize() is ComponentResult.Conflict) {
-                SearchResult.Exhausted
-            } else {
-                it.session.solve(source.numBoolVars)
-            }
-        }
+        val result = plan.solveSource(source, plan.cpSourceDomains(source))
 
         assertIs<SearchResult.Exhausted>(result)
         assertEquals(listOf(IntVariableOwner.CP, IntVariableOwner.CP), (0..1).map(plan::intOwner))
@@ -557,11 +473,7 @@ class EncoderRoutingTest {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), arrayOf(relation))
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
-                PropagationProjection(
-                    PropagationCapability.INERT,
-                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "The mandatory arithmetic peer enforces the complete source relation.",
-                ) { NoPropagator }
+                inertPropagation("The mandatory arithmetic peer enforces the complete source relation.")
             },
         )
         val prepared = source.prepareExecutionPlan(providers)
@@ -580,30 +492,27 @@ class EncoderRoutingTest {
 
     @Test
     fun `bounded fractional rows should admit their retained finite and arithmetic peers`() {
-        val source = Problem(
-            1,
-            1,
+        val source = intProblem(
             arrayOf(IntDomain(0, 2)),
-            arrayOf<Factor>(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(0),
-                    doubleArrayOf(0.5),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    LinearOp.GE,
-                    0.5,
-                ),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(0),
-                    doubleArrayOf(0.5),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    LinearOp.LE,
-                    0.5,
-                ),
+            Linear.reified(
+                Lit.make(0, true),
+                intArrayOf(0),
+                doubleArrayOf(0.5),
+                intArrayOf(),
+                doubleArrayOf(),
+                LinearOp.GE,
+                0.5,
             ),
+            Linear.reified(
+                Lit.make(0, true),
+                intArrayOf(0),
+                doubleArrayOf(0.5),
+                intArrayOf(),
+                doubleArrayOf(),
+                LinearOp.LE,
+                0.5,
+            ),
+            numBoolVars = 1,
         )
         val prepared = source.prepareExecutionPlan()
         val plan = assertNotNull(prepared.componentPlan)
@@ -624,28 +533,17 @@ class EncoderRoutingTest {
     @Test
     fun `real completion should respect holes beside a retained finite global`() {
         val holes = assertNotNull(IntDomain(0, 2).excludeValues(longArrayOf(1)))
-        val source = Problem(
-            0,
-            2,
-            arrayOf(holes, IntDomain(0, 2)),
-            arrayOf<Factor>(
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
+            intDomains = arrayOf(holes, IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
         val plan = assertNotNull(source.prepareExecutionPlan().componentPlan)
 
-        val result = plan.search(source, plan.cpSourceDomains(source)).use {
-            if (it.session.initialize() is ComponentResult.Conflict) {
-                SearchResult.Exhausted
-            } else {
-                it.session.solve(source.numBoolVars)
-            }
-        }
+        val result = plan.solveSource(source, plan.cpSourceDomains(source))
 
         assertIs<SearchResult.Exhausted>(result)
         assertEquals(IntVariableOwner.CP, plan.intOwner(1))
@@ -736,26 +634,16 @@ class EncoderRoutingTest {
             var cancelled = false
             var installations = 0
             var charged = 0L
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = cancelled
-                override val accounting: WorkMeter get() = WorkMeter { charged += it }
+            val stop = ExecutionControl(Cancellation { cancelled }, WorkMeter { charged += it })
+            val providers = wrappedEncoders(
+                { _, target, selected -> target == EncodingTarget.LINEAR && selected.enforcesSource },
+            ) { selected, view, encoding ->
+                installations++
+                val decline = selected.install(view, encoding)
+                encoding.cancellation.charge(1)
+                cancelled = true
+                decline
             }
-            val providers = FactorProjectionProviders(
-                encoder = EncoderProvider { factor, target ->
-                    val selected = BuiltInEncoderProvider.select(factor, target)
-                    if (target != EncodingTarget.LINEAR || !selected.enforcesSource) {
-                        selected
-                    } else {
-                        Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                            installations++
-                            val decline = selected.install(view, encoding)
-                            encoding.cancellation.charge(1)
-                            cancelled = true
-                            decline
-                        }
-                    }
-                },
-            )
             val model = source.bake(providers)
             val params = TheoryParams(cancellation = stop)
 

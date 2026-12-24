@@ -5,73 +5,30 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
-// Every structure is empty when no factor opts in. Incremental states reserve
-// slots for mid-life integer consumers. Clausal presolve has no integer events
-// to deliver.
+// Every structure is empty when no factor opts in.
 internal class IntEventMachinery private constructor(
     projection: PropagationProblem,
-    incremental: Boolean,
-    preparedOffsets: IntArray?,
-    preparedFlat: IntArray?,
-    preparedDirtyVars: ArrayList<IntArrayList?>?,
-    preparedDirtyMark: ArrayList<IntHashSet?>?,
-) {
-    constructor(
-        projection: PropagationProblem,
-        incremental: Boolean,
-    ) : this(projection, incremental, null, null, null, null)
-    private val problem: Problem = projection.problem
-
-    private val mutableIntEvents = incremental && !projection.clausalPresolve
-    var on: Boolean = projection.usesIntEventWatchers || mutableIntEvents
-        private set
-
-    val deltaOn: Boolean = projection.usesIntEventDeltaConsumers || mutableIntEvents
-
     // Base subscriptions as a CSR built once: one list per `numIntVars * IntEvent.COUNT` slot would dominate
     // construction on a large model where most slots have no subscriber.
-    internal val baseOffsets: IntArray
-    internal val baseFlat: IntArray
+    internal val baseOffsets: IntArray,
+    internal val baseFlat: IntArray,
+    // Per delta-consuming factor, the subscribed variables that fired since it last drained. Never cleared on
+    // backtrack, so it is a superset of the real changes: a stale entry is harmless because the consumer diffs
+    // its own reversible baseline, and no real change is missed.
+    val dirtyVars: ArrayList<IntArrayList?>,
+    val dirtyMark: ArrayList<IntHashSet?>,
+) {
+    private val problem: Problem = projection.problem
 
-    // Lazy: mid-life factors rarely subscribe (presolve appends Linear rows, which watch nothing).
-    @Suppress("DoubleMutabilityForCollection") // null until the first mid-life subscription; assigned once, lazily
+    var on: Boolean = projection.usesIntEventWatchers
+        private set
+
+    val deltaOn: Boolean = projection.usesIntEventDeltaConsumers
+
+    @Suppress("DoubleMutabilityForCollection") // null until the first learned row subscribes
     internal var overflow: IntEventOverflow? = null
 
-    init {
-        if (preparedOffsets != null) {
-            baseOffsets = preparedOffsets
-            baseFlat = checkNotNull(preparedFlat)
-        } else if (on) {
-            val numSlots = problem.numIntVars * IntEvent.COUNT
-            val offsets = IntArray(numSlots + 1)
-            for (fid in 0 until problem.numFactors) {
-                projection.enginePropagators[fid].initialIntEventWatches?.let {
-                    for (packed in it) offsets[packed + 1]++
-                }
-            }
-            for (s in 1..numSlots) offsets[s] += offsets[s - 1]
-            val flat = IntArray(offsets[numSlots])
-            val cursor = offsets.copyOf()
-            for (fid in 0 until problem.numFactors) {
-                projection.enginePropagators[fid].initialIntEventWatches?.let {
-                    for (packed in it) {
-                        flat[cursor[packed]++] =
-                            fid
-                    }
-                }
-            }
-            baseOffsets = offsets
-            baseFlat = flat
-        } else {
-            baseOffsets = emptyIntArray()
-            baseFlat = emptyIntArray()
-        }
-    }
-
     // The base CSR is frozen, so later subscriptions go to the sparse `overflow`.
-    fun subscribeMidlife(packed: Int, fid: Int): Long =
-        subscribeOverflow { it.subscribe(packed, fid) }
-
     fun subscribeAdvised(packed: Int, fid: Int, advisor: IntEventAdvisor, term: Int): Long =
         subscribeOverflow { it.subscribe(packed, fid, advisor, term) }
 
@@ -123,7 +80,7 @@ internal class IntEventMachinery private constructor(
     var dirtyKinds: IntArray = if (on) IntArray(problem.numIntVars) else emptyIntArray()
         private set
 
-    // A mid-life subscriber on a projection whose base factors watch no typed events. The base index stays empty, so
+    // A learned row on a projection whose base factors watch no typed events. The base index stays empty, so
     // only overflow subscriptions dispatch.
     fun switchOn() {
         if (on) return
@@ -131,74 +88,76 @@ internal class IntEventMachinery private constructor(
         dirtyKinds = IntArray(problem.numIntVars)
     }
 
-    // Per delta-consuming factor, the subscribed variables that fired since it last drained. Never cleared on
-    // backtrack, so it is a superset of the real changes: a stale entry is harmless because the consumer diffs
-    // its own reversible baseline, and no real change is missed. Grows with the factor store so a mid-life
-    // consumer stays in bounds.
-    val dirtyVars: ArrayList<IntArrayList?> =
-        preparedDirtyVars ?: if (deltaOn) {
-            ArrayList<IntArrayList?>(problem.numFactors).apply { repeat(problem.numFactors) { add(null) } }
-        } else {
-            ArrayList()
+    companion object {
+        fun create(projection: PropagationProblem): IntEventMachinery =
+            build(projection, staged = false, checkpoint = {}, visit = {})
+
+        fun preparation(projection: PropagationProblem): Sequence<IntEventMachinery?> = sequence {
+            var visits = 0
+            val machinery = build(projection, staged = true, checkpoint = { yield(null) }) {
+                if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+            }
+            yield(machinery)
         }
 
-    val dirtyMark: ArrayList<IntHashSet?> =
-        preparedDirtyMark ?: if (deltaOn) {
-            ArrayList<IntHashSet?>(problem.numFactors).apply { repeat(problem.numFactors) { add(null) } }
-        } else {
-            ArrayList()
-        }
-    companion object {
-        fun preparation(projection: PropagationProblem): Sequence<IntEventMachinery?> = sequence {
+        private inline fun build(
+            projection: PropagationProblem,
+            staged: Boolean,
+            checkpoint: () -> Unit,
+            visit: () -> Unit,
+        ): IntEventMachinery {
             val problem = projection.problem
             val on = projection.usesIntEventWatchers
             val deltaOn = projection.usesIntEventDeltaConsumers
             val slots = if (on) problem.numIntVars * IntEvent.COUNT else 0
             val offsets = if (on) IntArray(slots + 1) else emptyIntArray()
-            yield(null)
-            var visits = 0
+            checkpoint()
             if (on) {
                 for (prop in projection.enginePropagators) {
                     prop.initialIntEventWatches?.let { watches ->
                         for (packed in watches) {
                             offsets[packed + 1]++
-                            if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+                            visit()
                         }
                     }
-                    if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+                    visit()
                 }
                 for (slot in 1..slots) {
                     offsets[slot] += offsets[slot - 1]
-                    if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+                    visit()
                 }
             }
             val flat = if (on) IntArray(offsets[slots]) else emptyIntArray()
-            yield(null)
-            val cursor = if (on) IntArray(offsets.size) else emptyIntArray()
-            yield(null)
-            for (slot in cursor.indices) {
+            checkpoint()
+            val cursor = when {
+                !on -> emptyIntArray()
+                staged -> IntArray(offsets.size)
+                else -> offsets.copyOf()
+            }
+            checkpoint()
+            if (staged) for (slot in cursor.indices) {
                 cursor[slot] = offsets[slot]
-                if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+                visit()
             }
             if (on) for (fid in projection.enginePropagators.indices) {
                 projection.enginePropagators[fid].initialIntEventWatches?.let { watches ->
                     for (packed in watches) {
                         flat[cursor[packed]++] = fid
-                        if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+                        visit()
                     }
                 }
-                if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+                visit()
             }
             val dirtyVars = ArrayList<IntArrayList?>(if (deltaOn) problem.numFactors else 0)
-            yield(null)
+            checkpoint()
             val dirtyMark = ArrayList<IntHashSet?>(if (deltaOn) problem.numFactors else 0)
-            yield(null)
+            checkpoint()
             if (deltaOn) repeat(problem.numFactors) {
                 dirtyVars.add(null)
                 dirtyMark.add(null)
-                if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+                visit()
             }
-            yield(IntEventMachinery(projection, false, offsets, flat, dirtyVars, dirtyMark))
+            return IntEventMachinery(projection, offsets, flat, dirtyVars, dirtyMark)
         }
     }
 }

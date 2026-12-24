@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.lattice
 
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.abs
@@ -35,8 +36,6 @@ class BareissEchelonTest {
 
     private fun echelon(vararg rows: LongArray): BareissEchelon =
         bareissEchelon(sparseRows(*rows), rows.maxOf { it.size })
-
-    private fun vec(vararg v: Long) = Array(v.size) { bigIntOf(v[it]) }
 
     @Test
     fun `echelon should drop a dependent row from the rank`() {
@@ -102,10 +101,7 @@ class BareissEchelonTest {
     fun `cancellation within a support merge should discard all partial deductions`() {
         val row = sparseIntRow((0 until 129).associateWith { bigIntOf(1) })
         var spent = 0L
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = spent >= 65 * LATTICE_WORK_WEIGHT
-            override val accounting: WorkMeter get() = WorkMeter { spent += it }
-        }
+        val token = ExecutionControl(Cancellation { spent >= 65 * LATTICE_WORK_WEIGHT }, WorkMeter { spent += it })
 
         val e = bareissEchelon(listOf(SparseIntRow.Zero, SparseIntRow.Zero, row, row), 129, vec(0, 1, 1, 1), token)
 
@@ -122,10 +118,7 @@ class BareissEchelonTest {
         for (width in listOf(1, 3, 129)) {
             val row = sparseIntRow((0 until width).associateWith { bigIntOf(1) })
             var spent = 0L
-            val token = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = false
-                override val accounting: WorkMeter get() = WorkMeter { spent += it }
-            }
+            val token = ExecutionControl(accounting = WorkMeter { spent += it })
 
             val e = bareissEchelon(listOf(row, row), width, vec(1, 1), token)
 

@@ -1,8 +1,8 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.Assignment
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.SolveStatsSink
 import kotlin.random.Random
 
@@ -44,8 +44,6 @@ internal fun LocalSearchEngine.streamImpl(
         var everFeasible = false
         val continuousStart = fixedDiscreteContinuous(state)
         var checkContinuousStart = continuousStart
-        // Use the unwrapped restart policy so an adaptive one is detected past a sweep wrapper.
-        val roundFeedback = LocalSearchEngine.RoundFeedback.of(strategy, configuredRestart)
 
         fun reportProgress() = progress.satisfaction(moves, restartCount, bestCost, everFeasible)
 
@@ -145,14 +143,12 @@ internal fun LocalSearchEngine.streamImpl(
                 }
                 if (restarts.shouldRestart(flipsSinceRestart)) {
                     countedRestart()
-                    roundFeedback?.endRound()
                     if (checkpoint?.shouldPause(moves) == true) {
                         reportProgress()
                         yield(null)
                     }
                     continue
                 }
-                val costBefore = state.cost
                 val move = timing.inPhase("selection") { strategy.pickMove(state, params.cancellation) }
                 if (move == null) {
                     if (params.cancellation()) {
@@ -161,7 +157,6 @@ internal fun LocalSearchEngine.streamImpl(
                     }
                     if (unboundedEmpty) break
                     countedRestart()
-                    roundFeedback?.endRound()
                     if (checkpoint?.shouldPause(moves) == true) {
                         reportProgress()
                         yield(null)
@@ -180,7 +175,6 @@ internal fun LocalSearchEngine.streamImpl(
                 }
                 flipsSinceRestart++
                 flipsSinceYield++
-                roundFeedback?.record(costBefore, state.cost, moves)
                 if (checkpoint?.shouldPause(moves) == true) {
                     reportProgress()
                     yield(null)

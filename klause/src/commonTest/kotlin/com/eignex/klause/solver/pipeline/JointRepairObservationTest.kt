@@ -2,8 +2,9 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
-import com.eignex.klause.solver.evidence.SourceCoordinate
-import com.eignex.klause.solver.evidence.SourceDerivation
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
+import com.eignex.klause.solver.neighborhood.JointRepairObservation
+import com.eignex.klause.solver.neighborhood.JointRepairObservationCapture
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -22,7 +23,7 @@ class JointRepairObservationTest {
         val pins = linkedMapOf(0 to BigFraction.ONE)
         val bools = linkedMapOf(0 to true)
 
-        capture.proposal(7, 2, 0, 1, 5, 2, "checked-pooled", centers, 2, null, listOf(1),
+        capture.proposal(7, 2, 0, 1, 5, 2, "checked-pooled", centers, 2, null,
             ExactNeighborhoodCondition(bools, pins, pins, BigFraction.ofLong(3)))
         centers[0] = BigFraction.ZERO
         pins.clear()
@@ -34,7 +35,6 @@ class JointRepairObservationTest {
         assertEquals(record.lower, record.upper)
         assertEquals(mapOf(0 to true), record.bools)
         assertEquals(listOf(1), record.freed)
-        assertEquals(listOf(1), record.refutationRoots)
         assertEquals(5, record.requestedCount)
         assertEquals(2, record.effectiveCount)
         assertEquals(2, record.operator)
@@ -42,28 +42,6 @@ class JointRepairObservationTest {
         assertEquals(1L, record.proposalRound)
         assertTrue(funding.spent > 0)
         assertTrue(funding.allocated > 0)
-    }
-
-    @Test
-    fun `feedback capture should preserve bound direction and missing condition values`() {
-        val records = mutableListOf<JointRepairObservation>()
-        val capture = JointRepairObservationCapture(
-            SourceLpBudget(funding = SourceLpFunding(1_000_000, 1_000_000)), ExecutionControl.Never, records::add)
-        val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val real = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-        val assumptions = linkedSetOf(SourceDerivation.Assumption(integer, false),
-            SourceDerivation.Assumption(integer, true), SourceDerivation.Assumption(real, true))
-        val condition = ExactNeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE),
-            mapOf(0 to BigFraction.ofLong(2)))
-
-        capture.feedback(3, 2, "Guidance", assumptions, condition, 1)
-        assumptions.clear()
-
-        assertEquals(listOf(JointRepairObservedBound(integer, false, BigFraction.ONE),
-            JointRepairObservedBound(integer, true, BigFraction.ofLong(2)),
-            JointRepairObservedBound(real, true, null)), records.single().support)
-        assertEquals(3L, records.single().proposal)
-        assertEquals(2L, records.single().query)
     }
 
     @Test
@@ -105,7 +83,7 @@ class JointRepairObservationTest {
         val centers = List(16_385) { BigFraction.ONE }
 
         capture.proposal(1, 2, 0, 0, centers.size, centers.size, "stored", centers, centers.size, null,
-            emptyList(), ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()))
+            ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()))
 
         assertTrue(records.isEmpty())
         assertTrue(capture.observations().getValue("jointRepairObservationEntries") <= 16_384)

@@ -12,8 +12,6 @@ import com.eignex.klause.lp.engine.CutProofFact
 import com.eignex.klause.lp.engine.CutProvenance
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
-import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpPremises
 import com.eignex.klause.lp.engine.ExactLpRow
@@ -23,16 +21,20 @@ import com.eignex.klause.lp.engine.LpBoundTrail
 import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpRowPremises
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
+import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.lp.engine.integerCertify
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.mixedRowBounds
 import com.eignex.klause.lp.engine.nodeDualCertificate
+import com.eignex.klause.lp.engine.singleRowLp
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -47,12 +49,9 @@ class LpExplanationTest {
     @Test
     fun `expanded row reasons should require every defining row premise`() {
         for (unbacked in listOf(-1, 0, 1, 2)) {
-            val problem = Problem(
-                3,
-                1,
-                arrayOf(IntDomain(0, 1)),
-                emptyArray(),
-                numRealVars = 2,
+            val problem = realProblem(
+                numBoolVars = 3,
+                intDomains = arrayOf(IntDomain(0, 1)),
                 realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
                 realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
             )
@@ -67,26 +66,10 @@ class LpExplanationTest {
                 addRealRow(intArrayOf(r, s), doubleArrayOf(1.0, 1.0), Relation.GE, 0.75)
             }.build(Sense.MINIMIZE)
             for (row in 0..2) {
-                source.rowGlobal[row] = false
-                if (row != unbacked) {
-                    source.rowPremises[row] = LpRowPremises(
-                        intArrayOf(),
-                        booleanArrayOf(),
-                        longArrayOf(),
-                        intArrayOf(Lit.make(row, true)),
-                    )
-                }
+                source.scopeRow(row, backed = row != unbacked)
             }
             val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
-            val relaxation = LpRelaxation(
-                model,
-                intArrayOf(0, -1, -1),
-                booleanArrayOf(false, false, false),
-                0L,
-                intArrayOf(0),
-                intArrayOf(),
-                colRealId = intArrayOf(-1, 0, 1),
-            )
+            val relaxation = mixedRelaxation(model, reals = 2)
             val bound = mixedRowBounds(model).first { it.column == 0 && !it.upper && it.integerBound() == 1L }
 
             val reason = LpExplanation.rowBoundReason(relaxation, bound, session)
@@ -102,14 +85,10 @@ class LpExplanationTest {
     @Test
     fun `paired row reasons should require both scoped row premises`() {
         for (unbacked in listOf(-1, 0, 1)) {
-            val problem = Problem(
-                2,
-                1,
-                arrayOf(IntDomain(0, 1)),
-                emptyArray(),
-                numRealVars = 1,
+            val problem = realProblem(
+                numBoolVars = 2,
+                intDomains = arrayOf(IntDomain(0, 1)),
                 realLower = doubleArrayOf(0.0),
-                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
             )
             val session = PropagationSession(problem)
             session.pinBool(0, true)
@@ -121,26 +100,10 @@ class LpExplanationTest {
                 addRealRow(intArrayOf(r), doubleArrayOf(1.0), Relation.LE, 0.25)
             }.build(Sense.MINIMIZE)
             for (row in 0..1) {
-                source.rowGlobal[row] = false
-                if (row != unbacked) {
-                    source.rowPremises[row] = LpRowPremises(
-                        intArrayOf(),
-                        booleanArrayOf(),
-                        longArrayOf(),
-                        intArrayOf(Lit.make(row, true)),
-                    )
-                }
+                source.scopeRow(row, backed = row != unbacked)
             }
             val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
-            val relaxation = LpRelaxation(
-                model,
-                intArrayOf(0, -1),
-                booleanArrayOf(false, false),
-                0L,
-                intArrayOf(0),
-                intArrayOf(),
-                colRealId = intArrayOf(-1, 0),
-            )
+            val relaxation = mixedRelaxation(model)
             val bound = mixedRowBounds(model).first { it.column == 0 && !it.upper && it.integerBound() == 1L }
 
             val reason = LpExplanation.rowBoundReason(relaxation, bound, session)
@@ -155,31 +118,8 @@ class LpExplanationTest {
 
     @Test
     fun `objective reasons should withhold separately scoped logical endpoint support`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(-2.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    0.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0),
-        )
-        val source = assertNotNull(
-            LpBuilder().apply {
-                val x = addVar(0L, 1L)
-                val r = addRealVar(0.0, 2.0, cost = 1.0)
-                addRow(intArrayOf(x, r), longArrayOf(-2L, 1L), Relation.GE, 0L)
-            }.build(Sense.MINIMIZE).authoritativeModel(),
-        )
+        val problem = doubledColumnProblem(numBoolVars = 0)
+        val source = assertNotNull(doubledColumnModel().authoritativeModel())
         val slack = source.column(source.n)
         val bounds = slack.bounds.copy(
             lower = slack.bounds.lower?.copy(
@@ -193,15 +133,7 @@ class LpExplanationTest {
         )
         val model = assertNotNull(LpExactState(scoped).toWorkingModel())
         val certificate = assertNotNull(nodeDualCertificate(model, doubleArrayOf(-1.0)))
-        val relaxation = LpRelaxation(
-            model,
-            intArrayOf(0, -1),
-            booleanArrayOf(false, false),
-            0L,
-            intArrayOf(0),
-            intArrayOf(),
-            colRealId = intArrayOf(-1, 0),
-        )
+        val relaxation = mixedRelaxation(model)
 
         val reason = LpExplanation.objectiveBoundReason(relaxation, certificate, PropagationSession(problem))
 
@@ -211,40 +143,11 @@ class LpExplanationTest {
     @Test
     fun `finite endpoint cancellation reasons should require scoped row premises`() {
         for (backed in listOf(false, true)) {
-            val problem = Problem(
-                1,
-                1,
-                arrayOf(IntDomain(0, 1)),
-                arrayOf(
-                    Linear(
-                        intArrayOf(0),
-                        doubleArrayOf(-2.0),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.GE,
-                        0.0,
-                    ),
-                ),
-                numRealVars = 1,
-                realLower = doubleArrayOf(0.0),
-                realUpper = doubleArrayOf(2.0),
-            )
+            val problem = doubledColumnProblem(numBoolVars = 1)
             val session = PropagationSession(problem)
             session.pinBool(0, true)
-            val source = LpBuilder().apply {
-                val x = addVar(0L, 1L)
-                val r = addRealVar(0.0, 2.0, cost = 1.0)
-                addRow(intArrayOf(x, r), longArrayOf(-2L, 1L), Relation.GE, 0L)
-            }.build(Sense.MINIMIZE)
-            source.rowGlobal[0] = false
-            if (backed) {
-                source.rowPremises[0] = LpRowPremises(
-                    intArrayOf(),
-                    booleanArrayOf(),
-                    longArrayOf(),
-                    intArrayOf(Lit.make(0, true)),
-                )
-            }
+            val source = doubledColumnModel()
+            source.scopeRow(0, backed = backed)
             val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
             val additional = ArrayList<LpDeductionCertificate>()
             assertNotNull(
@@ -255,15 +158,7 @@ class LpExplanationTest {
                 ),
             )
             val certificate = additional.first { it.exactReducedCost(0).signum() > 0 }
-            val relaxation = LpRelaxation(
-                model,
-                intArrayOf(0, -1),
-                booleanArrayOf(false, false),
-                0L,
-                intArrayOf(0),
-                intArrayOf(),
-                colRealId = intArrayOf(-1, 0),
-            )
+            val relaxation = mixedRelaxation(model)
 
             val reason = LpExplanation.objectiveBoundReason(relaxation, certificate, session)
 
@@ -273,21 +168,16 @@ class LpExplanationTest {
 
     @Test
     fun `row residue reasons should cite the prior target endpoint`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(
-                Linear(
-                    intArrayOf(0, 1),
-                    doubleArrayOf(3.0, 4.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.EQ,
-                    5.0,
-                ),
+        val problem = realProblem(
+            Linear(
+                intArrayOf(0, 1),
+                doubleArrayOf(3.0, 4.0),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.EQ,
+                5.0,
             ),
-            numRealVars = 1,
+            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
         )
@@ -311,21 +201,16 @@ class LpExplanationTest {
     @Test
     fun `row projection reasons should withhold a separately scoped continuous endpoint`() {
         for (endpoint in listOf(0.0, 0.25)) {
-            val problem = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(0, 1)),
-                arrayOf(
-                    Linear(
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.GE,
-                        1.0,
-                    ),
+            val problem = realProblem(
+                Linear(
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    LinearOp.GE,
+                    1.0,
                 ),
-                numRealVars = 1,
+                intDomains = arrayOf(IntDomain(0, 1)),
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(1.0),
             )
@@ -354,12 +239,9 @@ class LpExplanationTest {
     @Test
     fun `integral objective support should cite scoped equality premises without dual weight`() {
         for (backed in listOf(false, true)) {
-            val problem = Problem(
-                1,
-                1,
-                arrayOf(IntDomain(0, 10)),
-                emptyArray(),
-                numRealVars = 1,
+            val problem = realProblem(
+                numBoolVars = 1,
+                intDomains = arrayOf(IntDomain(0, 10)),
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(10.0),
             )
@@ -370,26 +252,10 @@ class LpExplanationTest {
                 val r = addRealVar(0.0, 10.0, cost = 1.0)
                 addRealRow(intArrayOf(x, r), doubleArrayOf(-1.0, 1.0), Relation.EQ, 0.0)
             }.build(Sense.MINIMIZE)
-            source.rowGlobal[0] = false
-            if (backed) {
-                source.rowPremises[0] = LpRowPremises(
-                    intArrayOf(),
-                    booleanArrayOf(),
-                    longArrayOf(),
-                    intArrayOf(Lit.make(0, true)),
-                )
-            }
+            source.scopeRow(0, backed = backed)
             val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
             val certificate = assertNotNull(nodeDualCertificate(model, doubleArrayOf(0.0)))
-            val relaxation = LpRelaxation(
-                model,
-                intArrayOf(0, -1),
-                booleanArrayOf(false, false),
-                0L,
-                intArrayOf(0),
-                intArrayOf(),
-                colRealId = intArrayOf(-1, 0),
-            )
+            val relaxation = mixedRelaxation(model)
 
             val reason = LpExplanation.objectiveBoundReason(relaxation, certificate, session)
 
@@ -401,10 +267,7 @@ class LpExplanationTest {
     fun `opaque exact literal identifiers should require a native Boolean interpretation before citation`() {
         for (literal in listOf(-13, Int.MAX_VALUE)) {
             val problem = Problem(1, 1, arrayOf(IntDomain(0, 9)), emptyArray())
-            val source = LpBuilder().apply {
-                val x = addVar(0L, 9L)
-                addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 3L)
-            }.build(Sense.MINIMIZE)
+            val source = singleRowLp(longArrayOf(1L), Relation.GE, 3L) { addVar(0L, 9L) }
             val exact = assertNotNull(source.authoritativeModel()).copy(
                 rows = listOf(ExactLpRow(global = false, premises = ExactLpPremises(emptyList(), listOf(literal)))),
             )
@@ -561,25 +424,10 @@ class LpExplanationTest {
 
     @Test
     fun `projected global flags should not erase exact row premises`() {
-        val problem = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(0, 9)),
-            arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 3)),
-        )
+        val problem = activatedThresholdProblem()
         val session = PropagationSession(problem)
         session.pinBool(0, true)
-        val source = LpBuilder().apply {
-            val x = addVar(0L, 9L, cost = 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 3L)
-        }.build(Sense.MINIMIZE)
-        source.rowGlobal[0] = false
-        source.rowPremises[0] = LpRowPremises(
-            intArrayOf(),
-            booleanArrayOf(),
-            longArrayOf(),
-            intArrayOf(Lit.make(0, true)),
-        )
+        val source = activatedThresholdModel()
         val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
         val relaxation = LpRelaxation(model, intArrayOf(0), booleanArrayOf(false), 0L, intArrayOf(0), intArrayOf())
         val certificate = assertNotNull(integerCertify(model, doubleArrayOf(-1.0)))
@@ -595,25 +443,10 @@ class LpExplanationTest {
     @Test
     fun `legacy and retained row activators should not be cited after native rollback`() {
         for (retained in listOf(false, true)) {
-            val problem = Problem(
-                1,
-                1,
-                arrayOf(IntDomain(0, 9)),
-                arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 3)),
-            )
+            val problem = activatedThresholdProblem()
             val session = PropagationSession(problem)
             session.pinBool(0, true)
-            val source = LpBuilder().apply {
-                val x = addVar(0L, 9L, cost = 1L)
-                addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 3L)
-            }.build(Sense.MINIMIZE)
-            source.rowGlobal[0] = false
-            source.rowPremises[0] = LpRowPremises(
-                intArrayOf(),
-                booleanArrayOf(),
-                longArrayOf(),
-                intArrayOf(Lit.make(0, true)),
-            )
+            val source = activatedThresholdModel()
             val model = if (retained) {
                 assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
             } else {
@@ -714,7 +547,7 @@ class LpExplanationTest {
                     0L,
                     listOf(0 to third),
                     third,
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)))),
+                    exactColumn(0L),
                 ),
                 true,
             ),
@@ -766,4 +599,49 @@ class LpExplanationTest {
         )
         return relaxation to session
     }
+
+    // The row holds only under literal `row`, which it cites when `backed`.
+    private fun LpModel.scopeRow(row: Int, backed: Boolean) {
+        rowGlobal[row] = false
+        if (backed) {
+            rowPremises[row] =
+                LpRowPremises(intArrayOf(), booleanArrayOf(), longArrayOf(), intArrayOf(Lit.make(row, true)))
+        }
+    }
+
+    // Integer 0 in the first column, then one column per real.
+    private fun mixedRelaxation(model: LpModel, reals: Int = 1) = LpRelaxation(
+        model,
+        IntArray(reals + 1) { if (it == 0) 0 else -1 },
+        BooleanArray(reals + 1),
+        0L,
+        intArrayOf(0),
+        intArrayOf(),
+        colRealId = IntArray(reals + 1) { it - 1 },
+    )
+
+    private fun doubledColumnProblem(numBoolVars: Int) = realProblem(
+        Linear(intArrayOf(0), doubleArrayOf(-2.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0),
+        numBoolVars = numBoolVars,
+        intDomains = arrayOf(IntDomain(0, 1)),
+        realLower = doubleArrayOf(0.0),
+        realUpper = doubleArrayOf(2.0),
+    )
+
+    private fun doubledColumnModel(): LpModel = LpBuilder().apply {
+        val x = addVar(0L, 1L)
+        val r = addRealVar(0.0, 2.0, cost = 1.0)
+        addRow(intArrayOf(x, r), longArrayOf(-2L, 1L), Relation.GE, 0L)
+    }.build(Sense.MINIMIZE)
+
+    private fun activatedThresholdProblem() = Problem(
+        1,
+        1,
+        arrayOf(IntDomain(0, 9)),
+        arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 3)),
+    )
+
+    private fun activatedThresholdModel(): LpModel = singleRowLp(longArrayOf(1L), Relation.GE, 3L) {
+        addVar(0L, 9L, cost = 1L)
+    }.also { it.scopeRow(0, backed = true) }
 }

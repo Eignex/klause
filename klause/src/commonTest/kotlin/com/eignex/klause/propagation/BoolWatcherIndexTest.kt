@@ -3,10 +3,12 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.litVars
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.SharingMemoryObservation
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -56,13 +58,12 @@ class BoolWatcherIndexTest {
         val implied = Lit.make(2, true)
         val wake = Lit.make(3, true)
         val projection = PropagationProblem(
-            Problem(
-                4, 1, arrayOf(IntDomain(0, 0)),
-                arrayOf<Factor>(
-                    Clause(intArrayOf(firstSeed, implied, wake)),
-                    Clause(intArrayOf(secondSeed, implied, wake)),
-                    Clause(intArrayOf(Lit.negate(wake))),
-                ),
+            intProblem(
+                arrayOf(IntDomain(0, 0)),
+                Clause(intArrayOf(firstSeed, implied, wake)),
+                Clause(intArrayOf(secondSeed, implied, wake)),
+                Clause(intArrayOf(Lit.negate(wake))),
+                numBoolVars = 4,
             ),
         )
         val state = PropagationState.root(projection, Assumptions(bools = mapOf(0 to false, 1 to false)))
@@ -104,8 +105,7 @@ class BoolWatcherIndexTest {
     fun `blocker lists should stay aligned with watcher lists across watch moves`() {
         val clause = Clause(IntArray(4) { Lit.make(it, true) })
         val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(clause))
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
 
         assertTrue(state.pinBoolAsDecision(0, false))
         assertEquals(null, state.runToFixpoint(allFactors = false))

@@ -10,9 +10,7 @@ import kotlin.test.assertTrue
 class NativeWatchReclamationTest {
     @Test
     fun `a completed cleanup scan should stay complete until another clause retires`() {
-        val session = PropagationSession(Problem(6, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = true)
-        assertTrue(session.usesNativeSat)
+        val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = true)
         repeat(64) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         repeat(160) { session.compactLearnedClauses(40L, 1_048_576L, { false }) { _, _ -> true } }
@@ -30,9 +28,7 @@ class NativeWatchReclamationTest {
 
     @Test
     fun `cancelled watch cleanup should resume without changing its retained generation`() {
-        val session = PropagationSession(Problem(6, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = true)
-        assertTrue(session.usesNativeSat)
+        val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = true)
         repeat(64) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         val initial = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
@@ -51,9 +47,7 @@ class NativeWatchReclamationTest {
 
     @Test
     fun `small compaction grants should release watches without remapping learned handles`() {
-        val session = PropagationSession(Problem(6, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = true)
-        assertTrue(session.usesNativeSat)
+        val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = true)
         val baseline = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
         repeat(64) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
@@ -72,9 +66,7 @@ class NativeWatchReclamationTest {
 
     @Test
     fun `bounded watch reclamation should preserve a permanent clause`() {
-        val session = PropagationSession(Problem(6, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = true)
-        assertTrue(session.usesNativeSat)
+        val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = true)
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 9, permanent = true)
         repeat(64) { session.addLearnedClause(Clause(intArrayOf(4, 6)), 9) }
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
@@ -86,43 +78,24 @@ class NativeWatchReclamationTest {
     }
 
     @Test
-    fun `four thousand retired rows should release watch capacity under production grants`() {
-        val session = PropagationSession(Problem(6, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = true)
-        assertTrue(session.usesNativeSat)
-        val baseline = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-        repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-        repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
-        assertEquals(0, session.activeLearnedClauseCount)
+    fun `thousands of retired rows should release watch capacity under production grants`() {
+        for (rows in listOf(4000, 20_000)) {
+            val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = true)
+            val baseline = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
+            repeat(rows) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
+            repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
+            assertEquals(0, session.activeLearnedClauseCount)
 
-        repeat(16) {
-            val before = session.work
-            session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true }
-            assertTrue(session.work - before <= 65_536L)
+            repeat(16) {
+                val before = session.work
+                session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true }
+                assertTrue(session.work - before <= 65_536L)
+            }
+            val after = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
+
+            assertEquals(baseline.getValue("sessionWatchCapacityBytes"), after.getValue("sessionWatchCapacityBytes"),
+                "rows=$rows")
         }
-        val after = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-
-        assertEquals(baseline.getValue("sessionWatchCapacityBytes"), after.getValue("sessionWatchCapacityBytes"))
-    }
-
-    @Test
-    fun `twenty thousand retired rows should release watch capacity under production grants`() {
-        val session = PropagationSession(Problem(6, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(8, 10)))), nativeSat = true)
-        assertTrue(session.usesNativeSat)
-        val baseline = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-        repeat(20_000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-        repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
-        assertEquals(0, session.activeLearnedClauseCount)
-
-        repeat(16) {
-            val before = session.work
-            session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true }
-            assertTrue(session.work - before <= 65_536L)
-        }
-        val after = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-
-        assertEquals(baseline.getValue("sessionWatchCapacityBytes"), after.getValue("sessionWatchCapacityBytes"))
     }
 
     @Test
@@ -155,8 +128,7 @@ class NativeWatchReclamationTest {
     @Test
     fun `appended retirements should resume metadata cleanup while retaining a live reason`() {
         val base = Clause(intArrayOf(8, 10))
-        val session = PropagationSession(Problem(6, 0, emptyArray(),
-            arrayOf(base, Clause(intArrayOf(1)))), nativeSat = true)
+        val session = clauseSession(6, base, Clause(intArrayOf(1)), nativeSat = true)
         repeat(16) { session.addLearnedClause(base, 2, permanent = true) }
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
         val reason = assertNotNull(session.boolReasonClause(1)).toList()

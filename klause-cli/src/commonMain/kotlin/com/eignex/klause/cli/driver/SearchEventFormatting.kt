@@ -2,8 +2,8 @@ package com.eignex.klause.cli.driver
 
 import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.nowMillis
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.portfolio.ArmFault
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.util.process.printErrorLine
 
 internal fun describeEvent(e: SearchEvent, t: Long, worker: String? = null): String {

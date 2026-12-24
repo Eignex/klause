@@ -1,17 +1,17 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.engine.SearchEvent
+import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.factor.DEFAULT_VIOLATION_SOFT_CAP
-import com.eignex.klause.propagation.Assumptions
-import com.eignex.klause.solver.Sample
-import com.eignex.klause.solver.SolverParams
-import com.eignex.klause.solver.forInvocation
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.withLifetime
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.forInvocation
+import com.eignex.klause.util.withLifetime
 
 /**
  * Per-call params for [LocalSearchSolver]; strategy and restart policy live on the solver.

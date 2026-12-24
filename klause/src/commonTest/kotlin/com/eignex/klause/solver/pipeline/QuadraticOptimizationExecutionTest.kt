@@ -1,41 +1,36 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.RationalPolynomial
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.selector.IndomainMin
-import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
-import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
-import com.eignex.klause.propagation.NoPropagator
-import com.eignex.klause.propagation.PropagationProjection
-import com.eignex.klause.propagation.PropagationProjectionProvider
-import com.eignex.klause.solver.AssignmentCheckCapability
-import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.InstructionSlicedSearch
-import com.eignex.klause.solver.PropagationCapability
+import com.eignex.klause.realProblem
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryRequest
+import com.eignex.klause.solver.open.QuadraticIncumbentPublication
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.open.resolvedModel
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.coroutines.cancellation.CancellationException
@@ -51,25 +46,12 @@ class QuadraticOptimizationExecutionTest {
     @Test
     fun `quadratic workers should apply a mapped gap while retaining source semantics`() {
         for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.MIXED)) {
-            val source = Problem(1, 0, emptyArray(), emptyArray(), numRealVars = 1,
-                realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
-                semantics = SourceSemantics(SourceFormat.IR,
-                    feasibilityTolerance = SourceTolerance(SemanticRational.ONE),
-                    optimalityTolerance = OptimalityTolerance(
-                        SemanticRational.of(bigIntOf(1), bigIntOf(10)))).resolve())
+            val source = booleanBesideUnitReal(gap = SemanticRational.of(bigIntOf(1), bigIntOf(10)))
             val original = source.pipelineRequest()
             val request = PolynomialTheoryRequest(original.problem, original.preparedPlan,
                 gapTolerance = OptimalityTolerance(SemanticRational.ONE))
-            val b = QuadraticVariable.Bool(SourceBoolId(0))
-            val x = QuadraticVariable.Real(SourceRealId(0))
-            val objective = QuadraticObjectiveSpec(listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), b, b),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
 
-            val execution = OpenTheoryPipeline.minimize(request, objective,
-                params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(backtrack = BacktrackParams(
-                    randomSeed = 0L,
-                    valueSelector = IndomainMin))), engine = engine)
+            val execution = OpenTheoryPipeline.minimize(request, realMinusBooleanSquare(), smallestValueFirst(), engine)
 
             assertTrue(assertIs<QuadraticOptimizationResult.Optimal>(execution.result).gapClosed)
             assertSame(source.semantics, execution.semantics)
@@ -82,22 +64,10 @@ class QuadraticOptimizationExecutionTest {
             listOf(FiniteEngine.BACKTRACK, FiniteEngine.MIXED).map { sense to it }
         }) {
             val sign = if (sense == ObjectiveSense.MINIMIZE) 1L else -1L
-            val source = Problem(1, 0, emptyArray(), emptyArray(), numRealVars = 1,
-                realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
-                semantics = SourceSemantics(SourceFormat.IR,
-                    feasibilityTolerance = SourceTolerance(SemanticRational.ONE),
-                    optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve())
-            val b = QuadraticVariable.Bool(SourceBoolId(0))
-            val x = QuadraticVariable.Real(SourceRealId(0))
-            val objective = QuadraticObjectiveSpec(listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-sign), b, b),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(sign), x, x)))
+            val request = booleanBesideUnitReal(gap = SemanticRational.ONE).pipelineRequest()
+            val objective = realMinusBooleanSquare(sign)
 
-            val result = OpenTheoryPipeline.minimize(source.pipelineRequest(), objective,
-                params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(backtrack = BacktrackParams(
-                    randomSeed = 0L,
-                    valueSelector = IndomainMin))),
-                engine = engine, sense = sense).result
+            val result = OpenTheoryPipeline.minimize(request, objective, smallestValueFirst(), engine, sense).result
 
             val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result)
             assertTrue(optimum.gapClosed)
@@ -109,18 +79,9 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `exact quadratic optimization should explore past a declared positive gap`() {
-        val source = Problem(1, 0, emptyArray(), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
-            semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = SourceTolerance(),
-                optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve())
-        val b = QuadraticVariable.Bool(SourceBoolId(0))
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(
-            QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), b, b),
-            QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
+        val source = booleanBesideUnitReal(gap = SemanticRational.ONE, feasibility = SourceTolerance())
 
-        val result = OpenTheoryPipeline.minimize(source.pipelineRequest(), objective,
-            engine = FiniteEngine.BACKTRACK).result
+        val result = backtrack(source.pipelineRequest(), realMinusBooleanSquare()).result
 
         val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result)
         assertEquals(false, optimum.gapClosed)
@@ -130,38 +91,10 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `quadratic finite preparation should open the selected source deduction`() {
-        val clause = Clause(intArrayOf(0))
-        val source = Problem(
-            1,
-            1,
-            arrayOf(IntDomain(1, 1)),
-            arrayOf(clause, Product.mixed(0, 0, 0)),
-            numRealVars = 1,
-            realLower = doubleArrayOf(1.0),
-            realUpper = doubleArrayOf(1.0),
-        )
         var opened = 0
-        val providers = FactorProjectionProviders(
-            propagation = PropagationProjectionProvider { factor ->
-                if (factor !== clause) {
-                    BuiltInPropagationProjectionProvider.select(factor)
-                } else {
-                    PropagationProjection(
-                        PropagationCapability.INERT,
-                        AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                        "The original clause is checked at complete points.",
-                    ) {
-                        opened++
-                        NoPropagator
-                    }
-                }
-            },
-        )
-        val request = source.prepareExecutionPlan(providers).polynomialRequest()
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
+        val request = observedClauseRequest { opened++ }
 
-        val result = OpenTheoryPipeline.minimize(request, objective, engine = FiniteEngine.BACKTRACK).result
+        val result = backtrack(request, squares(realVariable())).result
 
         val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result)
         assertEquals(true, optimum.incumbent.sample.boolValue(0))
@@ -170,28 +103,15 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `continuous rational optimum should be published with a matching exact bound`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
-        val x = QuadraticVariable.Real(SourceRealId(0))
+        val x = realVariable()
         val objective = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), x),
+                QuadraticObjectiveTerm(SemanticRational.ONE, x, x),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-1), x),
             ),
         )
 
-        val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            objective,
-            engine = FiniteEngine.BACKTRACK,
-        )
+        val execution = backtrack(realProblem().pipelineRequest(), objective)
 
         val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
         assertEquals(BigFraction.ofLong(-1) * BigFraction.ofLong(4).reciprocal(), optimum.incumbent.value.rational)
@@ -200,24 +120,9 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `strict source boundary should publish an unattained infimum with a feasible incumbent`() {
-        val parsed = SmtLibPolynomial.parse("(declare-const x Real) (assert (> x 0)) (check-sat)")
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-        )
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
+        val request = irRealRequest("(declare-const x Real) (assert (> x 0)) (check-sat)")
 
-        val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            objective,
-            engine = FiniteEngine.BACKTRACK,
-        )
+        val execution = backtrack(request, squares(realVariable()))
 
         val infimum = assertIs<QuadraticOptimizationResult.UnattainedLimit>(execution.result)
         assertEquals(BigFraction.ZERO, infimum.bound.value.rational)
@@ -227,24 +132,9 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `maximization should keep source objective direction and exact values`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), x, x)))
+        val objective = squares(realVariable(), weight = -1)
 
-        val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            objective,
-            engine = FiniteEngine.BACKTRACK,
-            sense = ObjectiveSense.MAXIMIZE,
-        )
+        val execution = backtrack(realProblem().pipelineRequest(), objective, ObjectiveSense.MAXIMIZE)
 
         val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
         assertEquals(ObjectiveSense.MAXIMIZE, optimum.sense)
@@ -253,23 +143,11 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `zero native allowance should not publish an optimization certificate`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val params = PolynomialTheoryParams(maximumWork = 0)
 
         val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            objective,
-            PolynomialTheoryParams(maximumWork = 0),
-            FiniteEngine.MIXED,
+            source.pipelineRequest(), squares(realVariable()), params, FiniteEngine.MIXED,
         )
 
         assertEquals(
@@ -281,28 +159,11 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `local optimization should keep a source incumbent without promoting its neighborhood proof`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-2.0),
-            realUpper = doubleArrayOf(2.0),
-        )
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), x, x)))
-        val params = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 2, randomSeed = 17),
-            ),
-        )
+        val source = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(2.0))
+        val params = PolynomialTheoryParams(strategy = heuristicStrategy(maxFlips = 2))
 
         val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            objective,
-            params,
-            FiniteEngine.LOCAL_SEARCH,
+            source.pipelineRequest(), squares(realVariable(), weight = -1), params, FiniteEngine.LOCAL_SEARCH,
         )
 
         assertIs<QuadraticOptimizationResult.BestFound>(execution.result)
@@ -311,22 +172,10 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `algebraic optimum should keep its exact root after a later cancelled invocation`() {
-        val parsed = SmtLibPolynomial.parse(
-            "(declare-const x Real) (assert (and (= (* x x) 2) (> x 0))) (check-sat)",
-        )
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-        ).pipelineRequest()
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x)))
+        val source = positiveRootOfTwo()
+        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, realVariable())))
 
-        val execution = OpenTheoryPipeline.minimize(source, objective, engine = FiniteEngine.BACKTRACK)
+        val execution = backtrack(source, objective)
         val cancelled = OpenTheoryPipeline.minimize(
             source,
             objective,
@@ -344,21 +193,7 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `exhausted heuristic should keep a global box bound without a feasibility claim`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-2.0),
-            realUpper = doubleArrayOf(2.0),
-        )
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(
-            listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), x, x),
-            ),
-        )
+        val source = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(2.0))
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
                 localSearch = LocalSearchParams(randomSeed = 0L, maxFlips = 0),
@@ -366,10 +201,7 @@ class QuadraticOptimizationExecutionTest {
         )
 
         val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            objective,
-            params,
-            FiniteEngine.LOCAL_SEARCH,
+            source.pipelineRequest(), squares(realVariable(), weight = -1), params, FiniteEngine.LOCAL_SEARCH,
         )
 
         val unknown = assertIs<QuadraticOptimizationResult.Unknown>(execution.result)
@@ -379,17 +211,7 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `private worker cancellation should keep a checked incumbent without an optimum certificate`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-1.0),
-            realUpper = doubleArrayOf(1.0),
-        )
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
+        val source = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
         var cancelled = false
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
@@ -402,10 +224,7 @@ class QuadraticOptimizationExecutionTest {
         )
 
         val execution = OpenTheoryPipeline.minimize(
-            source.pipelineRequest(),
-            objective,
-            params,
-            FiniteEngine.BACKTRACK,
+            source.pipelineRequest(), squares(realVariable()), params, FiniteEngine.BACKTRACK,
         )
 
         val result = assertIs<QuadraticOptimizationResult.BestFound>(execution.result)
@@ -415,22 +234,9 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `alternative source equalities should not become unconditional objective fixings`() {
-        val parsed = SmtLibPolynomial.parse(
-            "(declare-const x Real) (assert (or (= x 1) (= x 2))) (check-sat)",
-        )
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-        ).pipelineRequest()
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
+        val source = irRealRequest("(declare-const x Real) (assert (or (= x 1) (= x 2))) (check-sat)")
 
-        val execution = OpenTheoryPipeline.minimize(source, objective, engine = FiniteEngine.BACKTRACK)
+        val execution = backtrack(source, squares(realVariable()))
 
         val result = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
         assertEquals(BigFraction.ONE, result.incumbent.value.rational)
@@ -438,30 +244,17 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `sliced quadratic traversal should preserve exact completion and native accounting`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            emptyArray(),
-            numRealVars = 1,
+        val source = realProblem(
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(-2.0),
             realUpper = doubleArrayOf(3.0),
         )
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
+        val objective = squares(realVariable())
         val request = source.pipelineRequest()
         val params = PolynomialTheoryParams()
         val whole = OpenTheoryPipeline.minimize(request, objective, params, FiniteEngine.BACKTRACK)
         val native = QuadraticNativeScope(params)
-        val adapter = NonlinearRealWorkerAdapter.Quadratic(
-            request,
-            request.resolvedModel(),
-            objective,
-            ObjectiveSense.MINIMIZE,
-            params,
-            native,
-            FiniteEngine.BACKTRACK,
-        )
+        val adapter = minimizingAdapter(request, objective, params, native, FiniteEngine.BACKTRACK)
         val worker = adapter.worker(0)
         val handle = assertIs<QuadraticPortfolioSearch>(worker.newResumableSearch { Double.POSITIVE_INFINITY })
         var slices = 0
@@ -480,28 +273,11 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `closed pending quadratic traversal should reject more slices`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-2.0),
-            realUpper = doubleArrayOf(3.0),
-        )
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
-        val request = source.pipelineRequest()
+        val request = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(3.0)).pipelineRequest()
+        val objective = squares(realVariable())
         val params = PolynomialTheoryParams()
-        val adapter = NonlinearRealWorkerAdapter.Quadratic(
-            request,
-            request.resolvedModel(),
-            objective,
-            ObjectiveSense.MINIMIZE,
-            params,
-            QuadraticNativeScope(params),
-            FiniteEngine.BACKTRACK,
-        )
+        val native = QuadraticNativeScope(params)
+        val adapter = minimizingAdapter(request, objective, params, native, FiniteEngine.BACKTRACK)
         val handle = assertNotNull(adapter.worker(0).newResumableSearch { Double.POSITIVE_INFINITY })
 
         handle.close()
@@ -511,29 +287,11 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `quadratic neighborhood preparation should be charged once before its first repair`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-2.0),
-            realUpper = doubleArrayOf(3.0),
-        )
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
-        val request = source.pipelineRequest()
+        val request = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(3.0)).pipelineRequest()
+        val objective = squares(realVariable())
         val params = PolynomialTheoryParams()
         val native = QuadraticNativeScope(params)
-        val adapter = NonlinearRealWorkerAdapter.Quadratic(
-            request,
-            request.resolvedModel(),
-            objective,
-            ObjectiveSense.MINIMIZE,
-            params,
-            native,
-            FiniteEngine.LOCAL_SEARCH,
-        )
+        val adapter = minimizingAdapter(request, objective, params, native, FiniteEngine.LOCAL_SEARCH)
         val handle = assertIs<InstructionSlicedSearch>(
             adapter.worker(1).newResumableSearch { Double.POSITIVE_INFINITY },
         )
@@ -553,20 +311,8 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `parallel algebraic optimum should keep its accepted publication identity`() {
-        val parsed = SmtLibPolynomial.parse(
-            "(declare-const x Real) (assert (and (= (* x x) 2) (> x 0))) (check-sat)",
-        )
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-        ).pipelineRequest()
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x)))
+        val source = positiveRootOfTwo()
+        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, realVariable())))
         val published = mutableListOf<QuadraticIncumbentPublication>()
 
         val params = PolynomialTheoryParams(
@@ -595,18 +341,8 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `cancellation exception from exact publication should propagate after cleanup`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-2.0),
-            realUpper = doubleArrayOf(3.0),
-        )
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
-        val request = source.pipelineRequest()
+        val request = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(3.0)).pipelineRequest()
+        val objective = squares(realVariable())
         val expected = CancellationException("publication cancelled")
 
         val failure = assertFailsWith<CancellationException> {
@@ -628,36 +364,13 @@ class QuadraticOptimizationExecutionTest {
 
     @Test
     fun `fixed quadratic execution should ignore extra lane requests`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(-2.0),
-            realUpper = doubleArrayOf(3.0),
-        )
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)))
-        val request = source.pipelineRequest()
-        val params = PolynomialTheoryParams()
-
-        val single = OpenTheoryPipeline.minimize(
-            request,
-            objective,
-            params,
-            FiniteEngine.FIXED,
-            ObjectiveSense.MINIMIZE,
-            1,
-        )
-        val extra = OpenTheoryPipeline.minimize(
-            request,
-            objective,
-            params,
-            FiniteEngine.FIXED,
-            ObjectiveSense.MINIMIZE,
-            4,
-        )
+        val request = realProblem(realLower = doubleArrayOf(-2.0), realUpper = doubleArrayOf(3.0)).pipelineRequest()
+        val objective = squares(realVariable())
+        val (single, extra) = listOf(1, 4).map { cores ->
+            OpenTheoryPipeline.minimize(
+                request, objective, PolynomialTheoryParams(), FiniteEngine.FIXED, ObjectiveSense.MINIMIZE, cores,
+            )
+        }
 
         assertEquals(
             assertIs<QuadraticOptimizationResult.Optimal>(single.result).incumbent.value.rational,
@@ -667,4 +380,41 @@ class QuadraticOptimizationExecutionTest {
         assertEquals(single.polynomialStats, extra.polynomialStats)
         assertTrue(extra.result.stats.portfolio.arms.isEmpty())
     }
+
+    // One Boolean beside a real in the unit interval. A zero `feasibility` tolerance selects exact mode.
+    private fun booleanBesideUnitReal(
+        gap: SemanticRational,
+        feasibility: SourceTolerance = SourceTolerance(SemanticRational.ONE),
+    ) = Problem(1, 0, emptyArray(), emptyArray(), numRealVars = 1,
+        realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
+        semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = feasibility,
+            optimalityTolerance = OptimalityTolerance(gap)).resolve())
+
+    private fun realMinusBooleanSquare(sign: Long = 1L): QuadraticObjectiveSpec {
+        val b = QuadraticVariable.Bool(SourceBoolId(0))
+        return QuadraticObjectiveSpec(squares(b, weight = -sign).terms + squares(realVariable(), weight = sign).terms)
+    }
+
+    private fun positiveRootOfTwo() =
+        irRealRequest("(declare-const x Real) (assert (and (= (* x x) 2) (> x 0))) (check-sat)")
+
+    private fun smallestValueFirst() = PolynomialTheoryParams(
+        strategy = PolynomialStrategyParams(backtrack = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMin)),
+    )
+
+    private fun backtrack(
+        request: PolynomialTheoryRequest,
+        objective: QuadraticObjectiveSpec,
+        sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
+    ) = OpenTheoryPipeline.minimize(request, objective, engine = FiniteEngine.BACKTRACK, sense = sense)
+
+    private fun minimizingAdapter(
+        request: PolynomialTheoryRequest,
+        objective: QuadraticObjectiveSpec,
+        params: PolynomialTheoryParams,
+        native: QuadraticNativeScope,
+        engine: FiniteEngine,
+    ) = NonlinearRealWorkerAdapter.Quadratic(
+        request, request.resolvedModel(), objective, ObjectiveSense.MINIMIZE, params, native, engine,
+    )
 }

@@ -13,10 +13,10 @@ import com.eignex.klause.bench.runner.ResolvedProblem
 import com.eignex.klause.formats.flatzinc.UnsupportedFlatZincException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
-import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -34,8 +34,7 @@ class SolveMetricTest {
             stdout = SolverOutput.Text("v x0=2 x1=0\n"), command = "cli",
         )
 
-        val (record, _) = SolveMetric.solve(resolved, SolverInvocation.Settings(), Budget(), "now", "fixture",
-            installedBuild = { null }, invoke = { _, _, _, _ -> invocation })
+        val (record, _) = solve(resolved) { invocation }
 
         assertEquals("optimize" to true, record.kind to record.maximize)
     }
@@ -47,60 +46,52 @@ class SolveMetricTest {
             null, null, null, proven = false, stats = emptyMap(), stdout = SolverOutput.Text(""), command = "cli",
         )
 
-        val (record, _) = SolveMetric.solve(ResolvedProblem(source, lazy { error("the CLI owns source parsing") }),
-            SolverInvocation.Settings(), Budget(), "now", "fixture", installedBuild = { null },
-            invoke = { _, _, _, _ -> throw SolverInvocation.Failure(invocation, "invalid NL input") })
+        val (record, _) = solve(ResolvedProblem(source, lazy { error("the CLI owns source parsing") })) {
+            throw SolverInvocation.Failure(invocation, "invalid NL input")
+        }
 
         assertEquals("optimize", record.kind)
     }
 
     @Test
-    fun `an unreadable stdout spool leaves the reported incumbent intact`() {
-        val directory = Files.createTempDirectory("solve-stdout-").toFile()
-        try {
-            val invocation = SolverInvocation.Result(
-                true, 2.0, 4L, proven = false, stats = emptyMap(),
-                stdout = SolverOutput.Spool(directory.resolve("missing.stdout")), command = "cli",
-                exactObjective = "2",
-            )
+    fun `an unreadable stdout spool leaves the reported incumbent intact`(@TempDir directory: File) {
+        val invocation = SolverInvocation.Result(
+            true, 2.0, 4L, proven = false, stats = emptyMap(),
+            stdout = SolverOutput.Spool(directory.resolve("missing.stdout")), command = "cli",
+            exactObjective = "2",
+        )
 
-            val (record, _) = SolveMetric.solve(entry(), SolverInvocation.Settings(), Budget(), "now", "fixture",
-                installedBuild = { null }, invoke = { _, _, _, _ -> invocation })
+        val (record, _) = solve { invocation }
 
-            assertEquals(true, record.feasible)
-            assertEquals("2", record.exactObjective)
-            assertEquals(4L, record.timeToBestMs)
-            assertNull(record.finalWitness)
-            assertNotNull(record.stats["finalWitnessUnavailable"])
-        } finally {
-            directory.deleteRecursively()
-        }
+        assertEquals(true, record.feasible)
+        assertEquals("2", record.exactObjective)
+        assertEquals(4L, record.timeToBestMs)
+        assertNull(record.finalWitness)
+        assertNotNull(record.stats["finalWitnessUnavailable"])
     }
 
     @ParameterizedTest
     @ValueSource(strings = ["unsupported", "multiple"])
-    fun `uncheckable SMT invocations retain their verdict without a validation witness`(kind: String) {
-        val root = Files.createTempDirectory("smt-record-test").toFile()
+    fun `uncheckable SMT invocations retain their verdict without a validation witness`(
+        kind: String,
+        @TempDir root: File,
+    ) {
         val source = root.resolve("input.smt2").apply { writeText("(check-sat)\n") }
         val ref = ProblemRef("smt", Format.SMTLIB, ProblemSource.Prepared(source), Category.CSP, Expected.Unknown)
         val entry = ResolvedProblem(ref, lazy { error("source parsing must stay lazy") }, optimizes = false)
-        try {
-            val (record, _) = SolveMetric.solve(entry, SolverInvocation.Settings(completeAssignment = true),
-                Budget(1000), "now", "fixture", installedBuild = { null }, invoke = { _, _, _, _ ->
-                    SolverInvocation.Result(true, null, null, proven = false,
-                        stats = if (kind == "unsupported")
-                            mapOf("smtModelRequest" to "unsupported", "smtModelRequestReason" to "conflicting option")
-                        else mapOf("smtQueryResponses" to "2"),
-                        stdout = SolverOutput.Text("sat\n(\n)\n"), command = "fixture")
-                })
+        val (record, _) = SolveMetric.solve(entry, SolverInvocation.Settings(completeAssignment = true),
+            Budget(1000), "now", "fixture", installedBuild = { null }, invoke = { _, _, _, _ ->
+                SolverInvocation.Result(true, null, null, proven = false,
+                    stats = if (kind == "unsupported")
+                        mapOf("smtModelRequest" to "unsupported", "smtModelRequestReason" to "conflicting option")
+                    else mapOf("smtQueryResponses" to "2"),
+                    stdout = SolverOutput.Text("sat\n(\n)\n"), command = "fixture")
+            })
 
-            assertEquals(true, record.feasible)
-            assertNull(record.finalWitness)
-            assertNotNull(record.stats["finalWitnessUnavailable"])
-            assertEquals(sha256(source.readBytes()), record.sourceHashes["model"])
-        } finally {
-            root.deleteRecursively()
-        }
+        assertEquals(true, record.feasible)
+        assertNull(record.finalWitness)
+        assertNotNull(record.stats["finalWitnessUnavailable"])
+        assertEquals(sha256(source.readBytes()), record.sourceHashes["model"])
     }
 
     @ParameterizedTest
@@ -108,21 +99,13 @@ class SolveMetricTest {
     fun `a solve should retain the emitted numerical policy without inventing absent declarations`(declared: Boolean) {
         val text = "{\"schema\":\"mps-decimal-semantics-v1\",\"effective\":{\"objective\":\"exact\"}}"
             .takeIf { declared }
-        val (record, _) = SolveMetric.solve(
-            entry(),
-            SolverInvocation.Settings(),
-            Budget(),
-            "now",
-            "fixture",
-            installedBuild = { null },
-            invoke = { _, _, _, _ ->
-                SolverInvocation.Result(
-                    true, null, null, proven = false,
-                    stats = text?.let { mapOf("numericalSemantics" to it) }.orEmpty(),
-                    stdout = SolverOutput.Text("v X=1\n"), command = "cli",
-                )
-            },
-        )
+        val (record, _) = solve {
+            SolverInvocation.Result(
+                true, null, null, proven = false,
+                stats = text?.let { mapOf("numericalSemantics" to it) }.orEmpty(),
+                stdout = SolverOutput.Text("v X=1\n"), command = "cli",
+            )
+        }
 
         assertEquals(text?.let { Json.parseToJsonElement(it) }, record.numericalSemantics)
     }
@@ -130,21 +113,13 @@ class SolveMetricTest {
     @ParameterizedTest
     @ValueSource(strings = ["false", "true", ""])
     fun `a solve should record the float approximation the solver reported`(reported: String) {
-        val (record, _) = SolveMetric.solve(
-            entry(),
-            SolverInvocation.Settings(),
-            Budget(),
-            "now",
-            "fixture",
-            installedBuild = { null },
-            invoke = { _, _, _, _ ->
-                SolverInvocation.Result(
-                    null, null, null, proven = false,
-                    stats = reported.takeIf { it.isNotEmpty() }?.let { mapOf("floatApproximation" to it) }.orEmpty(),
-                    stdout = SolverOutput.Text(""), command = "cli",
-                )
-            },
-        )
+        val (record, _) = solve {
+            SolverInvocation.Result(
+                null, null, null, proven = false,
+                stats = reported.takeIf { it.isNotEmpty() }?.let { mapOf("floatApproximation" to it) }.orEmpty(),
+                stdout = SolverOutput.Text(""), command = "cli",
+            )
+        }
 
         assertEquals(reported.takeIf { it.isNotEmpty() }, record.stats["floatApproximation"])
     }
@@ -154,22 +129,14 @@ class SolveMetricTest {
     fun `a proved optimum should carry its bound only when it holds within the optimality gap`(gap: Boolean) {
         val tolerance = "{\"declared\":{\"absolute\":\"1/10000000\",\"relative\":\"1/10000\"},\"effective\":null}"
         val status = if (gap) "gap-optimum" else "attained-optimum"
-        val (record, _) = SolveMetric.solve(
-            entry(),
-            SolverInvocation.Settings(),
-            Budget(),
-            "now",
-            "fixture",
-            installedBuild = { null },
-            invoke = { _, _, _, _ ->
-                SolverInvocation.Result(
-                    true, 10.0, null, proven = true,
-                    stats = mapOf("optimalityTolerance" to tolerance, "optimizationStatus" to status,
-                        "objectiveBound" to "9.999"),
-                    stdout = SolverOutput.Text("v X=1\n"), command = "cli",
-                )
-            },
-        )
+        val (record, _) = solve {
+            SolverInvocation.Result(
+                true, 10.0, null, proven = true,
+                stats = mapOf("optimalityTolerance" to tolerance, "optimizationStatus" to status,
+                    "objectiveBound" to "9.999"),
+                stdout = SolverOutput.Text("v X=1\n"), command = "cli",
+            )
+        }
 
         assertEquals(Json.parseToJsonElement(tolerance).jsonObject, record.optimalityTolerance)
         assertEquals("9.999".takeIf { gap }, record.optimalityBound)
@@ -289,20 +256,12 @@ class SolveMetricTest {
 
     @Test
     fun `a solve should retain complete subprocess diagnostics`() {
-        val (result, _) = SolveMetric.solve(
-            entry(),
-            SolverInvocation.Settings(),
-            Budget(),
-            "now",
-            "fixture",
-            installedBuild = { null },
-            invoke = { _, _, _, _ ->
-                SolverInvocation.Result(
-                    null, null, null, proven = false, stats = emptyMap(), stdout = SolverOutput.Text(""),
-                    command = "cli", stderr = DIAGNOSTICS, stderrComplete = true,
-                )
-            },
-        )
+        val (result, _) = solve {
+            SolverInvocation.Result(
+                null, null, null, proven = false, stats = emptyMap(), stdout = SolverOutput.Text(""),
+                command = "cli", stderr = DIAGNOSTICS, stderrComplete = true,
+            )
+        }
 
         assertEquals(DIAGNOSTICS, result.stderr)
         assertEquals(true, result.stderrComplete)
@@ -318,15 +277,7 @@ class SolveMetricTest {
             compiledInputHashes = mapOf("flatzinc" to "retained-input"),
         )
 
-        val (result, raw) = SolveMetric.solve(
-            entry(),
-            SolverInvocation.Settings(),
-            Budget(),
-            "now",
-            "fixture",
-            installedBuild = { null },
-            invoke = { _, _, _, _ -> throw SolverInvocation.Failure(invocation, "failed") },
-        )
+        val (result, raw) = solve { throw SolverInvocation.Failure(invocation, "failed") }
 
         assertEquals("7", result.stats["exit"])
         assertNotNull(result.stats["errorClass"])
@@ -409,6 +360,11 @@ class SolveMetricTest {
         assertEquals(invocation.stdout, raw)
         assertEquals(fails, "errorClass" in record.stats)
     }
+
+    private fun solve(problem: ResolvedProblem = entry(), invoke: () -> SolverInvocation.Result) = SolveMetric.solve(
+        problem, SolverInvocation.Settings(), Budget(), "now", "fixture",
+        installedBuild = { null }, invoke = { _, _, _, _ -> invoke() },
+    )
 
     private fun entry(): ResolvedProblem {
         val mps = ProblemRef(

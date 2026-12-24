@@ -6,13 +6,11 @@ import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.RevInt
-import com.eignex.klause.propagation.exclusionLiteral
+import com.eignex.klause.propagation.absenceLiteral
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.util.collections.IntArrayList
 
 internal class ValuePrecedePropagator(
-    val boolVars: IntArray,
-    val intVars: IntArray,
     private val s: Long,
     private val t: Long,
     private val xs: IntArray,
@@ -20,18 +18,7 @@ internal class ValuePrecedePropagator(
 
     // Membership-sensitive (the prefix scan tests `s ∈ dom` and forced-`t`), so every event kind is watched.
     // The reversible `α`/`prunedUpTo` state in `VpState` lets the t-pruning advance incrementally.
-    override val initialIntEventWatches: IntArray = run {
-        val distinct = xs.toHashSet()
-        val out = IntArray(distinct.size * IntEvent.COUNT)
-        var w = 0
-        for (v in distinct) {
-            out[w++] = IntEvent.pack(v, IntEvent.LB_RAISED)
-            out[w++] = IntEvent.pack(v, IntEvent.UB_LOWERED)
-            out[w++] = IntEvent.pack(v, IntEvent.VALUE_REMOVED)
-            out[w++] = IntEvent.pack(v, IntEvent.FIXED)
-        }
-        out
-    }
+    override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(xs)
 
     override val consumesIntEventDelta: Boolean = true
 
@@ -47,13 +34,7 @@ internal class ValuePrecedePropagator(
         val out = IntArrayList()
         for (k in 0 until end) {
             if (k == skip) continue
-            val lit = if (state.undoLogging) {
-                state.exclusionLiteral(xs[k], s, atTrail)
-            } else if (s in state.rootDomains[xs[k]]) {
-                Lit.make(state.atomVarEq(xs[k], s), true)
-            } else {
-                Lit.NONE
-            }
+            val lit = state.absenceLiteral(xs[k], s, atTrail)
             if (lit != Lit.NONE && !out.contains(lit)) out.add(lit)
         }
         return out

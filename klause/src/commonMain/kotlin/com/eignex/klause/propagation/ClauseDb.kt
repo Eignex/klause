@@ -2,17 +2,17 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
 import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
 
@@ -42,16 +42,7 @@ internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int
     }
 }
 
-// Tail ids resolve to the mid-life presolve store in incremental mode, to learned rows otherwise.
 internal fun PropagationState.factorAt(fid: Int): Propagator = when {
-    incremental -> when {
-        !factorAliveAt(fid) -> NoPropagator
-        fid >= baseFactorCount -> midlife.store[fid - baseFactorCount]
-        projection.clausalPresolve -> IndexedPresolveClausePropagator
-        nativeEngine == null -> baseFactors[fid]
-        else -> problem.factors[fid].propagatorProjection()
-    }
-
     retiredLearnedFactor(fid) -> NoPropagator
 
     fid < baseFactorCount -> if (nativeEngine != null || nativeBaseClauseAt(fid)) {
@@ -111,25 +102,21 @@ internal fun PropagationState.addLearnedPb(
     degree: Long,
     lbd: Int,
     permanent: Boolean = false,
+    origin: Int = OWN_ORIGIN,
 ): Int {
-    nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent) }
+    nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent, origin) }
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
-    val (sortedWeights, sortedLiterals) = GeneralPbRows.sortDescending(weights, literals)
+    val (sortedWeights, sortedLiterals) = PbSlackRows.sortDescending(weights, literals)
+    var total = 0L
+    for (w in sortedWeights) total += w
     val prop = WatchedPseudoBooleanPropagator(
         sortedLiterals.litVars(),
         sortedWeights,
         sortedLiterals,
         degree,
+        total - degree,
     )
-    val newFid = totalFactorCount
-    addGeneralLearnedRow(prop, 16, lbd, permanent, OWN_ORIGIN)
-    learned.nonClauseCount++
-    admittedPbRows++
-    work++
-    work += learned.trackCapObject(learned.size - 1, permanent, LearnedKind.Pb)
-
-    learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Admitted)
-    arithmeticLearningTrace?.stored(newFid, "pb")
+    val newFid = admitPbRow(prop, 16, lbd, permanent, origin)
     val pbRows = generalPbRows ?: GeneralPbRows(this).also { generalPbRows = it }
     pbRows.addRow(newFid, prop)
     return newFid
@@ -141,8 +128,9 @@ internal fun PropagationState.addLearnedPb(
     degree: com.eignex.util.numbers.BigInt,
     lbd: Int,
     permanent: Boolean = false,
+    origin: Int = OWN_ORIGIN,
 ): Int {
-    nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent) }
+    nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent, origin) }
     var total = com.eignex.util.numbers.BIG_ZERO
     var largest = total
     for (weight in weights) {
@@ -154,20 +142,35 @@ internal fun PropagationState.addLearnedPb(
     checkIntegerScalarWork(degree, largest)
     if (total.fitsLong() && (degree + largest).fitsLong()) {
         return addLearnedPb(LongArray(weights.size) { weights[it].toLongExact() }, literals,
-            degree.toLongExact(), lbd, permanent)
+            degree.toLongExact(), lbd, permanent, origin)
     }
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
-    val prop = LearnedExactPbPropagator(weights.copyOf(), literals.copyOf(), degree)
+    val n = literals.size
+    val order = argsortBy(n) { a, b -> weights[b].compareTo(weights[a]) }
+    val sortedWeights = Array(n) { weights[order[it]] }
+    val sortedLiterals = IntArray(n) { literals[order[it]] }
+    val prop = LearnedExactPbPropagator(sortedWeights, sortedLiterals, degree, total - degree)
+    val factor = admitPbRow(prop, 0, lbd, permanent, origin)
+    for (literal in prop.literals) installLitWatch(literal, factor, NO_BLOCKER)
+    refPayload[factor] = prop.literals
+    return factor
+}
+
+private fun PropagationState.admitPbRow(
+    prop: LearnedPropagator,
+    initialStage: Int,
+    lbd: Int,
+    permanent: Boolean,
+    origin: Int,
+): Int {
     val factor = totalFactorCount
-    addGeneralLearnedRow(prop, 0, lbd, permanent, OWN_ORIGIN)
+    addGeneralLearnedRow(prop, initialStage, lbd, permanent, origin)
     learned.nonClauseCount++
     admittedPbRows++
     work++
     work += learned.trackCapObject(learned.size - 1, permanent, LearnedKind.Pb)
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Admitted)
     arithmeticLearningTrace?.stored(factor, "pb")
-    for (literal in prop.literals) installLitWatch(literal, factor, NO_BLOCKER)
-    refPayload[factor] = prop.literals
     return factor
 }
 
@@ -203,7 +206,7 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
 // The cutoff row is the session's bound, not a derivation, so it enters no learned-object lifecycle. Every index up to
 // its own survives compaction, so the lazy reasons that name it keep naming it.
 internal fun PropagationState.addObjectiveCutoff(propagator: ObjectiveCutoffPropagator): Int {
-    check(nativeEngine == null && !incremental && objectiveCutoffIndex < 0)
+    check(nativeEngine == null && objectiveCutoffIndex < 0)
     val factor = totalFactorCount
     addGeneralLearnedRow(propagator, 0, 1, permanent = true, OWN_ORIGIN)
     learned.nonClauseCount++
@@ -316,9 +319,7 @@ internal fun PropagationState.forgetLearnedClauses(
     if (newCount == n) return true
     if (bindingLearnedFloor >= n) floorSurvivors = newCount
     if (bindingLearnedFloor >= 0) bindingLearnedFloor = floorSurvivors
-    subtreeIntegerRowIndex = remap.getOrElse(subtreeIntegerRowIndex) { -1 }
     check(objectiveCutoffIndex < 0 || remap[objectiveCutoffIndex] == objectiveCutoffIndex)
-    expiredSubtreeIntegerRowIndex = remap.getOrElse(expiredSubtreeIntegerRowIndex) { -1 }
     work += selectedRetirements.remapWork
     selectedRetirements.remap(remap)
     arithmeticLearningTrace?.remap(baseFactorCount, remap)
@@ -509,6 +510,22 @@ internal fun PropagationState.remapReasons(reasons: IntArray, remap: IntArray, r
     }
 }
 
+// Releases what row `index` holds outside its metadata. A retirement the cap ranking did not choose also invalidates
+// that ranking's handles.
+internal fun PropagationState.retireLearnedRow(index: Int) {
+    val propagator = learned.store[index]
+    learned.retire(index, learnedKind(index))
+    if (propagator is ClausePropagator) forgetDeferredClause(propagator.literals)
+    if (propagator is WatchedPseudoBooleanPropagator) generalPbRows?.retireFactor(baseFactorCount + index)
+    if (propagator is LearnedIntegerPropagator) {
+        val rows = checkNotNull(learned.integerRows)
+        rows.unlink(propagator)
+        if (rows.isEmpty()) learned.integerRows = null
+    }
+    learned.store[index] = RetiredLearnedPropagator
+    learned.store.setPayload(index, null)
+}
+
 internal fun PropagationState.learnedKind(index: Int): LearnedKind = when (learned.store[index]) {
     is WatchedPseudoBooleanPropagator, is LearnedExactPbPropagator -> LearnedKind.Pb
     is LearnedIntegerPropagator -> LearnedKind.Integer
@@ -545,13 +562,6 @@ private fun PropagationState.noteLearnedStage(index: Int, stage: LearnedStage, b
     if (stage == LearnedStage.Consumed) {
         if (learnedClauseOrigin(index) == RETAINED_QUERY_ORIGIN) learned.retainedQueryUses++
     }
-}
-
-internal fun PropagationState.referencedLearned(count: Int): BooleanArray {
-    work += count
-    val retained = BooleanArray(count)
-    collectLearnedReferences(retained) { work++ }
-    return retained
 }
 
 internal fun PropagationState.collectLearnedReferences(retained: BooleanArray, visit: () -> Unit) =

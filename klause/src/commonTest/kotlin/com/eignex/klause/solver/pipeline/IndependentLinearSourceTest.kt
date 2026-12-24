@@ -4,15 +4,19 @@ import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
-import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.sourceRow
+import com.eignex.klause.ir.sourceTerms
+import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.util.ExecutionControl
@@ -29,20 +33,17 @@ import kotlin.test.assertNull
 class IndependentLinearSourceTest {
     @Test
     fun `a linear source publishes only the joined optimum under its arithmetic policy`() {
-        val tiny = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000))
-        for (tolerance in listOf(SourceTolerance(), SourceTolerance(absolute = tiny))) {
+        for (tolerance in listOf(SourceTolerance(), SourceTolerance(absolute = oneOver(1_000_000)))) {
             val source = LinearSourceProblem(
-                List(4) { LinearSourceVariable("x$it", true, SemanticRational.ZERO, SemanticRational.ofLong(3)) },
+                List(4) { sourceVariable("x$it", true, 0L, 3L) },
                 listOf(0, 2).map { first ->
-                    LinearSourceRow(listOf(LinearSourceTerm(first, SemanticRational.ONE),
-                        LinearSourceTerm(first + 1, SemanticRational.ONE)), lower = SemanticRational.ofLong(2))
+                    sourceRow(first to 1L, first + 1 to 1L, lower = 2L)
                 },
                 LinearSourceObjective(List(4) { LinearSourceTerm(it, SemanticRational.ofLong(it + 1L)) },
                     sense = ObjectiveSense.MINIMIZE),
-                SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve(),
+                mpsSemantics(tolerance),
             )
-            val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK))
+            val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE)
             val published = ArrayList<BigFraction?>()
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(),
@@ -64,26 +65,16 @@ class IndependentLinearSourceTest {
 
     @Test
     fun `an unprojectable row should retain an independent exact refutation`() {
-        val tiny = SemanticRational.of(BIG_ONE, parseBigInt("1" + "0".repeat(400)))
         for (sense in ObjectiveSense.entries) {
-            val source = LinearSourceProblem(
-                listOf(LinearSourceVariable("x", false, SemanticRational.ZERO, SemanticRational.ONE),
-                    LinearSourceVariable("y", false, SemanticRational.ZERO, SemanticRational.ONE)),
-                listOf(
-                    LinearSourceRow(listOf(LinearSourceTerm(0, tiny)),
-                        lower = SemanticRational.of(bigIntOf(-1), bigIntOf(10))),
-                    LinearSourceRow(listOf(LinearSourceTerm(1, SemanticRational.ONE)),
-                        lower = SemanticRational.ofLong(2)),
-                ),
-                LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.ONE),
-                    LinearSourceTerm(1, SemanticRational.ONE)), sense = sense),
-                SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance()).resolve(),
+            val source = unitColumns(unprojectableRow(), sourceRow(1 to 1L, lower = 2L),
+                objective = LinearSourceObjective(sourceTerms(0 to 1L, 1 to 1L), sense = sense))
+            val invocation = prepareSource(
+                source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, maximize = sense == ObjectiveSense.MAXIMIZE,
             )
-            val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-                ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, maximize = sense == ObjectiveSense.MAXIMIZE))
 
-            val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-                finiteRequest = { error("an unprojectable source cannot construct a finite consumer") }))
+            val result = invocation.solveFinite {
+                error("an unprojectable source cannot construct a finite consumer")
+            }
 
             val outcome = assertNotNull(result.linearSource)
             assertEquals(LinearSourceConclusion.UNSATISFIABLE, outcome.conclusion)
@@ -93,16 +84,7 @@ class IndependentLinearSourceTest {
 
     @Test
     fun `a satisfied component should leave an unprojectable source undecided`() {
-        val tiny = SemanticRational.of(BIG_ONE, parseBigInt("1" + "0".repeat(400)))
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false, SemanticRational.ZERO, SemanticRational.ONE),
-                LinearSourceVariable("y", false, SemanticRational.ZERO, SemanticRational.ONE)),
-            listOf(LinearSourceRow(listOf(LinearSourceTerm(0, tiny)),
-                lower = SemanticRational.of(bigIntOf(-1), bigIntOf(10)))),
-            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance()).resolve(),
-        )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.SATISFY, FiniteEngine.MIXED))
+        val invocation = prepareSource(unitColumns(unprojectableRow()), engine = FiniteEngine.MIXED)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
@@ -113,19 +95,9 @@ class IndependentLinearSourceTest {
 
     @Test
     fun `a coupled unprojectable row should keep its component unavailable`() {
-        val tiny = SemanticRational.of(BIG_ONE, parseBigInt("1" + "0".repeat(400)))
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false, SemanticRational.ZERO, SemanticRational.ONE),
-                LinearSourceVariable("y", false, SemanticRational.ZERO, SemanticRational.ONE)),
-            listOf(
-                LinearSourceRow(listOf(LinearSourceTerm(0, tiny), LinearSourceTerm(1, SemanticRational.ONE)),
-                    lower = SemanticRational.of(bigIntOf(-1), bigIntOf(10))),
-                LinearSourceRow(listOf(LinearSourceTerm(1, SemanticRational.ONE)), lower = SemanticRational.ofLong(2)),
-            ),
-            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance()).resolve(),
-        )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.SATISFY, FiniteEngine.MIXED))
+        val coupled = unprojectableRow(LinearSourceTerm(1, SemanticRational.ONE))
+        val source = unitColumns(coupled, sourceRow(1 to 1L, lower = 2L))
+        val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
@@ -135,23 +107,12 @@ class IndependentLinearSourceTest {
 
     @Test
     fun `positive tolerance should withhold a nominal independent refutation`() {
-        val tiny = SemanticRational.of(BIG_ONE, parseBigInt("1" + "0".repeat(400)))
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false, SemanticRational.ZERO, SemanticRational.ONE),
-                LinearSourceVariable("y", false, SemanticRational.ZERO, SemanticRational.ONE)),
-            listOf(
-                LinearSourceRow(listOf(LinearSourceTerm(0, tiny)),
-                    lower = SemanticRational.of(bigIntOf(-1), bigIntOf(10))),
-                LinearSourceRow(listOf(LinearSourceTerm(1, SemanticRational.ONE)),
-                    lower = SemanticRational.of(bigIntOf(100_000_001), bigIntOf(100_000_000))),
-            ),
-            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance(
-                SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)))).resolve(),
-        )
+        val beyondOne = LinearSourceRow(sourceTerms(1 to 1L),
+            lower = SemanticRational.of(bigIntOf(100_000_001), bigIntOf(100_000_000)))
+        val source = unitColumns(unprojectableRow(), beyondOne, tolerance = SourceTolerance(oneOver(10_000_000)))
         assertIs<LinearSourceCheck.Accepted>(checkLinearSourceWitness(source,
             listOf(BigFraction.ZERO, BigFraction.ONE), ExecutionControl.Never))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.SATISFY, FiniteEngine.MIXED))
+        val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
@@ -161,19 +122,8 @@ class IndependentLinearSourceTest {
 
     @Test
     fun `cancellation should withhold an independent linear refutation`() {
-        val tiny = SemanticRational.of(BIG_ONE, parseBigInt("1" + "0".repeat(400)))
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false, SemanticRational.ZERO, SemanticRational.ONE),
-                LinearSourceVariable("y", false, SemanticRational.ZERO, SemanticRational.ONE)),
-            listOf(
-                LinearSourceRow(listOf(LinearSourceTerm(0, tiny)),
-                    lower = SemanticRational.of(bigIntOf(-1), bigIntOf(10))),
-                LinearSourceRow(listOf(LinearSourceTerm(1, SemanticRational.ONE)), lower = SemanticRational.ofLong(2)),
-            ),
-            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = SourceTolerance()).resolve(),
-        )
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
-            ExecutionOperation.SATISFY, FiniteEngine.MIXED))
+        val source = unitColumns(unprojectableRow(), sourceRow(1 to 1L, lower = 2L))
+        val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
             theory = TheoryParams(cancellation = ExecutionControl { true })))
@@ -185,4 +135,19 @@ class IndependentLinearSourceTest {
         val verdict = assertIs<OpenTheoryResult.Unknown>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
         assertEquals(TerminationReason.Cancelled, verdict.reason)
     }
+
+    // At least -1/10 over a coefficient on column 0 that rounds to zero in binary64.
+    private fun unprojectableRow(vararg others: LinearSourceTerm): LinearSourceRow {
+        val tiny = LinearSourceTerm(0, SemanticRational.of(BIG_ONE, parseBigInt("1" + "0".repeat(400))))
+        return LinearSourceRow(listOf(tiny, *others), lower = SemanticRational.of(bigIntOf(-1), bigIntOf(10)))
+    }
+
+    private fun unitColumns(
+        vararg rows: LinearSourceRow,
+        objective: LinearSourceObjective? = null,
+        tolerance: SourceTolerance = SourceTolerance(),
+    ) = LinearSourceProblem(
+        listOf(sourceVariable("x", false, 0L, 1L), sourceVariable("y", false, 0L, 1L)),
+        rows.toList(), objective, mpsSemantics(tolerance),
+    )
 }

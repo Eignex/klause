@@ -1,6 +1,7 @@
 package com.eignex.klause.count
 
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
@@ -8,8 +9,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -23,6 +24,12 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class BooleanCountComponentsTest {
+    private fun disjointClauses() = boolProblem(
+        4,
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+        Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
+    )
+
     @Test
     fun `component products should match monolithic counts for every Boolean projection`() {
         val problem = Problem(4, 0, emptyArray(), listOf(
@@ -44,10 +51,7 @@ class BooleanCountComponentsTest {
 
     @Test
     fun `unprojected components should contribute feasibility rather than completion counts`() {
-        val problem = Problem(4, 0, emptyArray(), listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-        )).bake()
+        val problem = disjointClauses().bake()
 
         val result = AnytimeCounter.run(problem, ExactCountConfig(samplingSet = intArrayOf(2))).last()
 
@@ -122,10 +126,7 @@ class BooleanCountComponentsTest {
 
     @Test
     fun `components should share one feasibility check allowance`() {
-        val problem = Problem(4, 0, emptyArray(), listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-        )).bake()
+        val problem = disjointClauses().bake()
         val config = ExactCountConfig(samplingSet = intArrayOf(0, 2), maxChecks = 5L)
 
         val partial = AnytimeCounter.run(problem, config).last()
@@ -140,10 +141,7 @@ class BooleanCountComponentsTest {
 
     @Test
     fun `stopping before an existential component should retain uncertainty`() {
-        val problem = Problem(4, 0, emptyArray(), listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-        )).bake()
+        val problem = disjointClauses().bake()
         val config = ExactCountConfig(samplingSet = intArrayOf(0), maxChecks = 3L)
 
         val result = AnytimeCounter.run(problem, config).last()
@@ -155,10 +153,7 @@ class BooleanCountComponentsTest {
 
     @Test
     fun `component intervals should tighten monotonically across budget boundaries`() {
-        val problem = Problem(4, 0, emptyArray(), listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-        )).bake()
+        val problem = disjointClauses().bake()
         var previous = Count(0L, 0L, 16L, exact = false, confidence = 1.0)
 
         for (budget in 1L..14L) {
@@ -199,10 +194,7 @@ class BooleanCountComponentsTest {
 
     @Test
     fun `undecided component checks should preserve all unchecked mass`() {
-        val problem = Problem(4, 0, emptyArray(), listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-        )).bake()
+        val problem = disjointClauses().bake()
 
         val result = AnytimeCounter.run(problem, ExactCountConfig(maxDecisionsPerCheck = 0L)).last()
 
@@ -252,10 +244,7 @@ class BooleanCountComponentsTest {
 
     @Test
     fun `empty projections should use one whole model feasibility check`() {
-        val problem = Problem(4, 0, emptyArray(), listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-        )).bake()
+        val problem = disjointClauses().bake()
 
         for (config in listOf(
             ExactCountConfig(samplingSet = intArrayOf(), maxChecks = 1L),
@@ -299,10 +288,7 @@ class BooleanCountComponentsTest {
 
     @Test
     fun `captured default projections should admit component counting`() {
-        val problem = Problem(4, 0, emptyArray(), listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-        )).bake(FactorProjectionProviders.Default)
+        val problem = disjointClauses().bake(FactorProjectionProviders.Default)
         val config = ExactCountConfig(samplingSet = intArrayOf(0, 2), maxChecks = 6L)
 
         val result = AnytimeCounter.run(problem, config).last()

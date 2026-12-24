@@ -8,6 +8,14 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.openBounds
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.solver.plan.ComponentPlan
+import com.eignex.klause.solver.plan.FactorOwner
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBoolValue
 import com.eignex.klause.solver.search.SearchCandidateHints
@@ -21,9 +29,9 @@ import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.plus
@@ -41,16 +49,8 @@ class PreparedSearchGuidanceTest {
             val source = guardedZeroSource(integerCount, numBoolVars = 1)
             for (callerWins in listOf(false, true)) {
                 val stats = SmtStatsSink()
-                source.componentPlan().search(
-                    source,
-                    emptyMap(),
-                    Long.MAX_VALUE,
-                    ExecutionControl.Never,
-                    SearchLearnedDbParams(),
-                    stats,
-                ).use { planned ->
-                    assertIs<ComponentResult.Consistent>(planned.session.initialize())
-                    val caller = if (callerWins) SearchCandidateHints { false } else SearchCandidateHints.None
+                source.componentPlan().openSearch(source, stats).use { planned ->
+                    val caller = callerHints(callerWins)
 
                     val result = assertIs<SearchResult.Satisfied>(
                         planned.session.solve(
@@ -78,38 +78,18 @@ class PreparedSearchGuidanceTest {
     @Test
     fun `default LP guidance should use source cardinalities kept by their finite owner`() {
         for (minimum in listOf(0, 1)) {
-            val source = Problem(
+            val source = realProblem(
+                Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), minimum, 1),
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
                 numBoolVars = 3,
                 intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-                numRealVars = 1,
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(0.0),
-                factors = arrayOf(
-                    Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), minimum, 1),
-                    Linear.reified(
-                        Lit.make(0, true),
-                        intArrayOf(),
-                        doubleArrayOf(),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.LE,
-                        0.0,
-                    ),
-                ),
             )
             val stats = SmtStatsSink()
             val plan = source.componentPlan()
             assertEquals(FactorOwner.CP, plan.factorOwner(0))
-            plan.search(
-                source,
-                emptyMap(),
-                Long.MAX_VALUE,
-                ExecutionControl.Never,
-                SearchLearnedDbParams(),
-                stats,
-            ).use { planned ->
-                assertIs<ComponentResult.Consistent>(planned.session.initialize())
-
+            plan.openSearch(source, stats).use { planned ->
                 val result = assertIs<SearchResult.Satisfied>(
                     planned.session.solve(
                         3,
@@ -127,36 +107,17 @@ class PreparedSearchGuidanceTest {
 
     @Test
     fun `real LP openings should use default point guidance`() {
-        val source = Problem(
+        val source = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
             numBoolVars = 1,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.0),
-            factors = arrayOf(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    0.0,
-                ),
-            ),
         )
         for (callerWins in listOf(false, true)) {
             val stats = SmtStatsSink()
-            source.componentPlan().search(
-                source,
-                emptyMap(),
-                Long.MAX_VALUE,
-                ExecutionControl.Never,
-                SearchLearnedDbParams(),
-                stats,
-            ).use { planned ->
-                assertIs<ComponentResult.Consistent>(planned.session.initialize())
-                val caller = if (callerWins) SearchCandidateHints { false } else SearchCandidateHints.None
+            source.componentPlan().openSearch(source, stats).use { planned ->
+                val caller = callerHints(callerWins)
 
                 val result = assertIs<SearchResult.Satisfied>(
                     planned.session.solve(
@@ -181,13 +142,9 @@ class PreparedSearchGuidanceTest {
 
     @Test
     fun `default integer openings should guide polarity and keep a conflicting caller alternative`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(
                 Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 0),
                 Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
@@ -196,16 +153,8 @@ class PreparedSearchGuidanceTest {
         val plan = source.componentPlan()
         for (callerWins in listOf(false, true)) {
             val stats = SmtStatsSink()
-            plan.search(
-                source,
-                emptyMap(),
-                Long.MAX_VALUE,
-                ExecutionControl.Never,
-                SearchLearnedDbParams(),
-                stats,
-            ).use { planned ->
-                assertIs<ComponentResult.Consistent>(planned.session.initialize())
-                val caller = if (callerWins) SearchCandidateHints { false } else SearchCandidateHints.None
+            plan.openSearch(source, stats).use { planned ->
+                val caller = callerHints(callerWins)
 
                 val result = assertIs<SearchResult.Satisfied>(
                     planned.session.solve(
@@ -228,27 +177,15 @@ class PreparedSearchGuidanceTest {
 
     @Test
     fun `default integer openings without an active arithmetic row should keep ordinary traversal`() {
-        val open = Bits(2).also {
-            it.set(0)
-            it.set(1)
-        }
         val source = Problem(
             numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(LongArray(2), LongArray(2), open, open),
+            intBounds = openBounds(2),
             factors = arrayOf(Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0)),
         )
         val plan = source.componentPlan()
         assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
         val stats = SmtStatsSink()
-        plan.search(
-            source,
-            emptyMap(),
-            Long.MAX_VALUE,
-            ExecutionControl.Never,
-            SearchLearnedDbParams(),
-            stats,
-        ).use { planned ->
-            assertIs<ComponentResult.Consistent>(planned.session.initialize())
+        plan.openSearch(source, stats).use { planned ->
             assertNull(planned.session.boolValue(0))
 
             assertNull(planned.candidateHints.preferredBool(0))
@@ -265,22 +202,14 @@ class PreparedSearchGuidanceTest {
             )
         }
         assertEquals(0L, stats.hintUsage.snapshot().componentSelections)
-        assertEquals(0L, stats.hintUsage.snapshot().indexesAdmitted)
     }
 
     @Test
     fun `default primitive preferences should expire on arithmetic retraction and opening close`() {
         for (integerCount in listOf(0, 1)) {
             val source = guardedZeroSource(integerCount, numBoolVars = 2)
-            val planned = source.componentPlan().search(
-                source,
-                emptyMap(),
-                Long.MAX_VALUE,
-                ExecutionControl.Never,
-                SearchLearnedDbParams(),
-            )
+            val planned = source.componentPlan().openSearch(source)
             try {
-                assertIs<ComponentResult.Consistent>(planned.session.initialize())
                 assertEquals(true, planned.candidateHints.preferredBool(0))
                 assertNull(planned.candidateHints.preferredBool(1))
                 assertIs<ComponentResult.Consistent>(planned.session.push(SearchDecision.Bool(Lit.make(0, true))))
@@ -300,23 +229,12 @@ class PreparedSearchGuidanceTest {
     @Test
     fun `interrupted default primitive registration should keep its debit without a callback`() {
         for (integerCount in listOf(0, 1)) {
-            val source = Problem(
+            val source = realProblem(
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
                 numBoolVars = 1,
                 intBounds = IntBounds.fromModelBounds(LongArray(integerCount), LongArray(integerCount), null, null),
-                numRealVars = 1,
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(0.0),
-                factors = arrayOf(
-                    Linear.reified(
-                        Lit.make(0, true),
-                        intArrayOf(),
-                        doubleArrayOf(),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.LE,
-                        0.0,
-                    ),
-                ),
             )
             val prepared = kotlin.test.assertNotNull(prepareExactLiraSource(source, ExecutionControl.Never))
             var stopped = false
@@ -351,10 +269,7 @@ class PreparedSearchGuidanceTest {
             val source = guardedZeroSource(integerCount, numBoolVars = 1)
             var stopped = false
             var charged = 0L
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = stopped
-                override val accounting: WorkMeter get() = WorkMeter { charged += it }
-            }
+            val stop = ExecutionControl(Cancellation { stopped }, WorkMeter { charged += it })
             source.componentPlan().search(
                 source,
                 emptyMap(),
@@ -378,6 +293,13 @@ class PreparedSearchGuidanceTest {
         }
     }
 
+    private fun ComponentPlan.openSearch(source: Problem, stats: SmtStatsSink? = null) =
+        search(source, emptyMap(), Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), stats)
+            .also { assertIs<ComponentResult.Consistent>(it.session.initialize()) }
+
+    private fun callerHints(wins: Boolean) =
+        if (wins) SearchCandidateHints { false } else SearchCandidateHints.None
+
     private fun guardedZeroSource(integerCount: Int, numBoolVars: Int) = Problem(
         numBoolVars = numBoolVars,
         intBounds = IntBounds.fromModelBounds(LongArray(integerCount), LongArray(integerCount), null, null),
@@ -386,28 +308,12 @@ class PreparedSearchGuidanceTest {
         realUpper = DoubleArray(if (integerCount == 0) 2 else 1),
         factors = if (integerCount == 0) {
             arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.EQ, 0.0),
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0, 1),
-                    doubleArrayOf(1.0, 2.0),
-                    LinearOp.LE,
-                    0.0,
-                ),
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.EQ, 0.0),
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.LE, 0.0),
             )
         } else {
             arrayOf(
-                Linear.reified(
-                    Lit.make(0, true),
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    0.0,
-                ),
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
                 Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
             )
         },

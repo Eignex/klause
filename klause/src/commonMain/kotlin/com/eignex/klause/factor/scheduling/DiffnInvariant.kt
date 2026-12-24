@@ -2,12 +2,14 @@ package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.scheduling.internals.DiffnLsState
+import com.eignex.klause.factor.violationChange
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
-import com.eignex.klause.localsearch.Move.IntSet
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.attemptMoves
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Move.IntSet
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.numbers.saturatedAdd
 
@@ -24,31 +26,18 @@ internal class DiffnInvariant(
 ) : Invariant {
 
     // Rectangle components under an optional single-variable override (ov → nv).
-    private fun rx(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long = if (xs[i] == ov) {
-        nv
-    } else {
-        s.assignment.intValue(
-            xs[i],
-        )
-    }
+    private fun rx(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long = read(s, xs[i], ov, nv)
 
-    private fun ry(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long = if (ys[i] == ov) {
-        nv
-    } else {
-        s.assignment.intValue(
-            ys[i],
-        )
-    }
+    private fun ry(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long = read(s, ys[i], ov, nv)
 
-    private fun rw(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long {
-        val wv = widthVars ?: return widths[i]
-        return if (wv[i] == ov) nv else s.assignment.intValue(wv[i])
-    }
+    private fun rw(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long =
+        if (widthVars == null) widths[i] else read(s, widthVars[i], ov, nv)
 
-    private fun rh(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long {
-        val hv = heightVars ?: return heights[i]
-        return if (hv[i] == ov) nv else s.assignment.intValue(hv[i])
-    }
+    private fun rh(s: LocalSearchState, i: Int, ov: Int, nv: Long): Long =
+        if (heightVars == null) heights[i] else read(s, heightVars[i], ov, nv)
+
+    private fun read(s: LocalSearchState, variable: Int, ov: Int, nv: Long): Long =
+        if (variable == ov) nv else s.assignment.intValue(variable)
 
     private fun overlaps(x1: Long, y1: Long, w1: Long, h1: Long, x2: Long, y2: Long, w2: Long, h2: Long): Boolean {
         if (nonStrict && (w1 == 0L || h1 == 0L || w2 == 0L || h2 == 0L)) return false
@@ -66,23 +55,24 @@ internal class DiffnInvariant(
             val wi = rw(state, i, ov, nv)
             val hi = rh(state, i, ov, nv)
             for (j in i + 1 until n) {
-                if (overlaps(
-                        xi,
-                        yi,
-                        wi,
-                        hi,
-                        rx(state, j, ov, nv),
-                        ry(state, j, ov, nv),
-                        rw(state, j, ov, nv),
-                        rh(state, j, ov, nv),
-                    )
-                ) {
-                    bad++
-                }
+                if (overlapsRect(xi, yi, wi, hi, state, j, ov, nv)) bad++
             }
         }
         return bad
     }
+
+    @Suppress("LongParameterList")
+    private fun overlapsRect(
+        x: Long,
+        y: Long,
+        w: Long,
+        h: Long,
+        state: LocalSearchState,
+        j: Int,
+        ov: Int,
+        nv: Long,
+    ): Boolean =
+        overlaps(x, y, w, h, rx(state, j, ov, nv), ry(state, j, ov, nv), rw(state, j, ov, nv), rh(state, j, ov, nv))
 
     private fun pairsInvolvingRect(state: LocalSearchState, r: Int, ov: Int, nv: Long): Int {
         val xr = rx(state, r, ov, nv)
@@ -91,20 +81,7 @@ internal class DiffnInvariant(
         val hr = rh(state, r, ov, nv)
         var bad = 0
         for (j in 0 until n) {
-            if (j == r) continue
-            if (overlaps(
-                    xr,
-                    yr,
-                    wr,
-                    hr,
-                    rx(state, j, ov, nv),
-                    ry(state, j, ov, nv),
-                    rw(state, j, ov, nv),
-                    rh(state, j, ov, nv),
-                )
-            ) {
-                bad++
-            }
+            if (j != r && overlapsRect(xr, yr, wr, hr, state, j, ov, nv)) bad++
         }
         return bad
     }
@@ -134,8 +111,7 @@ internal class DiffnInvariant(
             val newPairsR = pairsInvolvingRect(state, r, ov = intVar, nv = newValue)
             s.overlappingPairs - oldPairsR + newPairsR
         }
-        return compressViolation(after.toLong(), state.violationSoftCap) -
-            compressViolation(s.overlappingPairs.toLong(), state.violationSoftCap)
+        return state.violationChange(before = s.overlappingPairs.toLong(), after = after.toLong())
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
@@ -152,8 +128,7 @@ internal class DiffnInvariant(
             val oldPairsR = pairsInvolvingRect(state, r, ov = intVar, nv = oldValue)
             before - oldPairsR + newPairsR
         }
-        return compressViolation(s.overlappingPairs.toLong(), state.violationSoftCap) -
-            compressViolation(before.toLong(), state.violationSoftCap)
+        return state.violationChange(before = before.toLong(), after = s.overlappingPairs.toLong())
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
@@ -235,44 +210,39 @@ internal class DiffnInvariant(
             state,
             sink,
         ).propose()
-        var emitted = 0
-        var attempts = 0
-        while (emitted < SCHEDULING_STRUCTURED_SWAP_CAP &&
-            attempts < SCHEDULING_STRUCTURED_SWAP_CAP * SCHEDULING_SWAP_ATTEMPT_STRIDE
-        ) {
-            attempts++
+        attemptMoves(SCHEDULING_STRUCTURED_SWAP_CAP, SCHEDULING_SWAP_ATTEMPT_STRIDE) {
             val i = state.rng.nextInt(n)
             val j = state.rng.nextInt(n)
-            if (i == j || xs[i] == ys[i] || xs[j] == ys[j]) continue
+            if (i == j || xs[i] == ys[i] || xs[j] == ys[j]) return@attemptMoves false
             if (varToRectOf(xs[i]) != i || varToRectOf(ys[i]) != i ||
                 varToRectOf(xs[j]) != j || varToRectOf(ys[j]) != j
             ) {
-                continue
+                return@attemptMoves false
             }
             if (widthVars?.get(i) == xs[i] || widthVars?.get(i) == ys[i] ||
                 widthVars?.get(j) == xs[j] || widthVars?.get(j) == ys[j] ||
                 heightVars?.get(i) == xs[i] || heightVars?.get(i) == ys[i] ||
                 heightVars?.get(j) == xs[j] || heightVars?.get(j) == ys[j]
             ) {
-                continue
+                return@attemptMoves false
             }
-            if (rw(state, i, -1, 0L) != rw(state, j, -1, 0L)) continue
-            if (rh(state, i, -1, 0L) != rh(state, j, -1, 0L)) continue
+            if (rw(state, i, -1, 0L) != rw(state, j, -1, 0L)) return@attemptMoves false
+            if (rh(state, i, -1, 0L) != rh(state, j, -1, 0L)) return@attemptMoves false
             val xi = state.assignment.intValue(xs[i])
             val yi = state.assignment.intValue(ys[i])
             val xj = state.assignment.intValue(xs[j])
             val yj = state.assignment.intValue(ys[j])
-            if (xi == xj && yi == yj) continue
-            if (xj !in state.rootDomains[xs[i]] || yj !in state.rootDomains[ys[i]]) continue
-            if (xi !in state.rootDomains[xs[j]] || yi !in state.rootDomains[ys[j]]) continue
+            if (xi == xj && yi == yj) return@attemptMoves false
+            if (xj !in state.rootDomains[xs[i]] || yj !in state.rootDomains[ys[i]]) return@attemptMoves false
+            if (xi !in state.rootDomains[xs[j]] || yi !in state.rootDomains[ys[j]]) return@attemptMoves false
             val parts = ArrayList<Move>(4)
             if (xj != xi) parts.add(IntSet(xs[i], xj))
             if (yj != yi) parts.add(IntSet(ys[i], yj))
             if (xi != xj) parts.add(IntSet(xs[j], xi))
             if (yi != yj) parts.add(IntSet(ys[j], yi))
-            if (parts.any { it is IntSet && !sink.allowsInt(it.varId) }) continue
+            if (parts.any { it is IntSet && !sink.allowsInt(it.varId) }) return@attemptMoves false
             sink.addCompound(parts)
-            emitted++
+            true
         }
     }
 

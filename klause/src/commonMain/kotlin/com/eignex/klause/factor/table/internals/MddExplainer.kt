@@ -9,7 +9,6 @@ import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.reasonOf
-import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
@@ -93,12 +92,12 @@ internal class MddExplainer(
                 rawHi.add(minOf(hi, domain.max))
             }
         }
-        val (mergedLo, mergedHi) = mergeIntervals(rawLo, rawHi)
+        val survivors = mergeIntervals(rawLo, rawHi)
         cut.forEachRecord(pos) { src, lo, hi, dst, _ ->
             if (!cut.contains(pos, lo, hi)) return@forEachRecord
             val clippedLo = maxOf(lo, domain.min)
             val clippedHi = minOf(hi, domain.max)
-            if (intervalCovered(mergedLo, mergedHi, clippedLo, clippedHi)) return@forEachRecord
+            if (survivors.covers(clippedLo, clippedHi)) return@forEachRecord
             if (!cut.fwd[pos][src]) cut.unreachable(pos, src) else cut.dead(pos + 1, dst)
         }
         return cut.literals()
@@ -162,48 +161,6 @@ internal class MddExplainer(
             cut.cutLighter(lower = false, bound = d.min - 1)
         }
         return cut.literals()
-    }
-
-    private fun mergeIntervals(rawLo: LongArrayList, rawHi: LongArrayList): Pair<LongArrayList, LongArrayList> {
-        val count = rawLo.size
-        if (count == 0) return LongArrayList(0) to LongArrayList(0)
-        val order = argsortBy(count) { a, b ->
-            val cmp = rawLo[a].compareTo(rawLo[b])
-            if (cmp != 0) cmp else rawHi[a].compareTo(rawHi[b])
-        }
-        val mergedLo = LongArrayList(count)
-        val mergedHi = LongArrayList(count)
-        var curLo = rawLo[order[0]]
-        var curHi = rawHi[order[0]]
-        for (k in 1 until count) {
-            val nextLo = rawLo[order[k]]
-            val nextHi = rawHi[order[k]]
-            if (curHi == Long.MAX_VALUE || nextLo <= curHi + 1L) {
-                if (nextHi > curHi) curHi = nextHi
-            } else {
-                mergedLo.add(curLo)
-                mergedHi.add(curHi)
-                curLo = nextLo
-                curHi = nextHi
-            }
-        }
-        mergedLo.add(curLo)
-        mergedHi.add(curHi)
-        return mergedLo to mergedHi
-    }
-
-    private fun intervalCovered(mergedLo: LongArrayList, mergedHi: LongArrayList, lo: Long, hi: Long): Boolean {
-        var left = 0
-        var right = mergedLo.size - 1
-        while (left <= right) {
-            val mid = (left + right) ushr 1
-            when {
-                lo < mergedLo[mid] -> right = mid - 1
-                lo > mergedHi[mid] -> left = mid + 1
-                else -> return hi <= mergedHi[mid]
-            }
-        }
-        return false
     }
 
     @Suppress("TooManyFunctions")

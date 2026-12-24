@@ -1,29 +1,16 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.RescoredInvariant
 import com.eignex.klause.factor.compressViolation
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.attemptMoves
+import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 
-internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOffset: Int) : Invariant {
+internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOffset: Int) : RescoredInvariant() {
 
     private val indexRange = indexOffset.toLong()..(indexOffset.toLong() + xs.lastIndex)
-
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
-        brokenPositions(state, ov = -1, nv = 0L) > 0
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        compressViolation(brokenPositions(state, ov = -1, nv = 0L).toLong(), state.violationSoftCap)
-
-    override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
-        val after = brokenPositions(state, ov = intVar, nv = newValue)
-        return compressViolation(after.toLong(), state.violationSoftCap) -
-            compressViolation(brokenPositions(state, ov = -1, nv = 0L).toLong(), state.violationSoftCap)
-    }
-
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int = 0
 
     override val providesImplicitNeighbourhood: Boolean get() = true
 
@@ -59,31 +46,26 @@ internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOff
         for (i in 0 until n) {
             if (state.assignment.intValue(xs[i]) == indexRange.first + i) fixed.add(i)
         }
-        var emitted = 0
-        var attempts = 0
-        while (emitted < GLOBAL_STRUCTURED_MOVE_CAP &&
-            attempts < GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE
-        ) {
-            attempts++
+        attemptMoves(GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) {
             if (state.rng.nextBoolean() && fixed.size >= 2) {
                 val i = fixed[state.rng.nextInt(fixed.size)]
                 val j = fixed[state.rng.nextInt(fixed.size)]
-                if (i == j || xs[i] == xs[j]) continue
+                if (i == j || xs[i] == xs[j]) return@attemptMoves false
                 val vi = indexRange.first + j
                 val vj = indexRange.first + i
-                if (vi !in state.rootDomains[xs[i]] || vj !in state.rootDomains[xs[j]]) continue
+                if (vi !in state.rootDomains[xs[i]] || vj !in state.rootDomains[xs[j]]) return@attemptMoves false
                 sink.addCompound(listOf(Move.IntSet(xs[i], vi), Move.IntSet(xs[j], vj)))
-                emitted++
+                true
             } else {
                 val i = state.rng.nextInt(n)
                 val vp = state.assignment.intValue(xs[i])
-                if (vp !in indexRange) continue
+                if (vp !in indexRange) return@attemptMoves false
                 val p = (vp - indexRange.first).toInt()
-                if (xs[i] == xs[p]) continue
+                if (xs[i] == xs[p]) return@attemptMoves false
                 val vi = indexRange.first + i
-                if (vi !in state.rootDomains[xs[i]] || vp !in state.rootDomains[xs[p]]) continue
+                if (vi !in state.rootDomains[xs[i]] || vp !in state.rootDomains[xs[p]]) return@attemptMoves false
                 sink.addCompound(listOf(Move.IntSet(xs[i], vi), Move.IntSet(xs[p], vp)))
-                emitted++
+                true
             }
         }
     }
@@ -100,18 +82,19 @@ internal class SymmetricAllDifferentInvariant(private val xs: IntArray, indexOff
         return true
     }
 
-    private fun brokenPositions(state: LocalSearchState, ov: Int, nv: Long): Int {
+    // The positions whose value is not an index or does not map back.
+    override fun score(state: LocalSearchState, changed: Int, value: Long): Int {
         var bad = 0
         for (i in xs.indices) {
-            val v = if (xs[i] == ov) nv else state.assignment.intValue(xs[i])
+            val v = if (xs[i] == changed) value else state.assignment.intValue(xs[i])
             if (v !in indexRange) {
                 bad++
                 continue
             }
             val target = xs[(v - indexRange.first).toInt()]
-            val backVal = if (target == ov) nv else state.assignment.intValue(target)
+            val backVal = if (target == changed) value else state.assignment.intValue(target)
             if (backVal != indexRange.first + i) bad++
         }
-        return bad
+        return compressViolation(bad.toLong(), state.violationSoftCap)
     }
 }

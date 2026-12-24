@@ -20,7 +20,7 @@ import com.eignex.klause.schema.OptBoolHandle
 import com.eignex.klause.schema.OptFloatHandle
 import com.eignex.klause.schema.OptIntHandle
 import com.eignex.klause.schema.OptNominalHandle
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.maximizeBool
 import com.eignex.klause.solver.objective.maximizeInt
@@ -109,10 +109,17 @@ class CompiledSchema internal constructor(
     /** Decode [handle]'s Boolean value from [sample]. */
     fun decode(handle: BoolHandle, sample: Sample): Boolean {
         sourceBinding.isOriginal(sample)
-        val id = booleanIds[handle.name]
-            ?: error("No Boolean variable named '${handle.name}'")
-        return sample.boolValue(id)
+        return sample.boolValue(idOf(handle))
     }
+
+    private fun idOf(handle: BoolHandle): Int =
+        booleanIds[handle.name] ?: error("No Boolean variable named '${handle.name}'")
+
+    private fun idOf(handle: IntHandle): Int =
+        integerIds[handle.name] ?: error("No integer variable named '${handle.name}'")
+
+    private fun idOf(handle: FloatHandle): Int =
+        sourceBinding.realNames[handle.name] ?: error("No float variable named '${handle.name}'")
 
     /** Decode [handle]'s label from [sample]. */
     fun decode(handle: NominalHandle, sample: Sample): String {
@@ -126,9 +133,7 @@ class CompiledSchema internal constructor(
     /** Decode [handle]'s integer value from [sample]. */
     fun decode(handle: IntHandle, sample: Sample): Long {
         sourceBinding.isOriginal(sample)
-        val id = integerIds[handle.name]
-            ?: error("No integer variable named '${handle.name}'")
-        return sample.intValue(id)
+        return sample.intValue(idOf(handle))
     }
 
     /** Decodes an optional integer: `null` when the presence bit is false, the value otherwise. */
@@ -187,47 +192,26 @@ class CompiledSchema internal constructor(
     /** Decode [handle] from the assignment's real coordinates. */
     fun decode(handle: FloatHandle, sample: Sample): Double {
         sourceBinding.isOriginal(sample)
-        val id = sourceBinding.realNames[handle.name] ?: error("No float variable named '${handle.name}'")
-        return sample.approximateRealValue(id)
+        return sample.approximateRealValue(idOf(handle))
     }
 
     /** A [LinearObjective] that minimises [handle], resolving its compiled variable id. */
-    fun minimize(handle: IntHandle): LinearObjective {
-        val id = integerIds[handle.name]
-            ?: error("No integer variable named '${handle.name}'")
-        return sourceBinding.paired(problem.minimizeInt(id))
-    }
+    fun minimize(handle: IntHandle): LinearObjective = sourceBinding.paired(problem.minimizeInt(idOf(handle)))
 
     /** A [LinearObjective] that maximises [handle]. */
-    fun maximize(handle: IntHandle): LinearObjective {
-        val id = integerIds[handle.name]
-            ?: error("No integer variable named '${handle.name}'")
-        return sourceBinding.paired(problem.maximizeInt(id))
-    }
+    fun maximize(handle: IntHandle): LinearObjective = sourceBinding.paired(problem.maximizeInt(idOf(handle)))
 
     /** A [LinearObjective] that minimises [handle]. */
-    fun minimize(handle: BoolHandle): LinearObjective {
-        val id = booleanIds[handle.name]
-            ?: error("No Boolean variable named '${handle.name}'")
-        return sourceBinding.paired(problem.minimizeBool(id))
-    }
+    fun minimize(handle: BoolHandle): LinearObjective = sourceBinding.paired(problem.minimizeBool(idOf(handle)))
 
     /** A [LinearObjective] that maximises [handle]. */
-    fun maximize(handle: BoolHandle): LinearObjective {
-        val id = booleanIds[handle.name]
-            ?: error("No Boolean variable named '${handle.name}'")
-        return sourceBinding.paired(problem.maximizeBool(id))
-    }
+    fun maximize(handle: BoolHandle): LinearObjective = sourceBinding.paired(problem.maximizeBool(idOf(handle)))
 
     /** A [LinearObjective] that minimises [handle]. */
-    fun minimize(handle: FloatHandle): LinearObjective = realObjective(
-        sourceBinding.realNames[handle.name] ?: error("No float variable named '${handle.name}'"), maximize = false,
-    )
+    fun minimize(handle: FloatHandle): LinearObjective = realObjective(idOf(handle), maximize = false)
 
     /** A [LinearObjective] that maximises [handle]. */
-    fun maximize(handle: FloatHandle): LinearObjective = realObjective(
-        sourceBinding.realNames[handle.name] ?: error("No float variable named '${handle.name}'"), maximize = true,
-    )
+    fun maximize(handle: FloatHandle): LinearObjective = realObjective(idOf(handle), maximize = true)
 
     // The objective frame always minimises, so maximising negates the coefficient.
     private fun realObjective(realId: Int, maximize: Boolean): LinearObjective {

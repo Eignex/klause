@@ -2,7 +2,7 @@ package com.eignex.klause.theory
 
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.validation.RealOptimizationResult
 import com.eignex.klause.solver.validation.RealOptimizationStep
 import com.eignex.klause.util.ExecutionControl

@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -19,7 +18,7 @@ class RefinementLifecycleTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 2.0, cost = 1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(2.0), Relation.EQ, 1.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         val sourceBasis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
         val hint = FloatLpResult(sourceBasis, 0.5, doubleArrayOf(0.0), doubleArrayOf(0.5),
@@ -55,11 +54,7 @@ class RefinementLifecycleTest {
     @Test
     fun `refinement should honor a funded basis beyond the default dimension`() {
         val rows = 129
-        val zero = ExactLpNumber.of(0L)
-        val state = LpExactState(ExactLpModel(
-            emptyList(), List(rows) { zero }, List(rows) { ExactLpColumn(ExactLpBounds()) },
-            List(rows) { ExactLpRow() }, ExactLpObjective(List(rows) { zero }),
-        ))
+        val state = LpExactState(exactModel(List(rows) { exactColumn() }, matrix = emptyList(), rhs = LongArray(rows)))
         val basis = Basis(IntArray(rows) { it }, Array(rows) { VarStatus.BASIC })
         for (dimension in listOf(128, rows)) {
             LpScopedSolver(state).use { owner ->
@@ -87,7 +82,7 @@ class RefinementLifecycleTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 2.0, cost = -1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.LE, 1.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         val model = assertNotNull(state.toWorkingModel())
         val basis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
         val cache = ExactBasisCache()
@@ -118,13 +113,10 @@ class RefinementLifecycleTest {
     fun `a stale source state should not publish a refinement proof`() {
         val builder = LpBuilder()
         builder.addRealVar(0.0, 2.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         LpScopedSolver(state).use { owner ->
             assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L)), 7L))
-            val result = refineLp(
-                assertNotNull(state.toWorkingModel()),
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits()),
-            )
+            val result = owner.refine(state, LpRefinementLimits())
 
             assertEquals(LpRefinementDecline.AUTHORITY, result.metrics.decline)
             assertNull(result.witness)
@@ -179,7 +171,7 @@ class RefinementLifecycleTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 2.0, cost = 1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.EQ, 1.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         val hint = FloatLpResult(basis, 0.25, doubleArrayOf(0.0), doubleArrayOf(0.25), exactState = state)
         var solves = 0
@@ -216,12 +208,9 @@ class RefinementLifecycleTest {
         val tiny = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 200))
         val state = LpExactState(
             ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(1L)))),
+                listOf(exactEntries(1L)),
                 listOf(tiny),
-                listOf(
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = false),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)), integral = false),
-                ),
+                listOf(exactColumn(0L, integral = false), exactColumn(0L, 0L, integral = false)),
                 listOf(ExactLpRow()),
                 ExactLpObjective(listOf(tiny, zero)),
             ),
@@ -267,7 +256,7 @@ class RefinementLifecycleTest {
     fun `failed child adoption should retire the child and preserve source availability`() {
         val builder = LpBuilder()
         builder.addVar(0, 2, cost = 1)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         var fail = false
         val failure = IllegalStateException("adoption failed")
         val factory = persistentDecorator { delegate, _ ->
@@ -295,10 +284,7 @@ class RefinementLifecycleTest {
 
     @Test
     fun `cleanup failure should record consumed refinement work without publishing a result`() {
-        val builder = LpBuilder()
-        val x = builder.addVar(0, 2, cost = 1)
-        builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0, 2, cost = 1) }.authorityState()
         val failure = IllegalStateException("cleanup failed")
         val factory = persistentDecorator { delegate, _ ->
             object : PersistentLpSolver by delegate {
@@ -322,15 +308,12 @@ class RefinementLifecycleTest {
 
     @Test
     fun `rejected refinement witnesses should not be republished through another certifier`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
         val state = LpExactState(
-            ExactLpModel(
-                listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(3L)))),
-                listOf(one),
-                List(2) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false) },
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(zero, one)),
+            exactModel(
+                List(2) { exactColumn(0L, 1L, integral = false) },
+                matrix = listOf(exactEntries(3L)),
+                rhs = longArrayOf(1L),
+                costs = longArrayOf(0L, 1L),
             ),
         )
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER))
@@ -356,15 +339,12 @@ class RefinementLifecycleTest {
     private fun singularState(): LpExactState {
         val zero = ExactLpNumber.of(0L)
         return LpExactState(
-            ExactLpModel(
-                listOf(emptyList()),
-                listOf(zero),
+            exactModel(
                 listOf(
                     ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true)), integral = false),
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero)), integral = false),
+                    exactColumn(0L, 0L, integral = false),
                 ),
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(zero, zero)),
+                rhs = longArrayOf(0L),
             ),
         )
     }

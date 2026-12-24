@@ -1,11 +1,11 @@
 package com.eignex.klause.localsearch.movesource
 
+import com.eignex.klause.localsearch.FunctionalObjective
 import com.eignex.klause.localsearch.LOCAL_SEARCH_OPERATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.ScoredObjectiveGuide
 import com.eignex.klause.localsearch.WeightedClauseScoring
-import com.eignex.klause.solver.objective.FunctionalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 
 /**

@@ -1,7 +1,9 @@
 package com.eignex.klause.factor.scheduling.internals
 
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.max
 import kotlin.math.min
 
@@ -17,6 +19,10 @@ internal class MandatoryProfile {
     private var segToA = emptyLongArray()
     private var segLevelA = emptyLongArray()
 
+    // Demand of the parts that run over Long.MAX_VALUE itself, which no segment reaches. Negative once it leaves the
+    // long range.
+    private var lastTimeLoad = 0L
+
     var segCount = 0
         private set
 
@@ -28,10 +34,15 @@ internal class MandatoryProfile {
         times.clear()
         deltas.clear()
         segCount = 0
+        lastTimeLoad = 0L
         overloadTime = 0L
     }
 
-    fun addTask(lst: Long, ect: Long, resource: Long) {
+    // Every start is at most Long.MAX_VALUE, so tasks that overlap at all overlap by then and later ends stop there.
+    fun addTask(lst: Long, est: Long, duration: Long, resource: Long) {
+        if (duration <= 0L || resource <= 0L) return
+        val ect = saturatedAdd(est, duration)
+        if (est > Long.MAX_VALUE - duration && lastTimeLoad >= 0L) lastTimeLoad += resource
         if (lst < ect) {
             times.add(lst)
             deltas.add(resource)
@@ -44,7 +55,7 @@ internal class MandatoryProfile {
     fun build(cap: Long): Boolean {
         segCount = 0
         val count = times.size
-        if (count == 0) return true
+        if (count == 0) return lastTimeFits(cap)
         if (sort.capacity < count) {
             val capacity = maxOf(count, sort.capacity * 2)
             sort = SchedulingSortScratch(capacity)
@@ -54,7 +65,7 @@ internal class MandatoryProfile {
         }
         val order = sort.sort(count) { a, b ->
             val byTime = times[a].compareTo(times[b])
-            if (byTime != 0) byTime else deltas[b].compareTo(deltas[a])
+            if (byTime != 0) byTime else deltas[a].compareTo(deltas[b])
         }
         var level = 0L
         var cursor = times[order[0]]
@@ -69,26 +80,26 @@ internal class MandatoryProfile {
             }
             level += deltas[event]
             cursor = t
-            if (idx == count - 1 || times[order[idx + 1]] != t) {
-                if (level > cap) {
-                    overloadTime = t
-                    return false
-                }
+            // Parts ending at `t` leave before others join, so only a sum past the long range turns negative.
+            val settled = idx == count - 1 || times[order[idx + 1]] != t
+            if (level < 0L || (settled && level > cap)) {
+                overloadTime = t
+                return false
             }
         }
-        return true
+        return lastTimeFits(cap)
+    }
+
+    private fun lastTimeFits(cap: Long): Boolean {
+        if (lastTimeLoad == 0L || lastTimeLoad in 1L..cap) return true
+        overloadTime = Long.MAX_VALUE
+        return false
     }
 
     fun maxLevelOver(from: Long, to: Long): Long {
         if (from >= to) return 0
-        var lo = 0
-        var hi = segCount
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (segToA[mid] <= from) lo = mid + 1 else hi = mid
-        }
         var best = 0L
-        var k = lo
+        var k = firstSegmentEndingAfter(from)
         while (k < segCount && segFromA[k] < to) {
             if (segLevelA[k] > best) best = segLevelA[k]
             k++
@@ -106,15 +117,7 @@ internal class MandatoryProfile {
         lstI: Long,
         ectI: Long,
     ): Boolean {
-        // Segments are sorted by time, so binary-search the first one ending past `s`: this runs
-        // once per task per propagation, and a linear scan dominates dense-Cumulative profiles.
-        var lo = 0
-        var hi = segCount
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (segToA[mid] <= s) lo = mid + 1 else hi = mid
-        }
-        var k = lo
+        var k = firstSegmentEndingAfter(s)
         while (k < segCount && segFromA[k] < sPlusD) {
             var effective = segLevelA[k]
             if (ownsMandatory) {
@@ -122,9 +125,13 @@ internal class MandatoryProfile {
                 val ovTo = min(segToA[k], ectI)
                 if (ovFrom < ovTo) effective -= r
             }
-            if (effective + r > cap) return true
+            if (effective > cap - r) return true
             k++
         }
         return false
     }
+
+    // Segments are sorted by time. This runs once per task per propagation, and a linear scan dominates
+    // dense-Cumulative profiles.
+    private fun firstSegmentEndingAfter(time: Long): Int = partitionPoint(0, segCount) { segToA[it] <= time }
 }

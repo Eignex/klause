@@ -9,26 +9,39 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.integerSource
+import com.eignex.klause.formats.smtlib.realSource
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.localsearch.ScoringProjectionProvider
-import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
-import com.eignex.klause.propagation.NoPropagator
-import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.AssignmentCheckCapability
+import com.eignex.klause.propagation.inertProviders
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.PropagationCapability
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.plan.ComponentResponsibility
+import com.eignex.klause.solver.plan.ExecutionDeclineCause
+import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.FactorOwner
+import com.eignex.klause.solver.plan.IntVariableOwner
+import com.eignex.klause.solver.plan.PreparedExecutionKind
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBoolValue
 import com.eignex.klause.solver.search.SearchExactIntValue
@@ -43,6 +56,10 @@ import com.eignex.klause.theory.EncodingAffineExpression
 import com.eignex.klause.theory.EncodingLinearTerm
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.LinearEncodingFormula
+import com.eignex.klause.theory.TheoryEncoding
+import com.eignex.klause.theory.replacedEncoders
+import com.eignex.klause.theory.wrappedEncoders
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.Bits
@@ -71,8 +88,7 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `operation binding should retain the canonical enforcing owner`() {
-        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            arrayOf(AllDifferent(intArrayOf(0, 1))))
+        val source = intProblem(Array(2) { IntDomain(0, 1) }, AllDifferent(intArrayOf(0, 1)))
         val plan = source.prepareExecutionPlan(preferFinite = true)
 
         val bound = plan.withObjective(LinearObjective(intCoefficients = longArrayOf(1)))
@@ -111,12 +127,7 @@ class PreparedSourcePlanTest {
         val admission = plan.capabilities.admission(ExecutionStrategy.COMPLETE)
         assertFalse(admission.runnable)
         assertTrue(admission.declines.any { it.encoding?.factorIndex == 2 })
-        assertEquals(
-            listOf(1),
-            plan.components.single {
-                it.responsibility == ComponentResponsibility.FINITE
-            }.factorIndices,
-        )
+        assertEquals(listOf(1), plan.component(ComponentResponsibility.FINITE).factorIndices)
         assertEquals(IntVariableOwner.THEORY, ownership.intOwner(2))
         assertEquals(2, finite.numIntVars)
         assertEquals(domain, finite.intDomainOrNull(0))
@@ -126,12 +137,9 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `linear theory preference should preserve finite mixed product completion`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(1, 2)),
-            arrayOf(Product.mixed(0, 0, 1)),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.mixed(0, 0, 1),
+            intDomains = arrayOf(IntDomain(1, 2)),
             realLower = doubleArrayOf(1.0, 4.0),
             realUpper = doubleArrayOf(4.0, 4.0),
         )
@@ -169,25 +177,15 @@ class PreparedSourcePlanTest {
         assertEquals(2L, finite.intBounds.upper(0))
         assertEquals(IntDomain(0, 3).excludeValue(1), finite.intDomainOrNull(1))
         assertSame(source.factors[2], finite.factors[1])
-        assertEquals(
-            listOf(0, 1),
-            plan.components.single {
-                it.responsibility == ComponentResponsibility.FINITE
-            }.integerCoordinates,
-        )
+        assertEquals(listOf(0, 1), plan.component(ComponentResponsibility.FINITE).integerCoordinates)
     }
 
     @Test
     fun `bounded mixed products should keep finite completion under default routing`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2).excludeValue(1)),
-            arrayOf(
-                Product.mixed(0, 0, 1),
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-            ),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.mixed(0, 0, 1),
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2).excludeValue(1)),
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
@@ -195,7 +193,7 @@ class PreparedSourcePlanTest {
         val route = assertIs<SourceProblemRoute.Finite>(source.pipelineRoute())
         val result = BacktrackSolver(route.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
-        val assignment = assertIs<com.eignex.klause.solver.SolveResult.Sat>(result).assignment
+        val assignment = assertIs<com.eignex.klause.result.SolveResult.Sat>(result).assignment
         assertEquals(1L, assignment.intValue(0))
         assertEquals(0, route.preparedPlan.finiteIntegerCoordinate(0))
         assertEquals(1, route.preparedPlan.finiteIntegerCoordinate(1))
@@ -207,44 +205,36 @@ class PreparedSourcePlanTest {
     fun `selected complete linear encoding should override a nonlinear factor representation`() {
         for (support in listOf(EncoderSupport.DIRECT, EncoderSupport.EQUIVALENT)) {
             val product = Product.real(0, 0, 0)
-            val source = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(0, 2)),
-                arrayOf(product),
-                numRealVars = 1,
+            val source = realProblem(
+                product,
+                intDomains = arrayOf(IntDomain(0, 2)),
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(1.0),
             )
-            val providers = FactorProjectionProviders(
-                encoder = EncoderProvider { factor, target ->
-                    if (factor !== product || target != EncodingTarget.LINEAR) {
-                        BuiltInEncoderProvider.select(factor, target)
-                    } else {
-                        Encoder(support) { _, encoding ->
-                            encoding.linear(
-                                LinearForm.Disjunction(
-                                    listOf(
-                                        ExactSearchRow.of(
-                                            intArrayOf(Term.ofRealVar(0)),
-                                            listOf(BigFraction.ONE),
-                                            LinearOp.EQ,
-                                            BigFraction.ZERO,
-                                        ),
-                                        ExactSearchRow.of(
-                                            intArrayOf(Term.ofRealVar(0)),
-                                            listOf(BigFraction.ONE),
-                                            LinearOp.EQ,
-                                            BigFraction.ONE,
-                                        ),
-                                    ),
-                                ),
-                            )
-                            null
-                        }
-                    }
-                },
-            )
+            val providers = replacedEncoders(
+                { factor, target -> factor === product && target == EncodingTarget.LINEAR },
+                support = support,
+            ) { _, encoding ->
+                encoding.linear(
+                    LinearForm.Disjunction(
+                        listOf(
+                            ExactSearchRow.of(
+                                intArrayOf(Term.ofRealVar(0)),
+                                listOf(BigFraction.ONE),
+                                LinearOp.EQ,
+                                BigFraction.ZERO,
+                            ),
+                            ExactSearchRow.of(
+                                intArrayOf(Term.ofRealVar(0)),
+                                listOf(BigFraction.ONE),
+                                LinearOp.EQ,
+                                BigFraction.ONE,
+                            ),
+                        ),
+                    ),
+                )
+                null
+            }
 
             val route = assertIs<SourceProblemRoute.OpenTheory>(
                 source.pipelineRoute(
@@ -281,43 +271,33 @@ class PreparedSourcePlanTest {
             var cancelled = false
             var charged = 0L
             var limit = Long.MAX_VALUE
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = cancelled || charged >= limit
-                override val accounting: WorkMeter get() = WorkMeter { charged += it }
-            }
-            val providers = FactorProjectionProviders(
-                encoder = EncoderProvider { factor, target ->
-                    val selected = BuiltInEncoderProvider.select(factor, target)
-                    if (target == EncodingTarget.POLYNOMIAL || !selected.enforcesSource) {
-                        selected
-                    } else {
-                        Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                            val decline = selected.install(view, encoding)
-                            if (!boundsComplete) {
-                                initialInstallations++
-                                decline
-                            } else {
-                                laterInstallations++
-                                when (interruption) {
-                                    "installer" -> EncoderDecline.RESOURCE
+            val stop = ExecutionControl(Cancellation { cancelled || charged >= limit }, WorkMeter { charged += it })
+            val providers = wrappedEncoders(
+                { _, target, selected -> target != EncodingTarget.POLYNOMIAL && selected.enforcesSource },
+            ) { selected, view, encoding ->
+                val decline = selected.install(view, encoding)
+                if (!boundsComplete) {
+                    initialInstallations++
+                    decline
+                } else {
+                    laterInstallations++
+                    when (interruption) {
+                        "installer" -> EncoderDecline.RESOURCE
 
-                                    "cancellation" -> {
-                                        cancelled = true
-                                        decline
-                                    }
-
-                                    "work" -> {
-                                        encoding.cancellation.charge(1_000_000)
-                                        decline
-                                    }
-
-                                    else -> decline
-                                }
-                            }
+                        "cancellation" -> {
+                            cancelled = true
+                            decline
                         }
+
+                        "work" -> {
+                            encoding.cancellation.charge(1_000_000)
+                            decline
+                        }
+
+                        else -> decline
                     }
-                },
-            )
+                }
+            }
 
             val route = source.pipelineRoute(
                 providers,
@@ -351,15 +331,12 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `finite ownership selection should decline when the containing stop follows bound publication`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Linear.exact(
+        val source = realProblem(
+            Linear.exact(
                 intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                 listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.GE, BigFraction.ONE,
-            )),
-            numRealVars = 1,
+            ),
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -390,19 +367,10 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `complete linear encodings should charge each invocation and retain their private rows`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)),
-            openIntHi = booleanArrayOf(true),
-        )
+        val source = openColumn(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1))
         val installations = mutableMapOf<EncodingTarget, Int>()
         var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = false
-            override val accounting: WorkMeter get() = WorkMeter { charged += it }
-        }
+        val stop = ExecutionControl(accounting = WorkMeter { charged += it })
         val providers = FactorProjectionProviders(
             encoder = EncoderProvider { factor, target ->
                 val selected = BuiltInEncoderProvider.select(factor, target)
@@ -468,20 +436,11 @@ class PreparedSourcePlanTest {
                 openIntHi = booleanArrayOf(true, false),
             )
             val installations = mutableMapOf<Pair<EncodingTarget, Int>, Int>()
-            val providers = FactorProjectionProviders(
-                encoder = EncoderProvider { factor, target ->
-                    val selected = BuiltInEncoderProvider.select(factor, target)
-                    if (target == EncodingTarget.POLYNOMIAL) {
-                        selected
-                    } else {
-                        Encoder(selected.support) { view, encoding ->
-                            val key = target to encoding.sourceFactorIndex
-                            installations[key] = (installations[key] ?: 0) + 1
-                            selected.install(view, encoding)
-                        }
-                    }
-                },
-            )
+            val providers = arithmeticEncoders { selected, view, encoding ->
+                val key = encoding.target to encoding.sourceFactorIndex
+                installations[key] = (installations[key] ?: 0) + 1
+                selected.install(view, encoding)
+            }
 
             val plan = source.componentPlan(providers.prepare(source))
 
@@ -509,13 +468,7 @@ class PreparedSourcePlanTest {
         for (positive in listOf(false, true)) {
             val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)
             val clause = Clause(intArrayOf(if (positive) 0 else 1))
-            val source = Problem(
-                1,
-                1,
-                arrayOf(IntDomain(0, 2)),
-                arrayOf<Factor>(row, clause),
-                openIntHi = booleanArrayOf(true),
-            )
+            val source = openColumn(row, clause, numBoolVars = 1)
             var clauseInstallations = 0
             val providers = FactorProjectionProviders(
                 encoder = EncoderProvider { factor, target ->
@@ -554,33 +507,18 @@ class PreparedSourcePlanTest {
     @Test
     fun `incomplete full component installation should be retried for the selected scope`() {
         for (decline in listOf(EncoderDecline.UNSUPPORTED, EncoderDecline.RESOURCE)) {
-            val source = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(0, 2)),
-                arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)),
-                openIntHi = booleanArrayOf(true),
-            )
+            val source = openColumn(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1))
             val installations = mutableMapOf<EncodingTarget, Int>()
-            val providers = FactorProjectionProviders(
-                encoder = EncoderProvider { factor, target ->
-                    val selected = BuiltInEncoderProvider.select(factor, target)
-                    if (target == EncodingTarget.POLYNOMIAL) {
-                        selected
-                    } else {
-                        Encoder(selected.support) { view, encoding ->
-                            val invocation = (installations[target] ?: 0) + 1
-                            installations[target] = invocation
-                            if (target == EncodingTarget.LINEAR && invocation == 1) {
-                                selected.install(view, encoding)
-                                decline
-                            } else {
-                                selected.install(view, encoding)
-                            }
-                        }
-                    }
-                },
-            )
+            val providers = arithmeticEncoders { selected, view, encoding ->
+                val invocation = (installations[encoding.target] ?: 0) + 1
+                installations[encoding.target] = invocation
+                if (encoding.target == EncodingTarget.LINEAR && invocation == 1) {
+                    selected.install(view, encoding)
+                    decline
+                } else {
+                    selected.install(view, encoding)
+                }
+            }
 
             val plan = source.componentPlan(providers.prepare(source))
 
@@ -596,28 +534,13 @@ class PreparedSourcePlanTest {
         for (sharedClause in listOf(false, true)) {
             val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)
             val factors = if (sharedClause) arrayOf<Factor>(row, Clause(intArrayOf(0))) else arrayOf<Factor>(row)
-            val source = Problem(
-                if (sharedClause) 1 else 0,
-                1,
-                arrayOf(IntDomain(0, 2)),
-                factors,
-                openIntHi = booleanArrayOf(true),
-            )
+            val source = openColumn(*factors, numBoolVars = if (sharedClause) 1 else 0)
             var installations = 0
-            val providers = FactorProjectionProviders(
-                encoder = EncoderProvider { factor, target ->
-                    val selected = BuiltInEncoderProvider.select(factor, target)
-                    if (target == EncodingTarget.POLYNOMIAL) {
-                        selected
-                    } else {
-                        Encoder(selected.support) { view, encoding ->
-                            installations++
-                            encoding.cancellation.charge(1000)
-                            selected.install(view, encoding)
-                        }
-                    }
-                },
-            )
+            val providers = arithmeticEncoders { selected, view, encoding ->
+                installations++
+                encoding.cancellation.charge(1000)
+                selected.install(view, encoding)
+            }
             val projections = providers.prepare(source)
             var completedWork = 0L
             for (limited in listOf(false, true)) {
@@ -651,21 +574,8 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `unchanged routing should keep completed encoder work and source objective`() {
-        val source = Problem(
-            0,
-            0,
-            emptyArray(),
-            arrayOf(
-                Linear(
-                    intVars = intArrayOf(),
-                    intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.EQ,
-                    bound = 1.0,
-                ),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -678,24 +588,14 @@ class PreparedSourcePlanTest {
             var charged = 0L
             var completedWork = 0L
             var completedInstallations = 0
-            val stop = object : ExecutionControl() {
-                override fun isCancelled(): Boolean = false
-                override val accounting: WorkMeter get() = WorkMeter { charged += it }
+            val stop = ExecutionControl(accounting = WorkMeter { charged += it })
+            val providers = wrappedEncoders(
+                { _, target, selected -> target == EncodingTarget.LINEAR && selected.enforcesSource },
+            ) { selected, view, encoding ->
+                installations++
+                encoding.cancellation.charge(1)
+                selected.install(view, encoding)
             }
-            val providers = FactorProjectionProviders(
-                encoder = EncoderProvider { factor, target ->
-                    val selected = BuiltInEncoderProvider.select(factor, target)
-                    if (target != EncodingTarget.LINEAR || !selected.enforcesSource) {
-                        selected
-                    } else {
-                        Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                            installations++
-                            encoding.cancellation.charge(1)
-                            selected.install(view, encoding)
-                        }
-                    }
-                },
-            )
 
             val route = assertIs<SourceProblemRoute.OpenTheory>(
                 source.pipelineRoute(
@@ -733,19 +633,7 @@ class PreparedSourcePlanTest {
             ),
             factors = arrayOf(row, Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0)),
         )
-        val providers = FactorProjectionProviders(
-            propagation = PropagationProjectionProvider { factor ->
-                if (factor !== row) {
-                    BuiltInPropagationProjectionProvider.select(factor)
-                } else {
-                    PropagationProjection(
-                        PropagationCapability.INERT,
-                        AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                        "The source relation is checked at a complete point.",
-                    ) { NoPropagator }
-                }
-            },
-        )
+        val providers = inertProviders("The source relation is checked at a complete point.") { it === row }
 
         val prepared = assertIs<OpenSourcePreparation.Planned>(
             source.prepareOpenSource(
@@ -774,12 +662,7 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `unsupported deduction should identify its source factor during admission`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)),
-        )
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1), IntDomain(0, 2))
         val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { null })
 
         val admitted = source.prepareExecutionPlan(providers, preferFinite = true).capabilities
@@ -793,15 +676,7 @@ class PreparedSourcePlanTest {
     @Test
     fun `inert clause projection should keep exact source enumeration`() {
         val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(0))))
-        val providers = FactorProjectionProviders(
-            propagation = PropagationProjectionProvider {
-                PropagationProjection(
-                    PropagationCapability.INERT,
-                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                    "The original clause is checked at a complete point.",
-                ) { NoPropagator }
-            },
-        )
+        val providers = inertProviders("The original clause is checked at a complete point.")
         val plan = source.prepareExecutionPlan(providers, preferFinite = true)
         val ownership = assertNotNull(plan.componentPlan)
 
@@ -816,38 +691,14 @@ class PreparedSourcePlanTest {
     @Test
     fun `objective and conditioned plans should keep selected finite deduction`() {
         val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(
-                row,
-                Linear(
-                    intVars = intArrayOf(),
-                    intCoeffs = doubleArrayOf(),
-                    realVars = intArrayOf(0),
-                    realCoeffs = doubleArrayOf(1.0),
-                    op = LinearOp.EQ,
-                    bound = 1.0,
-                ),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            row,
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
-        val providers = FactorProjectionProviders(
-            propagation = PropagationProjectionProvider { factor ->
-                if (factor !== row) {
-                    BuiltInPropagationProjectionProvider.select(factor)
-                } else {
-                    PropagationProjection(
-                        PropagationCapability.INERT,
-                        AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                        "The source row is checked at a complete point.",
-                    ) { NoPropagator }
-                }
-            },
-        )
+        val providers = inertProviders("The source row is checked at a complete point.") { it === row }
         val sourcePlan = source.prepareExecutionPlan(providers, preferFinite = true)
 
         val objective = sourcePlan.withObjective(LinearObjective(intCoefficients = longArrayOf(1)))
@@ -862,28 +713,14 @@ class PreparedSourcePlanTest {
     @Test
     fun `polynomial finite views should select by original factor identity`() {
         val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Product.real(0, 0, 1), row),
-            numRealVars = 2,
+        val source = realProblem(
+            Product.real(0, 0, 1),
+            row,
+            intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(2.0, 4.0),
         )
-        val providers = FactorProjectionProviders(
-            propagation = PropagationProjectionProvider { factor ->
-                if (factor !== row) {
-                    BuiltInPropagationProjectionProvider.select(factor)
-                } else {
-                    PropagationProjection(
-                        PropagationCapability.INERT,
-                        AssignmentCheckCapability.SOURCE_CERTIFICATION,
-                        "The finite source row is checked at a complete point.",
-                    ) { NoPropagator }
-                }
-            },
-        )
+        val providers = inertProviders("The finite source row is checked at a complete point.") { it === row }
 
         val plan = source.prepareExecutionPlan(providers)
         val finite = assertNotNull(plan.polynomialModel).finite.bake(assertNotNull(plan.finiteFactorProjections))
@@ -896,16 +733,11 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `polynomial decomposition should keep original factor indices and integer embedding`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(
-                Product.real(0, 0, 2),
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-                Product.mixed(1, 0, 1),
-            ),
-            numRealVars = 3,
+        val source = realProblem(
+            Product.real(0, 0, 2),
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            Product.mixed(1, 0, 1),
+            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0, Double.NEGATIVE_INFINITY, 2.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, 2.0),
         )
@@ -915,25 +747,10 @@ class PreparedSourcePlanTest {
 
         assertSame(source, plan.originalSource)
         assertSame(plan, route.request.preparedPlan)
-        assertEquals(
-            listOf(1),
-            plan.components.single {
-                it.responsibility == ComponentResponsibility.FINITE
-            }.factorIndices,
-        )
-        assertEquals(
-            listOf(0, 2),
-            plan.components.single {
-                it.responsibility == ComponentResponsibility.COMPLETION
-            }.factorIndices,
-        )
+        assertEquals(listOf(1), plan.component(ComponentResponsibility.FINITE).factorIndices)
+        assertEquals(listOf(0, 2), plan.component(ComponentResponsibility.COMPLETION).factorIndices)
         assertEquals(4, plan.polynomialIntegerCoordinate(1))
-        assertEquals(
-            listOf(0, 1),
-            plan.components.single {
-                it.responsibility == ComponentResponsibility.FINITE
-            }.integerCoordinates,
-        )
+        assertEquals(listOf(0, 1), plan.component(ComponentResponsibility.FINITE).integerCoordinates)
         assertSame(source.factors[1], assertNotNull(plan.polynomialModel).finite.factors.single())
     }
 
@@ -942,15 +759,7 @@ class PreparedSourcePlanTest {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const x Real) (declare-const b Bool) (assert (= (* (ite b x 1) x) 2))",
         )
-        val source = PolynomialRealProblem(
-            parsed.formula,
-            parsed.realCount,
-            parsed.boolCount,
-            parsed.sourceRealCount,
-            parsed.sourceBoolCount,
-            parsed.realVarNames,
-            parsed.boolVarNames,
-        )
+        val source = parsed.realSource(defaultIrSemantics)
 
         val request = source.pipelineRequest()
         val plan = request.preparedPlan
@@ -964,15 +773,10 @@ class PreparedSourcePlanTest {
 
     @Test
     fun `conditioned linear preparation should preserve finite owners beside exact real completion`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
-            ),
-            numRealVars = 1,
+        val source = realProblem(
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
+            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
@@ -1005,4 +809,15 @@ class PreparedSourcePlanTest {
         assertEquals(1, plan.realCoordinate(0))
         kotlin.test.assertNull(plan.finiteIntegerCoordinate(1))
     }
+
+    private fun PreparedSourcePlan.component(responsibility: ComponentResponsibility) =
+        components.single { it.responsibility == responsibility }
+
+    // One integer column that is open above.
+    private fun openColumn(vararg factors: Factor, numBoolVars: Int = 0) =
+        Problem(numBoolVars, 1, arrayOf(IntDomain(0, 2)), arrayOf(*factors), openIntHi = booleanArrayOf(true))
+
+    // Runs `install` around every built-in encoder but the polynomial ones.
+    private fun arithmeticEncoders(install: (Encoder, Factor, TheoryEncoding) -> EncoderDecline?) =
+        wrappedEncoders({ _, target, _ -> target != EncodingTarget.POLYNOMIAL }, { it.support }, install)
 }

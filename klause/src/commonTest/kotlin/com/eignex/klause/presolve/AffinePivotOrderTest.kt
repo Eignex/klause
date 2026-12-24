@@ -4,34 +4,34 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.xcsp3.Xcsp3
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.Move
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.presolve.linear.AffineMatrixOptions
 import com.eignex.klause.presolve.linear.AffineSingletons
-import com.eignex.klause.propagation.Assumptions
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
-import com.eignex.klause.solver.Assignment
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Assignment
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.pipeline.ExecutionOperation
-import com.eignex.klause.solver.pipeline.ExecutionStrategy
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FinitePipelineRequest
 import com.eignex.klause.solver.pipeline.SourceAttachment
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.heuristicHints
+import com.eignex.klause.solver.pipeline.prepareSource
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -89,8 +89,12 @@ class AffinePivotOrderTest {
         val hint = DefinitionHint.Comparison(0, longArrayOf(1),
             arrayOf(DefinitionHint.Operand.Variable(0)), 2, LinearOp.GE)
         val objective = LinearObjective(boolWeights = longArrayOf(7), intCoefficients = longArrayOf(0, 1, 1))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, listOf(hint)),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH, objective))
+        val invocation = prepareSource(
+            SourceAttachment(source, listOf(hint)),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.LOCAL_SEARCH,
+            objective = objective,
+        )
         val shape = invocation.finiteShape()
         val prepared = FinitePipeline.prepare(FinitePipelineRequest(
             shape.problem, FiniteEngine.LOCAL_SEARCH, shape.linearObjective,
@@ -237,10 +241,12 @@ class AffinePivotOrderTest {
             Element(1, 3, longArrayOf(2, 4, 6), arrIsVars = false, indexOffset = 0),
         ))
         val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
-        val invocation = SourceSetup.prepare(SourceSetupRequest(
+        val invocation = prepareSource(
             SourceAttachment(source, intArrayOf(3), emptyList()),
-            ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH, objective,
-        ))
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.LOCAL_SEARCH,
+            objective = objective,
+        )
         val shape = invocation.finiteShape()
         val preparation = FinitePipeline.prepare(FinitePipelineRequest(
             shape.problem, FiniteEngine.LOCAL_SEARCH, shape.linearObjective,
@@ -263,13 +269,12 @@ class AffinePivotOrderTest {
     fun `rewrite cost should retain the larger table and reconstruct either affine direction through every host`() {
         for (lane in listOf("source", "incremental", "rebuilt")) {
             val table = Table(intArrayOf(0, 2), longArrayOf(1, 0, 1, 1, 1, 2, 2, 0, 2, 1, 2, 2, 3, 0, 3, 1, 3, 2))
-            val source = Problem(0, 4,
+            val source = intProblem(
                 arrayOf(IntDomain(1, 3), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
-                listOf(
-                    Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
-                    table,
-                    Table(intArrayOf(1, 3), longArrayOf(0, 0, 1, 1, 2, 2)),
-                ))
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
+                table,
+                Table(intArrayOf(1, 3), longArrayOf(0, 0, 1, 1, 2, 2)),
+            )
             val config = PresolveConfig.parse(if (lane == "rebuilt") "off,+affine,+bce" else "off,+affine")
                 .withAffinePivotOrder(AffinePivotOrder.REWRITE_COST)
             val reduced: Problem

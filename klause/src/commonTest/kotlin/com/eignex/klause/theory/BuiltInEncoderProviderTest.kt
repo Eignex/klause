@@ -1,10 +1,10 @@
 package com.eignex.klause.theory
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegralConstants
@@ -21,9 +21,10 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchProblem
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
-import com.eignex.klause.solver.pipeline.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -81,25 +82,14 @@ class BuiltInEncoderProviderTest {
         for (roles in listOf(Triple(0, 0, 1), Triple(0, 1, 0), Triple(1, 0, 0), Triple(0, 0, 0))) {
             val (a, b, result) = roles
             val mapped = original.remap(VarRemap(intArrayOf(), intArrayOf(), intArrayOf(-1, -1, a, b, result)))
-            val source = Problem(
-                0,
-                0,
-                emptyArray(),
-                arrayOf(mapped),
-                numRealVars = 2,
+            val source = realProblem(
+                mapped,
                 realLower = doubleArrayOf(-10.0, -10.0),
                 realUpper = doubleArrayOf(10.0, 10.0),
             )
-            val providers = FactorProjectionProviders(
-                encoder = EncoderProvider { factor, target ->
-                    val selected = BuiltInEncoderProvider.select(factor, target)
-                    if (factor !== mapped || target != EncodingTarget.POLYNOMIAL) {
-                        selected
-                    } else {
-                        Encoder(EncoderSupport.EQUIVALENT) { view, encoding -> selected.install(view, encoding) }
-                    }
-                },
-            )
+            val providers = wrappedEncoders(
+                { factor, target, _ -> factor === mapped && target == EncodingTarget.POLYNOMIAL },
+            ) { selected, view, encoding -> selected.install(view, encoding) }
             val model = assertNotNull(source.prepareExecutionPlan(providers).polynomialModel)
             for (x in -1L..3L) {
                 for (y in -1L..3L) {
@@ -123,12 +113,9 @@ class BuiltInEncoderProviderTest {
 
     @Test
     fun `mixed product mappings should keep integer and aliased real roles distinct`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 3)),
-            arrayOf<Factor>(Product.mixed(0, 0, 0)),
-            numRealVars = 1,
+        val source = realProblem(
+            Product.mixed(0, 0, 0),
+            intDomains = arrayOf(IntDomain(0, 3)),
             realLower = doubleArrayOf(-5.0),
             realUpper = doubleArrayOf(5.0),
         )
@@ -147,12 +134,9 @@ class BuiltInEncoderProviderTest {
 
     @Test
     fun `conditioned linear fallback should preserve aliased operand and result terms`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 3)),
-            arrayOf<Factor>(Product.mixed(0, 0, 0)),
-            numRealVars = 1,
+        val source = realProblem(
+            Product.mixed(0, 0, 0),
+            intDomains = arrayOf(IntDomain(0, 3)),
             realLower = doubleArrayOf(-5.0),
             realUpper = doubleArrayOf(5.0),
         )
@@ -184,42 +168,31 @@ class BuiltInEncoderProviderTest {
             val (a, b, result) = roles
             val original = Product(2, 3, 4)
             val product = original.remap(VarRemap(intArrayOf(), intArrayOf(-1, -1, a, b, result)))
-            val source = Problem(
-                0,
-                2,
-                Array(2) { IntDomain(-1, 3).excludeValue(2) },
-                arrayOf<Factor>(
-                    product,
-                    Product.mixed(0, 0, 1),
-                ),
-                numRealVars = 2,
+            val source = realProblem(
+                product,
+                Product.mixed(0, 0, 1),
+                intDomains = Array(2) { IntDomain(-1, 3).excludeValue(2) },
                 realLower = doubleArrayOf(-5.0, -5.0),
                 realUpper = doubleArrayOf(5.0, 5.0),
             )
-            val providers = FactorProjectionProviders(
-                encoder = EncoderProvider { factor, target ->
-                    if (factor !is Product || !factor.isInteger || target != EncodingTarget.POLYNOMIAL) {
-                        BuiltInEncoderProvider.select(factor, target)
-                    } else {
-                        Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                            view as Product
-                            encoding.polynomial(
-                                PolynomialRealFormula.Atom(
-                                    PolynomialExpression.Product(
-                                        listOf(
-                                            encoding.integer(SourceIntId(view.a)),
-                                            encoding.integer(SourceIntId(view.b)),
-                                        ),
-                                    ),
-                                    PolynomialRelation.EQ,
-                                    encoding.integer(SourceIntId(view.result)),
-                                ),
-                            )
-                            null
-                        }
-                    }
-                },
-            )
+            val providers = replacedEncoders(
+                { factor, target -> factor is Product && factor.isInteger && target == EncodingTarget.POLYNOMIAL },
+            ) { view, encoding ->
+                view as Product
+                encoding.polynomial(
+                    PolynomialRealFormula.Atom(
+                        PolynomialExpression.Product(
+                            listOf(
+                                encoding.integer(SourceIntId(view.a)),
+                                encoding.integer(SourceIntId(view.b)),
+                            ),
+                        ),
+                        PolynomialRelation.EQ,
+                        encoding.integer(SourceIntId(view.result)),
+                    ),
+                )
+                null
+            }
             val plan = source.prepareExecutionPlan(providers)
             val model = assertNotNull(plan.polynomialModel)
             val state = LocalSearchState(
@@ -273,19 +246,13 @@ class BuiltInEncoderProviderTest {
                         val product = encoding.auxiliary()
                         encoding.define(
                             product,
-                            EncodingAffineExpression(
-                                listOf(
-                                    EncodingLinearTerm.source(Term.ofIntVar(view.a), BigFraction.of(scale, BIG_ONE)),
-                                ),
-                            ),
+                            affine(EncodingLinearTerm.source(Term.ofIntVar(view.a), BigFraction.of(scale, BIG_ONE))),
                         )
                         encoding.linearFormula(
                             LinearEncodingFormula.Comparison(
-                                EncodingAffineExpression(
-                                    listOf(
-                                        EncodingLinearTerm.source(Term.ofIntVar(view.result), BigFraction.ONE),
-                                        EncodingLinearTerm.auxiliary(product, BigFraction.MINUS_ONE),
-                                    ),
+                                affine(
+                                    EncodingLinearTerm.source(Term.ofIntVar(view.result), BigFraction.ONE),
+                                    EncodingLinearTerm.auxiliary(product, BigFraction.MINUS_ONE),
                                 ),
                                 LinearOp.EQ,
                                 BigFraction.ZERO,
@@ -300,12 +267,7 @@ class BuiltInEncoderProviderTest {
         for (roles in listOf(Triple(0, 0, 1), Triple(0, 1, 0), Triple(1, 0, 0), Triple(0, 0, 0))) {
             val (a, b, result) = roles
             val mapping = VarRemap(intArrayOf(), intArrayOf(-1, -1, a, b, result))
-            val view = Problem(
-                0,
-                2,
-                Array(2) { IntDomain(-2, 3).excludeValue(-1) },
-                arrayOf(original.remap(mapping)),
-            )
+            val view = intProblem(Array(2) { IntDomain(-2, 3).excludeValue(-1) }, original.remap(mapping))
             val fragment = assertNotNull(
                 selected.projected(view, intArrayOf(0), mapping)
                     .linearTheoryModel(EncodingTarget.LINEAR, fixedIntegers = mapOf(SourceIntId(b) to bigIntOf(2))),
@@ -328,18 +290,5 @@ class BuiltInEncoderProviderTest {
                 }
             }
         }
-    }
-
-    private fun truthAt(formula: PolynomialRealFormula, fixed: Map<Int, Long>, bools: IntArray = intArrayOf()): Int {
-        val arithmetic = PolynomialArithmetic()
-        val exact = fixed.mapValues { BigFraction.ofLong(it.value) }
-        val normalized = PolynomialFormula.normalize(formula, arithmetic, exact)
-        val signs = normalized.atoms.map { atom ->
-            assertTrue(atom.polynomial.variables.isEmpty())
-            val coefficient = atom.polynomial.terms.singleOrNull()?.coefficient ?: BigFraction.ZERO
-            val sign = coefficient.compareTo(BigFraction.ZERO)
-            if (atom.holds(sign)) PolynomialFormula.TRUE else PolynomialFormula.FALSE
-        }.toIntArray()
-        return normalized.truth(bools, signs, arithmetic)
     }
 }

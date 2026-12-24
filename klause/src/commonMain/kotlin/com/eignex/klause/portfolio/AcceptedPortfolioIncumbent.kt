@@ -1,6 +1,6 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 
 internal data class AcceptedPortfolioIncumbent<V>(
     val version: Long,

@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ContiguousColumnPromotion
 import com.eignex.klause.util.SharingMemoryObservation
 
@@ -58,12 +59,26 @@ internal class BooleanReasons private constructor(
         }
     }
 
+    inline fun remapNativePbFactors(remap: IntArray, crossinline visit: () -> Unit) {
+        val reasons = nativeFactors ?: return
+        reasons.forEachStoredPage({ visit() }) { start, page ->
+            for (offset in page.indices) {
+                visit()
+                val factor = page[offset]
+                if (NativePbRows.isNativePbFactor(factor)) {
+                    val nextId = remap.getOrElse(NativePbRows.rowIdOfFactor(factor)) { -1 }
+                    reasons[start + offset] = if (nextId >= 0) NativePbRows.NATIVE_PB_FACTOR_BASE - nextId else -1
+                }
+            }
+        }
+    }
+
     fun indexMemory(sample: SharingMemoryObservation): Long {
         nativeLevels?.observeContiguous(sample)
         nativeFactors?.sharingMemory(sample)
         nativePositions?.sharingMemory(sample)
         for (array in listOfNotNull(factors, positions)) {
-            sample.owned(array, array.size.toLong() * Int.SIZE_BYTES, true)
+            sample.ownedArray(array, true)
         }
         return (nativeFactors?.primitiveBytes ?: (factors?.size?.toLong() ?: 0L) * Int.SIZE_BYTES) +
             (nativePositions?.primitiveBytes ?: (positions?.size?.toLong() ?: 0L) * Int.SIZE_BYTES)
@@ -126,18 +141,8 @@ internal class BooleanReasons private constructor(
         }
 
         fun preparation(assignments: BooleanAssignments, size: Int): Sequence<BooleanReasons?> = sequence {
-            val levels = IntArray(size)
-            yield(null)
-            for (v in levels.indices) {
-                levels[v] = -1
-                if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
-            val factors = IntArray(size)
-            yield(null)
-            for (v in factors.indices) {
-                factors[v] = -1
-                if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
+            val levels = prepareAbsentColumn(size)
+            val factors = prepareAbsentColumn(size)
             val premises = arrayOfNulls<IntArray>(size)
             yield(null)
             val positions = IntArray(size)

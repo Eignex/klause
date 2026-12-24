@@ -1,7 +1,8 @@
 package com.eignex.klause.theory.transcendental
 
+import com.eignex.klause.arithmetic.real.ExactRealArithmetic
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.solver.Sample
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBranchKind
@@ -42,6 +43,30 @@ internal class TranscendentalSplitDepth(private val maximum: Int? = null) {
     }
 }
 
+/**
+ * The comparison series-term cap for one deepening pass. Starting small lets a pass skip over equal or
+ * slow-to-separate comparisons and finish cheaper atoms or branches first; [deepen] doubles the cap only
+ * when a comparison actually reached it.
+ */
+internal class TranscendentalComparisonPrecision(
+    private val initial: Int = INITIAL_COMPARISON_TERMS,
+) {
+    var limit: Int = initial
+        private set
+    private var truncated = false
+
+    fun recordTruncation() {
+        truncated = true
+    }
+
+    fun deepen(): Boolean {
+        if (!truncated || limit > ExactRealArithmetic.MAX_ENCLOSURE_TERMS / 2) return false
+        limit *= 2
+        truncated = false
+        return true
+    }
+}
+
 internal class TranscendentalSearchComponent(
     private val source: TranscendentalProblem,
     private val service: TranscendentalTheoryService,
@@ -50,6 +75,7 @@ internal class TranscendentalSearchComponent(
     rootUnknown: Boolean = false,
     private val finiteIntegers: Map<Int, Int> = emptyMap(),
     private val capture: ((TranscendentalWitness) -> Sample)? = null,
+    private val precision: TranscendentalComparisonPrecision? = null,
 ) : SearchBrancher, SearchBranchProposal {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
 
@@ -135,7 +161,11 @@ internal class TranscendentalSearchComponent(
             return TranscendentalCheckResult.Refuted.also { outcome = it }
         }
         if (!context.consumeCheck() || context.cancelled()) return TranscendentalCheckResult.Unknown
-        return service.check(current, ExecutionControl { context.cancelled() }).also {
+        return service.check(
+            current,
+            ExecutionControl { context.cancelled() },
+            comparisonPrecision = precision,
+        ).also {
             if (it != TranscendentalCheckResult.Unknown || !context.cancelled()) {
                 outcome = it
                 signature = current
