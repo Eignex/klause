@@ -81,7 +81,7 @@ private class Slope(val value: BigFraction, val magnitude: BigFraction, val term
 }
 
 // A row is enforced when it is unguarded or its indicator guard holds; tightness at the point does not matter.
-private fun LinearSourceRow.enforcedAt(values: List<BigFraction>): Boolean {
+internal fun LinearSourceRow.enforcedAt(values: List<BigFraction>): Boolean {
     val guard = indicator ?: return true
     return values[guard.column] == if (guard.whenOne) BigFraction.ONE else BigFraction.ZERO
 }
@@ -110,5 +110,3 @@ private class Poll(private val stop: ExecutionControl) {
         return ++visits % RECESSION_POLL_BATCH == 0 && stop()
     }
 }
-
-private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this

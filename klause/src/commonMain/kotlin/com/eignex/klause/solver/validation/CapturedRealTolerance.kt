@@ -293,4 +293,4 @@ internal fun Factor.hasToleranceReading(): Boolean = toleranceReading() != null
 // Whether an active row reads the slack: a strict row and a disequality hold exactly.
 internal val LinearRow.readsSlack: Boolean get() = !strict && relation != LinearOp.NE
 
-private fun BigFraction.magnitude(): BigFraction = if (this < BigFraction.ZERO) negated() else this
+internal fun BigFraction.magnitude(): BigFraction = if (this < BigFraction.ZERO) negated() else this

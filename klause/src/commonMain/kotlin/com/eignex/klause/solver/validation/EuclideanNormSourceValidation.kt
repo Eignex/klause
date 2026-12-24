@@ -67,5 +67,3 @@ private fun withinRelative(
 }
 
 private fun BigFraction.squared(): BigFraction = this * this
-
-private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this

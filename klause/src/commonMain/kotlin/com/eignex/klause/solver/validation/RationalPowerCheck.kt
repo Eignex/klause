@@ -144,6 +144,4 @@ private class PowerEndpointComparison(
     }
 }
 
-private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
-
 private fun larger(left: BigFraction, right: BigFraction): BigFraction = if (left > right) left else right

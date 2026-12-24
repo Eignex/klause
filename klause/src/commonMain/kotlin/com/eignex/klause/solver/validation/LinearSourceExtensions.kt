@@ -224,7 +224,6 @@ private fun LinearSourceExtension.Complementarity.permitsRecession(ray: RayCheck
     val upperRay = atUpper && valueDirection >= 0 && activityDirection <= 0 && activity <= absolute
     return lowerRay || upperRay
 }
-private fun BigFraction.magnitude(): BigFraction = if (this < BigFraction.ZERO) negated() else this
 private fun BigFraction.positivePart(): BigFraction = if (this < BigFraction.ZERO) BigFraction.ZERO else this
 
 private fun LinearSourceExtension.Extremum.violation(point: PointCheck): BigFraction? {
