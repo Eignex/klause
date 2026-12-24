@@ -62,17 +62,6 @@ internal class SubsetDomination(private val visitCap: Int = SUBSET_VISIT_CAP) {
     private val pendingNormalize = IntArrayList()
     private var allMatrixComplete = false
 
-    fun resetMatrix() {
-        slotNormals.clear()
-        pendingNormalize.clear()
-        previous = emptySet()
-        anchorVersions.clear()
-        version = 0L
-        progress.clear()
-        rememberedPairs = 0
-        allMatrixComplete = false
-    }
-
     // Matrix-native subset domination: reads live MatrixRows and non-linear Factors directly via
     // MatrixChangeCursor, preserves incremental completed-pair skipping, and tombstones dominated slots in place.
     fun removeDominatedOnMatrix(
