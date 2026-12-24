@@ -22,6 +22,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveRequest
+import com.eignex.klause.solver.pipeline.finite.prepareFinite
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.remapped

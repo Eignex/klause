@@ -12,6 +12,7 @@ import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.prepareSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

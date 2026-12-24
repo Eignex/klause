@@ -1,0 +1,167 @@
+package com.eignex.klause.solver.pipeline.polynomial
+
+import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.intProblem
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.ir.QuadraticObjectiveTerm
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.util.numbers.BigFraction
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+@RunWith(Parameterized::class)
+class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
+    companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0}")
+        fun engines(): List<Array<FiniteEngine>> = listOf(
+            FiniteEngine.BACKTRACK,
+            FiniteEngine.LOCAL_SEARCH,
+            FiniteEngine.ALNS,
+            FiniteEngine.MIXED,
+        ).map { arrayOf(it) }
+    }
+
+    @Test
+    fun `mixed quadratic terms should optimize source integers and exact real completions`() {
+        val source = realProblem(
+            intDomains = arrayOf(IntDomain(-1, 2)),
+            realLower = doubleArrayOf(-3.0),
+            realUpper = doubleArrayOf(3.0),
+        )
+        val i = integerVariable()
+        val x = realVariable()
+        val objective = QuadraticObjectiveSpec(
+            listOf(
+                QuadraticObjectiveTerm(SemanticRational.ONE, x, x),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-2), i, x),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(2), i, i),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-2), i),
+            ),
+            SemanticRational.ONE,
+        )
+        val params = PolynomialTheoryParams(strategy = heuristicStrategy(maxFlips = 10000, alnsIterations = 2))
+
+        val execution = OpenTheoryPipeline.minimize(source.pipelineRequest(), objective, params, engine)
+
+        val result = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result)
+        val integer = BigFraction.ofLong(result.incumbent.sample.intValue(0))
+        val real = requireNotNull(result.incumbent.sample.algebraicReals?.get(0)?.rational)
+        val expected = (real - integer) * (real - integer) +
+            (integer - BigFraction.ONE) * (integer - BigFraction.ONE)
+        assertEquals(expected, result.incumbent.value.rational)
+        if (engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.MIXED) {
+            assertEquals(1L, result.incumbent.sample.intValue(0))
+            assertEquals(BigFraction.ZERO, assertIs<QuadraticOptimizationResult.Optimal>(result).bound.value.rational)
+        } else {
+            assertIs<QuadraticOptimizationResult.BestFound>(result)
+        }
+        if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
+            assertTrue(result.stats.ls.moves.sum > 0)
+        }
+        if (engine == FiniteEngine.MIXED) assertEquals(1, result.stats.portfolio.arms.size)
+        assertTrue(execution.nativeWork > 0)
+    }
+
+    @Test
+    fun `quadratic workers should enforce the same captured source assumption`() {
+        val source = realProblem(
+            intDomains = arrayOf(IntDomain(1, 2)),
+            realLower = doubleArrayOf(-1.0),
+            realUpper = doubleArrayOf(1.0),
+        )
+        val objective = squares(integerVariable(), realVariable())
+        val params = PolynomialTheoryParams(
+            strategy = heuristicStrategy(1, alnsIterations = 1, assumptions = Assumptions.None.withInt(0, 2)),
+        )
+
+        val execution = OpenTheoryPipeline.minimize(source.pipelineRequest(), objective, params, engine)
+
+        val result = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result)
+        assertEquals(2L, result.incumbent.sample.intValue(0))
+        assertEquals(BigFraction.ofLong(4), result.incumbent.value.rational)
+    }
+
+    @Test
+    fun `quadratic optimization should keep finite global constraint semantics`() {
+        val source = intProblem(
+            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
+        )
+        val objective = squares(integerVariable(0), integerVariable(1))
+        val params = PolynomialTheoryParams(strategy = heuristicStrategy(maxFlips = 1000, alnsIterations = 2))
+
+        val execution = OpenTheoryPipeline.minimize(source.pipelineRequest(), objective, params, engine)
+
+        val result = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result)
+        val left = result.incumbent.sample.intValue(0)
+        val right = result.incumbent.sample.intValue(1)
+        assertTrue(left != right)
+        assertEquals(BigFraction.ofLong(left * left + right * right), result.incumbent.value.rational)
+        if (engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.MIXED) {
+            assertEquals(BigFraction.ONE, assertIs<QuadraticOptimizationResult.Optimal>(result).bound.value.rational)
+        } else {
+            assertIs<QuadraticOptimizationResult.BestFound>(result)
+        }
+    }
+
+    @Test
+    fun `source point equalities should seed checked quadratic neighborhood incumbents`() {
+        val source = irRealRequest(
+            "(declare-const x Real) (declare-const y Real) (assert (and (= x 1) (= y 2))) (check-sat)",
+        )
+        val x = realVariable(0)
+        val y = realVariable(1)
+        val objective = QuadraticObjectiveSpec(
+            listOf(
+                QuadraticObjectiveTerm(SemanticRational.ONE, x, x),
+                QuadraticObjectiveTerm(SemanticRational.ONE, x, y),
+                QuadraticObjectiveTerm(SemanticRational.ONE, y, y),
+            ),
+        )
+        val params = PolynomialTheoryParams(
+            maximumWork = 100000,
+            strategy = heuristicStrategy(maxFlips = 1, alnsIterations = 1),
+        )
+
+        val execution = OpenTheoryPipeline.minimize(source, objective, params, engine)
+
+        val result = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result)
+        assertEquals(BigFraction.ofLong(7), result.incumbent.value.rational)
+    }
+
+    @Test
+    fun `quadratic neighborhoods should keep conditional auxiliaries private after source capture`() {
+        val source = irRealRequest(
+            "(declare-const b Bool) (declare-const x Real) (assert (= x (ite b 0 0))) (check-sat)",
+        )
+        val objective = squares(realVariable())
+        val params = PolynomialTheoryParams(
+            maximumWork = 200000,
+            strategy = heuristicStrategy(maxFlips = 20000, alnsIterations = 2),
+        )
+
+        val execution = OpenTheoryPipeline.minimize(source, objective, params, engine)
+
+        val result = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result)
+        assertEquals(1, result.incumbent.sample.numRealVars)
+        assertEquals(BigFraction.ZERO, result.incumbent.value.rational)
+        if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
+            assertTrue(result.stats.ls.moves.sum > 1.0)
+        }
+    }
+}

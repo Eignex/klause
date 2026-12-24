@@ -7,6 +7,8 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.freeIntegerSource
+import com.eignex.klause.solver.source.prepareSource
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test

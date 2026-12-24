@@ -14,12 +14,12 @@ import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks
-import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.prepareSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

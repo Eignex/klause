@@ -54,6 +54,7 @@ import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.solver.source.maximizeSourceObjective
+import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.sourceQuadraticObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
