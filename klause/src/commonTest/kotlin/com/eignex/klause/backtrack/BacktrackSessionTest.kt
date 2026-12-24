@@ -3,10 +3,12 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.backtrack.selector.Vsids
+import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.satisfyUnderAssumptions
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -78,15 +80,12 @@ class BacktrackSessionTest {
     @Test
     fun `retracted boolean and integer assumptions should never prune valid models after pop`() {
         // 4 integers in [0, 3], AllDifferent, x0 + x1 <= 2, plus a Boolean gate forcing x0 == 0 & x1 == 0.
-        val problem = Problem(
+        val problem = intProblem(
+            Array(4) { IntDomain(0, 3) },
+            AllDifferent(intArrayOf(0, 1, 2, 3)),
+            Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 2),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
             numBoolVars = 2,
-            numIntVars = 4,
-            intDomains = Array(4) { IntDomain(0, 3) },
-            factors = listOf<Factor>(
-                AllDifferent(intArrayOf(0, 1, 2, 3)),
-                Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 2),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            ),
         ).bake()
         val params = BacktrackParams(randomSeed = 0L, integerRowLearning = true)
 
@@ -211,15 +210,11 @@ class BacktrackSessionTest {
     @Test
     fun `lp feasibility queries should stay sound across push and pop`() {
         // Integer LP model: 2*x0 + 2*x1 + x2 == 3 is integer infeasible when x2 == 0 or x0 == 2.
-        val intProblem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 1)),
-            factors = listOf(
-                Linear(longArrayOf(2, 2, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 3),
-                Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
-                Linear(longArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 1),
-            ),
+        val intProblem = intProblem(
+            arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 1)),
+            Linear(longArrayOf(2, 2, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 3),
+            Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
+            Linear(longArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 1),
         ).bake()
         val lpParams = BacktrackParams(
             randomSeed = 0L,
@@ -400,11 +395,9 @@ class BacktrackSessionTest {
 
     @Test
     fun `cancelled lp root initialization should not poison later queries`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            factors = listOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2)),
+        val problem = intProblem(
+            Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2),
+            IntDomain(0, 2), IntDomain(0, 2),
         ).bake()
         val lpParams = BacktrackParams(
             randomSeed = 0L,
@@ -452,12 +445,7 @@ class BacktrackSessionTest {
 
     @Test
     fun `structural param changes and ownership guards should behave cleanly`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
-        ).bake()
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake()
 
         BacktrackSolver(problem).session().use { session ->
             assertIs<SolveResult.Sat>(session.solve(BacktrackParams(randomSeed = 0L, variableSelector = InputOrder)))

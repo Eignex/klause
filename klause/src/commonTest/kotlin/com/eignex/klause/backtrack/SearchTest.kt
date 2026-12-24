@@ -9,7 +9,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.intColumns
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -176,15 +176,11 @@ class SearchTest {
     @Test
     fun `a node whose every value is refuted should backtrack instead of surfacing as a model`() {
         // Each probe of v0 forces v1 = v2 and fails, so Impact offers no value.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 1) },
-            factors = arrayOf<Factor>(
-                AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2),
-                AllDifferent(intArrayOf(1, 2), domainMin = 0, domainSize = 2),
-                AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 2),
-            ),
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 1) },
+            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2),
+            AllDifferent(intArrayOf(1, 2), domainMin = 0, domainSize = 2),
+            AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 2),
         )
         val result = BacktrackSolver(problem.bake()).solve(
             BacktrackParams(variableSelector = SmallestDomain, valueSelector = Impact(), randomSeed = 0L),

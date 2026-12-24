@@ -5,7 +5,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
+import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.objective.LinearObjective
@@ -20,15 +20,11 @@ import kotlin.test.assertTrue
 class SourceObjectiveScoreTest {
     private val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
 
-    private fun problem(numRealVars: Int = 0) = Problem(
+    private fun problem(numRealVars: Int = 0) = realProblem(
+        Clause(intArrayOf(Lit.make(0, true))),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 4),
         numBoolVars = 1,
-        numIntVars = 2,
         intDomains = Array(2) { IntDomain(0, 5) },
-        factors = arrayOf(
-            Clause(intArrayOf(Lit.make(0, true))),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 4),
-        ),
-        numRealVars = numRealVars,
         realLower = DoubleArray(numRealVars),
         realUpper = DoubleArray(numRealVars) { 1.0 },
     )

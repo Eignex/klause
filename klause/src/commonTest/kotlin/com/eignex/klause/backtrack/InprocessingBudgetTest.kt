@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
@@ -16,8 +17,7 @@ import kotlin.test.assertTrue
 class InprocessingBudgetTest {
     @Test
     fun `containing exhaustion should withhold optional work without creating class debt`() {
-        val session = PropagationSession(Problem(2, 0, emptyArray(),
-            arrayOf<Factor>(Clause(intArrayOf(0, 2)))).bake())
+        val session = PropagationSession(boolProblem(2, Clause(intArrayOf(0, 2))).bake())
         val spending = InprocessingSpending(InprocessingKind.Root)
         val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 10L)
         spending.run(session, params, null, containingWork = 3L) { budget ->
@@ -34,8 +34,7 @@ class InprocessingBudgetTest {
 
     @Test
     fun `remaining work should include class debt before a containing grant`() {
-        val session = PropagationSession(Problem(2, 0, emptyArray(),
-            arrayOf<Factor>(Clause(intArrayOf(0, 2)))).bake())
+        val session = PropagationSession(boolProblem(2, Clause(intArrayOf(0, 2))).bake())
         val spending = InprocessingSpending(InprocessingKind.Root)
         val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 3L)
         spending.run(session, params, null, containingWork = 10L) { it.charge(5) }
@@ -49,9 +48,7 @@ class InprocessingBudgetTest {
     @Test
     fun `zero class allowances should withhold all enabled passes`() {
         for (native in listOf(false, true)) {
-            val problem = Problem(3, 0, emptyArray(), arrayOf<Factor>(
-                Clause(intArrayOf(1)), Clause(intArrayOf(0, 2, 4)),
-            ))
+            val problem = boolProblem(3, Clause(intArrayOf(1)), Clause(intArrayOf(0, 2, 4)))
             val session = PropagationSession(problem.bake(), nativeSat = native)
             val stats = SearchStatsSink()
             val params = BacktrackParams(
@@ -103,9 +100,7 @@ class InprocessingBudgetTest {
     @Test
     fun `interrupted vivification should retract probes before another invocation`() {
         for (native in listOf(false, true)) {
-            val problem = Problem(3, 0, emptyArray(), arrayOf<Factor>(
-                Clause(intArrayOf(1, 2)), Clause(intArrayOf(3, 4)),
-            ))
+            val problem = boolProblem(3, Clause(intArrayOf(1, 2)), Clause(intArrayOf(3, 4)))
             val session = PropagationSession(problem.bake(), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 3)
             val pass = VivificationPass()

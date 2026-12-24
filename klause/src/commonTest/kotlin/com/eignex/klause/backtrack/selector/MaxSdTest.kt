@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -59,13 +60,11 @@ class MaxSdTest {
 
     @Test
     fun `bounded completed refutations should remove only their infeasible alternatives`() {
-        val problem = Problem(
-            0, 3, Array(3) { IntDomain(0, 1) },
-            arrayOf<Factor>(
-                AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2),
-                AllDifferent(intArrayOf(1, 2), domainMin = 0, domainSize = 2),
-                AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 2),
-            ),
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 1) },
+            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2),
+            AllDifferent(intArrayOf(1, 2), domainMin = 0, domainSize = 2),
+            AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 2),
         )
         val session = PropagationSession(problem)
 
@@ -160,10 +159,7 @@ class MaxSdTest {
 
     @Test
     fun `a cheap fallback should avoid probes after the support visit allowance declines`() {
-        val problem = Problem(
-            0, 2, Array(2) { IntDomain(0, 1) },
-            arrayOf<Factor>(Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1))),
-        )
+        val problem = intProblem(Array(2) { IntDomain(0, 1) }, Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1)))
         val session = PropagationSession(problem)
         val before = session.propagationCount
 
@@ -184,12 +180,10 @@ class MaxSdTest {
             0, 0, 0, 0, 1, 0, 1, 1, 0, 2, 0, 0, 2, 1, 0, 3, 0, 0, 3, 1, 0,
         )
         val accepting = intArrayOf(0)
-        val problem = Problem(
-            0, 6, Array(6) { IntDomain(0, 1) },
-            arrayOf<Factor>(
-                Mdd(intArrayOf(0, 1, 2), states, starts, transitions, 0, accepting, 3),
-                Mdd(intArrayOf(3, 4, 5), states, starts, transitions, 0, accepting, 3),
-            ),
+        val problem = intProblem(
+            Array(6) { IntDomain(0, 1) },
+            Mdd(intArrayOf(0, 1, 2), states, starts, transitions, 0, accepting, 3),
+            Mdd(intArrayOf(3, 4, 5), states, starts, transitions, 0, accepting, 3),
         )
         val session = PropagationSession(problem)
         val before = session.propagationCount
@@ -219,11 +213,9 @@ class MaxSdTest {
 
     @Test
     fun `MaxSd should drop infeasible probe values`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(2, 2)),
-            factors = arrayOf<Factor>(AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 4)),
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 4),
+            IntDomain(0, 3), IntDomain(2, 2),
         )
         val session = PropagationSession(problem)
         val values = MaxSd().values(session, VarRef.IntVar(0), Random(0L)).toList()
@@ -233,11 +225,9 @@ class MaxSdTest {
 
     @Test
     fun `MaxSd should restore the trail level after probing`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 4)),
-            factors = arrayOf<Factor>(AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 5)),
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 5),
+            IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 4),
         )
         val session = PropagationSession(problem)
         val levelBefore = session.decisionLevel

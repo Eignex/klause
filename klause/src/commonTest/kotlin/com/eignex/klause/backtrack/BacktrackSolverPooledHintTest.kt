@@ -3,11 +3,10 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.SolutionGuided
+import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
@@ -20,12 +19,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class BacktrackSolverPooledHintTest {
-    private fun problem() = Problem(
-        numBoolVars = 8,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = arrayOf<Factor>(Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8)),
-    )
+    private fun problem() = boolProblem(8, Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8))
 
     private val weights = longArrayOf(7L, 3L, 5L, 9L, 1L, 8L, 2L, 6L)
 

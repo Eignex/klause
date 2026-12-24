@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -299,9 +300,7 @@ class RootProbingPassTest {
     @Test
     fun `buffer release should preserve progress toward a later failed literal`() {
         for (native in listOf(false, true)) {
-            val source = Problem(8, 0, emptyArray(), arrayOf<Factor>(
-                Clause(intArrayOf(14, 2)), Clause(intArrayOf(14, 3)),
-            ))
+            val source = boolProblem(8, Clause(intArrayOf(14, 2)), Clause(intArrayOf(14, 3)))
             val session = PropagationSession(source.bake(), nativeSat = native)
             val pass = RootProbingPass()
 
@@ -351,9 +350,7 @@ class RootProbingPassTest {
     @Test
     fun `a short learned neighborhood should reach a failed literal within one funded probe`() {
         for (native in listOf(false, true)) {
-            val source = Problem(8, 0, emptyArray(), arrayOf<Factor>(
-                Clause(intArrayOf(14, 2)), Clause(intArrayOf(14, 3)),
-            ))
+            val source = boolProblem(8, Clause(intArrayOf(14, 2)), Clause(intArrayOf(14, 3)))
             val session = PropagationSession(source.bake(), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(14, 12)), 2)
 

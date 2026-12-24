@@ -10,6 +10,7 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntDomain
@@ -370,11 +371,9 @@ class ResumableMinimizeRealLeafTest {
     @Test
     fun `node LPs should be handed the run deadline`() {
         val deadlines = ArrayList<ComparableTimeMark?>()
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0L, 9L), IntDomain(0L, 9L)),
-            factors = arrayOf<Factor>(Linear(longArrayOf(2L, 3L), intArrayOf(0, 1), LinearOp.GE, 7L)),
+        val problem = intProblem(
+            Linear(longArrayOf(2L, 3L), intArrayOf(0, 1), LinearOp.GE, 7L),
+            IntDomain(0L, 9L), IntDomain(0L, 9L),
         ).bake()
         val run = ExecutionControl.after(60.seconds)
         val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true, componentSplit = false))

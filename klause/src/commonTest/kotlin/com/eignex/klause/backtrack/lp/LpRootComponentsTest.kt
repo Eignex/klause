@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -28,6 +29,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpRootComponentsTest {
+    private fun interleavedTriples() = intProblem(
+        Array(6) { IntDomain(0, 1) },
+        Linear(intArrayOf(1, 1, 1), intArrayOf(0, 2, 4), LinearOp.LE, 3),
+        Linear(intArrayOf(1, 1, 1), intArrayOf(1, 3, 5), LinearOp.LE, 3),
+    )
+
     // Runs [block] after the first of two independent root components has been picked.
     private fun withComponentTargets(
         nodeWorkAllowance: () -> Long = { 1_000_000L },
@@ -172,10 +179,7 @@ class LpRootComponentsTest {
 
     @Test
     fun `unknown and nonfinite coordinates follow known component targets in source order`() {
-        val problem = Problem(0, 6, Array(6) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 2, 4), LinearOp.LE, 3),
-            Linear(intArrayOf(1, 1, 1), intArrayOf(1, 3, 5), LinearOp.LE, 3),
-        ))
+        val problem = interleavedTriples()
         for (unknown in listOf(0.5, Double.NaN, Double.POSITIVE_INFINITY)) {
             val targets = RootPrimalTargets(IntArray(6) { it }, intArrayOf(),
                 doubleArrayOf(1.0, Double.NaN, 0.25, unknown, 0.5, 0.0),
@@ -189,10 +193,7 @@ class LpRootComponentsTest {
 
     @Test
     fun `target ordering cannot publish a component order beyond its preparation allowance`() {
-        val problem = Problem(0, 6, Array(6) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 2, 4), LinearOp.LE, 3),
-            Linear(intArrayOf(1, 1, 1), intArrayOf(1, 3, 5), LinearOp.LE, 3),
-        ))
+        val problem = interleavedTriples()
         val graph = LpProjectionMeter()
         assertNotNull(rootComponentOrder(problem, graph))
         val meter = LpProjectionMeter(graph.work + 1L, rootComponentPreparationBytes(6))
@@ -280,10 +281,7 @@ class LpRootComponentsTest {
 
     @Test
     fun `declared integer components stay contiguous in source coordinates`() {
-        val problem = Problem(0, 6, Array(6) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 2, 4), LinearOp.LE, 3),
-            Linear(intArrayOf(1, 1, 1), intArrayOf(1, 3, 5), LinearOp.LE, 3),
-        ))
+        val problem = interleavedTriples()
 
         val order = assertNotNull(rootComponentOrder(problem, LpProjectionMeter()))
 
@@ -320,10 +318,7 @@ class LpRootComponentsTest {
 
     @Test
     fun `interrupted component preparation preserves its completed charge`() {
-        val problem = Problem(0, 6, Array(6) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 2, 4), LinearOp.LE, 3),
-            Linear(intArrayOf(1, 1, 1), intArrayOf(1, 3, 5), LinearOp.LE, 3),
-        ))
+        val problem = interleavedTriples()
         var polls = 0
         val meter = LpProjectionMeter(1_000L, rootComponentPreparationBytes(6), ExecutionControl { ++polls >= 2 })
 
@@ -335,10 +330,7 @@ class LpRootComponentsTest {
 
     @Test
     fun `component choice revisits retracted variables and charges membership visits`() {
-        val problem = Problem(0, 6, Array(6) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 2, 4), LinearOp.LE, 3),
-            Linear(intArrayOf(1, 1, 1), intArrayOf(1, 3, 5), LinearOp.LE, 3),
-        ))
+        val problem = interleavedTriples()
         val order = assertNotNull(rootComponentOrder(problem, LpProjectionMeter()))
         val session = PropagationSession(problem)
         assertEquals(0, firstRootComponentVariable(order, session, ExecutionControl.Never))

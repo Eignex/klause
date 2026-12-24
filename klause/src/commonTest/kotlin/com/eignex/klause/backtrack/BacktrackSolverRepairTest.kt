@@ -8,6 +8,7 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.formats.mps.toProblem
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -171,14 +172,10 @@ class BacktrackSolverRepairTest {
 
     @Test
     fun `repair should rebind and learn integer rows when integer row learning is requested`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)),
-            listOf(
-                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
-                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            ),
+            Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+            Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(-1L, 0L, 0L))
         val params = BacktrackParams(randomSeed = 0L, integerRowLearning = true, valueSelector = IndomainMax)
@@ -223,11 +220,10 @@ class BacktrackSolverRepairTest {
 
     @Test
     fun `repair should name propagated integer pin consequences in explanations`() {
-        val problem = Problem(
-            1,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            listOf(Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.GE, 0)),
+            Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.GE, 0),
+            numBoolVars = 1,
         ).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(-1L))
         val params = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMax, componentFactory = {

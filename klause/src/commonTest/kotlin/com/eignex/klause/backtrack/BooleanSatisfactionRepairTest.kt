@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
+import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.RepairSearchStep
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceRevision
@@ -30,9 +31,7 @@ class BooleanSatisfactionRepairTest {
             IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
     }).bake()
 
-    private val problem = Problem(2, 0, emptyArray(), arrayOf(
-        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-    )).bake()
+    private val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake()
 
     @Test
     fun `sibling queries should preserve their scope across restarts`() {

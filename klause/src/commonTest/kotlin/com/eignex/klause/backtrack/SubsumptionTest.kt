@@ -1,7 +1,7 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
@@ -14,12 +14,7 @@ import kotlin.test.assertNull
 
 class SubsumptionTest {
 
-    private fun problem(numBool: Int): Problem = Problem(
-        numBoolVars = numBool,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = arrayOf<Factor>(Clause(IntArray(numBool) { Lit.make(it, true) })),
-    )
+    private fun problem(numBool: Int): Problem = boolProblem(numBool, Clause(IntArray(numBool) { Lit.make(it, true) }))
 
     private fun subsumed(nativeSat: Boolean, vararg learned: IntArray): PropagationSession {
         val baked = problem(6).bake()

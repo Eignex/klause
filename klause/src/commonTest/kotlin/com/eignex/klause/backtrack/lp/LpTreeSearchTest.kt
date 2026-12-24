@@ -3,7 +3,7 @@ package com.eignex.klause.backtrack.lp
 import com.eignex.klause.backtrack.UnresolvedRealLeafFixture
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -63,11 +63,9 @@ class LpTreeSearchTest {
             deadlines += cancellation.deadline()
             production()
         }
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            arrayOf<Factor>(Linear(intArrayOf(2, 3), intArrayOf(0, 1), LinearOp.GE, 5)),
+        val problem = intProblem(
+            Linear(intArrayOf(2, 3), intArrayOf(0, 1), LinearOp.GE, 5),
+            IntDomain(0, 3), IntDomain(0, 3),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1L, 1L))
         val run = ExecutionControl.until(TimeSource.Monotonic.markNow() + 1.hours)
@@ -106,16 +104,12 @@ class LpTreeSearchTest {
 
     @Test
     fun `the subsolver should dive to an optimal incumbent on a small problem`() {
-        val p = Problem(
-            0,
-            4,
+        val p = intProblem(
             arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            ),
+            Linear(intArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
         val sink = SolveStatsSink(backend = "lbtree")

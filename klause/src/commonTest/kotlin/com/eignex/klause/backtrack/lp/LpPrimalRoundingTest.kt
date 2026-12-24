@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -99,8 +100,7 @@ class LpPrimalRoundingTest {
 
     @Test
     fun `interrupted source admission retries completed pins in the same direction`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
+        val problem = coveredPair()
         assertAdmissionRetriesCompletedPins(problem, LinearObjective(intCoefficients = LongArray(2)),
             "pending-rounding-admission")
     }
@@ -272,8 +272,7 @@ class LpPrimalRoundingTest {
 
     @Test
     fun `rounding rebuilds initial propagation interrupted before a complete root`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
+        val problem = coveredPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
         val guidance = RootRoundingWarmStart(objective, relaxation, primal = DoubleArray(relaxation.model.n))
@@ -291,8 +290,7 @@ class LpPrimalRoundingTest {
 
     @Test
     fun `masked rounding guidance respects source domains and unknown columns`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
+        val problem = coveredPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
         val known = BooleanArray(relaxation.model.n)
@@ -340,8 +338,7 @@ class LpPrimalRoundingTest {
 
     @Test
     fun `an optimal rounding point survives interruption while its solver closes`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
+        val problem = coveredPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         var stopped = false
         var solves = 0
@@ -373,8 +370,7 @@ class LpPrimalRoundingTest {
     @Test
     fun `completed rounding LP resumes without solving its original objective again`() {
         for (sameObjective in listOf(true, false)) {
-            val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-                listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
+            val problem = coveredPair()
             val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
             val factory = RecordingLpEngineFactory()
             var stopped = false
@@ -404,8 +400,7 @@ class LpPrimalRoundingTest {
 
     @Test
     fun `completed root guidance avoids another rounding LP solve`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
+        val problem = coveredPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         val factory = RecordingLpEngineFactory()
 
@@ -500,8 +495,7 @@ class LpPrimalRoundingTest {
 
     @Test
     fun `prepared component rounding respects a changed objective`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1))).bake()
+        val problem = coveredPair().bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
 
         val sample = LpEngine(problem, objective,
@@ -518,8 +512,7 @@ class LpPrimalRoundingTest {
     @Test
     fun `resumed rounding owns its guidance independently of the live solver`() {
         for (stopDuringPinning in listOf(false, true)) {
-            val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-                listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1))).bake()
+            val problem = coveredPair().bake()
             val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
             var ownerPoint: DoubleArray? = null
             var stopped = false
@@ -567,8 +560,7 @@ class LpPrimalRoundingTest {
 
     @Test
     fun `retained root guidance still requires consumer acceptance`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
+        val problem = coveredPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         var offered = 0
 
@@ -587,8 +579,7 @@ class LpPrimalRoundingTest {
 
     @Test
     fun `changed objective replaces completed root guidance`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
+        val problem = coveredPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
 
         val sample = LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true, probe = true)),
@@ -602,8 +593,7 @@ class LpPrimalRoundingTest {
 
     @Test
     fun `refused root certificates grant no bound authority to rounding guidance`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)))
+        val problem = coveredPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false })
 
@@ -865,6 +855,9 @@ class LpPrimalRoundingTest {
             assertEquals(listOf(4_000L, 50_000L), observedLimits)
         }
     }
+
+    private fun coveredPair() =
+        intProblem(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1), IntDomain(0, 1), IntDomain(0, 1))
 
     // Tasks of unit length and demand that never compete, with unused unit-interval real columns beside them.
     private fun staggeredTasks(n: Int, reals: Int = 0) = realProblem(
