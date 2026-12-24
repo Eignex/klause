@@ -660,7 +660,7 @@ class SmtGroundDatatypesTest {
         val sat = assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
         val model = parsed.reconstructModel(sat.assignment)
         val fValue = assertIs<SmtValue.Function>(model.values.single { it.first.name == "f" }.second)
-        assertEquals(SmtValue.BitVector(8, "1"), fValue.entries.single().second)
+        assertEquals(SmtValue.BitVector("00000001"), fValue.entries.single().second)
     }
 
     private fun <T> retained(parsed: SmtLibProblem, assignment: OpenTheoryAssignment,
