@@ -3,9 +3,9 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
-import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
@@ -26,13 +26,10 @@ import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
-import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
-import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
@@ -139,30 +136,15 @@ class QfLiraSolverHintsTest {
             for (strict in listOf(false, true)) {
                 val model = zeroReal(
                     realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
-                    object : Factor by reifiedRealRow(
-                        Lit.make(0, true),
-                        intArrayOf(0),
-                        doubleArrayOf(1.0),
-                        LinearOp.LE,
-                        0.0,
-                    ) {
-                        override val linearForm: LinearForm = LinearForm.Conjunction(
-                            listOf(
-                                LinearRow.ofColumns(
-                                    intArrayOf(),
-                                    intArrayOf(0),
-                                    RealConstants(
-                                        RealConsts(doubleArrayOf()),
-                                        RealConsts(doubleArrayOf(1.0)),
-                                        0.0,
-                                        strict,
-                                    ),
-                                    op,
-                                    activator = 0,
-                                ),
-                            ),
-                        )
-                    },
+                    reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0).withRows(
+                        LinearRow.ofColumns(
+                            intArrayOf(),
+                            intArrayOf(0),
+                            RealConstants(RealConsts(doubleArrayOf()), RealConsts(doubleArrayOf(1.0)), 0.0, strict),
+                            op,
+                            activator = 0,
+                        ),
+                    ),
                 )
                 ExactLiraSearchComponent(model).use { component ->
                     val hints = component.pointHints()
@@ -219,13 +201,7 @@ class QfLiraSolverHintsTest {
             try {
                 val session = startedSession(1, component)
                 assertEquals(false, hints.preferredBool(0))
-                val split = assertNotNull(
-                    SourceBoundAtom.integerSplit(
-                        session,
-                        listOf(SourceBoundTerm(SearchIntValue(0), BigFraction.ONE)),
-                        BigFraction.of(bigIntOf(1), bigIntOf(2)),
-                    ),
-                )
+                val split = session.integerSplit(BigFraction.of(bigIntOf(1), bigIntOf(2)))
 
                 assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Theory(split.positive)))
                 session.popTo(0)
@@ -264,24 +240,15 @@ class QfLiraSolverHintsTest {
     @Test
     fun `point hints should require Boolean terms and follow their source scope`() {
         for (positive in listOf(false, true)) {
-            val declaration = object : Factor by reifiedRealRow(
-                Lit.make(1, true),
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                LinearOp.GE,
-                1.0,
-            ) {
-                override val linearForm: LinearForm = LinearForm.Conjunction(
-                    listOf(
-                        TaggedLinearRow(
-                            intArrayOf(Term.ofLit(Lit.make(0, positive)), Term.ofRealVar(0)),
-                            RealConstants(RealConsts(doubleArrayOf(1.0)), RealConsts(doubleArrayOf(1.0)), 1.0, false),
-                            LinearOp.GE,
-                            activator = 1,
-                        ),
+            val declaration = reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0)
+                .withRows(
+                    TaggedLinearRow(
+                        intArrayOf(Term.ofLit(Lit.make(0, positive)), Term.ofRealVar(0)),
+                        RealConstants(RealConsts(doubleArrayOf(1.0)), RealConsts(doubleArrayOf(1.0)), 1.0, false),
+                        LinearOp.GE,
+                        activator = 1,
                     ),
                 )
-            }
             val model = zeroReal(
                 declaration,
                 realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
@@ -377,31 +344,22 @@ class QfLiraSolverHintsTest {
 
     @Test
     fun `an unresolved member should not borrow another row preference for its activator`() {
-        val declaration = object : Factor by reifiedRealRow(
-            Lit.make(0, true),
-            intArrayOf(0),
-            doubleArrayOf(1.0),
-            LinearOp.LE,
-            0.0,
-        ) {
-            override val linearForm: LinearForm = LinearForm.Conjunction(
-                listOf(
-                    LinearRow.ofColumns(
-                        intArrayOf(),
-                        intArrayOf(0),
-                        RealConstants(RealConsts(doubleArrayOf()), RealConsts(doubleArrayOf(1.0)), 0.0, false),
-                        LinearOp.LE,
-                        activator = 0,
-                    ),
-                    TaggedLinearRow(
-                        intArrayOf(Term.ofLit(Lit.make(1, true)), Term.ofRealVar(0)),
-                        RealConstants(RealConsts(doubleArrayOf(1.0)), RealConsts(doubleArrayOf(1.0)), 0.0, false),
-                        LinearOp.LE,
-                        activator = 0,
-                    ),
+        val declaration = reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0)
+            .withRows(
+                LinearRow.ofColumns(
+                    intArrayOf(),
+                    intArrayOf(0),
+                    RealConstants(RealConsts(doubleArrayOf()), RealConsts(doubleArrayOf(1.0)), 0.0, false),
+                    LinearOp.LE,
+                    activator = 0,
+                ),
+                TaggedLinearRow(
+                    intArrayOf(Term.ofLit(Lit.make(1, true)), Term.ofRealVar(0)),
+                    RealConstants(RealConsts(doubleArrayOf(1.0)), RealConsts(doubleArrayOf(1.0)), 0.0, false),
+                    LinearOp.LE,
+                    activator = 0,
                 ),
             )
-        }
         val model = zeroReal(declaration, realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0), numBoolVars = 2)
         ExactLiraSearchComponent(model).use { component ->
             val hints = component.pointHints()
@@ -509,13 +467,11 @@ class QfLiraSolverHintsTest {
 
     @Test
     fun `partial float point hints should reject fractional integer points`() {
-        val model = Problem(
+        val model = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
+            Linear.reified(Lit.make(0, true), intArrayOf(2), intArrayOf(0), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
             numBoolVars = 2,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
-            factors = arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(2), intArrayOf(0), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
-            ),
         )
         ExactLiraSearchComponent(model).use { component ->
             component.observeCompleteTraversal()

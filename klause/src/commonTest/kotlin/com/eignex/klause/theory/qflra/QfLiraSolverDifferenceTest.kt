@@ -2,8 +2,8 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -41,11 +41,7 @@ import kotlin.test.assertTrue
 class QfLiraSolverDifferenceTest {
     @Test
     fun `a peer integer bound should conflict before the remaining Boolean is decided`() {
-        val model = Problem(
-            numBoolVars = 2,
-            intBounds = openBounds(1),
-            factors = arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)),
-        )
+        val model = intProblem(openBounds(1), Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0), numBoolVars = 2)
         val trigger = SearchDecision.Bool(Lit.make(0, true))
         val peer = object : SearchComponent {
             override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
@@ -226,24 +222,15 @@ class QfLiraSolverDifferenceTest {
 
     @Test
     fun `a guarded Boolean coefficient should be resolved again in its sibling scope`() {
-        val declaration = object : Factor by reifiedRealRow(
-            Lit.make(0, true),
-            intArrayOf(0),
-            doubleArrayOf(1.0),
-            LinearOp.LE,
-            0.0,
-        ) {
-            override val linearForm: LinearForm = LinearForm.Conjunction(
-                listOf(
-                    TaggedLinearRow(
-                        intArrayOf(Term.ofLit(Lit.make(1, true)), Term.ofRealVar(0)),
-                        RealConstants(RealConsts(doubleArrayOf(1.0)), RealConsts(doubleArrayOf(1.0)), 0.0, false),
-                        LinearOp.LE,
-                        activator = 0,
-                    ),
+        val declaration = reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0)
+            .withRows(
+                TaggedLinearRow(
+                    intArrayOf(Term.ofLit(Lit.make(1, true)), Term.ofRealVar(0)),
+                    RealConstants(RealConsts(doubleArrayOf(1.0)), RealConsts(doubleArrayOf(1.0)), 0.0, false),
+                    LinearOp.LE,
+                    activator = 0,
                 ),
             )
-        }
         val model = realProblem(
             declaration,
             reifiedRealRow(Lit.make(2, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
@@ -341,8 +328,7 @@ class QfLiraSolverDifferenceTest {
             intBounds = openBounds(0),
         )
         ExactLiraSearchComponent(model).use { component ->
-            val session = SearchSession(listOf(component))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = sessionWithoutAtoms(component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
 
             val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))

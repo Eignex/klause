@@ -3,7 +3,7 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearForm
@@ -20,16 +20,11 @@ import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SearchResult
-import com.eignex.klause.solver.search.SourceBoundAtom
-import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
@@ -46,15 +41,13 @@ class QfLiraSolverConflictTest {
     @Test
     fun `a tableau conflict should cite the guard that excludes the integer sibling`() {
         val columns = intArrayOf(0, 1, 2)
-        val model = Problem(
+        val model = intProblem(
+            openBounds(3),
+            Linear.reified(Lit.make(0, true), intArrayOf(4, 1, -5), columns, LinearOp.GE, 1),
+            Linear(intArrayOf(4, 1, -5), columns, LinearOp.LE, 2),
+            Linear(intArrayOf(4, -1, -3), columns, LinearOp.GE, 1),
+            Linear(intArrayOf(4, -1, -3), columns, LinearOp.LE, 2),
             numBoolVars = 1,
-            intBounds = openBounds(3),
-            factors = arrayOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(4, 1, -5), columns, LinearOp.GE, 1),
-                Linear(intArrayOf(4, 1, -5), columns, LinearOp.LE, 2),
-                Linear(intArrayOf(4, -1, -3), columns, LinearOp.GE, 1),
-                Linear(intArrayOf(4, -1, -3), columns, LinearOp.LE, 2),
-            ),
         )
         ExactLiraSearchComponent(model).use { component ->
             component.useTableauGmi()
@@ -101,13 +94,10 @@ class QfLiraSolverConflictTest {
             Triple(LinearOp.EQ, longArrayOf(0L, 1L), 2),
             Triple(LinearOp.NE, longArrayOf(0L, 0L), 0),
         )) {
-            val model = Problem(
-                numBoolVars = 0,
-                intBounds = openBounds(),
-                factors = arrayOf(
-                    ComparisonClause(intArrayOf(0, 0), arrayOf(relation, relation), values),
-                    Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, fixed),
-                ),
+            val model = intProblem(
+                openBounds(),
+                ComparisonClause(intArrayOf(0, 0), arrayOf(relation, relation), values),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, fixed),
             )
             val stats = SmtStatsSink()
             ExactLiraSearchComponent(model).use { component ->
@@ -136,9 +126,8 @@ class QfLiraSolverConflictTest {
                 LinearOp.GE,
             ),
         )
-        val declaration = object : Factor by Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0) {
-            override val linearForm: LinearForm = LinearForm.Disjunction(rows)
-        }
+        val declaration = Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0)
+            .withLinearForm(LinearForm.Disjunction(rows))
         val model = Problem(
             numBoolVars = 1,
             intBounds = openBounds(),
@@ -173,7 +162,7 @@ class QfLiraSolverConflictTest {
         )
         ExactLiraSearchComponent(model).use { component ->
             val session = startedSession(1, component)
-            val side = realSignSplit(session)
+            val side = session.realSplit()
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Theory(side.positive)))
 
             val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, false))))
@@ -207,13 +196,11 @@ class QfLiraSolverConflictTest {
 
     @Test
     fun `a deferred comparison should retain the shared integer bound that refutes it`() {
-        val model = Problem(
+        val model = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
             numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null),
-            factors = arrayOf(
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            ),
         )
         ExactLiraSearchComponent(model).use { component ->
             val session = startedSession(1, component)
@@ -248,12 +235,4 @@ class QfLiraSolverConflictTest {
             )
         }
     }
-
-    private fun realSignSplit(session: SearchContext) = assertNotNull(
-        SourceBoundAtom.rationalSplit(
-            session,
-            listOf(SourceBoundTerm(SearchRealValue(0), BigFraction.ONE)),
-            BigFraction.ZERO,
-        ),
-    )
 }

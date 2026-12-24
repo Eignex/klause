@@ -54,6 +54,10 @@ internal fun intProblem(domains: Array<IntDomain>, vararg factors: Factor, numBo
     factors = arrayOf(*factors),
 )
 
+// Any number of factors over integer columns given by their model bounds, and optional Boolean columns.
+internal fun intProblem(intBounds: IntBounds, vararg factors: Factor, numBoolVars: Int = 0): Problem =
+    Problem(numBoolVars = numBoolVars, intBounds = intBounds, factors = arrayOf(*factors))
+
 // Integer columns alone, one per domain, without a factor.
 internal fun intColumns(vararg domains: IntDomain): Problem = Problem(
     numBoolVars = 0,
