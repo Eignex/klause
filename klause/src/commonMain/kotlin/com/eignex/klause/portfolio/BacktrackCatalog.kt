@@ -51,78 +51,39 @@ object BacktrackCatalog {
             )
         }
 
-    private fun conflictDriven(): BacktrackBuild = { seed, onEvent ->
-        BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent)
-    }
+    private fun conflictDriven(edit: BacktrackParams.() -> BacktrackParams = { this }): BacktrackBuild =
+        { seed, onEvent -> BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent).edit() }
 
     // Extensional densities order values when available. The support-only recipe avoids speculative
     // propagation when counters decline; the guided recipe can spend a bounded probe allowance.
-    private fun supportAware(): BacktrackBuild = { seed, onEvent ->
-        BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent).copy(
-            valueSelector = MaxSd(fallback = IndomainRandom),
-        )
-    }
+    private fun supportAware() = conflictDriven { copy(valueSelector = MaxSd(fallback = IndomainRandom)) }
 
-    private fun propagationGuided(): BacktrackBuild = { seed, onEvent ->
-        BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent).copy(
-            valueSelector = MaxSd(probeWorkLimit = 262_144L),
-        )
-    }
+    private fun propagationGuided() = conflictDriven { copy(valueSelector = MaxSd(probeWorkLimit = 262_144L)) }
 
-    private fun linUcb(): BacktrackBuild = { seed, onEvent ->
-        BacktrackParams(
-            randomSeed = seed,
-            variableSelector = RegressionVariableSelector.linUcb(seed = seed),
+    private fun free(edit: BacktrackParams.() -> BacktrackParams = { this }): BacktrackBuild =
+        { seed, onEvent -> BacktrackParams(randomSeed = seed, lubyRestartBase = 256L, onEvent = onEvent).edit() }
+
+    private fun linUcb() = free {
+        copy(
+            variableSelector = RegressionVariableSelector.linUcb(seed = requireNotNull(randomSeed)),
             valueSelector = SolutionGuided(IndomainMin),
             phaseSaving = true,
-            lubyRestartBase = 256L,
-            onEvent = onEvent,
         )
-    }
-
-    private fun free(): BacktrackBuild = { seed, onEvent ->
-        BacktrackParams(randomSeed = seed, lubyRestartBase = 256L, onEvent = onEvent)
     }
 
     // The fixed order many FD models are written for.
-    private fun firstFail(): BacktrackBuild = { seed, onEvent ->
-        BacktrackParams(
-            randomSeed = seed,
-            variableSelector = SmallestDomain,
-            valueSelector = IndomainMin,
-            lubyRestartBase = 256L,
-            onEvent = onEvent,
-        )
+    private fun firstFail() = free { copy(variableSelector = SmallestDomain, valueSelector = IndomainMin) }
+
+    private fun domWdeg() = free {
+        copy(variableSelector = DomWdeg(), valueSelector = SolutionGuided(IndomainMin), phaseSaving = true)
     }
 
-    private fun domWdeg(): BacktrackBuild = { seed, onEvent ->
-        BacktrackParams(
-            randomSeed = seed,
-            variableSelector = DomWdeg(),
-            valueSelector = SolutionGuided(IndomainMin),
-            phaseSaving = true,
-            lubyRestartBase = 256L,
-            onEvent = onEvent,
-        )
-    }
+    private fun activity() = free { copy(variableSelector = ActivityBasedSearch(), valueSelector = Impact()) }
 
-    private fun activity(): BacktrackBuild = { seed, onEvent ->
-        BacktrackParams(
-            randomSeed = seed,
-            variableSelector = ActivityBasedSearch(),
-            valueSelector = Impact(),
-            lubyRestartBase = 256L,
-            onEvent = onEvent,
-        )
-    }
+    private fun lpArm(emphasis: LpEmphasis) = conflictDriven { copy(lpConfig = LpConfig(emphasis)) }
 
-    private fun lpArm(emphasis: LpEmphasis): BacktrackBuild = { seed, onEvent ->
-        BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent).copy(lpConfig = LpConfig(emphasis))
-    }
-
-    private fun lpTreeSearchArm(): BacktrackBuild = { seed, onEvent ->
-        val base = BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent)
-        base.copy(lpConfig = LpConfig(LpEmphasis.DEFAULT), lpPlan = base.lpPlan.copy(lbTreeSearch = true))
+    private fun lpTreeSearchArm() = conflictDriven {
+        copy(lpConfig = LpConfig(LpEmphasis.DEFAULT), lpPlan = lpPlan.copy(lbTreeSearch = true))
     }
 
     // Switches its (variable, value) heuristic at every Luby restart under a UCB1 bandit. A fresh portfolio
@@ -145,9 +106,7 @@ object BacktrackCatalog {
         )
     }
 
-    private fun objectiveGuided(): BacktrackBuild = { seed, onEvent ->
-        BacktrackPresets.conflictDriven(randomSeed = seed, onEvent = onEvent).copy(objectiveGuidedValues = true)
-    }
+    private fun objectiveGuided() = conflictDriven { copy(objectiveGuidedValues = true) }
 
     private fun make(arm: BacktrackArm): BacktrackRecipe =
         BacktrackRecipe(arm, arm.label, template(arm))
