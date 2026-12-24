@@ -1,6 +1,9 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.propagation.prepared
 import com.eignex.klause.solution.Assignment
+import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.paused
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -47,18 +50,12 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
             numIntVars: Int,
             numBoolVars: Int,
         ): Sequence<DefinitionIndex?> = sequence {
-            val nodeArr = nodes.toTypedArray()
-            yield(null)
-            val definedInt = BooleanArray(numIntVars)
-            yield(null)
-            val definedBool = BooleanArray(numBoolVars)
-            yield(null)
-            val extremumRepairs = BooleanArray(numIntVars)
-            yield(null)
-            val intWriters = IntArray(numIntVars)
-            yield(null)
-            val boolWriters = IntArray(numBoolVars)
-            yield(null)
+            val nodeArr = paused(nodes.toTypedArray())
+            val definedInt = paused(BooleanArray(numIntVars))
+            val definedBool = paused(BooleanArray(numBoolVars))
+            val extremumRepairs = paused(BooleanArray(numIntVars))
+            val intWriters = paused(IntArray(numIntVars))
+            val boolWriters = paused(IntArray(numBoolVars))
             val intDefinitions = MutableIntObjectMap<FunctionalObjective.Node>()
             val literalChannels = MutableIntObjectMap<LiteralIntDefinition>()
             val unaryPredicates = MutableIntObjectMap<UnaryPredicateDefinition>()
@@ -85,20 +82,13 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
                     hasDynamicReaders = true
                 }
             }
-            var intReaders: Array<IntArray>? = null
-            for (part in readerPreparation(nodeArr, numIntVars, boolean = false)) {
-                if (part == null) yield(null) else intReaders = part
-            }
-            yield(null)
-            var boolReaders: Array<IntArray>? = null
-            for (part in readerPreparation(nodeArr, numBoolVars, boolean = true)) {
-                if (part == null) yield(null) else boolReaders = part
-            }
+            val intReaders = prepared(readerPreparation(nodeArr, numIntVars, boolean = false))
+            val boolReaders = awaitResult(readerPreparation(nodeArr, numBoolVars, boolean = true).iterator())
             yield(
                 DefinitionIndex(
                     nodeArr, definedInt, definedBool, intDefinitions, literalChannels,
                     unaryPredicates, booleanLiterals, elementResults, extremumRepairs,
-                    checkNotNull(intReaders), checkNotNull(boolReaders),
+                    intReaders, boolReaders,
                     intWriters, boolWriters, hasDynamicReaders,
                 ),
             )
@@ -109,8 +99,7 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
             slots: Int,
             boolean: Boolean,
         ): Sequence<Array<IntArray>?> = sequence {
-            val counts = IntArray(slots)
-            yield(null)
+            val counts = paused(IntArray(slots))
             var visits = 0
             for (node in nodes) {
                 if (++visits % INITIALIZATION_BATCH == 0) yield(null)
@@ -119,8 +108,7 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
                     if (++visits % INITIALIZATION_BATCH == 0) yield(null)
                 }
             }
-            val result = arrayOfNulls<IntArray>(slots)
-            yield(null)
+            val result = paused(arrayOfNulls<IntArray>(slots))
             for (v in result.indices) {
                 result[v] = if (counts[v] == 0) emptyIntArray() else IntArray(counts[v])
                 counts[v] = 0

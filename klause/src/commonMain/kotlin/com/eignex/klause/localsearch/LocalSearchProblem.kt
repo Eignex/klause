@@ -9,6 +9,7 @@ import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.paused
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyIntArray
 
@@ -56,8 +57,7 @@ class LocalSearchProblem private constructor(
             val id = base.problem.numFactors
             require(problem.numFactors == id + 1)
             val bound = problem.factors[id] as ObjectiveBoundFactor
-            val invariants = arrayOfNulls<Invariant>(problem.numFactors)
-            yield(null)
+            val invariants = paused(arrayOfNulls<Invariant>(problem.numFactors))
             for (factorId in 0 until id) {
                 require(problem.factors[factorId] === base.problem.factors[factorId])
                 invariants[factorId] = base.invariants[factorId]
@@ -82,8 +82,7 @@ class LocalSearchProblem private constructor(
             factorId: Int,
         ): Array<IntArray> {
             if (variables.isEmpty()) return rows
-            val appended = rows.copyOf()
-            yield(null)
+            val appended = paused(rows.copyOf())
             for (index in variables.indices) {
                 val variable = variables[index]
                 appended[variable] = rows[variable] + factorId
@@ -150,18 +149,12 @@ class LocalSearchProblem private constructor(
             cancellation: ExecutionControl,
             include: (Int, Boolean) -> Boolean,
         ): LocalSearchOccurrences? {
-            val boolCounts = IntArray(problem.numBoolVars)
-            yield(null)
-            val intCounts = IntArray(problem.numIntVars)
-            yield(null)
-            val realCounts = IntArray(problem.numRealVars)
-            yield(null)
-            val boolSeen = IntArray(problem.numBoolVars)
-            yield(null)
-            val intSeen = IntArray(problem.numIntVars)
-            yield(null)
-            val realSeen = IntArray(problem.numRealVars)
-            yield(null)
+            val boolCounts = paused(IntArray(problem.numBoolVars))
+            val intCounts = paused(IntArray(problem.numIntVars))
+            val realCounts = paused(IntArray(problem.numRealVars))
+            val boolSeen = paused(IntArray(problem.numBoolVars))
+            val intSeen = paused(IntArray(problem.numIntVars))
+            val realSeen = paused(IntArray(problem.numRealVars))
             for (from in 0 until problem.numFactors step LOCAL_SEARCH_PROJECTION_BATCH) {
                 for (fid in from until minOf(from + LOCAL_SEARCH_PROJECTION_BATCH, problem.numFactors)) {
                     if (!cancellation.visitOccurrence()) return null
@@ -236,8 +229,7 @@ class LocalSearchProblem private constructor(
             counts: IntArray,
             cancellation: ExecutionControl,
         ): Array<IntArray>? {
-            val out = arrayOfNulls<IntArray>(counts.size)
-            yield(null)
+            val out = paused(arrayOfNulls<IntArray>(counts.size))
             for (from in counts.indices step LOCAL_SEARCH_PROJECTION_BATCH) {
                 for (v in from until minOf(from + LOCAL_SEARCH_PROJECTION_BATCH, counts.size)) {
                     if (!cancellation.visitOccurrence()) return null

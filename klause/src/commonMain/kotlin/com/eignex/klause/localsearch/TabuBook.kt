@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Move
+import com.eignex.klause.util.paused
 
 /**
  * Tabu and activity bookkeeping that [LocalSearchState]'s apply path advances: the accepted-move [step] clock, the
@@ -23,8 +24,7 @@ class TabuBook private constructor(
     internal companion object {
         fun preparation(problem: Problem): Sequence<TabuBook?> = sequence {
             val slots = problem.numBoolVars + problem.numIntVars + problem.numRealVars
-            val lastTouched = LongArray(slots)
-            yield(null)
+            val lastTouched = paused(LongArray(slots))
             val touchCount = IntArray(slots)
             yield(TabuBook(problem, lastTouched, touchCount))
         }

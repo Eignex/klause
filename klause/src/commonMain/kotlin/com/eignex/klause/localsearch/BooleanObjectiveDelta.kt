@@ -4,6 +4,7 @@ import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Move
+import com.eignex.klause.util.paused
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap
@@ -151,8 +152,7 @@ internal class BooleanObjectiveDelta private constructor(
                 }
                 if ((index + 1) % 256 == 0) yield(null)
             }
-            val outputs = arrayOfNulls<BoolFoldDefinition>(numBooleans)
-            yield(null)
+            val outputs = paused(arrayOfNulls<BoolFoldDefinition>(numBooleans))
             for (index in 0 until definitionCount) {
                 val fold = checkNotNull(definitionAt(index))
                 if (outputs[fold.out] != null) {
@@ -162,12 +162,9 @@ internal class BooleanObjectiveDelta private constructor(
                 outputs[fold.out] = fold
                 if ((index + 1) % 256 == 0) yield(null)
             }
-            val counts = IntArray(numBooleans)
-            yield(null)
-            val seen = IntArray(numBooleans)
-            yield(null)
-            val folds = arrayOfNulls<BoolFoldDefinition>(terms.size)
-            yield(null)
+            val counts = paused(IntArray(numBooleans))
+            val seen = paused(IntArray(numBooleans))
+            val folds = paused(arrayOfNulls<BoolFoldDefinition>(terms.size))
             var visits = 0
             var entries = 0
             for (term in terms.indices) {
@@ -202,16 +199,14 @@ internal class BooleanObjectiveDelta private constructor(
                 }
                 if ((term + 1) % 256 == 0) yield(null)
             }
-            val offsets = IntArray(numBooleans + 1)
-            yield(null)
+            val offsets = paused(IntArray(numBooleans + 1))
             for (variable in counts.indices) {
                 offsets[variable + 1] = offsets[variable] + counts[variable]
                 counts[variable] = 0
                 seen[variable] = 0
                 if ((variable + 1) % 256 == 0) yield(null)
             }
-            val readers = IntArray(entries)
-            yield(null)
+            val readers = paused(IntArray(entries))
             for (term in terms.indices) {
                 val fold = folds[term]
                 if (fold == null) {
