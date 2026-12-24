@@ -40,7 +40,6 @@ class LocalSearchSession(override val solver: LocalSearchSolver) : StatelessSess
     }
 
     internal val warmState: WarmState get() = warm
-    internal val warmStateView: WarmState get() = warm
 
     override fun solve(params: LocalSearchParams): SolveResult = super.solve(params)
     override fun sample(params: LocalSearchParams): SampleResult = super.sample(params)
