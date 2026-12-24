@@ -11,8 +11,8 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.SourceIncumbentPublication
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executeLinearSource
 import com.eignex.klause.solver.plan.ExecutionOperation

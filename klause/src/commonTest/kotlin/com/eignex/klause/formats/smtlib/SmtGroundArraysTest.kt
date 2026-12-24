@@ -10,10 +10,10 @@ import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceFiniteControls
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource

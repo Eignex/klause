@@ -7,8 +7,8 @@ import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.LinearOptimizationResult
-import com.eignex.klause.solver.pipeline.LinearSourceConclusion
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.execution.LinearSourceConclusion
+import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BIG_ZERO

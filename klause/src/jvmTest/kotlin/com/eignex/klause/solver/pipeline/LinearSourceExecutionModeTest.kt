@@ -7,6 +7,8 @@ import com.eignex.klause.ir.sourceRow
 import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.LinearSourceConclusion
+import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine

@@ -20,6 +20,7 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -27,7 +28,6 @@ import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -580,7 +580,7 @@ class SpatialCarriedCasesTest {
         """.trimIndent()
         val resExt = executeNl(nlExt, ExecutionOperation.OPTIMIZE)
         val extOutcome = requireNotNull(resExt.linearSource)
-        assertEquals(com.eignex.klause.solver.pipeline.LinearSourceConclusion.OPTIMAL, extOutcome.conclusion)
+        assertEquals(com.eignex.klause.solver.execution.LinearSourceConclusion.OPTIMAL, extOutcome.conclusion)
         val extIncumbent = requireNotNull(extOutcome.incumbent)
         assertEquals(1.0, requireNotNull(extIncumbent.objective).toDouble(), 1e-3)
         val extChk = AmplNl.checkWitness(nlExt, doubleArrayOf(extIncumbent.values[0].toDouble()), 1e-3)

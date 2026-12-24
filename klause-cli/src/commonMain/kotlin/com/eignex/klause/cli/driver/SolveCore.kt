@@ -26,7 +26,7 @@ import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.FiniteSolveShape

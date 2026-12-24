@@ -8,7 +8,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute

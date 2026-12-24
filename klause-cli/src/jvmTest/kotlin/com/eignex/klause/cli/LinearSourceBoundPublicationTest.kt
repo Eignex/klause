@@ -10,7 +10,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.util.numbers.BigFraction
 import org.junit.BeforeClass
 import org.junit.runner.RunWith

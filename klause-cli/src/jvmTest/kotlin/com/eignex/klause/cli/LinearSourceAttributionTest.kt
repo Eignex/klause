@@ -5,7 +5,7 @@ import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.LinearSourceOutput
 import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith

@@ -5,7 +5,7 @@ import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
+import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.assertIs
 
