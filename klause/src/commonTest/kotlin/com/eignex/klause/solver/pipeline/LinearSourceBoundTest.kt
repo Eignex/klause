@@ -17,6 +17,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
+import com.eignex.klause.portfolio.finiteObjectiveBound
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.SourceMapping

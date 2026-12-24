@@ -30,6 +30,7 @@ import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.Vsids
+import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.localsearch.AdaptivePerturbationRestart
 import com.eignex.klause.localsearch.AspirationCriterion
 import com.eignex.klause.localsearch.FixedCadenceRestart
@@ -59,11 +60,6 @@ import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.edited
-
-/** Invalid solver-policy configuration. */
-class PipelineConfigException(message: String) : RuntimeException(message)
-
-fun pipelineConfigError(message: String): Nothing = throw PipelineConfigException(message)
 
 /**
  * Engine tuning knobs passed as repeatable `--param key=value` flags. Each engine consumes the keys it

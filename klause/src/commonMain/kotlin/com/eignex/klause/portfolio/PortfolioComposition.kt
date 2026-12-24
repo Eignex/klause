@@ -3,6 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
@@ -15,7 +16,6 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
-import com.eignex.klause.solver.pipeline.pipelineConfigError
 import com.eignex.klause.stats.ProblemClass
 
 /** Whether the problem is a constraint optimization or a pure satisfaction problem. */

@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
+import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryResource
 import com.eignex.klause.solver.open.PolynomialTheoryStats

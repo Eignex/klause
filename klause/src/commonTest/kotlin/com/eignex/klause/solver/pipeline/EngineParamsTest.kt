@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.localsearch.ObjectiveGuidance
 import com.eignex.klause.localsearch.movesource.MoveSourceCatalog
 import com.eignex.klause.portfolio.BacktrackCatalog

@@ -5,6 +5,7 @@ import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.portfolio.FiniteObjectiveBound
 import com.eignex.util.numbers.BigFraction
 
 /** Native global bound in original objective units. */

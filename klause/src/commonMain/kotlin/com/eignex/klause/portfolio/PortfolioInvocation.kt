@@ -1,21 +1,8 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.evidence.SourceEvidence
-import com.eignex.klause.portfolio.AcceptedPortfolioIncumbent
-import com.eignex.klause.portfolio.ArmFamily
-import com.eignex.klause.portfolio.ArmFault
-import com.eignex.klause.portfolio.AttributedImprovement
-import com.eignex.klause.portfolio.Portfolio
-import com.eignex.klause.portfolio.PortfolioDiagnostics
-import com.eignex.klause.portfolio.PortfolioEvidence
-import com.eignex.klause.portfolio.PortfolioExecutor
-import com.eignex.klause.portfolio.PortfolioIncumbents
-import com.eignex.klause.portfolio.PortfolioMinimizeHandle
-import com.eignex.klause.portfolio.PortfolioSolveHandle
-import com.eignex.klause.portfolio.PortfolioTerminalCheck
-import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective

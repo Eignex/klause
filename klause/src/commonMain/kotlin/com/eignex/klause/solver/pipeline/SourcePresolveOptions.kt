@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.presolve.PresolveConfig
 
 internal class SourcePresolveOptions(val config: PresolveConfig, val requested: Boolean)
