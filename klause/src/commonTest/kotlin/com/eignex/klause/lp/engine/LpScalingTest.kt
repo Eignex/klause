@@ -105,12 +105,10 @@ class LpScalingTest {
 
     @Test
     fun `nonfinite matrix input should fall back atomically`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 1.0)
-        val y = builder.addRealVar(0.0, 1.0)
-        builder.addRealRow(intArrayOf(x, y), doubleArrayOf(Double.NaN, 1_000_000.0), Relation.LE, 1.0)
-
-        val view = LpScalingView.create(builder.build(Sense.MINIMIZE))
+        val view = LpScalingView.create(singleRealRowLp(doubleArrayOf(Double.NaN, 1_000_000.0), Relation.LE, 1.0) {
+            addRealVar(0.0, 1.0)
+            addRealVar(0.0, 1.0)
+        })
 
         assertFalse(view.applied)
         assertTrue(view.metrics.eligible)
@@ -261,15 +259,9 @@ class LpScalingTest {
     }
 
     private fun mixedScaleModel(): LpModel {
-        val builder = LpBuilder()
-        val small = builder.addRealVar(5.0, 15.0, cost = 3.0)
-        val large = builder.addRealVar(0.0, 4.0, cost = 2.0)
-        builder.addRealRow(
-            intArrayOf(small, large),
-            doubleArrayOf(1.0 / 1_048_576.0, 1_048_576.0),
-            Relation.GE,
-            2_097_157.0,
-        )
-        return builder.build(Sense.MINIMIZE)
+        return singleRealRowLp(doubleArrayOf(1.0 / 1_048_576.0, 1_048_576.0), Relation.GE, 2_097_157.0) {
+            addRealVar(5.0, 15.0, cost = 3.0)
+            addRealVar(0.0, 4.0, cost = 2.0)
+        }
     }
 }

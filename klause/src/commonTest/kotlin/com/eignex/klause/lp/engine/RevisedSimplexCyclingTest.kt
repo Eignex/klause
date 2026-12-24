@@ -217,11 +217,10 @@ class RevisedSimplexCyclingTest {
 
     @Test
     fun `dual ratio ordering should prioritize a slightly dual infeasible column over a positive ratio column`() {
-        val lp = LpBuilder().apply {
+        val lp = singleRealRowLp(doubleArrayOf(1e-6, 1.0), Relation.GE, 1.0) {
             addRealVar(0.0, 2_000_000.0, cost = -8e-8)
             addRealVar(0.0, 10.0, cost = 0.05)
-            addRealRow(intArrayOf(0, 1), doubleArrayOf(1e-6, 1.0), Relation.GE, 1.0)
-        }.build(Sense.MINIMIZE)
+        }
         val warm = Basis(intArrayOf(2), arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER, VarStatus.BASIC))
 
         RevisedSimplex(lp, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
@@ -234,11 +233,10 @@ class RevisedSimplexCyclingTest {
 
     @Test
     fun `dual ratio ordering should keep tiny negative noise within Harris tolerance behind a clean unit pivot`() {
-        val lp = LpBuilder().apply {
+        val lp = singleRealRowLp(doubleArrayOf(1e-6, 1.0), Relation.GE, 1.0) {
             addRealVar(0.0, 2_000_000.0, cost = -1e-9)
             addRealVar(0.0, 10.0, cost = 0.0)
-            addRealRow(intArrayOf(0, 1), doubleArrayOf(1e-6, 1.0), Relation.GE, 1.0)
-        }.build(Sense.MINIMIZE)
+        }
         val warm = Basis(intArrayOf(2), arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER, VarStatus.BASIC))
 
         RevisedSimplex(lp, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->

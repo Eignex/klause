@@ -119,10 +119,9 @@ class ExactPointFeasibleTest {
 
     @Test
     fun `a strict row boundary should not be used as a repair target`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 2.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0, strict = true)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
+        val state = singleRealRowLp(doubleArrayOf(1.0), Relation.GE, 1.0, strict = true) {
+            addRealVar(0.0, 2.0)
+        }.authorityState()
 
         LpScopedSolver(state).use { owner ->
             val result = owner.recoverPoint(state, doubleArrayOf(1.0), LpRefinementLimits())
@@ -155,10 +154,7 @@ class ExactPointFeasibleTest {
 
     @Test
     fun `an oversized exact row should decline within the bit limit`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 1.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.EQ, 1e40)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
+        val state = singleRealRowLp(doubleArrayOf(1.0), Relation.EQ, 1e40) { addRealVar(0.0, 1.0) }.authorityState()
 
         LpScopedSolver(state).use { owner ->
             val result = owner.recoverPoint(state, doubleArrayOf(0.5), LpRefinementLimits(maxBits = 24))
@@ -218,10 +214,7 @@ class ExactPointFeasibleTest {
 
     @Test
     fun `a binary decimal projection should not count as a parsed decimal witness`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.EQ, 0.1)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(1.0), Relation.EQ, 0.1) { addRealVar(0.0, 1.0) }
         val decimal = BigFraction.of(BIG_ONE, bigIntOf(10))
 
         val witness = assertNotNull(exactPointWitness(model, doubleArrayOf(0.1)))

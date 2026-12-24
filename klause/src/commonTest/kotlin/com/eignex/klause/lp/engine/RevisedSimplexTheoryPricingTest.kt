@@ -125,11 +125,10 @@ class RevisedSimplexTheoryPricingTest {
 
     @Test
     fun `a magnitude floor should fall back to ordinary Harris selection`() {
-        val b = LpBuilder()
-        val x0 = b.addRealVar(0.0, 2e8)
-        val x1 = b.addRealVar(0.0, 2e8)
-        b.addRealRow(intArrayOf(x0, x1), doubleArrayOf(5e-7, 4e-7), Relation.GE, 1.0)
-        val model = b.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(5e-7, 4e-7), Relation.GE, 1.0) {
+            addRealVar(0.0, 2e8)
+            addRealVar(0.0, 2e8)
+        }
         val baselineUpdates = ArrayList<Int>()
         val theoryUpdates = ArrayList<Int>()
         val baseline = RevisedSimplex(

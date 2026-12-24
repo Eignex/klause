@@ -15,10 +15,9 @@ import kotlin.test.assertTrue
 class RefinementLifecycleTest {
     @Test
     fun `a caller funded correction after round sixty four should establish attainment`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 2.0, cost = 1.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(2.0), Relation.EQ, 1.0)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
+        val state = singleRealRowLp(doubleArrayOf(2.0), Relation.EQ, 1.0) {
+            addRealVar(0.0, 2.0, cost = 1.0)
+        }.authorityState()
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         val sourceBasis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
         val hint = FloatLpResult(sourceBasis, 0.5, doubleArrayOf(0.0), doubleArrayOf(0.5),
@@ -79,10 +78,9 @@ class RefinementLifecycleTest {
 
     @Test
     fun `correction headings should not replace preferred source factors`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 2.0, cost = -1.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.LE, 1.0)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
+        val state = singleRealRowLp(doubleArrayOf(1.0), Relation.LE, 1.0) {
+            addRealVar(0.0, 2.0, cost = -1.0)
+        }.authorityState()
         val model = assertNotNull(state.toWorkingModel())
         val basis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
         val cache = ExactBasisCache()
@@ -168,10 +166,9 @@ class RefinementLifecycleTest {
 
     @Test
     fun `a reconstructed source witness should survive a withheld LU bound`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 2.0, cost = 1.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.EQ, 1.0)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
+        val state = singleRealRowLp(doubleArrayOf(3.0), Relation.EQ, 1.0) {
+            addRealVar(0.0, 2.0, cost = 1.0)
+        }.authorityState()
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         val hint = FloatLpResult(basis, 0.25, doubleArrayOf(0.0), doubleArrayOf(0.25), exactState = state)
         var solves = 0

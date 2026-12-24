@@ -300,13 +300,10 @@ class MixedDualBoundTest {
 
     @Test
     fun `scoped logical sides should not supply an objective lattice`() {
-        val source = assertNotNull(
-            LpBuilder().apply {
-                val x = addVar(0L, 10L)
-                val r = addRealVar(0.0, 10.0, cost = 1.0)
-                addRealRow(intArrayOf(x, r), doubleArrayOf(-1.0, 1.0), Relation.EQ, 0.0)
-            }.build(Sense.MINIMIZE).authoritativeModel(),
-        )
+        val source = assertNotNull(singleRealRowLp(doubleArrayOf(-1.0, 1.0), Relation.EQ, 0.0) {
+            addVar(0L, 10L)
+            addRealVar(0.0, 10.0, cost = 1.0)
+        }.authoritativeModel())
         val slack = source.column(source.n)
         val premises = ExactLpPremises(emptyList(), listOf(0))
         val bounds = ExactLpBounds(
@@ -362,13 +359,10 @@ class MixedDualBoundTest {
     @Test
     fun `objective integrality should retain source shifts scale and external constants`() {
         for (constant in listOf(5.0, 5.25)) {
-            val source = assertNotNull(
-                LpBuilder().apply {
-                    val x = addVar(3L, 10L)
-                    val r = addRealVar(3.0, 10.0, cost = 2.0)
-                    addRealRow(intArrayOf(x, r), doubleArrayOf(-1.0, 1.0), Relation.EQ, 0.0)
-                }.build(Sense.MINIMIZE).authoritativeModel(),
-            )
+            val source = assertNotNull(singleRealRowLp(doubleArrayOf(-1.0, 1.0), Relation.EQ, 0.0) {
+                addVar(3L, 10L)
+                addRealVar(3.0, 10.0, cost = 2.0)
+            }.authoritativeModel())
             val objective = ExactLpObjective(
                 List(source.numVars) { source.objective.cost(it) },
                 source.objective.constant,

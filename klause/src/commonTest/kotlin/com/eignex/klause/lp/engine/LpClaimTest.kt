@@ -27,13 +27,9 @@ import kotlin.test.assertTrue
 class LpClaimTest {
     @Test
     fun `bound requests should avoid primal reconstruction and continuation`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 3.0, cost = 1.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
         val sink = LpStatsSink(LpRoute.STANDALONE)
 
-        val result = solveAndCertify(builder.build(Sense.MINIMIZE), claim = LpClaim.BOUND,
-            observer = sink.certificationObserver())
+        val result = solveAndCertify(lowerRowModel(), claim = LpClaim.BOUND, observer = sink.certificationObserver())
 
         assertEquals(LpVerdict.CERTIFIED_BOUND, result.verdict)
         assertEquals(BigFraction.ONE, result.lowerBound)
@@ -48,10 +44,7 @@ class LpClaimTest {
 
     @Test
     fun `a checked bound should not satisfy an attained optimum request`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 3.0, cost = 1.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
+        val model = assertNotNull(lowerRowModel().authorityState().ownerWorkingModel())
         val sink = LpStatsSink(LpRoute.STANDALONE)
 
         LpSolveSession().use { owner ->
@@ -84,11 +77,7 @@ class LpClaimTest {
             },
         )
         for (edit in edits) {
-            val builder = LpBuilder()
-            val x = builder.addRealVar(0.0, 3.0, cost = 1.0)
-            builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-            val state = builder.build(Sense.MINIMIZE).authorityState()
-            LpScopedSolver(state).use { owner ->
+            LpScopedSolver(lowerRowModel().authorityState()).use { owner ->
                 assertNotNull(owner.solve(claim = LpClaim.BOUND)?.bound)
                 assertTrue(assertNotNull(owner.solve(claim = LpClaim.BOUND)).certificationReused)
 
@@ -273,4 +262,7 @@ class LpClaimTest {
             assertNotNull(sink.snapshot().phases["CLAIM_CONSUMPTION_STANDALONE"])
         }
     }
+
+    private fun lowerRowModel(): LpModel =
+        singleRealRowLp(doubleArrayOf(1.0), Relation.GE, 1.0) { addRealVar(0.0, 3.0, cost = 1.0) }
 }

@@ -156,10 +156,7 @@ class IntegerDualBoundTest {
 
     @Test
     fun `retained integral certification should decline fractional source coefficients and continuous columns`() {
-        val fractional = LpBuilder().apply {
-            val x = addVar(0L, 2L)
-            addRealRow(intArrayOf(x), doubleArrayOf(0.5), Relation.LE, 0.5)
-        }.build(Sense.MINIMIZE)
+        val fractional = singleRealRowLp(doubleArrayOf(0.5), Relation.LE, 0.5) { addVar(0L, 2L) }
         val continuous = LpBuilder().apply { addRealVar(0.0, 2.0, cost = 1.0) }.build(Sense.MINIMIZE)
 
         val fractionalModel = fractional.authorityWorkingModel()
@@ -249,10 +246,7 @@ class IntegerDualBoundTest {
     @Test
     fun `decimal and tiny binary coefficients should decline bounded dyadic scaling`() {
         for (coefficient in listOf(0.1, 1e-10, Double.MIN_VALUE, Double.MAX_VALUE)) {
-            val model = LpBuilder().apply {
-                val x = addRealVar(0.0, 1.0)
-                addRealRow(intArrayOf(x), doubleArrayOf(coefficient), Relation.EQ, 0.0)
-            }.build(Sense.MINIMIZE)
+            val model = singleRealRowLp(doubleArrayOf(coefficient), Relation.EQ, 0.0) { addRealVar(0.0, 1.0) }
 
             assertEquals(null, rationalizeToIntegerModel(model, outwardRealUppers = true))
         }
@@ -304,10 +298,7 @@ class IntegerDualBoundTest {
 
             assertEquals(null, integerCertify(model, doubleArrayOf()))
         }
-        val model = LpBuilder().apply {
-            val x = addFreeVar(null, 1L)
-            addRow(intArrayOf(x), longArrayOf(1L), Relation.EQ, -(Long.MAX_VALUE / 4) - 1L)
-        }.build(Sense.MINIMIZE)
+        val model = singleRowLp(longArrayOf(1L), Relation.EQ, -(Long.MAX_VALUE / 4) - 1L) { addFreeVar(null, 1L) }
         assertEquals(null, integerFarkasRay(model, doubleArrayOf(-1.0)))
     }
 

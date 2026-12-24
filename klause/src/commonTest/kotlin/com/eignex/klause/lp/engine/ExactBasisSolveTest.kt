@@ -31,10 +31,7 @@ class ExactBasisSolveTest {
 
     @Test
     fun `strict boundaries should fail both point and basis acceptance`() {
-        val model = LpBuilder().apply {
-            val x = addRealVar(0.0, 1.0)
-            addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.LE, 1.0, strict = true)
-        }.build(Sense.MINIMIZE)
+        val model = singleRealRowLp(doubleArrayOf(1.0), Relation.LE, 1.0, strict = true) { addRealVar(0.0, 1.0) }
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER))
 
         assertFalse(exactPointFeasible(model, doubleArrayOf(1.0)))

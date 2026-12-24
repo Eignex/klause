@@ -122,10 +122,9 @@ class RefinementTest {
 
     @Test
     fun `an unchanged checked point should still gain a certified objective bound`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 2.0, cost = 1.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.EQ, 1.0)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
+        val state = singleRealRowLp(doubleArrayOf(3.0), Relation.EQ, 1.0) {
+            addRealVar(0.0, 2.0, cost = 1.0)
+        }.authorityState()
         val third = BigFraction.of(BIG_ONE, bigIntOf(3))
         LpScopedSolver(state).use { owner ->
             val result = refineLp(
@@ -146,10 +145,7 @@ class RefinementTest {
 
     @Test
     fun `a corrected auxiliary basis should recover the witness before another float solve`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 2.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.EQ, 1.0)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
+        val state = singleRealRowLp(doubleArrayOf(3.0), Relation.EQ, 1.0) { addRealVar(0.0, 2.0) }.authorityState()
         val opening = Basis(
             intArrayOf(3), arrayOf(VarStatus.AT_LOWER, VarStatus.FIXED, VarStatus.AT_UPPER, VarStatus.BASIC),
         )
