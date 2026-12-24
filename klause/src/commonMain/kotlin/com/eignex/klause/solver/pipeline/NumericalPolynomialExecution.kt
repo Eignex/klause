@@ -41,24 +41,24 @@ import kotlin.math.ln1p
 import kotlin.math.nextUp
 
 internal fun executeNumericalPolynomial(
-    request: SourceExecutionRequest,
+    invocation: PreparedSourceInvocation,
     polynomial: PolynomialTheoryRequest,
     params: PolynomialTheoryParams,
-    callbacks: SourceExecutionCallbacks,
-): SourceExecutionResult {
-    val invocation = request.invocation
+    nodeBudget: NodeBudget?,
+    onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+): NumericalPolynomialResult {
     val objective = invocation.workingLinearObjective
     if (invocation.request.engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS) ||
         (invocation.operation == ExecutionOperation.OPTIMIZE && objective == null)
-    ) return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+    ) return NumericalPolynomialResult.Unsupported
 
     val model = polynomial.resolvedModel()
     val backtrack = params.strategy.backtrack.withAssumptions(params.strategy.assumptions)
-    val budget = request.nodeBudget ?: backtrack.nodeBudget
+    val budget = nodeBudget ?: backtrack.nodeBudget
     val native = QuadraticNativeScope(params, concurrent = false)
     val stop = native.numerical or backtrack.cancellation
     val sink = SolveStatsSink("numerical-polynomial", LpRoute.STANDALONE).apply { start() }
-    val publication = SourcePublicationObserver(callbacks.onLinearIncumbent)
+    val publication = SourcePublicationObserver(onAccepted)
     val numerical = NumericalPolynomialExecution(invocation, objective, polynomial.gapTolerance, budget, stop,
         model, sink, params, native, publication)
     return publication.execute {
@@ -394,7 +394,7 @@ private class NumericalPolynomialExecution(
         return objective == null
     }
 
-    fun result(complete: Boolean): SourceExecutionResult {
+    fun result(complete: Boolean): NumericalPolynomialResult {
         val semantics = invocation.source.semantics
         val stats = sink.snapshot()
         val point = incumbent?.let { OpenTheoryAssignment.Sampled(it.withSourceSemantics(semantics)) }
@@ -411,7 +411,7 @@ private class NumericalPolynomialExecution(
                 complete -> OpenTheoryResult.Unsat(stats, semantics)
                 else -> OpenTheoryResult.Unknown(reason, stats, semantics)
             }
-            return SourceExecutionResult.Polynomial(invocation,
+            return NumericalPolynomialResult.Satisfaction(
                 PolynomialTheoryExecution(result, PolynomialTheoryStats(workSpent = native.work),
                     nativeWorkScope = "numerical-polynomial"))
         }
@@ -432,7 +432,7 @@ private class NumericalPolynomialExecution(
                 if (nonrationalBound == null) reason else TerminationReason.SearchExhausted, stats,
                 semantics = semantics)
         }
-        return SourceExecutionResult.Linear(invocation, OpenTheoryExecution.Optimize(result).also {
+        return NumericalPolynomialResult.Optimization(OpenTheoryExecution.Optimize(result).also {
             it.retainPublication(publication.latest)
             it.numericalNonrationalGapBound = nonrationalBound
             it.numericalLogisticRay = recession?.second

@@ -609,7 +609,16 @@ private fun executeCapturedSource(
             if (original.resolvedModel().source.semantics.relaxesFeasibility &&
                 invocation.linearSource?.acceptedModelExact != true
             ) {
-                return executeNumericalPolynomial(request, original, params, callbacks)
+                val numerical = executeNumericalPolynomial(invocation, original, params, request.nodeBudget,
+                    callbacks.onLinearIncumbent)
+                return when (numerical) {
+                    NumericalPolynomialResult.Unsupported ->
+                        SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+                    is NumericalPolynomialResult.Satisfaction ->
+                        SourceExecutionResult.Polynomial(invocation, numerical.execution)
+                    is NumericalPolynomialResult.Optimization ->
+                        SourceExecutionResult.Linear(invocation, numerical.execution)
+                }
             }
             val objective = invocation.workingLinearObjective
             val sense = if (invocation.maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
