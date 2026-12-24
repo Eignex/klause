@@ -41,7 +41,6 @@ import com.eignex.klause.solver.open.withNearestReals
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
@@ -50,6 +49,7 @@ import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
+import com.eignex.klause.solver.source.preparationDecline
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
@@ -422,45 +422,40 @@ class SourceStrategy internal constructor(
         return SourceSetup.execute(request).openOptimization()
     }
 
-    // The controls the selected route reads, or `declined` with the reason this strategy does not run that route.
+    // Every control this strategy holds, of which the selected route reads its own, or `declined` with the reason this
+    // strategy does not run that route.
     private inline fun executionRequest(
         invocation: PreparedSourceInvocation,
         scope: SourceInvocation,
         declined: (TerminationReason) -> Nothing,
     ): SourceExecutionRequest {
+        val route = invocation.engineRoute
+        // Execution declines such a source too, but it can first charge the caller for a layout of its components.
+        val preparationDecline = route.preparationDecline
+        if (preparationDecline != null) declined(preparationDecline)
         val optimizing = invocation.operation == ExecutionOperation.OPTIMIZE
-        return when (val route = invocation.engineRoute) {
-            is SourceProblemRoute.Finite -> {
-                if (invocation.admission?.runnable != true) declined(TerminationReason.Unsupported)
-                SourceExecutionRequest(invocation, finiteRequest = { shape -> scope.finiteRequest(shape, engine) })
-            }
+        // Whether the engine that runs the route honours every control attached to this strategy.
+        val supported = when (route) {
+            is SourceProblemRoute.Finite -> invocation.admission?.runnable == true
 
-            is SourceProblemRoute.OpenTheory, is SourceProblemRoute.UnsupportedOpen -> {
-                // The executor of an unsupported source would search one whose preparation ran out of budget.
-                if (route is SourceProblemRoute.UnsupportedOpen &&
-                    route.preparedPlan.decline == PreparedPlanDecline.RESOURCE
-                ) declined(TerminationReason.BudgetExhausted)
-                if (!scope.supportsOpen(engine)) declined(TerminationReason.Unsupported)
-                SourceExecutionRequest(invocation, theory = scope.theory)
-            }
+            is SourceProblemRoute.OpenTheory, is SourceProblemRoute.UnsupportedOpen -> scope.supportsOpen(engine)
 
-            is SourceProblemRoute.Polynomial, is SourceProblemRoute.IntegerPolynomial -> {
-                // A polynomial optimum needs the algebraic result of `optimize`.
-                if (optimizing || !scope.supportsPolynomial(engine)) declined(TerminationReason.Unsupported)
-                SourceExecutionRequest(invocation, polynomial = scope.polynomial)
-            }
+            // A polynomial optimum needs the algebraic result of `optimize`.
+            is SourceProblemRoute.Polynomial, is SourceProblemRoute.IntegerPolynomial ->
+                !optimizing && scope.supportsPolynomial(engine)
 
-            is SourceProblemRoute.Declined -> declined(route.reason)
+            // Function optimization refuses the controls it cannot honour itself, after a plan's own decline.
+            is SourceProblemRoute.Functions -> optimizing || scope.supportsPolynomial(engine)
 
-            is SourceProblemRoute.Functions -> if (optimizing) {
-                SourceExecutionRequest(invocation, theory = scope.theory, polynomial = scope.polynomial)
-            } else {
-                if (!scope.supportsPolynomial(engine)) declined(TerminationReason.Unsupported)
-                SourceExecutionRequest(invocation, polynomial = scope.polynomial)
-            }
-
-            SourceProblemRoute.Refuted -> SourceExecutionRequest(invocation)
+            is SourceProblemRoute.Declined, SourceProblemRoute.Refuted -> true
         }
+        if (!supported) declined(TerminationReason.Unsupported)
+        return SourceExecutionRequest(
+            invocation,
+            finiteRequest = { shape -> scope.finiteRequest(shape, engine) },
+            theory = scope.theory,
+            polynomial = scope.polynomial,
+        )
     }
 
     private fun sourceAttachment(): SourceAttachment = compiledSchema?.sourceBinding?.attachment()

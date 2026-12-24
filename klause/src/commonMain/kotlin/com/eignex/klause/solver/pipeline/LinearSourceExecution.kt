@@ -16,7 +16,6 @@ import com.eignex.klause.solver.execution.LinearSourceBound
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.LinearSourceOutcome
 import com.eignex.klause.solver.execution.NativeEvidence
-import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
@@ -29,7 +28,6 @@ import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.PreparedLinearSource
-import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.source.linearRational
 import com.eignex.klause.solver.source.maximizeSourceObjective
@@ -107,16 +105,19 @@ internal fun executeLinearSource(
             }
         },
     )
-    var finiteUnrestricted = true
+    // A route that reports no scope runs without a restriction of its own.
+    var nativeClaimsUnrestricted = true
     val result = execute(request, observed) { scope, unrestricted ->
         stop = stop or scope
-        finiteUnrestricted = unrestricted
+        nativeClaimsUnrestricted = unrestricted
     }
     val answer = result.answer
     val open = (result.evidence as? NativeEvidence.Open)?.execution as? OpenTheoryExecution.Optimize
     val linear = open?.result?.linearResult
     val tail = open?.evidence?.logisticRay?.base?.takeIf { it.quadraticSource === prepared.quadratic }
-    val numerical = prepared.view.source.semantics.effective.feasibilityTolerance?.isExact == false
+    // What the source accepts, not the arithmetic that decided it. An exact run over a tolerance envelope refutes the
+    // source or proves its optimum within the tolerance, which its arithmetic alone would not tell.
+    val tolerant = prepared.view.source.semantics.relaxesFeasibility
     val native = answer.conclusion.takeUnless {
         // An open optimization without a linear result states no native conclusion for a mere incumbent.
         it == LinearSourceConclusion.SATISFIABLE && open != null && linear == null
@@ -134,25 +135,15 @@ internal fun executeLinearSource(
         val base = (check(answer.point) as? LinearSourceCheck.Accepted)?.witness
         if (base != null) {
             unboundedBaseCovered = prepared.acceptedModelExact || (prepared.view.exact && base.exact)
-            unboundedSourceRay = prepared.provedRay(result, numerical)
-                ?.let { checkLinearSourceRecession(base, it, stop, withinRounding = numerical) } == true
+            unboundedSourceRay = prepared.provedRay(result, tolerant)
+                ?.let { checkLinearSourceRecession(base, it, stop, withinRounding = tolerant) } == true
         }
     }
-    val strategy = request.polynomial.strategy
-    // Neither the invocation nor the request states which runs apply the strategy, so the kind of result tells.
-    val polynomialScope = invocation.engineRoute is SourceProblemRoute.Polynomial ||
-        result.work is RouteWork.Polynomial || result.evidence is NativeEvidence.Quadratic
-    val nativeClaimsUnrestricted = finiteUnrestricted && if (polynomialScope) {
-        listOf(strategy.assumptions, strategy.backtrack.assumptions, strategy.localSearch.assumptions)
-            .all { it.isEmpty && it.deductions.isEmpty }
-    } else {
-        true
-    }
-    val equivalent = !numerical && prepared.view.exact && nativeClaimsUnrestricted
+    val equivalent = !tolerant && prepared.view.exact && nativeClaimsUnrestricted
     val optimum = answer as? SourceAnswer.Optimal
     val provedValue = optimum?.value?.rational()
     val optimumAttained = optimum != null && heldWitness != null &&
-        if (numerical && provedValue == null && optimum.gapBound != null &&
+        if (tolerant && provedValue == null && optimum.gapBound != null &&
             heldWitness.nonrationalObjectiveBounds != null
         ) {
             // No rational value exists to compare, and the incumbent is replaced only by a better point.
@@ -186,12 +177,12 @@ internal fun executeLinearSource(
     } ?: true
     val conclusion = when {
         native == LinearSourceConclusion.UNSATISFIABLE && incumbent == null && nativeClaimsUnrestricted &&
-            (numerical || prepared.view.constraintsExact) -> native
+            (tolerant || prepared.view.constraintsExact) -> native
 
         invocation.operation != ExecutionOperation.OPTIMIZE && incumbent != null -> LinearSourceConclusion.SATISFIABLE
 
         native == LinearSourceConclusion.OPTIMAL && nativeClaimsUnrestricted && optimumAttained && gapClosed &&
-            (numerical || (equivalent && incumbent?.exact == true)) -> native
+            (tolerant || (equivalent && incumbent?.exact == true)) -> native
 
         native == LinearSourceConclusion.LIMIT && equivalent -> native
 
@@ -244,14 +235,14 @@ private fun SourceValue.rational(): BigFraction? = when (this) {
 }
 
 // The improving ray beside an unbounded answer, in source declaration order. Only a numerical finite solve offers one.
-private fun PreparedLinearSource.provedRay(result: SourceExecutionResult, numerical: Boolean): List<BigFraction>? =
+private fun PreparedLinearSource.provedRay(result: SourceExecutionResult, tolerant: Boolean): List<BigFraction>? =
     when (val evidence = result.evidence) {
         is NativeEvidence.Open -> (evidence.execution as? OpenTheoryExecution.Optimize)?.let { open ->
             (open.result.linearResult?.terminal?.claim as? SourceClaim.Ray)?.let { sourceRay(it) }
                 ?: open.evidence.recessionDirection
         }
         is NativeEvidence.Finite -> (evidence.result.outcome as? FiniteSolveOutcome.Completed)
-            ?.unboundedDirection?.takeIf { numerical }?.let { sourceRay(it) }
+            ?.unboundedDirection?.takeIf { tolerant }?.let { sourceRay(it) }
         else -> null
     }
 
