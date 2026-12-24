@@ -84,7 +84,11 @@ class FiniteSolveRequest(
     private var capturedSourceControls: SourceFiniteControls? = null
     internal val sourceControls: SourceFiniteControls? get() = capturedSourceControls
 
-    internal constructor(shape: FiniteSolveShape, controls: SourceFiniteControls) : this(
+    internal constructor(
+        shape: FiniteSolveShape,
+        controls: SourceFiniteControls,
+        deadlineExceeded: () -> Boolean = { controls.cancellation.deadline()?.hasPassedNow() == true },
+    ) : this(
         shape = shape,
         engine = controls.engine,
         presolveConfig = PresolveConfig.NONE,
@@ -103,7 +107,7 @@ class FiniteSolveRequest(
         solveBudgetMillis = (controls as? SourceFiniteControls.Backtrack)?.params?.solveBudgetMillis,
         allSolutions = false,
         solutionCap = 1L,
-        deadlineExceeded = { controls.cancellation.deadline()?.hasPassedNow() == true },
+        deadlineExceeded = deadlineExceeded,
         onEvent = null,
         onPortfolioEvent = null,
     ) {

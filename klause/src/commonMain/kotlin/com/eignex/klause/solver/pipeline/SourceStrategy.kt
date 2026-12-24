@@ -12,21 +12,17 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
-import com.eignex.klause.solver.execution.FiniteSolveResult
-import com.eignex.klause.solver.execution.FiniteSolveVerdict
-import com.eignex.klause.solver.execution.SourceExecutionCallbacks
+import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceFiniteControls
+import com.eignex.klause.solver.execution.minimizedValue
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
@@ -45,15 +41,14 @@ import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedPlanDecline
-import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
-import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
@@ -98,70 +93,15 @@ class SourceStrategy internal constructor(
         nodeBudget: NodeBudget? = null,
     ): OpenTheoryResult {
         val stop = timeout.withAccounting(cancellation) or cancellation
-        fun stopped(stats: SolveStats = SolveStats.EMPTY): OpenTheoryResult.Unknown = OpenTheoryResult.Unknown(
-            if (timeout() || stop.deadline()?.hasPassedNow() == true)
-                TerminationReason.Timeout
-            else
-                TerminationReason.Cancelled, stats,
-        )
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             sourceAttachment(), ExecutionOperation.SATISFY, engine,
             providers = projectionProviders, cancellation = stop,
         ))
-        var finiteWitness: Sample? = null
-        val execution = SourceSetup.execute(
-            SourceExecutionRequest(
-                invocation, executionOptions, cores = cores, timeout = timeout, cancellation = cancellation,
-                nodeBudget = nodeBudget,
-            ),
-            SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ finiteWitness = it }, {})),
-        )
-        val result = when (execution) {
-            is SourceExecutionResult.Polynomial -> execution.result.result
-            is SourceExecutionResult.Transcendental -> execution.result.result
-            is SourceExecutionResult.Linear ->
-                (execution.result as OpenTheoryExecution.Satisfy).result
-            is SourceExecutionResult.Finite -> {
-                val outcome = execution.result.outcome as? FiniteSolveOutcome.Completed
-                    ?: return OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY)
-                        .withSourceSemantics(source.semantics)
-                when (outcome.verdict) {
-                    FiniteSolveVerdict.SAT -> OpenTheoryResult.Sat(
-                        OpenTheoryAssignment.Sampled(requireNotNull(outcome.bestSample ?: finiteWitness)),
-                        outcome.stats,
-                    )
-                    FiniteSolveVerdict.UNSAT -> OpenTheoryResult.Unsat(outcome.stats)
-                    else -> OpenTheoryResult.Unknown(
-                        (execution.result.nativeSourceResult as? SolveResult.Unknown)?.reason
-                            ?: if (stop())
-                                stopped().reason
-                            else
-                                TerminationReason.BudgetExhausted,
-                        outcome.stats,
-                    )
-                }
-            }
-            is SourceExecutionResult.Refuted -> OpenTheoryResult.Unsat(SolveStats.EMPTY)
-            is SourceExecutionResult.Declined -> OpenTheoryResult.Unknown(execution.reason, SolveStats.EMPTY)
-            is SourceExecutionResult.Prepared, is SourceExecutionResult.Quadratic,
-            is SourceExecutionResult.TranscendentalOptimization ->
-                OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY)
-        }
-        if (stop()) return stopped(result.stats).withSourceSemantics(source.semantics)
-        val sample = when (val assignment = (result as? OpenTheoryResult.Sat)?.assignment) {
-            is OpenTheoryAssignment.Sampled -> assignment.sample
-            is OpenTheoryAssignment.Difference -> assignment.sample
-            else -> null
-        }
-        val bound = if (sample != null && compiledSchema != null) {
-            compiledSchema.sourceBinding.bindOriginalSample(sample, stop)
-                ?: return stopped(result.stats).withSourceSemantics(source.semantics)
-        } else
-            null
-        return (if (bound != null && result is OpenTheoryResult.Sat) {
-            result.copy(assignment = OpenTheoryAssignment.Sampled(bound))
-        } else
-            result).withSourceSemantics(source.semantics)
+        val execution = SourceSetup.execute(SourceExecutionRequest(
+            invocation, executionOptions, cores = cores, timeout = timeout, cancellation = cancellation,
+            nodeBudget = nodeBudget,
+        ))
+        return satisfaction(execution, stop, timeout).withSourceSemantics(source.semantics)
     }
 
     /** Optimize an affine source objective with an explicit engine and common execution controls. */
@@ -208,16 +148,8 @@ class SourceStrategy internal constructor(
             invocation, executionOptions, cores = cores, timeout = timeout, cancellation = cancellation,
             nodeBudget = nodeBudget,
         ))
-        return when (execution) {
-            is SourceExecutionResult.Quadratic -> compiledSchema?.sourceBinding?.bindResult(execution) {
-                if (timeout() || stop.deadline()?.hasPassedNow() == true)
-                    TerminationReason.Timeout
-                else
-                    TerminationReason.Cancelled
-            } ?: execution.result
-            is SourceExecutionResult.Declined -> unsupportedQuadratic(sense, execution.reason)
-            else -> unsupportedQuadratic(sense)
-        }.withSourceSemantics(source.semantics).withNearestReals()
+        return quadraticOptimization(execution, sense) { stopReason(stop, timeout) }
+            .withSourceSemantics(source.semantics).withNearestReals()
     }
 
     /**
@@ -248,31 +180,30 @@ class SourceStrategy internal constructor(
             invocation, executionOptions, cores = cores, timeout = timeout, cancellation = cancellation,
             nodeBudget = nodeBudget,
         ))
-        return when (execution) {
-            is SourceExecutionResult.Finite -> scoredMinimum(execution.result)
-            is SourceExecutionResult.Refuted -> MinimizeResult.Infeasible()
-            is SourceExecutionResult.Declined -> MinimizeResult.Unknown(execution.reason)
-            else -> MinimizeResult.Unknown(TerminationReason.Unsupported)
-        }.withSourceSemantics(source.semantics)
+        return scoredMinimum(execution).withSourceSemantics(source.semantics)
     }
 
-    private fun scoredMinimum(result: FiniteSolveResult): MinimizeResult {
-        val outcome = result.outcome as? FiniteSolveOutcome.Completed
-            ?: return MinimizeResult.Unknown(TerminationReason.Unsupported)
-        val stats = outcome.stats
-        if (outcome.verdict == FiniteSolveVerdict.UNSAT) return MinimizeResult.Infeasible(stats = stats)
-        val reason = outcome.terminationReason ?: TerminationReason.BudgetExhausted
-        val found = outcome.bestSample ?: return MinimizeResult.Unknown(reason, stats)
+    // The score is the caller's own function, so it is no source value of the answer and the finite result keeps it.
+    private fun scoredMinimum(execution: SourceExecutionResult): MinimizeResult {
+        val stats = execution.stats
+        val scored = when (val answer = execution.answer) {
+            is SourceAnswer.Scored -> answer
+            SourceAnswer.Infeasible -> return MinimizeResult.Infeasible(stats = stats)
+            else -> return MinimizeResult.Unknown(execution.incompleteReason, stats)
+        }
+        val found = (scored.point as OpenTheoryAssignment.Sampled).sample
         // The search already stopped, so its token cannot cut the check of the point it kept.
         val sample = if (compiledSchema == null) found else {
             compiledSchema.sourceBinding.bindOriginalSample(found, ExecutionControl.Never)
                 ?: return MinimizeResult.Unknown(TerminationReason.RepresentationDeclined, stats)
         }
-        val score = requireNotNull(result.bestScore) { "a scored incumbent carries its score" }
-        return if (outcome.verdict == FiniteSolveVerdict.OPTIMAL) {
-            MinimizeResult.Optimal(sample, score, stats, gapBound = outcome.gapBound?.toDouble())
+        val finite = (execution as SourceExecutionResult.Finite).result
+        val score = requireNotNull(finite.bestScore) { "a scored incumbent carries its score" }
+        return if (scored.optimal) {
+            val gapBound = (finite.outcome as? FiniteSolveOutcome.Completed)?.gapBound
+            MinimizeResult.Optimal(sample, score, stats, gapBound = gapBound?.toDouble())
         } else {
-            MinimizeResult.BestFound(sample, score, reason, stats)
+            MinimizeResult.BestFound(sample, score, execution.incompleteReason, stats)
         }
     }
 
@@ -289,8 +220,9 @@ class SourceStrategy internal constructor(
 
     private fun solveSource(polynomial: PolynomialTheoryParams, theory: TheoryParams): OpenTheoryResult {
         val scope = scope(polynomial, theory)
-        if (scope.stop()) return scope.unknown()
-        if (!scope.supportsSource()) return scope.unsupported()
+        fun undecided(reason: TerminationReason) = OpenTheoryResult.Unknown(reason, SolveStats.EMPTY)
+        if (scope.stop()) return undecided(scope.stopReason())
+        if (!scope.supportsSource()) return undecided(TerminationReason.Unsupported)
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(
                 sourceAttachment(),
@@ -302,58 +234,35 @@ class SourceStrategy internal constructor(
             ),
             polynomialCancellation = scope.polynomialPreparation(),
         )
-        val route = invocation.engineRoute
-        if (scope.stop()) return scope.unknown()
-        val result = when (route) {
-            is SourceProblemRoute.Polynomial, is SourceProblemRoute.IntegerPolynomial,
-            is SourceProblemRoute.Functions, is SourceProblemRoute.Declined -> {
-                if (!scope.supportsPolynomial(engine)) return scope.unsupported()
-                when (val execution = SourceSetup.execute(
-                    SourceExecutionRequest(invocation, polynomial = scope.polynomial),
-                )) {
-                    is SourceExecutionResult.Polynomial -> execution.result.result
-                    is SourceExecutionResult.Transcendental -> execution.result.result
-                    is SourceExecutionResult.Refuted -> OpenTheoryResult.Unsat(SolveStats.EMPTY)
-                    is SourceExecutionResult.Declined -> OpenTheoryResult.Unknown(execution.reason, SolveStats.EMPTY)
-                    else -> error("nonlinear satisfaction requires a satisfaction result")
+        if (scope.stop()) return undecided(scope.stopReason())
+        val request = executionRequest(invocation, scope) { reason -> return undecided(reason) }
+        return satisfaction(SourceSetup.execute(request), scope.stop, scope.timeout)
+    }
+
+    // A stop during the run outranks what the run established, and a compiled witness is checked in its schema's frame.
+    private fun satisfaction(
+        execution: SourceExecutionResult,
+        stop: ExecutionControl,
+        timeout: ExecutionControl,
+    ): OpenTheoryResult {
+        val stats = execution.stats
+        fun interrupted() = OpenTheoryResult.Unknown(stopReason(stop, timeout), stats)
+        if (stop()) return interrupted()
+        return when (val answer = execution.answer) {
+            is SourceAnswer.Satisfied -> {
+                val binding = compiledSchema?.sourceBinding
+                val sample = when (val point = answer.point) {
+                    is OpenTheoryAssignment.Sampled -> point.sample
+                    is OpenTheoryAssignment.Difference -> point.sample
+                    else -> null
                 }
+                if (binding == null || sample == null) return OpenTheoryResult.Sat(answer.point, stats)
+                val bound = binding.bindOriginalSample(sample, stop) ?: return interrupted()
+                OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(bound), stats)
             }
-
-            is SourceProblemRoute.Finite -> finiteSolve(invocation, scope)
-
-            is SourceProblemRoute.OpenTheory -> {
-                if (!scope.supportsOpen(engine)) {
-                    return scope.unsupported()
-                }
-                satisfyOpen(invocation, scope)
-            }
-
-            is SourceProblemRoute.UnsupportedOpen -> {
-                if (route.preparedPlan.decline == PreparedPlanDecline.RESOURCE) {
-                    return OpenTheoryResult.Unknown(TerminationReason.BudgetExhausted, SolveStats.EMPTY)
-                }
-                if (!scope.supportsOpen(engine)) {
-                    return scope.unsupported()
-                }
-                satisfyOpen(invocation, scope)
-            }
-
-            SourceProblemRoute.Refuted -> OpenTheoryResult.Unsat(SolveStats.EMPTY)
+            SourceAnswer.Infeasible -> OpenTheoryResult.Unsat(stats)
+            else -> OpenTheoryResult.Unknown(execution.incompleteReason, stats)
         }
-        if (scope.stop()) return scope.unknown(result.stats)
-        val binding = compiledSchema?.sourceBinding ?: return result
-        if (result is OpenTheoryResult.Sat) {
-            val sample = when (val assignment = result.assignment) {
-                is OpenTheoryAssignment.Sampled -> assignment.sample
-                is OpenTheoryAssignment.Difference -> assignment.sample
-                else -> null
-            }
-            if (sample != null) {
-                val bound = binding.bindOriginalSample(sample, scope.stop) ?: return scope.unknown(result.stats)
-                return result.copy(assignment = OpenTheoryAssignment.Sampled(bound))
-            }
-        }
-        return result
     }
 
     /** Solve with complete finite controls, retaining [polynomial]'s arithmetic limits and common assumptions. */
@@ -438,20 +347,25 @@ class SourceStrategy internal constructor(
         sense: ObjectiveSense,
     ): QuadraticOptimizationExecution {
         val scope = scope(polynomial, TheoryParams())
-        if (scope.stop()) return unsupportedQuadratic(sense, scope.unknown().reason)
-        if (!scope.supportsPolynomial(engine)) return unsupportedQuadratic(sense)
+        if (scope.stop()) return undecidedQuadratic(sense, scope.stopReason())
+        if (!scope.supportsPolynomial(engine)) return undecidedQuadratic(sense, TerminationReason.Unsupported)
         val invocation = SourceSetup.prepare(SourceSetupRequest(
             sourceAttachment(), engine, objective, sense, projectionProviders, scope.stop, scope.stop,
             requiresQuadraticCompletion = true,
         ), polynomialCancellation = scope.polynomialPreparation())
-        return when (val execution = SourceSetup.execute(SourceExecutionRequest(invocation,
-            theory = scope.theory, polynomial = scope.polynomial))) {
-            is SourceExecutionResult.Quadratic -> compiledSchema?.sourceBinding?.bindResult(execution) {
-                scope.unknown().reason
-            } ?: execution.result
-            is SourceExecutionResult.Declined -> unsupportedQuadratic(sense, execution.reason)
-            else -> unsupportedQuadratic(sense)
-        }
+        val execution = SourceSetup.execute(SourceExecutionRequest(invocation,
+            theory = scope.theory, polynomial = scope.polynomial))
+        return quadraticOptimization(execution, sense, scope::stopReason)
+    }
+
+    // A quadratic result holds its engine's certificates and work, so it is returned whole with its sample bound.
+    private fun quadraticOptimization(
+        execution: SourceExecutionResult,
+        sense: ObjectiveSense,
+        stopped: () -> TerminationReason,
+    ): QuadraticOptimizationExecution {
+        if (execution !is SourceExecutionResult.Quadratic) return undecidedQuadratic(sense, execution.incompleteReason)
+        return compiledSchema?.sourceBinding?.bindResult(execution, stopped) ?: execution.result
     }
 
     /**
@@ -487,7 +401,7 @@ class SourceStrategy internal constructor(
         fun incomplete(reason: TerminationReason): OpenTheoryExecution = OpenTheoryExecution.Optimize(
             OpenTheoryOptimum.Bounded(null, null, reason, SolveStats.EMPTY),
         )
-        if (scope.stop()) return incomplete(scope.unknown().reason)
+        if (scope.stop()) return incomplete(scope.stopReason())
         if (!scope.supportsSource()) return incomplete(TerminationReason.Unsupported)
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(
@@ -502,143 +416,61 @@ class SourceStrategy internal constructor(
             ),
             polynomialCancellation = scope.polynomialPreparation(),
         )
-        val route = invocation.engineRoute
-        if (route is SourceProblemRoute.UnsupportedOpen &&
-            route.preparedPlan.decline == PreparedPlanDecline.RESOURCE
-        ) {
-            return incomplete(TerminationReason.BudgetExhausted)
-        }
-        return when (route) {
+        val request = executionRequest(invocation, scope) { reason -> return incomplete(reason) }
+        return SourceSetup.execute(request).openOptimization()
+    }
+
+    // The controls the selected route reads, or `declined` with the reason this strategy does not run that route.
+    private inline fun executionRequest(
+        invocation: PreparedSourceInvocation,
+        scope: SourceInvocation,
+        declined: (TerminationReason) -> Nothing,
+    ): SourceExecutionRequest {
+        val optimizing = invocation.operation == ExecutionOperation.OPTIMIZE
+        return when (val route = invocation.engineRoute) {
             is SourceProblemRoute.Finite -> {
-                if (invocation.enginePlan?.capabilities?.admission(engine, invocation.operation)?.runnable != true) {
-                    return incomplete(TerminationReason.Unsupported)
-                }
-                finiteOptimize(invocation, scope, sourceObjective)
+                if (invocation.admission?.runnable != true) declined(TerminationReason.Unsupported)
+                SourceExecutionRequest(invocation, finiteRequest = { shape -> scope.finiteRequest(shape, engine) })
             }
 
             is SourceProblemRoute.OpenTheory, is SourceProblemRoute.UnsupportedOpen -> {
-                if (!scope.supportsOpen(engine)) return incomplete(TerminationReason.Unsupported)
-                when (val execution = SourceSetup.execute(SourceExecutionRequest(invocation, theory = scope.theory))) {
-                    is SourceExecutionResult.Linear -> execution.result
-                    is SourceExecutionResult.Declined -> incomplete(execution.reason)
-                    else -> error("open optimization requires a linear result")
-                }
+                // The executor of an unsupported source would search one whose preparation ran out of budget.
+                if (route is SourceProblemRoute.UnsupportedOpen &&
+                    route.preparedPlan.decline == PreparedPlanDecline.RESOURCE
+                ) declined(TerminationReason.BudgetExhausted)
+                if (!scope.supportsOpen(engine)) declined(TerminationReason.Unsupported)
+                SourceExecutionRequest(invocation, theory = scope.theory)
             }
 
-            is SourceProblemRoute.Functions, is SourceProblemRoute.Declined -> {
-                val execution = SourceSetup.execute(SourceExecutionRequest(invocation,
-                    theory = scope.theory, polynomial = scope.polynomial))
-                when (execution) {
-                    is SourceExecutionResult.TranscendentalOptimization -> execution.result.result
-                    is SourceExecutionResult.Declined -> incomplete(execution.reason)
-                    else -> error("exact function optimization requires a function result")
-                }
+            is SourceProblemRoute.Polynomial, is SourceProblemRoute.IntegerPolynomial -> {
+                // A polynomial optimum needs the algebraic result of `optimize`.
+                if (optimizing || !scope.supportsPolynomial(engine)) declined(TerminationReason.Unsupported)
+                SourceExecutionRequest(invocation, polynomial = scope.polynomial)
             }
 
-            SourceProblemRoute.Refuted -> {
-                OpenTheoryExecution.Optimize(OpenTheoryOptimum.Infeasible(SolveStats.EMPTY))
+            is SourceProblemRoute.Functions, is SourceProblemRoute.Declined -> if (optimizing) {
+                SourceExecutionRequest(invocation, theory = scope.theory, polynomial = scope.polynomial)
+            } else {
+                if (!scope.supportsPolynomial(engine)) declined(TerminationReason.Unsupported)
+                SourceExecutionRequest(invocation, polynomial = scope.polynomial)
             }
 
-            is SourceProblemRoute.Polynomial, is SourceProblemRoute.IntegerPolynomial ->
-                incomplete(TerminationReason.Unsupported)
+            SourceProblemRoute.Refuted -> SourceExecutionRequest(invocation)
         }
     }
-
-    private fun satisfyOpen(invocation: PreparedSourceInvocation, scope: SourceInvocation): OpenTheoryResult =
-        when (val execution = SourceSetup.execute(SourceExecutionRequest(invocation, theory = scope.theory))) {
-            is SourceExecutionResult.Linear -> (execution.result as OpenTheoryExecution.Satisfy).result
-            is SourceExecutionResult.Declined -> OpenTheoryResult.Unknown(execution.reason, SolveStats.EMPTY)
-            else -> error("open satisfaction requires a linear result")
-        }
 
     private fun sourceAttachment(): SourceAttachment = compiledSchema?.sourceBinding?.attachment()
         ?: SourceAttachment(source)
 
-    private fun unsupportedQuadratic(
+    private fun undecidedQuadratic(
         sense: ObjectiveSense,
-        reason: TerminationReason = TerminationReason.Unsupported,
+        reason: TerminationReason,
     ): QuadraticOptimizationExecution = QuadraticOptimizationExecution(
         QuadraticOptimizationResult.Unknown(null, reason, sense, SolveStats.EMPTY),
         PolynomialTheoryStats(),
         0,
         0,
     )
-
-    private fun finiteSolve(invocation: PreparedSourceInvocation, scope: SourceInvocation): OpenTheoryResult {
-        if (invocation.enginePlan?.capabilities?.admission(engine, invocation.operation)?.runnable != true) {
-            return scope.unsupported()
-        }
-        val result = executeFinite(invocation, scope)
-        val outcome = result.outcome as FiniteSolveOutcome.Completed
-        return when (outcome.verdict) {
-            FiniteSolveVerdict.SAT -> OpenTheoryResult.Sat(
-                OpenTheoryAssignment.Sampled(requireNotNull(outcome.bestSample)), outcome.stats,
-            )
-            FiniteSolveVerdict.UNSAT -> OpenTheoryResult.Unsat(outcome.stats)
-            FiniteSolveVerdict.UNKNOWN -> OpenTheoryResult.Unknown(
-                (result.nativeSourceResult as? SolveResult.Unknown)?.reason
-                    ?: if (scope.stop())
-                        scope.unknown().reason
-                    else
-                        TerminationReason.BudgetExhausted,
-                outcome.stats,
-            )
-            else -> error("source satisfaction returned an optimization verdict")
-        }
-    }
-
-    private fun executeFinite(invocation: PreparedSourceInvocation, scope: SourceInvocation): FiniteSolveResult {
-        val execution = SourceSetup.execute(SourceExecutionRequest(invocation, finiteRequest = { shape ->
-            val controls = when (engine) {
-                FiniteEngine.BACKTRACK -> SourceFiniteControls.Backtrack(scope.backtrack)
-                FiniteEngine.LOCAL_SEARCH -> SourceFiniteControls.LocalSearch(scope.localSearch)
-                else -> error("unsupported source strategy $engine")
-            }
-            FiniteSolveRequest(shape, controls)
-        }))
-        return (execution as SourceExecutionResult.Finite).result
-    }
-
-    private fun finiteOptimize(
-        invocation: PreparedSourceInvocation,
-        scope: SourceInvocation,
-        objective: LinearObjective,
-    ): OpenTheoryExecution {
-        val result = executeFinite(invocation, scope)
-        val outcome = result.outcome as FiniteSolveOutcome.Completed
-        val point = outcome.bestSample?.let { OpenTheoryAssignment.Sampled(it) }
-        val sourceValue = outcome.bestSample?.let(objective::evaluateExact)
-        val value = sourceValue?.let {
-            if (invocation.maximizeSourceObjective) it.negated() else it
-        }
-        val reason = when (val native = result.nativeSourceMinimum) {
-            is MinimizeResult.Unknown -> native.reason
-            is MinimizeResult.BestFound -> native.reason
-            is MinimizeResult.Unbounded -> TerminationReason.Unsupported
-            else -> if (scope.stop())
-                scope.unknown().reason
-            else
-                TerminationReason.BudgetExhausted
-        }
-        val optimum = when (outcome.verdict) {
-            FiniteSolveVerdict.OPTIMAL -> OpenTheoryOptimum.Optimal(
-                requireNotNull(point), requireNotNull(value), outcome.stats,
-            )
-            FiniteSolveVerdict.UNBOUNDED -> OpenTheoryOptimum.Unbounded(
-                requireNotNull(point), requireNotNull(value), outcome.stats,
-            )
-            FiniteSolveVerdict.UNSAT -> OpenTheoryOptimum.Infeasible(outcome.stats)
-            FiniteSolveVerdict.BEST_FOUND, FiniteSolveVerdict.UNKNOWN -> OpenTheoryOptimum.Bounded(
-                point, value, reason,
-                outcome.stats,
-            )
-            FiniteSolveVerdict.SAT -> error("source optimization returned a satisfaction verdict")
-        }
-        val publication = outcome.bestSample?.let { sample ->
-            SourceIncumbentPublication(1L, sample, SourceValue.Rational(requireNotNull(sourceValue)))
-        }
-        return OpenTheoryExecution.Optimize(optimum, OpenEvidence(publication = publication))
-    }
 
     private fun scope(polynomial: PolynomialTheoryParams, theory: TheoryParams): SourceInvocation {
         val selected = if (engine == FiniteEngine.BACKTRACK) {
@@ -756,13 +588,15 @@ class SourceStrategy internal constructor(
                 }
             }
         }
-        fun unknown(stats: SolveStats = SolveStats.EMPTY): OpenTheoryResult.Unknown = OpenTheoryResult.Unknown(
-            if (timeout() || stop.deadline()?.hasPassedNow() == true) {
-                TerminationReason.Timeout
-            } else {
-                TerminationReason.Cancelled
+        fun stopReason(): TerminationReason = stopReason(stop, timeout)
+        fun finiteRequest(shape: FiniteSolveShape, engine: FiniteEngine): FiniteSolveRequest = FiniteSolveRequest(
+            shape,
+            when (engine) {
+                FiniteEngine.BACKTRACK -> SourceFiniteControls.Backtrack(backtrack)
+                FiniteEngine.LOCAL_SEARCH -> SourceFiniteControls.LocalSearch(localSearch)
+                else -> error("unsupported source strategy $engine")
             },
-            stats,
+            deadlineExceeded = { stopReason() == TerminationReason.Timeout },
         )
         fun supportsSource(): Boolean = assumptions.deductions.isEmpty &&
             backtrack.toleranceCheck == null && backtrack.componentFactory == null
@@ -775,7 +609,48 @@ class SourceStrategy internal constructor(
             FiniteEngine.LOCAL_SEARCH -> supportsLocalHooks()
             else -> false
         }
-        fun unsupported(): OpenTheoryResult.Unknown =
-            OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY)
+    }
+}
+
+// A dry run, a source refuted before a certifying engine ran, and an unbounded point whose ray fails the source check
+// end without a recorded reason.
+private val SourceExecutionResult.incompleteReason: TerminationReason
+    get() = reason ?: TerminationReason.Unsupported
+
+private fun stopReason(stop: ExecutionControl, timeout: ExecutionControl): TerminationReason =
+    if (timeout() || stop.deadline()?.hasPassedNow() == true) TerminationReason.Timeout
+    else TerminationReason.Cancelled
+
+// An engine that reports in this form adds a linear result and its publication, which the answer does not hold.
+private val SourceExecutionResult.nativeOptimization: OpenTheoryExecution.Optimize?
+    get() = when (this) {
+        is SourceExecutionResult.Linear -> result as? OpenTheoryExecution.Optimize
+        is SourceExecutionResult.TranscendentalOptimization -> result.result
+        else -> null
+    }
+
+// Only a finite search leaves a point without a native optimization, so that point is a sample of rational value.
+private fun SourceExecutionResult.openOptimization(): OpenTheoryExecution {
+    nativeOptimization?.let { return it }
+    fun minimized(value: SourceValue) = invocation.minimizedValue((value as SourceValue.Rational).value)
+    fun published(optimum: OpenTheoryOptimum, point: OpenTheoryAssignment, value: SourceValue): OpenTheoryExecution {
+        val sample = (point as OpenTheoryAssignment.Sampled).sample
+        return OpenTheoryExecution.Optimize(
+            optimum, OpenEvidence(publication = SourceIncumbentPublication(1L, sample, value)),
+        )
+    }
+    return when (val found = answer) {
+        is SourceAnswer.Optimal -> published(OpenTheoryOptimum.Optimal(
+            found.point, minimized(found.value), stats, gapBound = found.gapBound?.let { minimized(it.value) },
+        ), found.point, found.value)
+        is SourceAnswer.Unbounded -> published(
+            OpenTheoryOptimum.Unbounded(found.point, minimized(found.value), stats), found.point, found.value,
+        )
+        is SourceAnswer.Incumbent -> published(
+            OpenTheoryOptimum.Bounded(found.point, minimized(found.value), incompleteReason, stats),
+            found.point, found.value,
+        )
+        SourceAnswer.Infeasible -> OpenTheoryExecution.Optimize(OpenTheoryOptimum.Infeasible(stats))
+        else -> OpenTheoryExecution.Optimize(OpenTheoryOptimum.Bounded(null, null, incompleteReason, stats))
     }
 }
