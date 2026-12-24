@@ -114,22 +114,28 @@ internal fun TranscendentalArithmetic.exactSqrtPoint(
     val scale = dyadicGrid(halfShift.toLong())
     val scaleSq = multiply(scale, scale)
     val reduced = divide(value, scaleSq)
+    scaledRoot(reduced, scale, terms) { multiply(it, it) }
+}
+
+// Bisects for the root whose power `raise` computes is `reduced`, and encloses that root times `scale`.
+private inline fun TranscendentalArithmetic.scaledRoot(
+    reduced: BigFraction,
+    scale: BigFraction,
+    terms: Int,
+    raise: (BigFraction) -> BigFraction,
+): RationalEnclosure {
     var lo = BigFraction.ZERO
-    var hi = if (reduced > BigFraction.ONE) reduced else BigFraction.ONE
-    if (hi < TWO) hi = TWO
+    var hi = if (reduced > TWO) reduced else TWO
     repeat(2 * terms + 8) {
         val mid = divide(add(lo, hi), TWO)
-        val sq = multiply(mid, mid)
+        val raised = raise(mid)
         when {
-            sq < reduced -> lo = mid
-            sq > reduced -> hi = mid
-            else -> {
-                val exact = multiply(mid, scale)
-                return@operation RationalEnclosure.point(exact)
-            }
+            raised < reduced -> lo = mid
+            raised > reduced -> hi = mid
+            else -> return RationalEnclosure.point(multiply(mid, scale))
         }
     }
-    RationalEnclosure(multiply(lo, scale), multiply(hi, scale))
+    return RationalEnclosure(multiply(lo, scale), multiply(hi, scale))
 }
 
 internal fun TranscendentalArithmetic.exactSqrtBox(box: ExactBox, terms: Int): ExactBox {
@@ -153,19 +159,7 @@ internal fun TranscendentalArithmetic.exactPositiveNthRootPoint(
     val scale = dyadicGrid(shift.toLong())
     val scalePow = power(RationalEnclosure.point(scale), n).lower
     val reduced = divide(value, scalePow)
-    var lo = BigFraction.ZERO
-    var hi = if (reduced > BigFraction.ONE) reduced else BigFraction.ONE
-    if (hi < TWO) hi = TWO
-    repeat(2 * terms + 8) {
-        val mid = divide(add(lo, hi), TWO)
-        val p = power(RationalEnclosure.point(mid), n).lower
-        when {
-            p < reduced -> lo = mid
-            p > reduced -> hi = mid
-            else -> return@operation RationalEnclosure.point(multiply(mid, scale))
-        }
-    }
-    RationalEnclosure(multiply(lo, scale), multiply(hi, scale))
+    scaledRoot(reduced, scale, terms) { power(RationalEnclosure.point(it), n).lower }
 }
 
 internal fun TranscendentalArithmetic.exactIntPowerBox(box: ExactBox, exponent: Int): ExactBox {

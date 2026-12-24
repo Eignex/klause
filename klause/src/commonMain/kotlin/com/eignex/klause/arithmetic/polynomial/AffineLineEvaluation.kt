@@ -2,6 +2,7 @@ package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.numbers.BigFraction
 
 internal class AffineLineEvaluation(
@@ -62,19 +63,14 @@ internal class AffineLineEvaluation(
         require(variable in coordinates.indices && exponent >= 0)
         val key = variable to exponent
         powers[key]?.let { return it }
-        var base = coordinates[variable]
+        val base = coordinates[variable]
         if (base.degree <= 0) {
             arithmetic.admitRationalPower(base[0], exponent)
         } else if (base[0].isZero) {
             arithmetic.admitRationalPower(base[1], exponent)
         }
-        var result = RationalPolynomial.ONE
-        var remaining = exponent
-        while (remaining != 0) {
-            arithmetic.step()
-            if (remaining and 1 != 0) result = univariate.multiply(result, base)
-            remaining = remaining ushr 1
-            if (remaining != 0) base = univariate.multiply(base, base)
+        val result = powerBySquaring(base, RationalPolynomial.ONE, exponent, arithmetic::step) { a, b ->
+            univariate.multiply(a, b)
         }
         arithmetic.step()
         powers[key] = result
