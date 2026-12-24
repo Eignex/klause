@@ -409,16 +409,6 @@ internal class MatrixColumns private constructor(
         return true
     }
 
-    fun asColumnRanges(): ColumnRanges = object : ColumnRanges {
-        override fun isClosed(v: Int): Boolean = isIntClosed(v)
-        override fun hasLower(v: Int): Boolean = hasIntLower(v)
-        override fun hasUpper(v: Int): Boolean = hasIntUpper(v)
-        override fun min(v: Int): Long = intLower(v)
-        override fun max(v: Int): Long = intUpper(v)
-        override fun domainOrNull(v: Int): IntDomain? = closedIntDomainOrNull(v)
-        override fun hasHoles(v: Int): Boolean = intDomains[v] != null
-    }
-
     internal fun restoreBool(
         v: Int,
         state: Byte,
