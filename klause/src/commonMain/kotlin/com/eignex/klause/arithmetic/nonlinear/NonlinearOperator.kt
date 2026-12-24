@@ -12,129 +12,68 @@ import com.eignex.util.numbers.BigFraction
 internal sealed interface NonlinearOperator {
     val arity: Int
 
-    data object Square : NonlinearOperator {
+    sealed interface Unary : NonlinearOperator {
         override val arity: Int get() = 1
     }
 
-    data object Product : NonlinearOperator {
+    sealed interface Binary : NonlinearOperator {
         override val arity: Int get() = 2
     }
 
-    data object Reciprocal : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
+    data object Square : Unary
+    data object Product : Binary
+    data object Reciprocal : Unary
+    data object Quotient : Binary
+    data class IntPower(val exponent: Int) : Unary
+    data object Sqrt : Unary
+    data class RationalPower(val exponent: BigFraction) : Unary
 
-    data object Quotient : NonlinearOperator {
-        override val arity: Int get() = 2
-    }
-
-    data class IntPower(val exponent: Int) : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
-
-    data object Sqrt : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
-
-    data class RationalPower(val exponent: BigFraction) : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
-
-    data class SignedPower(val exponent: BigFraction) : NonlinearOperator {
+    data class SignedPower(val exponent: BigFraction) : Unary {
         init {
             require(exponent.signum() > 0) { "SignedPower requires a positive exponent, got $exponent" }
         }
-        override val arity: Int get() = 1
     }
 
-    data object VariablePower : NonlinearOperator {
-        override val arity: Int get() = 2
-    }
+    data object VariablePower : Binary
+    data object Exp : Unary
 
-    data object Exp : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
-
-    data class ExpBase(val base: BigFraction) : NonlinearOperator {
+    data class ExpBase(val base: BigFraction) : Unary {
         init {
             require(base.signum() > 0) { "ExpBase requires a positive base, got $base" }
         }
-        override val arity: Int get() = 1
     }
 
-    data object Log : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
+    data object Log : Unary
 
-    data class LogBase(val base: BigFraction) : NonlinearOperator {
+    data class LogBase(val base: BigFraction) : Unary {
         init {
             require(base.signum() > 0 && base != BigFraction.ONE) {
                 "LogBase requires a positive base different from 1, got $base"
             }
         }
-        override val arity: Int get() = 1
     }
 
-    data object Logistic : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
-
-    data object Sin : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
-
-    data object Cos : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
-
-    data object Tan : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
-
-    data object Asin : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
-
-    data object Acos : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
-
-    data object Atan : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
+    data object Logistic : Unary
+    data object Sin : Unary
+    data object Cos : Unary
+    data object Tan : Unary
+    data object Asin : Unary
+    data object Acos : Unary
+    data object Atan : Unary
 
     data class Atan2(
         val negativeZeroOrdinate: Boolean? = null,
         val negativeZeroAbscissa: Boolean? = null,
         val ordinateIncludesZero: Boolean = true,
         val abscissaIncludesZero: Boolean = true,
-    ) : NonlinearOperator {
-        override val arity: Int get() = 2
-    }
+    ) : Binary
 
-    data object Sinh : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
-
-    data object Cosh : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
-
-    data object Tanh : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
-
-    data object Asinh : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
-
-    data object Acosh : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
-
-    data object Atanh : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
+    data object Sinh : Unary
+    data object Cosh : Unary
+    data object Tanh : Unary
+    data object Asinh : Unary
+    data object Acosh : Unary
+    data object Atanh : Unary
 
     data class EuclideanNorm(override val arity: Int) : NonlinearOperator {
         init {
@@ -142,9 +81,7 @@ internal sealed interface NonlinearOperator {
         }
     }
 
-    data object Abs : NonlinearOperator {
-        override val arity: Int get() = 1
-    }
+    data object Abs : Unary
 
     data class Minimum(override val arity: Int) : NonlinearOperator {
         init {

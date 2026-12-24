@@ -791,20 +791,9 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         modulus: RationalPolynomial,
     ): RationalPolynomial {
         require(exponent >= 0)
-        var result = RationalPolynomial.ONE
-        var factor = base
-        var remaining = exponent
-        while (remaining != 0) {
-            arithmetic.step()
-            if (remaining and 1 != 0) {
-                result = univariate.multiplyModulo(result, factor, modulus)
-            }
-            remaining = remaining ushr 1
-            if (remaining != 0) {
-                factor = univariate.multiplyModulo(factor, factor, modulus)
-            }
+        return powerBySquaring(base, RationalPolynomial.ONE, exponent, arithmetic::step) { a, b ->
+            univariate.multiplyModulo(a, b, modulus)
         }
-        return result
     }
 
     private fun resolveExtensionCoordinate(
@@ -858,16 +847,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     private fun rationalPower(value: BigFraction, exponent: Int): BigFraction {
         require(exponent >= 0)
         arithmetic.admitRationalPower(value, exponent)
-        var result = BigFraction.ONE
-        var base = value
-        var remaining = exponent
-        while (remaining != 0) {
-            arithmetic.step()
-            if (remaining and 1 != 0) result *= base
-            remaining = remaining ushr 1
-            if (remaining != 0) base *= base
-        }
-        return result
+        return powerBySquaring(value, BigFraction.ONE, exponent, arithmetic::step) { a, b -> a * b }
     }
 
     private fun cachedExtension(origins: List<AlgebraicReal>): SimpleExtension? {

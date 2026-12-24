@@ -301,51 +301,46 @@ internal class PolynomialArithmetic(
 
     fun principalSubresultants(left: Polynomial, right: Polynomial, variable: Int): List<Polynomial> =
         execution.operation {
-            subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, null) } }
-            step()
-            val a = coefficients(left, variable)
-            val b = coefficients(right, variable)
-            val m = a.lastIndex
-            val n = b.lastIndex
-            if (m == 1 && n == 1) {
-                subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, 0) } }
-                return@operation listOf(subtract(multiply(a[1], b[0]), multiply(a[0], b[1])))
-            }
-            val values = ArrayList<Polynomial>()
-            for (index in 0 until minOf(m, n)) {
-                subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, index) } }
-                values.add(determinant(matrix(a, b, index)))
-            }
-            return@operation values
+            principalSubresultants(left, right, variable, { a, b -> multiply(a, b) }, { determinant(it) })
         }
 
     fun preparePrincipalSubresultants(
         left: Polynomial,
         right: Polynomial,
         variable: Int,
-    ): Iterator<List<Polynomial>?> = execution.iterator(sequence {
-        subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, null) } }
+    ): Iterator<List<Polynomial>?> = execution.iterator(sequence<List<Polynomial>?> {
+        yield(principalSubresultants(
+            left, right, variable,
+            { a, b -> awaitResult(prepareMultiply(a, b)) }, { awaitResult(prepareDeterminant(it)) },
+        ))
+    }.iterator())
+
+    private inline fun principalSubresultants(
+        left: Polynomial,
+        right: Polynomial,
+        variable: Int,
+        productOf: (Polynomial, Polynomial) -> Polynomial,
+        determinantOf: (PolynomialEliminationMatrix) -> Polynomial,
+    ): List<Polynomial> {
+        observeSubresultant(left, right, variable, null)
         step()
         val a = coefficients(left, variable)
         val b = coefficients(right, variable)
-        val m = a.lastIndex
-        val n = b.lastIndex
-        if (m == 1 && n == 1) {
-            subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, 0) } }
-            val ad = awaitResult(prepareMultiply(a[1], b[0]))
-            val bc = awaitResult(prepareMultiply(a[0], b[1]))
-            yield(listOf(subtract(ad, bc)))
-            return@sequence
+        if (a.lastIndex == 1 && b.lastIndex == 1) {
+            observeSubresultant(left, right, variable, 0)
+            return listOf(subtract(productOf(a[1], b[0]), productOf(a[0], b[1])))
         }
-        val result = ArrayList<Polynomial>()
-        for (index in 0 until minOf(m, n)) {
-            subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, index) } }
-            val matrix = matrix(a, b, index)
-            val determinant = awaitResult(prepareDeterminant(matrix))
-            result += determinant
+        val values = ArrayList<Polynomial>()
+        for (index in 0 until minOf(a.lastIndex, b.lastIndex)) {
+            observeSubresultant(left, right, variable, index)
+            values.add(determinantOf(matrix(a, b, index)))
         }
-        yield(result.toList())
-    }.iterator())
+        return values
+    }
+
+    private fun observeSubresultant(left: Polynomial, right: Polynomial, variable: Int, index: Int?) {
+        subresultantObserver?.let { observer -> execution.handoff { observer(left, right, variable, index) } }
+    }
 
     private fun prepareDeterminant(matrix: PolynomialEliminationMatrix): Iterator<Polynomial?> =
         execution.iterator(sequence<Polynomial?> {
