@@ -401,13 +401,7 @@ class EncoderRoutingTest {
         val plan = source.prepareExecutionPlan(providers)
         val ownership = assertNotNull(plan.componentPlan)
 
-        val result = ownership.search(source, emptyMap()).use {
-            if (it.session.initialize() is ComponentResult.Conflict) {
-                SearchResult.Exhausted
-            } else {
-                it.session.solve(source.numBoolVars)
-            }
-        }
+        val result = ownership.solveSource(source)
 
         assertEquals(ProblemPipeline.EXACT_LIRA, ownership.theoryPipeline)
         assertIs<SearchResult.Exhausted>(result)
@@ -468,13 +462,7 @@ class EncoderRoutingTest {
         )
         val plan = assertNotNull(source.prepareExecutionPlan(providers).componentPlan)
 
-        val result = plan.search(source, plan.cpSourceDomains(source)).use {
-            if (it.session.initialize() is ComponentResult.Conflict) {
-                SearchResult.Exhausted
-            } else {
-                it.session.solve(source.numBoolVars)
-            }
-        }
+        val result = plan.solveSource(source, plan.cpSourceDomains(source))
 
         assertIs<SearchResult.Exhausted>(result)
         assertEquals(listOf(IntVariableOwner.CP, IntVariableOwner.CP), (0..1).map(plan::intOwner))
@@ -563,13 +551,7 @@ class EncoderRoutingTest {
         )
         val plan = assertNotNull(source.prepareExecutionPlan().componentPlan)
 
-        val result = plan.search(source, plan.cpSourceDomains(source)).use {
-            if (it.session.initialize() is ComponentResult.Conflict) {
-                SearchResult.Exhausted
-            } else {
-                it.session.solve(source.numBoolVars)
-            }
-        }
+        val result = plan.solveSource(source, plan.cpSourceDomains(source))
 
         assertIs<SearchResult.Exhausted>(result)
         assertEquals(IntVariableOwner.CP, plan.intOwner(1))

@@ -1,6 +1,5 @@
 package com.eignex.klause.theory
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivisionConvention
 import com.eignex.klause.factor.arithmetic.Linear
@@ -20,7 +19,6 @@ import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.polynomialRequest
-import com.eignex.klause.solver.pipeline.ExactNeighborhoodCondition
 import com.eignex.klause.solver.pipeline.ExactNeighborhoodResult
 import com.eignex.klause.solver.pipeline.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
@@ -55,14 +53,7 @@ class DivModEncoderTest {
         val relation = source.factors.filterIsInstance<DivMod>().single()
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = source.prepareExecutionPlan())
 
-        val sample = queries.use {
-            assertIs<ExactNeighborhoodResult.Witness>(
-                it.check(
-                    ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()),
-                    ExecutionControl.Never,
-                ),
-            ).sample
-        }
+        val sample = queries.use { assertIs<ExactNeighborhoodResult.Witness>(it.checkAt()).sample }
 
         assertEquals(bigIntOf(Long.MIN_VALUE), sample.exactIntValue(parsed.intVarNames.getValue("a")))
         assertEquals(parseBigInt("9223372036854775808"), sample.exactIntValue(relation.quotient))
@@ -103,12 +94,7 @@ class DivModEncoderTest {
         val plan = parsed.model.prepareExecutionPlan()
         val queries = OpenExactNeighborhood(parsed.model, TheoryParams(), preparedSource = plan)
 
-        val result = queries.use {
-            it.check(
-                ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()),
-                ExecutionControl.Never,
-            )
-        }
+        val result = queries.use { it.checkAt() }
 
         assertIs<ExactNeighborhoodResult.Refuted>(result)
     }
@@ -123,19 +109,9 @@ class DivModEncoderTest {
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = plan)
         queries.use {
             val five = mapOf(index to BigFraction.ofLong(5))
-            assertIs<ExactNeighborhoodResult.Refuted>(
-                it.check(
-                    ExactNeighborhoodCondition(emptyMap(), five, five),
-                    ExecutionControl.Never,
-                ),
-            )
+            assertIs<ExactNeighborhoodResult.Refuted>(it.checkAt(point = five))
             val eight = mapOf(index to BigFraction.ofLong(8))
-            val sample = assertIs<ExactNeighborhoodResult.Witness>(
-                it.check(
-                    ExactNeighborhoodCondition(emptyMap(), eight, eight),
-                    ExecutionControl.Never,
-                ),
-            ).sample
+            val sample = assertIs<ExactNeighborhoodResult.Witness>(it.checkAt(point = eight)).sample
 
             assertEquals(8L, sample.intValue(index))
             assertEquals(2L, sample.intValue(factor.remainder))
@@ -154,14 +130,7 @@ class DivModEncoderTest {
         val factor = source.factors.filterIsInstance<DivMod>().single { it.isWide }
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = source.prepareExecutionPlan())
 
-        val sample = queries.use {
-            assertIs<ExactNeighborhoodResult.Witness>(
-                it.check(
-                    ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()),
-                    ExecutionControl.Never,
-                ),
-            ).sample
-        }
+        val sample = queries.use { assertIs<ExactNeighborhoodResult.Witness>(it.checkAt()).sample }
 
         assertEquals(DivisionConvention.EUCLIDEAN, factor.convention)
         assertEquals(bigIntOf(2), sample.exactIntValue(parsed.intVarNames.getValue("a")))
@@ -201,18 +170,6 @@ class DivModEncoderTest {
             )) {
                 val factor = DivMod(0, 1, 2, 3, convention)
                 val formula = divModPolynomialFormula(factor) { PolynomialExpression.Variable(SourceRealId(it)) }
-                val arithmetic = PolynomialArithmetic()
-                val normalized = PolynomialFormula.normalize(
-                    formula,
-                    arithmetic,
-                    values.indices.associateWith { BigFraction.ofLong(values[it]) },
-                )
-                val signs = normalized.atoms.map { atom ->
-                    assertTrue(atom.polynomial.variables.isEmpty())
-                    val sign = (atom.polynomial.terms.singleOrNull()?.coefficient ?: BigFraction.ZERO)
-                        .compareTo(BigFraction.ZERO)
-                    if (atom.holds(sign)) PolynomialFormula.TRUE else PolynomialFormula.FALSE
-                }.toIntArray()
                 val valid = if (values[1] == 0L) {
                     false
                 } else {
@@ -226,7 +183,7 @@ class DivModEncoderTest {
 
                 assertEquals(
                     if (valid) PolynomialFormula.TRUE else PolynomialFormula.FALSE,
-                    normalized.truth(intArrayOf(), signs, arithmetic),
+                    truthAt(formula, values.indices.associateWith { values[it] }),
                     "$convention ${values.contentToString()}",
                 )
             }
@@ -274,22 +231,11 @@ class DivModEncoderTest {
         val formula = divModPolynomialFormula(factor) { PolynomialExpression.Variable(SourceRealId(it)) }
         for (a in -1L..1L) {
             for (b in -1L..1L) {
-                val arithmetic = PolynomialArithmetic()
-                val normalized = PolynomialFormula.normalize(
-                    formula,
-                    arithmetic,
-                    mapOf(0 to BigFraction.ofLong(a), 1 to BigFraction.ofLong(b)),
-                )
-                val signs = normalized.atoms.map { atom ->
-                    val sign = (atom.polynomial.terms.singleOrNull()?.coefficient ?: BigFraction.ZERO)
-                        .compareTo(BigFraction.ZERO)
-                    if (atom.holds(sign)) PolynomialFormula.TRUE else PolynomialFormula.FALSE
-                }.toIntArray()
                 val valid = b != 0L && a / b == a && a % b == b
 
                 assertEquals(
                     if (valid) PolynomialFormula.TRUE else PolynomialFormula.FALSE,
-                    normalized.truth(intArrayOf(), signs, arithmetic),
+                    truthAt(formula, mapOf(0 to a, 1 to b)),
                     "$a $b",
                 )
             }

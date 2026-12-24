@@ -1,6 +1,5 @@
 package com.eignex.klause.theory
 
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
@@ -247,19 +246,13 @@ class BuiltInEncoderProviderTest {
                         val product = encoding.auxiliary()
                         encoding.define(
                             product,
-                            EncodingAffineExpression(
-                                listOf(
-                                    EncodingLinearTerm.source(Term.ofIntVar(view.a), BigFraction.of(scale, BIG_ONE)),
-                                ),
-                            ),
+                            affine(EncodingLinearTerm.source(Term.ofIntVar(view.a), BigFraction.of(scale, BIG_ONE))),
                         )
                         encoding.linearFormula(
                             LinearEncodingFormula.Comparison(
-                                EncodingAffineExpression(
-                                    listOf(
-                                        EncodingLinearTerm.source(Term.ofIntVar(view.result), BigFraction.ONE),
-                                        EncodingLinearTerm.auxiliary(product, BigFraction.MINUS_ONE),
-                                    ),
+                                affine(
+                                    EncodingLinearTerm.source(Term.ofIntVar(view.result), BigFraction.ONE),
+                                    EncodingLinearTerm.auxiliary(product, BigFraction.MINUS_ONE),
                                 ),
                                 LinearOp.EQ,
                                 BigFraction.ZERO,
@@ -297,18 +290,5 @@ class BuiltInEncoderProviderTest {
                 }
             }
         }
-    }
-
-    private fun truthAt(formula: PolynomialRealFormula, fixed: Map<Int, Long>, bools: IntArray = intArrayOf()): Int {
-        val arithmetic = PolynomialArithmetic()
-        val exact = fixed.mapValues { BigFraction.ofLong(it.value) }
-        val normalized = PolynomialFormula.normalize(formula, arithmetic, exact)
-        val signs = normalized.atoms.map { atom ->
-            assertTrue(atom.polynomial.variables.isEmpty())
-            val coefficient = atom.polynomial.terms.singleOrNull()?.coefficient ?: BigFraction.ZERO
-            val sign = coefficient.compareTo(BigFraction.ZERO)
-            if (atom.holds(sign)) PolynomialFormula.TRUE else PolynomialFormula.FALSE
-        }.toIntArray()
-        return normalized.truth(bools, signs, arithmetic)
     }
 }
