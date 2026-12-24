@@ -31,9 +31,9 @@ internal object CorpusFiles {
     val stagingRoot: File get() = File(CorpusFetcher.cacheRoot, ".plain")
 
     // Readers of `target` never see a torn file.
-    fun replace(target: File, prefix: String, write: (Path) -> Unit) {
+    fun replace(target: File, prefix: String, suffix: String = ".tmp", write: (Path) -> Unit) {
         target.parentFile.mkdirs()
-        val pending = Files.createTempFile(target.parentFile.toPath(), prefix, ".tmp")
+        val pending = Files.createTempFile(target.parentFile.toPath(), prefix, suffix)
         try {
             write(pending)
             Files.move(pending, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
