@@ -7,11 +7,10 @@ import kotlin.random.Random
 fun interface SearchUnassignListener {
     /** [variable] is unassigned again. */
     fun onUnassign(variable: Int)
+}
 
-    /** [variable] is unassigned again after holding [value]. */
-    fun onUnassign(variable: Int, value: Boolean) {
-        onUnassign(variable)
-    }
+internal fun interface TrailUnassignListener {
+    fun onUnassign(variable: Int, value: Boolean)
 }
 
 /**
@@ -83,7 +82,7 @@ class HeuristicBooleanBranching internal constructor(
         if (heuristic.tracksUnassign) heuristic.onUnassign(VarRef.Bool(variable))
     }
 
-    override fun onUnassign(variable: Int, value: Boolean) {
+    internal fun onUnassignValue(variable: Int, value: Boolean) {
         if (variable in savedPhase.indices) {
             savedPhase[variable] = if (value) PHASE_TRUE else PHASE_FALSE
         }
@@ -184,10 +183,10 @@ internal class ActivityRestartBooleanBranching(
         activity?.onUnassign(variable)
     }
 
-    override fun onUnassign(variable: Int, value: Boolean) {
+    internal fun onUnassignValue(variable: Int, value: Boolean) {
         val active = activity
         if (active != null) {
-            active.onUnassign(variable, value)
+            active.onUnassignValue(variable, value)
         } else if (variable in savedPhase.indices) {
             savedPhase[variable] = if (value) {
                 HeuristicBooleanBranching.PHASE_TRUE

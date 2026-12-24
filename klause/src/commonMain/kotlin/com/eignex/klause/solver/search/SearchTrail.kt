@@ -147,7 +147,7 @@ internal class SearchTrail {
         }
     }
 
-    fun retractTo(level: Int, listener: SearchUnassignListener?) {
+    fun retractTo(level: Int, listener: TrailUnassignListener?) {
         require(level in 0..decisionLevel) { "invalid search decision level $level" }
         if (level == decisionLevel) return
         val targetTrailSize = trailStartAtLevel[level + 1]
