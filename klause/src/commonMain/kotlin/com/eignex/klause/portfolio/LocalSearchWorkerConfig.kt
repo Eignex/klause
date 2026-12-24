@@ -1,11 +1,9 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.objective.objectiveBoundOverlay
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.localsearch.CostShaping
-import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.FunctionalObjective
 import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -17,7 +15,6 @@ import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
@@ -64,6 +61,7 @@ internal class LocalSearchWorkerConfig private constructor(
             toleranceCheck, true)
 
     override val label: String get() = recipe.label
+    private val workerLabel: String get() = "ls/$label"
 
     override fun withLsResiduals(): LocalSearchWorkerConfig =
         LocalSearchWorkerConfig(recipe, nodeBudget, true, reportPhaseTimes,
@@ -74,36 +72,19 @@ internal class LocalSearchWorkerConfig private constructor(
             numericalCompletion, toleranceCheck, numericalLp)
 
     internal fun materializeWeighted(
-        problem: BakedProblem,
+        site: WorkerSite,
         objective: WeightedClauseObjective,
         occurrences: WeightedClauseOccurrences,
         projection: LocalSearchPreparation?,
         relaxation: WeightedClauseRelaxation?,
-        pools: SharedPools?,
-        index: Int,
-        armId: Int,
-        seed: Long,
-        lsLambda: Double,
-        onEvent: ((String, SearchEvent) -> Unit)?,
         identity: ModelIdentity,
     ): PortfolioWorker {
         val solver = LocalSearchSolver(
-            problem, strategy = recipe.strategy, optimizeStrategy = recipe.optimizeStrategy,
+            site.problem, strategy = recipe.strategy, optimizeStrategy = recipe.optimizeStrategy,
             seedImplicitOnRestart = recipe.seedImplicitOnRestart,
         )
         if (projection != null) solver.engine.projection = projection
-        val workerLabel = "ls/$label"
-        val params = LocalSearchParams(
-            randomSeed = seed + index,
-            costShaping = CostShaping.Linear(lambda = lsLambda),
-            objectiveGuidance = recipe.objectiveGuidance,
-            onEvent = onEvent?.let { sink -> { event -> sink(workerLabel, event) } },
-            normalizeWeightsByClass = true,
-            reportResiduals = reportResiduals,
-            reportPhaseTimes = reportPhaseTimes,
-            pooledIncumbents = pools?.solutions,
-            nodeBudget = nodeBudget,
-        )
+        val params = searchParams(site, site.pools).copy(objectiveGuidance = recipe.objectiveGuidance)
         val preparedObjective = PreparedWeightedClauseObjective(
             objective,
             occurrences,
@@ -120,7 +101,7 @@ internal class LocalSearchWorkerConfig private constructor(
         )
         return PortfolioWorker.ofWeightedMinimize(
             workerLabel,
-            armId,
+            site.armId,
             resumable = { cancel, warm ->
                 solver.engine.resumable(
                     preparedObjective,
@@ -137,20 +118,15 @@ internal class LocalSearchWorkerConfig private constructor(
     }
 
     override fun materialize(
-        problem: BakedProblem,
-        index: Int,
-        armId: Int,
-        seed: Long,
-        lsLambda: Double,
+        site: WorkerSite,
         objective: LinearObjective?,
         lsObjective: IncrementalObjective?,
-        definitionalSweep: DefinitionalSweep?,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-        pools: SharedPools?, // solutions only: local search neither learns nor consumes clauses or cuts
     ): PortfolioWorker {
+        val problem = site.problem
+        val definitionalSweep = site.definitionalSweep
         val floatLp = numericalLp || problem.semantics.relaxesFeasibility
         val evidenceModel = ModelIdentity.of(problem, objective)
-        val matchedPools = pools?.takeIf { it.identity?.matches(evidenceModel) != false }
+        val matchedPools = site.poolsFor(evidenceModel)
         // On a COP every arm optimizes: a violation-native recipe gets an `objective ≤ incumbent` ratchet overlaid
         // on its problem so it does not stop at feasibility.
         val (effectiveProblem, boundHandle) = if (objective != null &&
@@ -193,21 +169,9 @@ internal class LocalSearchWorkerConfig private constructor(
                 sharedProjection?.withObjectiveBound(problem, engine.model)?.let { engine.projection = it }
             }
         }.session()
-        val workerLabel = "ls/$label"
-        val params = LocalSearchParams(
-            randomSeed = seed + index,
-            costShaping = CostShaping.Linear(lambda = lsLambda),
-            lsObjective = lsObjective,
-            objectiveGuidance = recipe.objectiveGuidance,
-            onEvent = onEvent?.let { sink -> { e -> sink(workerLabel, e) } },
-            // Keeps a single over-populated constraint kind from steering the initial descent.
-            normalizeWeightsByClass = true,
-            reportResiduals = reportResiduals,
-            reportPhaseTimes = reportPhaseTimes,
-            pooledIncumbents = matchedPools?.solutions,
-            nodeBudget = nodeBudget,
-        )
-        return localSearchWorker(workerLabel, armId, session, params, objective)
+        val params = searchParams(site, matchedPools)
+            .copy(lsObjective = lsObjective, objectiveGuidance = recipe.objectiveGuidance)
+        return localSearchWorker(workerLabel, site.armId, session, params, objective)
             .alsoClose(completion)
             .bindEvidence(evidenceModel)
     }
@@ -215,17 +179,10 @@ internal class LocalSearchWorkerConfig private constructor(
     // No completion is supplied for real columns: the engine then builds the one that keeps the values the score
     // graded, where a leaf completion would replace them. The model's own tolerances accept its points, so a wider
     // tolerance check has no part.
-    override fun materializeScored(
-        problem: BakedProblem,
-        scorer: ObjectiveScorer,
-        index: Int,
-        armId: Int,
-        seed: Long,
-        lsLambda: Double,
-        definitionalSweep: DefinitionalSweep?,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-        pools: SharedPools?,
-    ): PortfolioWorker {
+    override fun materializeScored(site: WorkerSite, scorer: ObjectiveScorer): PortfolioWorker {
+        val problem = site.problem
+        val pools = site.pools
+        val definitionalSweep = site.definitionalSweep
         if (recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint) rejectScore()
         val solver = LocalSearchSolver(
             problem,
@@ -237,20 +194,22 @@ internal class LocalSearchWorkerConfig private constructor(
         )
         pools?.localSearchProjection?.let { solver.engine.projection = it }
         pools?.localSearchInvariants?.let { solver.engine.invariantNetwork = it }
-        val workerLabel = "ls/$label"
-        val params = LocalSearchParams(
-            randomSeed = seed + index,
-            costShaping = CostShaping.Linear(lambda = lsLambda),
-            onEvent = onEvent?.let { sink -> { e -> sink(workerLabel, e) } },
-            normalizeWeightsByClass = true,
-            reportResiduals = reportResiduals,
-            reportPhaseTimes = reportPhaseTimes,
-            pooledIncumbents = pools?.solutions,
-            nodeBudget = nodeBudget,
-        )
-        return localSearchWorker(workerLabel, armId, solver.session(), params, scorer)
+        return localSearchWorker(workerLabel, site.armId, solver.session(), searchParams(site, pools), scorer)
             .bindEvidence(ModelIdentity.of(problem, scorer.objective))
     }
+
+    // Local search neither learns nor consumes clauses or cuts, so the solutions are all it reads from the pools.
+    private fun searchParams(site: WorkerSite, pools: SharedPools?) = LocalSearchParams(
+        randomSeed = site.seed + site.index,
+        costShaping = CostShaping.Linear(lambda = site.lsLambda),
+        onEvent = site.eventsFrom(workerLabel),
+        // Keeps a single over-populated constraint kind from steering the initial descent.
+        normalizeWeightsByClass = true,
+        reportResiduals = reportResiduals,
+        reportPhaseTimes = reportPhaseTimes,
+        pooledIncumbents = pools?.solutions,
+        nodeBudget = nodeBudget,
+    )
 
     companion object {
         fun byLabel(label: String): LocalSearchWorkerConfig = LocalSearchWorkerConfig(LocalSearchCatalog.byLabel(label))

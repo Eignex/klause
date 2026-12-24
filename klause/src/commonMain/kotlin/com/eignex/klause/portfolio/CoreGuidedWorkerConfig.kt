@@ -3,14 +3,11 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.engine.SearchEvent
-import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.meta.coreguided.CoreGuidedSolver
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
@@ -45,36 +42,21 @@ internal class CoreGuidedWorkerConfig(
     internal fun withWorkLimit(limit: Long): CoreGuidedWorkerConfig =
         CoreGuidedWorkerConfig(nodeBudget, limit, null, coreRefinement, false, numericalLp, edit)
 
-    override fun materializeScored(
-        problem: BakedProblem,
-        scorer: ObjectiveScorer,
-        index: Int,
-        armId: Int,
-        seed: Long,
-        lsLambda: Double,
-        definitionalSweep: DefinitionalSweep?,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-        pools: SharedPools?,
-    ): PortfolioWorker = rejectScore()
+    override fun materializeScored(site: WorkerSite, scorer: ObjectiveScorer): PortfolioWorker = rejectScore()
 
     override fun materialize(
-        problem: BakedProblem,
-        index: Int,
-        armId: Int,
-        seed: Long,
-        lsLambda: Double,
+        site: WorkerSite,
         objective: LinearObjective?,
         lsObjective: IncrementalObjective?,
-        definitionalSweep: DefinitionalSweep?,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-        pools: SharedPools?,
     ): PortfolioWorker {
+        val problem = site.problem
         val sourceObjective = requireNotNull(objective)
         val identity = ModelIdentity.of(problem, sourceObjective)
-        val matched = pools?.takeIf { it.identity?.matches(identity) != false }
+        val matched = site.poolsFor(identity)
         val workerLabel = "bt/$label"
-        val event = onEvent?.let { sink -> { value: SearchEvent -> sink(workerLabel, value) } }
-        val base = BacktrackPresets.satOptimized(seed + 1000L + index, inprocess = false, onEvent = event)
+        val base = BacktrackPresets.satOptimized(
+            site.seed + 1000L + site.index, inprocess = false, onEvent = site.eventsFrom(workerLabel),
+        )
         var params = (edit?.invoke(base) ?: base).copy(nodeBudget = nodeBudget)
         lateinit var worker: PortfolioWorker
         val meter = SharingMeter()
@@ -84,13 +66,13 @@ internal class CoreGuidedWorkerConfig(
                 if (invocation != null) {
                     meter.exported(SharingChannel.Floor, 1)
                     val raise = bounds.publish(CompletedEnginePublication.ObjectiveBound(invocation, value))
-                    matched.contributions.note(Contribution.Floor, index, raise)
+                    matched.contributions.note(Contribution.Floor, site.index, raise)
                 }
             })
         }
         worker = PortfolioWorker.of(
             workerLabel,
-            armId,
+            site.armId,
             CoreGuidedSolver(
                 problem, LpSolveContext.forProblem(problem, numericalLp), maximumWork, maximumMillis, coreRefinement,
                 continueProductive, nativeWatchProjection = matched?.nativeProjection,

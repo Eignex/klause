@@ -3,9 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.localsearch.CostShaping
-import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchPreparation
@@ -22,7 +20,6 @@ import com.eignex.klause.meta.alns.DiffnOrderScope
 import com.eignex.klause.meta.alns.ScoredAlns
 import com.eignex.klause.meta.alns.WeightedAlns
 import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
@@ -92,23 +89,19 @@ internal class AlnsWorkerConfig private constructor(
         )
 
     override val label: String get() = "alns-${profile.label}"
+    private val workerLabel: String get() = "alns/${profile.label}"
 
     override fun materialize(
-        problem: BakedProblem,
-        index: Int,
-        armId: Int,
-        seed: Long,
-        lsLambda: Double,
+        site: WorkerSite,
         objective: LinearObjective?,
         lsObjective: IncrementalObjective?,
-        definitionalSweep: DefinitionalSweep?,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-        pools: SharedPools?,
     ): PortfolioWorker {
+        val problem = site.problem
+        val definitionalSweep = site.definitionalSweep
+        val seed = site.seed + site.index
         val floatLp = numericalLp || problem.semantics.relaxesFeasibility
         val evidenceModel = ModelIdentity.of(problem, objective)
-        val matchedPools = pools?.takeIf { it.identity?.matches(evidenceModel) != false }
-        val workerLabel = "alns/${profile.label}"
+        val matchedPools = site.poolsFor(evidenceModel)
         val meter = SharingMeter()
         val completion = if (problem.numRealVars > 0) {
             LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = floatLp)
@@ -136,7 +129,7 @@ internal class AlnsWorkerConfig private constructor(
             ).apply {
                 sharedPropagationIndexes = matchedPools?.propagationIndexes
             },
-            backtrackParams = repairParams(seed + index, meter, toleranceCheck),
+            backtrackParams = repairParams(seed, meter, toleranceCheck),
             minDestroyFraction = profile.minDestroyFraction,
             maxDestroyFraction = profile.maxDestroyFraction,
             pooledIncumbents = matchedPools?.solutions,
@@ -145,9 +138,9 @@ internal class AlnsWorkerConfig private constructor(
                 objective != null && problem.numRealVars == 0 &&
                     DiffnOrderScope.hasMultipleVariableFactors(problem.factors)
             },
-            rng = Random(seed + index),
+            rng = Random(seed),
         )
-        return worker(alns, workerLabel, armId, seed + index, lsLambda, objective, lsObjective, onEvent)
+        return worker(alns, site, objective, lsObjective)
             .alsoClose(completion)
             .bindEvidence(evidenceModel).also {
                 it.nativeProjection = matchedPools?.nativeProjection
@@ -157,21 +150,17 @@ internal class AlnsWorkerConfig private constructor(
     }
 
     internal fun materializeWeighted(
-        hard: BakedProblem,
+        site: WorkerSite,
         sourceObjective: WeightedClauseObjective,
         occurrences: WeightedClauseOccurrences,
         projection: LocalSearchPreparation,
         relaxation: WeightedClauseRelaxation,
-        pools: SharedPools?,
-        armId: Int,
-        seed: Long,
-        lsLambda: Double,
-        onEvent: ((String, SearchEvent) -> Unit)?,
         cancellation: ExecutionControl,
     ): PortfolioWorker {
+        val pools = site.pools
+        val seed = site.seed + site.index
         val meter = SharingMeter()
-        val workerLabel = "alns/${profile.label}"
-        val local = LocalSearchSolver(hard).apply { engine.projection = projection }
+        val local = LocalSearchSolver(site.problem).apply { engine.projection = projection }
         val repair = BacktrackSolver(relaxation.problem, LpSolveContext.finite(false), pools?.nativeProjection)
         val context = WeightedAlns(sourceObjective, occurrences, relaxation, local, repair, cancellation)
         val alns = Alns(
@@ -188,7 +177,7 @@ internal class AlnsWorkerConfig private constructor(
             rng = Random(seed),
             weighted = context,
         ).also { it.incumbentToleranceCheck = toleranceCheck }
-        return worker(alns, workerLabel, armId, seed, lsLambda, relaxation.objective, null, onEvent)
+        return worker(alns, site, relaxation.objective, null)
             .bindEvidence(ModelIdentity.of(sourceObjective.source), provesResults = false).also {
                 it.nativeProjection = pools?.nativeProjection
                 it.sharingMeter = meter
@@ -197,18 +186,11 @@ internal class AlnsWorkerConfig private constructor(
 
     // Repairs exchange no clauses, since every one a scored search learns rests on its incumbent. Real columns keep the
     // engines' own completions, as in the scored local-search arm.
-    override fun materializeScored(
-        problem: BakedProblem,
-        scorer: ObjectiveScorer,
-        index: Int,
-        armId: Int,
-        seed: Long,
-        lsLambda: Double,
-        definitionalSweep: DefinitionalSweep?,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-        pools: SharedPools?,
-    ): PortfolioWorker {
-        val workerLabel = "alns/${profile.label}"
+    override fun materializeScored(site: WorkerSite, scorer: ObjectiveScorer): PortfolioWorker {
+        val problem = site.problem
+        val pools = site.pools
+        val definitionalSweep = site.definitionalSweep
+        val seed = site.seed + site.index
         val local = LocalSearchSolver(
             problem,
             definitionalSweep = definitionalSweep,
@@ -230,20 +212,20 @@ internal class AlnsWorkerConfig private constructor(
             repairOperators = BacktrackRepair.Defaults,
             backtrack = repair,
             backtrackParams = BacktrackParams(
-                randomSeed = seed + index, nodeBudget = nodeBudget, toleranceCheck = toleranceCheck,
+                randomSeed = seed, nodeBudget = nodeBudget, toleranceCheck = toleranceCheck,
             ),
             minDestroyFraction = profile.minDestroyFraction,
             maxDestroyFraction = profile.maxDestroyFraction,
             pooledIncumbents = pools?.solutions,
             literalSweep = definitionalSweep,
-            rng = Random(seed + index),
+            rng = Random(seed),
             scored = scored,
         )
         return localSearchWorker(
             workerLabel,
-            armId,
+            site.armId,
             alns.session(),
-            searchParams(workerLabel, seed + index, lsLambda, null, onEvent),
+            searchParams(site, null),
             scorer,
         ).bindEvidence(ModelIdentity.of(problem, scorer.objective)).also {
             it.family = ArmFamily.Lns
@@ -252,17 +234,11 @@ internal class AlnsWorkerConfig private constructor(
         }
     }
 
-    private fun searchParams(
-        workerLabel: String,
-        seed: Long,
-        lsLambda: Double,
-        lsObjective: IncrementalObjective?,
-        onEvent: ((String, SearchEvent) -> Unit)?,
-    ) = LocalSearchParams(
-        randomSeed = seed,
-        costShaping = CostShaping.Linear(lambda = lsLambda),
+    private fun searchParams(site: WorkerSite, lsObjective: IncrementalObjective?) = LocalSearchParams(
+        randomSeed = site.seed + site.index,
+        costShaping = CostShaping.Linear(lambda = site.lsLambda),
         lsObjective = lsObjective,
-        onEvent = onEvent?.let { sink -> { e -> sink(workerLabel, e) } },
+        onEvent = site.eventsFrom(workerLabel),
         nodeBudget = nodeBudget,
     )
 
@@ -281,18 +257,14 @@ internal class AlnsWorkerConfig private constructor(
 
     private fun worker(
         alns: Alns,
-        workerLabel: String,
-        armId: Int,
-        seed: Long,
-        lsLambda: Double,
+        site: WorkerSite,
         objective: LinearObjective?,
         lsObjective: IncrementalObjective?,
-        onEvent: ((String, SearchEvent) -> Unit)?,
     ): PortfolioWorker = localSearchWorker(
         workerLabel,
-        armId,
+        site.armId,
         alns.session(),
-        searchParams(workerLabel, seed, lsLambda, lsObjective, onEvent),
+        searchParams(site, lsObjective),
         objective,
     ).also {
         it.family = ArmFamily.Lns

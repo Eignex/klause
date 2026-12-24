@@ -51,8 +51,7 @@ class BacktrackWorkerConfigTest {
             }
             val guided = BacktrackWorkerConfig(recipe).withGuidanceObserver { _, event -> kinds.add(event.kind) }
             val config = if (root) guided.withRootPointObserver { _, event -> rootStages.add(event.stage) } else guided
-            val worker = config.materialize(problem, index = 0, armId = 0, seed = 0L, lsLambda = 1.0,
-                objective = objective, lsObjective = null, definitionalSweep = null, onEvent = null, pools = null)
+            val worker = config.materializeAlone(problem, objective)
 
             witnesses.add(worker.use {
                 it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never)
@@ -97,9 +96,8 @@ class BacktrackWorkerConfigTest {
                     events += event
                 } else config
             }
-            val worker = config.materialize(problem, index = 0, armId = 0, seed = 0L, lsLambda = 1.0,
-                objective = objective, lsObjective = null, definitionalSweep = null, onEvent = null,
-                pools = SharedPools(null, null, identity = ModelIdentity.of(problem, objective),
+            val worker = config.materializeAlone(problem, objective,
+                SharedPools(null, null, identity = ModelIdentity.of(problem, objective),
                     acceptedIncumbents = exchange))
             witnesses += worker.use {
                 it.improvements({
@@ -139,10 +137,8 @@ class BacktrackWorkerConfigTest {
                 BacktrackParams(randomSeed = 0L, valueSelector = SolutionGuided(IndomainMin),
                     lpPlan = LpPlan(bounding = true, rootMaxWork = 1L, rootCutHarvest = false))
             }
-            val worker = BacktrackWorkerConfig(recipe).materialize(problem, index = 0, armId = 0,
-                seed = 0L, lsLambda = 1.0, objective = objective, lsObjective = null,
-                definitionalSweep = null, onEvent = null,
-                pools = SharedPools(null, null, identity = identity,
+            val worker = BacktrackWorkerConfig(recipe).materializeAlone(problem, objective,
+                SharedPools(null, null, identity = identity,
                     acceptedIncumbents = IncumbentSource {
                         reads++
                         exchange.current()

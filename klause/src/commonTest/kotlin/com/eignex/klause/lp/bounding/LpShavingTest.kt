@@ -15,6 +15,7 @@ import com.eignex.klause.portfolio.SharedObjectiveBound
 import com.eignex.klause.portfolio.SharedPools
 import com.eignex.klause.portfolio.SharedVarBounds
 import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.materializeAlone
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
@@ -183,7 +184,7 @@ class LpShavingTest {
         fun worker(plan: LpPlan, pools: SharedPools, bindSource: Boolean = false): PortfolioWorker {
             val recipe = BacktrackRecipe("shaving") { _, _ -> BacktrackParams(randomSeed = 1L, lpPlan = plan) }
             val worker = BacktrackWorkerConfig(recipe)
-                .materialize(executable, 0, 0, 1L, 1.0, objective, null, null, null, pools)
+                .materializeAlone(executable, objective, pools, seed = 1L)
             if (!bindSource) return worker
             val invocation = EngineInvocation(source.prepareExecutionPlan(objective), model, objective)
             return worker.bindSource(

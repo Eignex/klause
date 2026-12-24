@@ -9,13 +9,11 @@ import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.PooledGuidanceObserver
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.bnb.FiniteBnbSearch
-import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpRootPointObservation
@@ -27,7 +25,6 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
@@ -110,24 +107,18 @@ internal class BacktrackWorkerConfig(
     override val label: String get() = recipe.label
 
     override fun materialize(
-        problem: BakedProblem,
-        index: Int,
-        armId: Int,
-        seed: Long,
-        lsLambda: Double,
+        site: WorkerSite,
         objective: LinearObjective?,
         lsObjective: IncrementalObjective?,
-        definitionalSweep: DefinitionalSweep?,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-        pools: SharedPools?,
     ): PortfolioWorker {
+        val problem = site.problem
+        val index = site.index
         var observedCutoff: Double? = null
         val evidenceModel = ModelIdentity.of(problem, objective)
         lateinit var worker: PortfolioWorker
-        val matchedPools = pools?.takeIf { it.identity?.matches(evidenceModel) != false }
+        val matchedPools = site.poolsFor(evidenceModel)
         val workerLabel = "bt/${recipe.label}"
-        val workerEvent = onEvent?.let { sink -> { e: SearchEvent -> sink(workerLabel, e) } }
-        var params = recipe.build(seed + 1000L + index, workerEvent)
+        var params = recipe.build(site.seed + 1000L + index, site.eventsFrom(workerLabel))
         // The gap is in the portfolio's objective units, which only a worker on the pooled model shares.
         params = params.copy(zeroObjectivePricing = zeroObjectivePricing, toleranceCheck = toleranceCheck,
             optimalityGap = optimalityGap?.takeIf { objective != null && matchedPools?.identity != null })
@@ -178,9 +169,7 @@ internal class BacktrackWorkerConfig(
             val coreParams = params
             val core = CoreGuidedWorkerConfig(params.nodeBudget, coreRefinement = coreRefinement,
                 numericalLp = numericalLp) { coreParams }
-            return core.materialize(
-                problem, index, armId, seed, lsLambda, objective, lsObjective, definitionalSweep, onEvent, pools,
-            ).also { it.backtrackArm = recipe.arm }
+            return core.materialize(site, objective, lsObjective).also { it.backtrackArm = recipe.arm }
         }
         // Shared entries name the worker's position as their origin, so replicas of one arm are credited apart.
         val sharing = HashSet<Contribution>()
@@ -274,33 +263,23 @@ internal class BacktrackWorkerConfig(
         if (useBnbEngine) {
             val bnbParams = params
             val cfg = requireNotNull(bnbLpConfig)
+            fun bnbSearch(searchParams: BacktrackParams, readBound: () -> Double) = FiniteBnbSearch(
+                problem = problem,
+                objective = requireNotNull(objective),
+                params = searchParams,
+                lpConfig = cfg,
+                solveContext = context,
+                readExternalBound = {
+                    readBound().also { observedCutoff = it }
+                },
+            )
             worker = PortfolioWorker.ofMinimize(
                 label = workerLabel,
-                armId = armId,
-                resumable = { readBound ->
-                    FiniteBnbSearch(
-                        problem = problem,
-                        objective = requireNotNull(objective),
-                        params = bnbParams,
-                        lpConfig = cfg,
-                        solveContext = context,
-                        readExternalBound = {
-                            readBound().also { observedCutoff = it }
-                        },
-                    )
-                },
+                armId = site.armId,
+                resumable = { readBound -> bnbSearch(bnbParams, readBound) },
             ) { readBound, _, cancel, _ ->
                 sequence {
-                    FiniteBnbSearch(
-                        problem = problem,
-                        objective = requireNotNull(objective),
-                        params = bnbParams.withCancellation(cancel),
-                        lpConfig = cfg,
-                        solveContext = context,
-                        readExternalBound = {
-                            readBound().also { observedCutoff = it }
-                        },
-                    ).use { search ->
+                    bnbSearch(bnbParams.withCancellation(cancel), readBound).use { search ->
                         val emitted = ArrayList<com.eignex.klause.result.MinimizeResult>()
                         val terminal = search.runSlice(cancel, Long.MAX_VALUE, -1L) { inc -> emitted.add(inc) }
                         for (inc in emitted) yield(inc)
@@ -323,7 +302,7 @@ internal class BacktrackWorkerConfig(
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(
             workerLabel,
-            armId,
+            site.armId,
             session,
             params,
             objective = objective,
@@ -356,21 +335,11 @@ internal class BacktrackWorkerConfig(
 
     // Peers exchange incumbents alone: every clause, floor and bound a scored search derives rests on its incumbent,
     // and the relaxation has no objective row to cut or bound.
-    override fun materializeScored(
-        problem: BakedProblem,
-        scorer: ObjectiveScorer,
-        index: Int,
-        armId: Int,
-        seed: Long,
-        lsLambda: Double,
-        definitionalSweep: DefinitionalSweep?,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-        pools: SharedPools?,
-    ): PortfolioWorker {
+    override fun materializeScored(site: WorkerSite, scorer: ObjectiveScorer): PortfolioWorker {
+        val problem = site.problem
+        val pools = site.pools
         val workerLabel = "bt/${recipe.label}"
-        val built = recipe.build(
-            seed + 1000L + index, onEvent?.let { sink -> { e: SearchEvent -> sink(workerLabel, e) } },
-        )
+        val built = recipe.build(site.seed + 1000L + site.index, site.eventsFrom(workerLabel))
         if (recipe.arm == BacktrackArm.CoreGuided || built.objectiveGuidedValues || built.lpPlan.lbTreeSearch) {
             rejectScore()
         }
@@ -390,7 +359,7 @@ internal class BacktrackWorkerConfig(
         solver.sharedPropagationIndexes = pools?.propagationIndexes
         worker = PortfolioWorker.of(
             workerLabel,
-            armId,
+            site.armId,
             StatelessSession(solver),
             params,
             scorer,
