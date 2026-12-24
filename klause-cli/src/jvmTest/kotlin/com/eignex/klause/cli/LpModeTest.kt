@@ -311,12 +311,13 @@ class LpModeTest {
         assertEquals("{\"schema\":\"lp-row-scale-v1\",\"base\":2,\"exponents\":{\"0\":-12,\"1\":5}}", scale)
     }
 
-    private fun probe(objective: String, engine: String?): String = solveMip(
+    private fun guarded(objective: String, engine: String?): String = solveMip(
         """
         $objective
         Subject To
             n + m + b1 + b2 + b3 + b4 + b5 + b6 + b7 + b8 + b9 <= 12
             n - m <= 3
+        ${(1..9).joinToString("\n") { "    b$it = 1 -> n <= 100" }}
         Bounds
             n free
             m free
@@ -332,33 +333,51 @@ class LpModeTest {
     )
 
     @Test
-    fun `probe fixed maximum`() = assertPrints(probe("Maximize\n obj: n", "fixed"), "s OPTIMUM FOUND", "o 7")
+    fun `probe guarded fixed maximum value`() = assertPrints(guarded("Maximize\n obj: n", "fixed"), "o 7")
 
     @Test
-    fun `probe default maximum`() = assertPrints(probe("Maximize\n obj: n", null), "s OPTIMUM FOUND", "o 7")
+    fun `probe guarded fixed maximum status`() =
+        assertPrints(guarded("Maximize\n obj: n", "fixed"), "s OPTIMUM FOUND")
 
     @Test
-    fun `probe fixed minimum`() = assertPrints(probe("Minimize\n obj: - n", "fixed"), "s OPTIMUM FOUND", "o -7")
+    fun `probe guarded default maximum value`() = assertPrints(guarded("Maximize\n obj: n", null), "o 7")
 
     @Test
-    fun `probe default minimum`() = assertPrints(probe("Minimize\n obj: - n", null), "s OPTIMUM FOUND", "o -7")
+    fun `probe guarded default maximum status`() =
+        assertPrints(guarded("Maximize\n obj: n", null), "s OPTIMUM FOUND")
+
+    @Test
+    fun `probe guarded fixed minimum status`() =
+        assertPrints(guarded("Minimize\n obj: - n", "fixed"), "s OPTIMUM FOUND", "o -7")
+
+    @Test
+    fun `probe guarded default minimum status`() =
+        assertPrints(guarded("Minimize\n obj: - n", null), "s OPTIMUM FOUND", "o -7")
 
     private fun curved(objective: String, row: String): String = solveMip(
-        "$objective\nSubject To\n $row\nBounds\n 0 <= n <= 9\nGenerals\n n\nEnd\n",
+        "$objective\nSubject To\n $row\nBounds\n 0 <= n <= 9\n 0 <= x <= 0.5\nGenerals\n n\nEnd\n",
         "--param", "node-limit=2000",
         suffix = ".lp",
         engine = null,
     )
 
     @Test
-    fun `probe curved minimum of units`() =
-        assertPrints(curved("Minimize\n obj: n", "[ n^2 ] >= 10"), "s OPTIMUM FOUND", "o 4")
+    fun `probe curved minimum of quarters value`() =
+        assertPrints(curved("Minimize\n obj: 0.25 n", "[ n^2 + x^2 ] >= 10"), "o 1")
 
     @Test
-    fun `probe curved minimum of tenths`() =
-        assertPrints(curved("Minimize\n obj: 0.1 n", "[ n^2 ] >= 10"), "s OPTIMUM FOUND", "o 0.4")
+    fun `probe curved minimum of quarters status`() =
+        assertPrints(curved("Minimize\n obj: 0.25 n", "[ n^2 + x^2 ] >= 10"), "s OPTIMUM FOUND")
 
     @Test
-    fun `probe curved maximum of tenths`() =
-        assertPrints(curved("Maximize\n obj: 0.1 n", "[ n^2 ] <= 10"), "s OPTIMUM FOUND", "o 0.3")
+    fun `probe curved maximum of quarters value`() =
+        assertPrints(curved("Maximize\n obj: 0.25 n", "[ n^2 + x^2 ] <= 10"), "o 0.75")
+
+    @Test
+    fun `probe curved maximum of quarters status`() =
+        assertPrints(curved("Maximize\n obj: 0.25 n", "[ n^2 + x^2 ] <= 10"), "s OPTIMUM FOUND")
+
+    @Test
+    fun `probe curved maximum of units status`() =
+        assertPrints(curved("Maximize\n obj: n", "[ n^2 + x^2 ] <= 10"), "s OPTIMUM FOUND", "o 3")
 }
