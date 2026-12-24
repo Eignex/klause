@@ -250,6 +250,15 @@ internal class MatrixAffineState(
         }
     }
 
+    // Replaces the row of [slot], counts it again when it stays [atCap], and offers a new definition as a pivot.
+    private fun storeRewritten(slot: Int, old: MatrixRow, new: MatrixRow, atCap: Boolean, scan: PresolveScan) {
+        val wasDefinition = isAffineDefinition(old)
+        if (!matrix.replaceRow(slot, new, foldSingleVar = true, control = scan)) return
+        val stored = matrix.rowOrNull(slot) ?: return
+        if (atCap && isAffineFoldableRow(stored, rewriteStructured)) adjustAtCapRow(stored, 1)
+        if (isAffineDefinition(stored) && !wasDefinition && !inBaseEq(slot) && promotedSet.add(slot)) promoted.add(slot)
+    }
+
     fun fold(c: AffineCandidate, scan: PresolveScan): Int {
         val singlePartner = c.termVars.size == 1
         val toRewrite = matrix.liveIntSlots(c.x, scan)
@@ -264,22 +273,10 @@ internal class MatrixAffineState(
                 val ix = longRow.indexOfRef(Term.ofIntVar(c.x))
                 if (ix < 0) continue
                 val nextRow = foldAffineIntoMatrixRow(longRow, ix, c)
-                val was = absorbedOf(slot)
-                val wasDef = isAffineDefinition(longRow)
-                if (was >= FOLD_ABSORB_CAP) adjustAtCapRow(longRow, -1)
-                setAbsorbed(slot, was + 1)
-                val stillLive = matrix.replaceRow(slot, nextRow, foldSingleVar = true, control = scan)
-                if (stillLive) {
-                    val stored = matrix.rowOrNull(slot)
-                    if (stored != null) {
-                        if (was + 1 >= FOLD_ABSORB_CAP && isAffineFoldableRow(stored, rewriteStructured)) {
-                            adjustAtCapRow(stored, 1)
-                        }
-                        if (isAffineDefinition(stored) && !wasDef && !inBaseEq(slot) && promotedSet.add(slot)) {
-                            promoted.add(slot)
-                        }
-                    }
-                }
+                val folds = absorbedOf(slot) + 1
+                if (folds > FOLD_ABSORB_CAP) adjustAtCapRow(longRow, -1)
+                setAbsorbed(slot, folds)
+                storeRewritten(slot, longRow, nextRow, atCap = folds >= FOLD_ABSORB_CAP, scan)
             } else if (singlePartner) {
                 val factor = matrix.factorOrNull(slot) ?: continue
                 scan.charge(AFFINE_WORK_WEIGHT * (1L + factor.structuralKeyWeight))
@@ -309,21 +306,8 @@ internal class MatrixAffineState(
             val row = matrix.readRow(slot, scan)
             if (row != null) {
                 val wasAtCap = absorbedOf(slot) >= FOLD_ABSORB_CAP && isAffineFoldableRow(row, rewriteStructured)
-                val wasDef = isAffineDefinition(row)
                 if (wasAtCap) adjustAtCapRow(row, -1)
-                val remapped = aliasMatrixRow(row, c.x, y)
-                val stillLive = matrix.replaceRow(slot, remapped, foldSingleVar = true, control = scan)
-                if (stillLive) {
-                    val stored = matrix.rowOrNull(slot)
-                    if (stored != null) {
-                        if (wasAtCap && isAffineFoldableRow(stored, rewriteStructured)) {
-                            adjustAtCapRow(stored, 1)
-                        }
-                        if (isAffineDefinition(stored) && !wasDef && !inBaseEq(slot) && promotedSet.add(slot)) {
-                            promoted.add(slot)
-                        }
-                    }
-                }
+                storeRewritten(slot, row, aliasMatrixRow(row, c.x, y), wasAtCap, scan)
             } else {
                 val factor = matrix.factorOrNull(slot) ?: continue
                 scan.charge(AFFINE_WORK_WEIGHT * (1L + factor.structuralKeyWeight))

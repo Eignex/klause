@@ -105,9 +105,8 @@ internal object AffineSingletons {
                 }
 
             val subs = ArrayList<AffineSub>()
-            val order = AffinePivotOrders.new(
-                options.pivotOrder, state, eliminated, objVars, options.capWide, pivotable, scan,
-            )
+            val pivots = PivotScan(state, eliminated, objVars, options.capWide, pivotable, scan)
+            val order = AffinePivotOrders.new(options.pivotOrder, pivots)
             var fillIn = 0L
             while (!scan.poll() && !matrix.infeasible) {
                 val cand = order.next() ?: break
@@ -143,7 +142,7 @@ internal object AffineSingletons {
             // in range-only declarations.
             objectiveRewrite?.protectRemaining(objVars)
             while (options.isFinite && !matrix.infeasible && !scan.poll()) {
-                val r = findResidueCandidate(state, eliminated, objVars, scan) ?: break
+                val r = pivots.findResidueCandidate() ?: break
                 state.dropDefinition(r.defIdx, scan)
                 matrix.restrictIntDomain(r.y, r.restrictedY, scan)
                 eliminated[r.x] = true
@@ -166,6 +165,21 @@ internal object AffineSingletons {
         }
     }
 
+    // What every search for a pivot reads. The caller adds to [eliminated] and [objectiveIntVars] between searches.
+    internal class PivotScan(
+        val state: MatrixAffineState,
+        val eliminated: BooleanArray,
+        val objectiveIntVars: IntHashSet,
+        val capWide: Boolean,
+        private val pivotable: ((MatrixRow.LongRow, Int) -> Boolean)?,
+        val scan: PresolveScan,
+    ) {
+        fun admits(row: MatrixRow.LongRow, index: Int): Boolean {
+            val x = Term.intVar(row.refs[index])
+            return !eliminated[x] && x !in objectiveIntVars && (pivotable == null || pivotable(row, index))
+        }
+    }
+
     internal interface PivotOrder {
         fun next(): AffineCandidate?
         fun onFolded(minRewrittenId: Int)
@@ -184,30 +198,19 @@ internal object AffineSingletons {
         val restrictedY: IntDomain,
     )
 
-    private fun findResidueCandidate(
-        state: MatrixAffineState,
-        eliminated: BooleanArray,
-        objectiveIntVars: IntHashSet,
-        scan: PresolveScan,
-    ): ResidueCandidate? {
+    private fun PivotScan.findResidueCandidate(): ResidueCandidate? {
         var di = state.nextEqId(0)
         while (di < state.size) {
             if (scan.poll()) return null
             scan.charge(AFFINE_WORK_WEIGHT)
-            residueCandidateInSlot(state, di, eliminated, objectiveIntVars, scan)?.let { return it }
+            residueCandidateInSlot(di)?.let { return it }
             if (scan.stopped) return null
             di = state.nextEqId(di + 1)
         }
         return null
     }
 
-    private fun residueCandidateInSlot(
-        state: MatrixAffineState,
-        di: Int,
-        eliminated: BooleanArray,
-        objectiveIntVars: IntHashSet,
-        scan: PresolveScan,
-    ): ResidueCandidate? {
+    private fun PivotScan.residueCandidateInSlot(di: Int): ResidueCandidate? {
         val row = state.readDefinition(di, scan) ?: return null
         if (row.size != 2) return null
         val fBound = row.lower
@@ -293,41 +296,24 @@ internal object AffineSingletons {
         val isAlias: Boolean,
     )
 
-    internal fun findAffineCandidate(
-        state: MatrixAffineState,
-        start: Int,
-        eliminated: BooleanArray,
-        objectiveIntVars: IntHashSet,
-        capWide: Boolean,
-        pivotable: ((MatrixRow.LongRow, Int) -> Boolean)?,
-        scan: PresolveScan,
-    ): AffineCandidate? {
+    internal fun PivotScan.findAffineCandidate(start: Int): AffineCandidate? {
         val limit = minOf(state.size.toLong(), start.toLong() + AFFINE_SCAN_ABORT).toInt()
         var di = state.nextEqId(start)
         while (di < limit) {
             if (scan.poll()) return null
             scan.charge(AFFINE_WORK_WEIGHT)
-            candidateInSlot(state, di, eliminated, objectiveIntVars, capWide, pivotable, scan)?.let { return it }
+            candidateInSlot(di)?.let { return it }
             if (scan.stopped) return null
             di = state.nextEqId(di + 1)
         }
         return null
     }
 
-    internal fun candidateInSlot(
-        state: MatrixAffineState,
-        di: Int,
-        eliminated: BooleanArray,
-        objectiveIntVars: IntHashSet,
-        capWide: Boolean,
-        pivotable: ((MatrixRow.LongRow, Int) -> Boolean)?,
-        scan: PresolveScan,
-        minimizeRewrite: Boolean = false,
-    ): AffineCandidate? {
+    internal fun PivotScan.candidateInSlot(di: Int, minimizeRewrite: Boolean = false): AffineCandidate? {
         val row = state.readDefinition(di, scan) ?: return null
         val fallback = if (minimizeRewrite) {
             scan.charge(AFFINE_WORK_WEIGHT)
-            candidateInSlot(state, di, eliminated, objectiveIntVars, capWide, pivotable, scan) ?: return null
+            candidateInSlot(di) ?: return null
         } else {
             null
         }
@@ -338,14 +324,8 @@ internal object AffineSingletons {
             for (index in 0 until row.size) {
                 scan.charge(AFFINE_WORK_WEIGHT)
                 if (scan.poll()) return null
-                val variable = Term.intVar(row.refs[index])
-                if (eliminated[variable] || variable in objectiveIntVars ||
-                    (row.coeffs[index] != 1L && row.coeffs[index] != -1L)
-                ) {
-                    continue
-                }
-                if (pivotable != null && !pivotable(row, index)) continue
-                val weight = state.rewriteWeight(di, variable, scan)
+                if ((row.coeffs[index] != 1L && row.coeffs[index] != -1L) || !admits(row, index)) continue
+                val weight = state.rewriteWeight(di, Term.intVar(row.refs[index]), scan)
                 if (scan.stopped) return null
                 if (weight < smallestWeight) {
                     smallestWeight = weight
@@ -365,8 +345,7 @@ internal object AffineSingletons {
             if (scan.poll()) return null
             val x = Term.intVar(row.refs[xi])
             val cx = row.coeffs[xi]
-            if (eliminated[x] || x in objectiveIntVars || cx == Long.MIN_VALUE) continue
-            if (pivotable != null && !pivotable(row, xi)) continue
+            if (cx == Long.MIN_VALUE || !admits(row, xi)) continue
             val isUnit = cx == 1L || cx == -1L
             if (!isUnit && !dividesAllPartnersAndBound(row, xi)) continue
             if (!isUnit && !state.isContained(x)) continue
