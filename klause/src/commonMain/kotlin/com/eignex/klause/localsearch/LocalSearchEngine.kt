@@ -2,8 +2,8 @@
 
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.engine.ResumableSearch
-import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.SearchStream
 import com.eignex.klause.engine.asSearchStream
 import com.eignex.klause.factor.objective.MutableObjectiveBound
@@ -410,7 +410,7 @@ internal class LocalSearchEngine(
         }
     }
 
-    fun resumableSolve(params: LocalSearchParams, warm: WarmState? = null): ResumableSolve {
+    fun resumableSolve(params: LocalSearchParams, warm: WarmState? = null): InstructionSlicedSolve {
         val ownership = acquireSearch()
         return runCatching { openResumableSolve(params, warm, ownership) }.getOrElse {
             ownership.release()
@@ -422,7 +422,7 @@ internal class LocalSearchEngine(
         params: LocalSearchParams,
         warm: WarmState?,
         ownership: SearchOwnership,
-    ): ResumableSolve {
+    ): InstructionSlicedSolve {
         val sink = SolveStatsSink(backend = "ls")
         sink.start()
         val supported = localSearchSupports(model, completion != null)
@@ -547,7 +547,7 @@ internal class LocalSearchEngine(
         )
     }.withActiveLocalSearchTime(timing)
 
-    fun resumable(objective: Objective, params: LocalSearchParams, warm: WarmState? = null): ResumableSearch {
+    fun resumable(objective: Objective, params: LocalSearchParams, warm: WarmState? = null): InstructionSlicedSearch {
         requireScoreDescent(objective)
         val ownership = acquireSearch()
         return runCatching { openResumable(objective, params, warm, ownership) }.getOrElse {
@@ -561,7 +561,7 @@ internal class LocalSearchEngine(
         params: LocalSearchParams,
         warm: WarmState?,
         ownership: SearchOwnership,
-    ): ResumableSearch {
+    ): InstructionSlicedSearch {
         val sink = SolveStatsSink(backend = "ls")
         val control = LocalSearchRunControl(params.cancellation)
         val cursor = minimizeStream(
