@@ -1,7 +1,6 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.mode.LinearSourceOutput
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -127,16 +126,8 @@ class CliModeMpsTest {
         for (exact in listOf(false, true)) {
             val policy = if (exact) arrayOf("--exact") else emptyArray()
             val flags = arrayOf("-s", "-e", "cp", "-p", "1", "-t", "10000")
-            val kept = captureStdout { assertEquals(0, runCli(flags + policy + mps.absolutePath)) }
-            val declined = captureStdout {
-                assertEquals(
-                    0,
-                    runCli(
-                        flags + arrayOf("--param", "open-bound-proof=false") +
-                            policy + mps.absolutePath,
-                    ),
-                )
-            }
+            val kept = acceptedCli(*flags, *policy, mps.absolutePath)
+            val declined = acceptedCli(*flags, "--param", "open-bound-proof=false", *policy, mps.absolutePath)
 
             assertTrue("s OPTIMUM FOUND" in kept.lines(), kept)
             assertTrue("o -5" in kept.lines(), kept)

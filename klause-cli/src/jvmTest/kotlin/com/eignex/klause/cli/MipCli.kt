@@ -9,15 +9,28 @@ internal fun sourceFile(suffix: String, text: String): File = File.createTempFil
     writeText(text)
 }
 
+// The standard output of a CLI run that exits with code 0.
+internal fun acceptedCli(vararg args: String): String {
+    var code = -1
+    val output = captureStdout { code = runCli(arrayOf(*args)) }
+    assertEquals(0, code, output)
+    return output
+}
+
+// The standard error of a CLI run that exits with the usage error code 2.
+internal fun refusedCli(vararg args: String): String {
+    var code = -1
+    val error = captureStderr { code = runCli(arrayOf(*args)) }
+    assertEquals(2, code, error)
+    return error
+}
+
 // Runs the CLI with `args` followed by the path of a file that holds `text`, and returns its standard output.
 internal fun solveSource(suffix: String, text: String, vararg args: String): String {
     val file = File.createTempFile("klause-source", suffix)
     try {
         file.writeText(text)
-        var code = -1
-        val out = captureStdout { code = runCli(arrayOf(*args, file.absolutePath)) }
-        assertEquals(0, code, out)
-        return out
+        return acceptedCli(*args, file.absolutePath)
     } finally {
         file.delete()
     }

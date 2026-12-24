@@ -25,11 +25,7 @@ class CliReproducibleTest {
     @Test
     fun `reproducible mode should reject parallel lanes and conflicting reproducible engine param`() {
         val fzn = sourceFile(".fzn", "var 1..3: x;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
-        var parallelCode = -1
-        val parallelErr = captureStderr {
-            parallelCode = runCli(arrayOf("--reproducible", "-p", "2", fzn.absolutePath))
-        }
-        assertEquals(2, parallelCode, parallelErr)
+        val parallelErr = refusedCli("--reproducible", "-p", "2", fzn.absolutePath)
         assertTrue("one core" in parallelErr, parallelErr)
 
         val conflict = CliOptions(reproducible = true, engineParams = listOf("reproducible=false"))

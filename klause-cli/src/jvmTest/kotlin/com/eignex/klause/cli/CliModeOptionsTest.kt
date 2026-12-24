@@ -32,10 +32,7 @@ class CliModeOptionsTest {
     fun `finite source CLI should accept inprocessing warmup`() {
         val source = sourceFile(".cnf", "p cnf 1 1\n1 0\n")
         for (work in listOf(0L, 4096L)) {
-            val output = captureStdout {
-                assertEquals(0, runCli(arrayOf("-e", "cp", "--param",
-                    "inprocessing-warmup-work=$work", source.absolutePath)))
-            }
+            val output = acceptedCli("-e", "cp", "--param", "inprocessing-warmup-work=$work", source.absolutePath)
 
             assertTrue("s SATISFIABLE" in output.lines(), output)
         }
@@ -46,10 +43,9 @@ class CliModeOptionsTest {
         val source = sourceFile(".smt2", "(declare-const b Bool) (assert b) (check-sat)")
         for (engine in listOf("fixed", "backtrack", "mixed")) {
             for (enabled in listOf(false, true)) {
-                val output = captureStdout {
-                    assertEquals(0, runCli(arrayOf("-e", engine, "--param",
-                        "open-linear-incremental=$enabled", source.absolutePath)))
-                }
+                val output = acceptedCli(
+                    "-e", engine, "--param", "open-linear-incremental=$enabled", source.absolutePath,
+                )
 
                 assertTrue("sat" in output.lines(), output)
             }
@@ -59,13 +55,9 @@ class CliModeOptionsTest {
     @Test
     fun `finite SMT CLI should reject malformed incremental linear controls`() {
         val source = sourceFile(".smt2", "(declare-const b Bool) (assert b) (check-sat)")
-        var code = -1
 
-        val error = captureStderr {
-            code = runCli(arrayOf("--param", "open-linear-incremental=invalid", source.absolutePath))
-        }
+        val error = refusedCli("--param", "open-linear-incremental=invalid", source.absolutePath)
 
-        assertEquals(2, code, error)
         assertTrue("open-linear-incremental" in error, error)
     }
 
@@ -82,13 +74,9 @@ class CliModeOptionsTest {
     @Test
     fun `unsupported caller bound precision should return a clean cli usage diagnostic`() {
         val input = sourceFile(".fzn", "var float: x; solve satisfy;")
-        var code = -1
 
-        val error = captureStderr {
-            code = runCli(arrayOf("--unbounded-real-lo", "1/3", input.absolutePath))
-        }
+        val error = refusedCli("--unbounded-real-lo", "1/3", input.absolutePath)
 
-        assertEquals(2, code, error)
         assertTrue("undeclared real bound cannot be represented exactly in binary64" in error, error)
     }
 
@@ -121,12 +109,8 @@ class CliModeOptionsTest {
     fun `non-positive luby units should exit with a configuration error`() {
         val fzn = sourceFile(".fzn", "var 1..3: x; solve satisfy;")
         for (base in listOf("0", "-1", Long.MIN_VALUE.toString())) {
-            var code = -1
-            val error = captureStderr {
-                code = runCli(arrayOf("-e", "cp", "--param", "luby=$base", fzn.absolutePath))
-            }
+            val error = refusedCli("-e", "cp", "--param", "luby=$base", fzn.absolutePath)
 
-            assertEquals(2, code, error)
             assertTrue("luby" in error && "positive integer" in error, error)
             assertTrue("ArithmeticException" !in error, error)
         }
@@ -135,9 +119,7 @@ class CliModeOptionsTest {
     @Test
     fun `a malformed instance should surface a clean format diagnostic and the cli error code`() {
         val fzn = sourceFile(".fzn", "var 1..3: x;\nconstraint not_a_real_builtin(;\n")
-        var code = -1
-        val err = captureStderr { code = runCli(arrayOf(fzn.absolutePath)) }
-        assertEquals(2, code, err)
+        val err = refusedCli(fzn.absolutePath)
         assertTrue(err.trimStart().startsWith("klause FlatZinc:"), err)
     }
 
@@ -200,13 +182,10 @@ class CliModeOptionsTest {
     fun `default engine should be mixed and overridable via the KLAUSE_ENGINE property`() {
         assertTrue(defaultEngine() == FiniteEngine.MIXED, defaultEngine().id)
         // processProperty reads the system property first on the JVM, so it stands in for the env var.
-        System.setProperty("klause.engine", "fixed")
-        try {
+        withSystemProperties("klause.engine" to "fixed") {
             assertTrue(defaultEngine() == FiniteEngine.FIXED, defaultEngine().id)
             val out = captureStdout { main(arrayOf("solve", "--help")) }
             assertTrue("default: fixed" in out, out)
-        } finally {
-            System.clearProperty("klause.engine")
         }
     }
 
@@ -214,13 +193,10 @@ class CliModeOptionsTest {
     fun `the LP ceiling default should be overridable via the KLAUSE_LP property`() {
         assertEquals(null, defaultLp())
         // processProperty reads the system property first on the JVM, so it stands in for the env var.
-        System.setProperty("klause.lp", "conservative")
-        try {
+        withSystemProperties("klause.lp" to "conservative") {
             assertEquals("conservative", defaultLp())
             val out = captureStdout { main(arrayOf("solve", "--help")) }
             assertTrue("default: conservative" in out.replace(Regex("\\s+"), " "), out)
-        } finally {
-            System.clearProperty("klause.lp")
         }
     }
 
@@ -231,14 +207,11 @@ class CliModeOptionsTest {
             ".xml",
             """<instance type="CSP"><variables><var id="a"> 1..3 </var></variables><constraints/></instance>""",
         )
-        System.setProperty("klause.bitset.threshold", "777")
-        try {
+        withSystemProperties("klause.bitset.threshold" to "777") {
             assertEquals(777, loadCliConfig().bitsetThreshold)
             val out = captureStdout { main(arrayOf("-t", "5000", xml.absolutePath)) }
             assertTrue("s SATISFIABLE" in out, out)
             assertEquals(saved, KlauseConfig.current)
-        } finally {
-            System.clearProperty("klause.bitset.threshold")
         }
     }
 
@@ -360,12 +333,8 @@ class CliModeOptionsTest {
                 "solve :: int_search([x], input_order, indomain_min, complete) satisfy;\n",
         )
 
-        var code = -1
-        val err = captureStderr {
-            code = runCli(arrayOf("-e", "fixed", "--param", "var-selector=input-order", fzn.absolutePath))
-        }
+        val err = refusedCli("-e", "fixed", "--param", "var-selector=input-order", fzn.absolutePath)
 
-        assertEquals(2, code, err)
         assertTrue("var-selector" in err, err)
     }
 

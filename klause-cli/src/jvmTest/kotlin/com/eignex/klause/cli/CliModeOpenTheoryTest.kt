@@ -17,13 +17,9 @@ class CliModeOpenTheoryTest {
             "(declare-const x Real) (assert (= (sin x) 0))",
         )) {
             val smt = sourceFile(".smt2", "$source\n(check-sat)")
-            var code = -1
 
-            val err = captureStderr {
-                code = runCli(arrayOf("-e", "backtrack", "--param", "unknown=1", smt.absolutePath))
-            }
+            val err = refusedCli("-e", "backtrack", "--param", "unknown=1", smt.absolutePath)
 
-            assertEquals(2, code, err)
             assertTrue("unknown" in err, err)
         }
     }
@@ -56,11 +52,9 @@ class CliModeOpenTheoryTest {
             ))
         for ((extension, source) in sources) {
             val smt = sourceFile(extension, if (extension == ".smt2") "$source\n(check-sat)" else source)
-            var code = -1
 
-            val err = captureStderr { code = runCli(arrayOf("-e", "fixed", "-p", "2", smt.absolutePath)) }
+            val err = refusedCli("-e", "fixed", "-p", "2", smt.absolutePath)
 
-            assertEquals(2, code, err)
             assertTrue("single-core" in err, err)
         }
     }
@@ -111,24 +105,14 @@ class CliModeOpenTheoryTest {
             """.trimIndent(),
         )
 
-        val activity = captureStdout {
-            assertEquals(0, runCli(arrayOf("--param", "open-branching=activity", smt.absolutePath)))
-        }
-        val sourceOrder = captureStdout {
-            assertEquals(0, runCli(arrayOf("--param", "open-branching=source-order", smt.absolutePath)))
-        }
-        val automatic = captureStdout {
-            assertEquals(0, runCli(arrayOf("--param", "open-branching=auto", smt.absolutePath)))
-        }
-        var code = -1
-        val err = captureStderr {
-            code = runCli(arrayOf("--param", "open-branching=nope", smt.absolutePath))
-        }
+        val activity = acceptedCli("--param", "open-branching=activity", smt.absolutePath)
+        val sourceOrder = acceptedCli("--param", "open-branching=source-order", smt.absolutePath)
+        val automatic = acceptedCli("--param", "open-branching=auto", smt.absolutePath)
+        val err = refusedCli("--param", "open-branching=nope", smt.absolutePath)
 
         assertEquals("sat", activity.lines().firstOrNull(), activity)
         assertEquals("sat", sourceOrder.lines().firstOrNull(), sourceOrder)
         assertEquals("sat", automatic.lines().firstOrNull(), automatic)
-        assertEquals(2, code, err)
         assertTrue("open-branching" in err, err)
     }
 
@@ -184,12 +168,8 @@ class CliModeOpenTheoryTest {
 
     @Test
     fun `alns should search an open model with exact source completion`() {
-        var code = -1
-        val out = captureStdout {
-            code = runCli(arrayOf("-e", "alns", "--param", "max-flips=30", openSmt().absolutePath))
-        }
+        val out = acceptedCli("-e", "alns", "--param", "max-flips=30", openSmt().absolutePath)
 
-        assertEquals(0, code, out)
         assertEquals("sat", out.lines().first(), out)
         assertTrue("(define-fun x () Int" in out, out)
         assertTrue("(define-fun y () Int" in out, out)

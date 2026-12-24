@@ -123,13 +123,10 @@ class MpsModeTest {
         val source = listOf(File(relative), File("../$relative")).first { it.isFile }
 
         for (enabled in listOf(false, true)) {
-            var code = -1
-            val error = captureStderr {
-                code = runCli(arrayOf("-e", "cp", "-p", "1", "--param",
-                    "lp-component-ownership=$enabled", source.absolutePath))
-            }
+            val error = refusedCli(
+                "-e", "cp", "-p", "1", "--param", "lp-component-ownership=$enabled", source.absolutePath,
+            )
 
-            assertEquals(2, code, error)
             assertTrue("lp-component-ownership" in error, error)
         }
     }
@@ -250,7 +247,7 @@ class MpsModeTest {
     fun `a pinned core worker should solve exact integer costs with closed bounds`() {
         val arguments = pinnedCoreArguments("--exact", "-s")
 
-        val text = captureStdout { assertEquals(0, runCli(arguments)) }
+        val text = acceptedCli(*arguments)
 
         val lines = text.lines()
         assertTrue("s OPTIMUM FOUND" in lines, text)
@@ -306,11 +303,7 @@ class MpsModeTest {
                     ),
                 ),
             )
-            val text = captureStdout {
-                assertEquals(0, runCli(arrayOf(
-                    "-s", "-p", "1", "--source-small-coefficient", "0", *flags, source.absolutePath,
-                )))
-            }
+            val text = acceptedCli("-s", "-p", "1", "--source-small-coefficient", "0", *flags, source.absolutePath)
 
             val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
             val kind = if (exact) SourceExecutionKind.LINEAR else SourceExecutionKind.FINITE
@@ -378,9 +371,7 @@ class MpsModeTest {
         for (exact in listOf(false, true)) {
             val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = exact)))
             val flags = if (exact) arrayOf("--exact") else emptyArray()
-            val text = captureStdout {
-                assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", *flags, source.absolutePath)))
-            }
+            val text = acceptedCli("-e", "cp", "-p", "1", *flags, source.absolutePath)
 
             val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
             assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(invocation))
@@ -397,17 +388,9 @@ class MpsModeTest {
                 source.absolutePath,
                 RunContext(CliOptions(exact = flags.isNotEmpty())),
             )
-            val text = captureStdout {
-                assertEquals(
-                    0,
-                    runCli(
-                        arrayOf(
-                            "-s", "-e", engine, "-p", "1", "--param",
-                            "node-limit=100", *flags, source.absolutePath,
-                        ),
-                    ),
-                )
-            }
+            val text = acceptedCli(
+                "-s", "-e", engine, "-p", "1", "--param", "node-limit=100", *flags, source.absolutePath,
+            )
 
             val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
             assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(invocation))
@@ -474,9 +457,7 @@ class MpsModeTest {
         assertTrue(Mps.parse(source.readText()).toProblem().sourceExact)
         val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = true)))
 
-        val text = captureStdout {
-            assertEquals(0, runCli(arrayOf("-e", "cp", "-p", "1", "--exact", source.absolutePath)))
-        }
+        val text = acceptedCli("-e", "cp", "-p", "1", "--exact", source.absolutePath)
 
         val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
         assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(invocation))
