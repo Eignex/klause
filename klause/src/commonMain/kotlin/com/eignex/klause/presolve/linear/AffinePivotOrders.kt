@@ -2,53 +2,25 @@ package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.AffinePivotOrder
-import com.eignex.klause.presolve.MatrixRow
-import com.eignex.klause.presolve.PresolveScan
+import com.eignex.klause.presolve.linear.AffineSingletons.PivotScan
+import com.eignex.klause.presolve.linear.AffineSingletons.candidateInSlot
+import com.eignex.klause.presolve.linear.AffineSingletons.findAffineCandidate
 import com.eignex.klause.util.siftHeapDown
 import com.eignex.klause.util.siftHeapUp
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 
 internal object AffinePivotOrders {
 
-    fun new(
-        policy: AffinePivotOrder,
-        state: MatrixAffineState,
-        eliminated: BooleanArray,
-        objectiveIntVars: IntHashSet,
-        capWide: Boolean,
-        pivotable: ((MatrixRow.LongRow, Int) -> Boolean)?,
-        scan: PresolveScan,
-    ): AffineSingletons.PivotOrder = when (policy) {
-        AffinePivotOrder.STABLE_ID ->
-            StableIdOrder(state, eliminated, objectiveIntVars, capWide, pivotable, scan)
-
-        AffinePivotOrder.MARKOWITZ ->
-            MarkowitzOrder(state, eliminated, objectiveIntVars, capWide, pivotable, scan)
-
-        AffinePivotOrder.REWRITE_COST ->
-            MarkowitzOrder(state, eliminated, objectiveIntVars, capWide, pivotable, scan, minimizeRewrite = true)
+    fun new(policy: AffinePivotOrder, pivots: PivotScan): AffineSingletons.PivotOrder = when (policy) {
+        AffinePivotOrder.STABLE_ID -> StableIdOrder(pivots)
+        AffinePivotOrder.MARKOWITZ -> MarkowitzOrder(pivots, minimizeRewrite = false)
+        AffinePivotOrder.REWRITE_COST -> MarkowitzOrder(pivots, minimizeRewrite = true)
     }
 
-    private class StableIdOrder(
-        private val state: MatrixAffineState,
-        private val eliminated: BooleanArray,
-        private val objectiveIntVars: IntHashSet,
-        private val capWide: Boolean,
-        private val pivotable: ((MatrixRow.LongRow, Int) -> Boolean)?,
-        private val scan: PresolveScan,
-    ) : AffineSingletons.PivotOrder {
+    private class StableIdOrder(private val pivots: PivotScan) : AffineSingletons.PivotOrder {
         private var scanFrom = 0
 
-        override fun next(): AffineSingletons.AffineCandidate? = AffineSingletons.findAffineCandidate(
-            state,
-            scanFrom,
-            eliminated,
-            objectiveIntVars,
-            capWide,
-            pivotable,
-            scan,
-        )
+        override fun next(): AffineSingletons.AffineCandidate? = pivots.findAffineCandidate(scanFrom)
 
         override fun onFolded(minRewrittenId: Int) {
             scanFrom = minRewrittenId
@@ -64,14 +36,11 @@ internal object AffinePivotOrders {
     // 1957, https://doi.org/10.1287/mnsc.3.3.255). Heap keys go stale as folds change degrees, so a popped
     // candidate whose current cost exceeds its key is re-queued.
     private class MarkowitzOrder(
-        private val state: MatrixAffineState,
-        private val eliminated: BooleanArray,
-        private val objectiveIntVars: IntHashSet,
-        private val capWide: Boolean,
-        private val pivotable: ((MatrixRow.LongRow, Int) -> Boolean)?,
-        private val scan: PresolveScan,
-        private val minimizeRewrite: Boolean = false,
+        private val pivots: PivotScan,
+        private val minimizeRewrite: Boolean,
     ) : AffineSingletons.PivotOrder {
+        private val state = pivots.state
+        private val scan = pivots.scan
         private val heap = PivotHeap()
         private var seeded = false
         private var promotionsQueued = 0
@@ -89,16 +58,7 @@ internal object AffinePivotOrders {
                 if (rejected >= AFFINE_SCAN_ABORT) return null
                 val key = heap.peekCost()
                 val id = heap.popId()
-                val cand = AffineSingletons.candidateInSlot(
-                    state,
-                    id,
-                    eliminated,
-                    objectiveIntVars,
-                    capWide,
-                    pivotable,
-                    scan,
-                    minimizeRewrite,
-                )
+                val cand = pivots.candidateInSlot(id, minimizeRewrite)
                 if (scan.stopped) return null
                 if (cand == null) {
                     rejected++
@@ -160,10 +120,8 @@ internal object AffinePivotOrders {
             for (xi in 0 until row.size) {
                 scan.charge(1L)
                 if (scan.poll()) return null
-                val x = Term.intVar(row.refs[xi])
-                if (eliminated[x] || x in objectiveIntVars) continue
-                if (pivotable != null && !pivotable(row, xi)) continue
-                val degree = state.degreeOf(x)
+                if (!pivots.admits(row, xi)) continue
+                val degree = state.degreeOf(Term.intVar(row.refs[xi]))
                 if (degree < minDegree) minDegree = degree
                 val cx = row.coeffs[xi]
                 if (cx != 1L && cx != -1L) continue
