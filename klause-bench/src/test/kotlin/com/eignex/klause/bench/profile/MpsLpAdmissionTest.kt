@@ -1,6 +1,8 @@
 package com.eignex.klause.bench.profile
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearSourceObjective
@@ -10,8 +12,11 @@ import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.portfolio.EngineMix
+import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -24,6 +29,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlinx.serialization.json.jsonArray
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -72,5 +78,46 @@ class MpsLpAdmissionTest {
 
             assertEquals(expected, objective.evaluateLong(Sample(BooleanArray(0), longArrayOf(1))))
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `preparation request should match the source arithmetic for tolerant and exact MPS inputs`(exact: Boolean) {
+        val mps = """
+            NAME          TINY
+            ROWS
+             N  OBJ
+             G  R1
+            COLUMNS
+             M1        'MARKER'                 'INTORG'
+             X1        OBJ       1.0
+             X1        R1        1.0
+             M2        'MARKER'                 'INTEND'
+            RHS
+             RHS1      R1        1.0
+            BOUNDS
+             UP BND1   X1        2.0
+            ENDATA
+        """.trimIndent()
+        val overrides = if (exact) SemanticOverrides(feasibilityTolerance = SourceTolerance()) else SemanticOverrides()
+        var polls = 0
+        val stop = ExecutionControl { ++polls > 10_000 }
+        val original = assertNotNull(Mps.parse(mps, overrides).toLinearSourceProblem(cancellation = stop))
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(
+                SourceAttachment(original, ProblemSettings()),
+                ExecutionOperation.OPTIMIZE,
+                FiniteEngine.BACKTRACK,
+                cancellation = stop,
+            ),
+        )
+        val plan = assertNotNull(invocation.preparedPlan)
+        val canonical = assertNotNull(plan.model)
+
+        val request = MpsLpAdmission.preparationRequest(
+            invocation, plan, canonical, MpsLpAdmission.preparedObjective(plan), stop, PresolveBudget(1_000_000L),
+        )
+
+        assertEquals(!exact, request.numericalLp)
     }
 }
