@@ -142,12 +142,13 @@ class CpSearchComponent(
                     SearchAtomPremise.All(listOf(context.intLowerBoundPremise(source),
                         context.intUpperBoundPremise(source)))
                 }
-                if (!context.canExplainAtoms(premise, maxNodes = 128)) {
+                if (!context.canExplainAtoms(premise)) {
                     return IntegerRowUnusable.GuardPremise
                 }
             }
-            for (variable in learned.row.variables) {
+            for (index in learned.row.variables.indices) {
                 if (context.cancelled()) return IntegerRowUnusable.Cancelled
+                val variable = learned.row.variables[index]
                 if (isBoolRowVar(variable)) {
                     val boolVar = rowBoolVar(variable)
                     if (context.boolValue(boolVar) != null &&
@@ -158,10 +159,12 @@ class CpSearchComponent(
                     continue
                 }
                 val source = sourceIntId(variable)
-                boundPremiseUnusable(context.atomPremiseVisit(context.intLowerBoundPremise(source), maxNodes = 128))
-                    ?.let { return it }
-                boundPremiseUnusable(context.atomPremiseVisit(context.intUpperBoundPremise(source), maxNodes = 128))
-                    ?.let { return it }
+                val premise = if (learned.row.coefficients[index] > BIG_ZERO) {
+                    context.intLowerBoundPremise(source)
+                } else {
+                    context.intUpperBoundPremise(source)
+                }
+                boundPremiseUnusable(context.atomPremiseVisit(premise))?.let { return it }
             }
             return if (context.cancelled()) IntegerRowUnusable.Cancelled else null
         } catch (_: CheckedLongOverflowException) {
