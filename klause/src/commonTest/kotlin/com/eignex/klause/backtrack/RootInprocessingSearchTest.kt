@@ -23,6 +23,7 @@ import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.onAssertion
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -255,13 +256,11 @@ class RootInprocessingSearchTest {
                 }
                 override fun onRestart(session: PropagationSession) = Unit
             }
-            val peer = object : SearchComponent {
-                override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                    if (decision == SearchDecision.Bool(4) && context.decisionLevel == 0) {
-                        observedLevel = assertNotNull(retained).decisionLevel
-                    }
-                    return ComponentResult.Consistent
+            val peer = onAssertion { decision, context ->
+                if (decision == SearchDecision.Bool(4) && context.decisionLevel == 0) {
+                    observedLevel = assertNotNull(retained).decisionLevel
                 }
+                ComponentResult.Consistent
             }
             val params = params(native, exchange).copy(componentFactory = { listOf(peer) })
 
@@ -294,14 +293,12 @@ class RootInprocessingSearchTest {
         for (native in listOf(false, true)) {
             val exchange = RetiringImport(native)
             var activeAtPublication: Boolean? = null
-            val peer = object : SearchComponent {
-                override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                    if (decision == SearchDecision.Bool(0) && context.decisionLevel == 0) {
-                        assertEquals(0, exchange.session.decisionLevel)
-                        activeAtPublication = exchange.isActive
-                    }
-                    return ComponentResult.Consistent
+            val peer = onAssertion { decision, context ->
+                if (decision == SearchDecision.Bool(0) && context.decisionLevel == 0) {
+                    assertEquals(0, exchange.session.decisionLevel)
+                    activeAtPublication = exchange.isActive
                 }
+                ComponentResult.Consistent
             }
 
             val result = BacktrackSolver(retiringSource()).solve(retiringParams(exchange, peer))
@@ -319,17 +316,15 @@ class RootInprocessingSearchTest {
             val exchange = RetiringImport(native)
             var block = true
             var deliveries = 0
-            val peer = object : SearchComponent {
-                override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                    if (decision == SearchDecision.Bool(0) && context.decisionLevel == 0) {
-                        deliveries++
-                        assertTrue(exchange.isActive)
-                        if (block) {
-                            return ComponentResult.Indeterminate
-                        }
+            val peer = onAssertion { decision, context ->
+                if (decision == SearchDecision.Bool(0) && context.decisionLevel == 0) {
+                    deliveries++
+                    assertTrue(exchange.isActive)
+                    if (block) {
+                        return@onAssertion ComponentResult.Indeterminate
                     }
-                    return ComponentResult.Consistent
                 }
+                ComponentResult.Consistent
             }
             val search = BacktrackSolver(retiringSource()).resumableSolve(retiringParams(exchange, peer))
 

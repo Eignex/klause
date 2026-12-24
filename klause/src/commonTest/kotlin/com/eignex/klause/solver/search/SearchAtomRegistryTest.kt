@@ -173,19 +173,17 @@ class SearchAtomRegistryTest {
         for (theoryPublication in listOf(false, true)) {
             var target: RegisteredTheoryDecision? = null
             val seen = ArrayList<SearchDecision>()
-            val component = object : SearchComponent {
-                override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                    seen.add(decision)
-                    if (decision == SearchDecision.Bool(0)) {
-                        val assertion = assertNotNull(target)
-                        return if (theoryPublication) {
-                            context.publish(SearchDecision.Theory(assertion))
-                        } else {
-                            context.imply(assertion.literal, SearchExplanation(intArrayOf(1, assertion.literal)))
-                        }
+            val component = onAssertion { decision, context ->
+                seen.add(decision)
+                if (decision == SearchDecision.Bool(0)) {
+                    val assertion = assertNotNull(target)
+                    return@onAssertion if (theoryPublication) {
+                        context.publish(SearchDecision.Theory(assertion))
+                    } else {
+                        context.imply(assertion.literal, SearchExplanation(intArrayOf(1, assertion.literal)))
                     }
-                    return ComponentResult.Consistent
                 }
+                ComponentResult.Consistent
             }
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
             target = assertNotNull(session.registerAtom(Symbol("a"), Symbol("b"))).positive

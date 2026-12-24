@@ -1,13 +1,8 @@
 package com.eignex.klause.solver.search
 
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
-import com.eignex.klause.propagation.CpBranching
-import com.eignex.klause.propagation.CpSearchComponent
-import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,8 +17,7 @@ class SearchRunTest {
     fun `a rejected decision charge should leave no charged observation`() {
         var charges = 0
         val observed = ArrayList<SearchDecision>()
-        val session = SearchSession(emptyList())
-        session.initialize()
+        val session = initializedSession()
         val run = session.openRun(2, decisionBudget = SearchDecisionBudget { ++charges == 1 })
         run.onChargedDecision = observed::add
 
@@ -36,8 +30,7 @@ class SearchRunTest {
     fun `an unfinished assertion should resume before spending its decision`() {
         var grants = 0
         var decisions = 0
-        val session = SearchSession(emptyList())
-        session.initialize()
+        val session = initializedSession()
         val run = session.openRun(1, decisionBudget = SearchDecisionBudget { ++decisions == 1 })
         run.finishDecision = {
             if (++grants == 1) ComponentCheck.Paused else ComponentCheck.Feasible
@@ -53,8 +46,7 @@ class SearchRunTest {
     @Test
     fun `an undecided resumed assertion should leave its sibling eligible`() {
         var pending = true
-        val session = SearchSession(emptyList())
-        session.initialize()
+        val session = initializedSession()
         val run = session.openRun(1, booleanBranching = BooleanBranching { context ->
             if (context.boolValue(0) == null) {
                 listOf(SearchDecision.Bool(Lit.make(0, false)), SearchDecision.Bool(Lit.make(0, true)))
@@ -82,13 +74,9 @@ class SearchRunTest {
     fun `cancellation before blocking a retry model should preserve pending coverage`() {
         var checks = 0
         var cancelled = false
-        val cp = CpSearchComponent(PropagationSession(Problem(1, 0, emptyArray(), emptyArray()).bake()),
-            branching = CpBranching.None)
-        val session = SearchSession(listOf(cp, object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck =
-                if (++checks <= 2) ComponentCheck.Indeterminate else ComponentCheck.Feasible
-        }), cancellation = ExecutionControl { cancelled })
-        session.initialize()
+        val session = initializedSession(freeBooleans(1), leafCheck {
+            if (++checks <= 2) ComponentCheck.Indeterminate else ComponentCheck.Feasible
+        }, cancellation = ExecutionControl { cancelled })
         val run = session.openRun(1, modelContinuation = SearchModelContinuation.BlockAtRoot,
             lifecycle = object : SearchRunLifecycle {
                 override fun onCancellation(context: SearchContext): SearchRunDisposition =
@@ -109,16 +97,13 @@ class SearchRunTest {
         var requestRestart = false
         var restarted = false
         var blocked = 0
-        val cp = CpSearchComponent(PropagationSession(Problem(2, 0, emptyArray(), emptyArray()).bake()),
-            branching = CpBranching.None)
-        val checker = object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                if (context.boolValue(0) == false && context.boolValue(1) == false) {
-                    return if (++declined <= 2) ComponentCheck.Indeterminate else ComponentCheck.Feasible
-                }
-                requestRestart = true
-                return ComponentCheck.Infeasible()
+        val cp = freeBooleans(2)
+        val checker = leafCheck { context ->
+            if (context.boolValue(0) == false && context.boolValue(1) == false) {
+                return@leafCheck if (++declined <= 2) ComponentCheck.Indeterminate else ComponentCheck.Feasible
             }
+            requestRestart = true
+            ComponentCheck.Infeasible()
         }
         val restart = object : SearchRestartPolicy {
             override fun shouldRestart(decisionsThisRun: Long): Boolean = requestRestart && !restarted
@@ -134,8 +119,7 @@ class SearchRunTest {
                     SearchDecision.Bool(Lit.make(variable, true)))
             }
         }
-        val session = SearchSession(listOf(cp, checker))
-        session.initialize()
+        val session = initializedSession(cp, checker)
         val run = session.openRun(2, SearchSolveParams(maxDecisions = 32L, restart = restart),
             booleanBranching = branching, modelContinuation = SearchModelContinuation.BlockAtRoot,
             lifecycle = object : SearchRunLifecycle {
@@ -162,10 +146,7 @@ class SearchRunTest {
         val controls = SearchExecutionControlAdapter(accounting = object : SearchExecutionAccounting {
             override fun recordDecision(decision: SearchDecision): Boolean = ++recorded <= 2
         })
-        val session = SearchSession(listOf(object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Indeterminate
-        }), executionControls = controls)
-        session.initialize()
+        val session = initializedSession(leafCheck { ComponentCheck.Indeterminate }, executionControls = controls)
         val run = session.openRun(1, observer = object : SearchRunObserver {
             override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
                 commits++
@@ -182,16 +163,13 @@ class SearchRunTest {
     @Test
     fun `a resolved retry should preserve the stop cause of an unresolved sibling`() {
         var checks = 0
-        val session = SearchSession(listOf(object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                if (++checks <= 2 || context.boolValue(0) == false) {
-                    context.executionControls.reportStop(SearchStopCause.OperationAllowance)
-                    return ComponentCheck.Indeterminate
-                }
-                return ComponentCheck.Feasible
+        val session = initializedSession(leafCheck { context ->
+            if (++checks <= 2 || context.boolValue(0) == false) {
+                context.executionControls.reportStop(SearchStopCause.OperationAllowance)
+                return@leafCheck ComponentCheck.Indeterminate
             }
-        }))
-        session.initialize()
+            ComponentCheck.Feasible
+        })
         val run = session.openRun(1)
 
         assertIs<SearchRunEvent.Satisfied>(run.next())
@@ -204,13 +182,10 @@ class SearchRunTest {
     @Test
     fun `leaf retries should preserve the conditioned root`() {
         var checks = 0
-        val session = SearchSession(listOf(object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                assertEquals(true, context.boolValue(0))
-                return if (++checks <= 2) ComponentCheck.Indeterminate else ComponentCheck.Infeasible()
-            }
-        }))
-        session.initialize()
+        val session = initializedSession(leafCheck { context ->
+            assertEquals(true, context.boolValue(0))
+            if (++checks <= 2) ComponentCheck.Indeterminate else ComponentCheck.Infeasible()
+        })
         session.push(SearchDecision.Bool(0))
 
         val result = session.openConditionedRun(2).next()
@@ -224,14 +199,11 @@ class SearchRunTest {
     @Test
     fun `retry checks should spend the containing check allowance`() {
         var checks = 0
-        val session = SearchSession(listOf(object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                if (!context.consumeCheck()) return ComponentCheck.Indeterminate
-                checks++
-                return ComponentCheck.Indeterminate
-            }
-        }), maxChecks = 2L)
-        session.initialize()
+        val session = initializedSession(leafCheck { context ->
+            if (!context.consumeCheck()) return@leafCheck ComponentCheck.Indeterminate
+            checks++
+            ComponentCheck.Indeterminate
+        }, maxChecks = 2L)
 
         val result = session.openRun(1).next()
 
@@ -244,7 +216,7 @@ class SearchRunTest {
     fun `cancellation during replay should preserve unresolved coverage despite lifecycle exhaustion`() {
         var checks = 0
         var cancelled = false
-        val session = SearchSession(listOf(object : SearchComponent {
+        val session = initializedSession(object : SearchComponent {
             override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
                 if (checks == 2) {
                     cancelled = true
@@ -257,8 +229,7 @@ class SearchRunTest {
                 checks++
                 return ComponentCheck.Indeterminate
             }
-        }), cancellation = ExecutionControl { cancelled })
-        session.initialize()
+        }, cancellation = ExecutionControl { cancelled })
         val run = session.openRun(1, lifecycle = object : SearchRunLifecycle {
             override fun onCancellation(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Exhausted
         })
@@ -272,17 +243,14 @@ class SearchRunTest {
     @Test
     fun `undecided leaves should be retried after their siblings`() {
         val visited = ArrayList<Boolean>()
-        val session = SearchSession(listOf(object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                val value = checkNotNull(context.boolValue(0))
-                visited += value
-                return if (visited.size <= 2) {
-                    context.executionControls.reportStop(SearchStopCause.OperationAllowance)
-                    ComponentCheck.Indeterminate
-                } else ComponentCheck.Feasible
-            }
-        }))
-        session.initialize()
+        val session = initializedSession(leafCheck { context ->
+            val value = checkNotNull(context.boolValue(0))
+            visited += value
+            if (visited.size <= 2) {
+                context.executionControls.reportStop(SearchStopCause.OperationAllowance)
+                ComponentCheck.Indeterminate
+            } else ComponentCheck.Feasible
+        })
         val run = session.openRun(1)
 
         val first = assertIs<SearchRunEvent.Satisfied>(run.next()).model
@@ -299,13 +267,10 @@ class SearchRunTest {
     @Test
     fun `permanent declines should end after one retry pass`() {
         var checks = 0
-        val session = SearchSession(listOf(object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                checks++
-                return ComponentCheck.Indeterminate
-            }
-        }))
-        session.initialize()
+        val session = initializedSession(leafCheck {
+            checks++
+            ComponentCheck.Indeterminate
+        })
         val run = session.openRun(1)
 
         val result = run.next()
@@ -318,13 +283,10 @@ class SearchRunTest {
     @Test
     fun `retry replay should spend the remaining decision allowance`() {
         var checks = 0
-        val session = SearchSession(listOf(object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                checks++
-                return ComponentCheck.Indeterminate
-            }
-        }))
-        session.initialize()
+        val session = initializedSession(leafCheck {
+            checks++
+            ComponentCheck.Indeterminate
+        })
 
         val result = session.openRun(1, SearchSolveParams(maxDecisions = 2L)).next()
 
@@ -339,7 +301,7 @@ class SearchRunTest {
         var cancelled = false
         var interrupted = false
         var commits = 0
-        val session = SearchSession(listOf(object : SearchComponent {
+        val session = initializedSession(object : SearchComponent {
             override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
                 if (checks == 2 && !interrupted) {
                     interrupted = true
@@ -351,17 +313,14 @@ class SearchRunTest {
 
             override fun check(context: SearchContext): ComponentCheck =
                 if (++checks <= 2) ComponentCheck.Indeterminate else ComponentCheck.Infeasible()
-        }), cancellation = ExecutionControl { cancelled })
-        session.initialize()
+        }, cancellation = ExecutionControl { cancelled })
         val run = session.openRun(1,
             observer = object : SearchRunObserver {
                 override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
                     commits++
                 }
             },
-            lifecycle = object : SearchRunLifecycle {
-                override fun onCancellation(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Pause
-            })
+            lifecycle = pauseOnCancellation)
 
         assertIs<SearchRunEvent.Paused>(run.next())
         cancelled = false
@@ -376,13 +335,10 @@ class SearchRunTest {
     fun `reset should discard retained leaf retries`() {
         var decline = true
         var checks = 0
-        val session = SearchSession(listOf(object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                checks++
-                return if (decline) ComponentCheck.Indeterminate else ComponentCheck.Infeasible()
-            }
-        }))
-        session.initialize()
+        val session = initializedSession(leafCheck {
+            checks++
+            if (decline) ComponentCheck.Indeterminate else ComponentCheck.Infeasible()
+        })
         val run = session.openRun(1)
         run.pauseBeforeDecision = { decline && checks == 2 }
         assertIs<SearchRunEvent.Paused>(run.next())
@@ -400,19 +356,13 @@ class SearchRunTest {
     fun `a deferred incumbent should be surfaced without blocking its unresolved assignment`() {
         var checks = 0
         var models = 0
-        val cp = CpSearchComponent(PropagationSession(Problem(0, 0, emptyArray(), emptyArray()).bake()),
-            branching = CpBranching.None)
-        val session = SearchSession(listOf(cp, object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                checks++
-                return ComponentCheck.Feasible
-            }
-        }))
-        session.initialize()
+        val session = initializedSession(freeBooleans(0), leafCheck {
+            checks++
+            ComponentCheck.Feasible
+        })
         val run = session.openRun(0, modelContinuation = SearchModelContinuation.BlockAtRoot,
-            modelPolicy = object : SearchModelPolicy {
-                override fun onModel(model: AssembledSearchModel, context: SearchContext): SearchModelDisposition =
-                    if (++models == 1) SearchModelDisposition.Retry(surface = true) else SearchModelDisposition.Continue
+            modelPolicy = decideModels {
+                if (++models == 1) SearchModelDisposition.Retry(surface = true) else SearchModelDisposition.Continue
             })
 
         assertIs<SearchRunEvent.Satisfied>(run.next())
@@ -428,11 +378,9 @@ class SearchRunTest {
         var checks = 0
         var resumes = 0
         var nodes = 0
-        val session = SearchSession(listOf(object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck =
-                if (++checks < 3) ComponentCheck.Paused else ComponentCheck.Feasible
-        }))
-        session.initialize()
+        val session = initializedSession(leafCheck {
+            if (++checks < 3) ComponentCheck.Paused else ComponentCheck.Feasible
+        })
         val run = session.openRun(0,
             lifecycle = object : SearchRunLifecycle {
                 override fun onResume(context: SearchContext): SearchRunDisposition {
@@ -440,11 +388,9 @@ class SearchRunTest {
                     return SearchRunDisposition.Continue
                 }
             },
-            nodePolicy = object : SearchNodePolicy {
-                override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
-                    nodes++
-                    return SearchNodeDisposition.Expand
-                }
+            nodePolicy = beforeBranch {
+                nodes++
+                SearchNodeDisposition.Expand
             })
 
         repeat(2) {
@@ -461,11 +407,9 @@ class SearchRunTest {
     @Test
     fun `a resumed component decline should prevent exhaustion from proving infeasibility`() {
         var checks = 0
-        val session = SearchSession(listOf(object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck =
-                if (++checks == 1) ComponentCheck.Paused else ComponentCheck.Indeterminate
-        }))
-        session.initialize()
+        val session = initializedSession(leafCheck {
+            if (++checks == 1) ComponentCheck.Paused else ComponentCheck.Indeterminate
+        })
         val run = session.openRun(0)
 
         assertIs<SearchRunEvent.Paused>(run.next())
@@ -476,8 +420,7 @@ class SearchRunTest {
 
     @Test
     fun `a retained Boolean root should enumerate its region and reset to the whole source`() {
-        val session = SearchSession(emptyList())
-        session.initialize()
+        val session = initializedSession()
         val run = session.openRun(2, modelContinuation = SearchModelContinuation.Chronological)
         var pause = true
         run.pauseBeforeDecision = { pause && session.decisionLevel >= 1 }
@@ -504,8 +447,7 @@ class SearchRunTest {
 
     @Test
     fun `a mismatched retained Boolean root should leave the whole traversal intact`() {
-        val session = SearchSession(emptyList())
-        session.initialize()
+        val session = initializedSession()
         val run = session.openRun(2, modelContinuation = SearchModelContinuation.Chronological)
         var pause = true
         run.pauseBeforeDecision = { pause && session.decisionLevel >= 1 }
@@ -524,20 +466,17 @@ class SearchRunTest {
 
     @Test
     fun `restarts and learned conflicts should preserve a retained Boolean root`() {
-        val session = SearchSession(listOf(object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck = if (context.boolValue(1) == false) {
+        val session = initializedSession(leafCheck { context ->
+            if (context.boolValue(1) == false) {
                 ComponentCheck.Infeasible(SearchExplanation(intArrayOf(Lit.make(1, true))))
             } else ComponentCheck.Feasible
-        }))
-        session.initialize()
+        })
         var pause = true
         val run = session.openRun(2, SearchSolveParams(maxDecisions = 4, restart = SearchRestart.Every(1)),
             modelContinuation = SearchModelContinuation.Chronological,
-            nodePolicy = object : SearchNodePolicy {
-                override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
-                    if (pause && context.decisionLevel >= 1) return SearchNodeDisposition.Pause
-                    return SearchNodeDisposition.Expand
-                }
+            nodePolicy = beforeBranch { context ->
+                if (pause && context.decisionLevel >= 1) return@beforeBranch SearchNodeDisposition.Pause
+                SearchNodeDisposition.Expand
             })
         assertIs<SearchRunEvent.Paused>(run.next())
 
@@ -554,20 +493,17 @@ class SearchRunTest {
     @Test
     fun `a nonasserting consequence in a learned cascade should keep the siblings of the refuted level`() {
         var issued = false
-        val session = SearchSession(listOf(object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck = if (context.boolValue(0) == false) {
+        val session = initializedSession(leafCheck { context ->
+            if (context.boolValue(0) == false) {
                 ComponentCheck.Infeasible(SearchExplanation(intArrayOf(Lit.make(0, true))))
             } else ComponentCheck.Feasible
-        }))
-        session.initialize()
-        val run = session.openRun(3, nodePolicy = object : SearchNodePolicy {
-            override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
-                if (issued || context.decisionLevel != 2) return SearchNodeDisposition.Expand
-                issued = true
-                return SearchNodeDisposition.Backjump(
-                    CascadeStep(1, asserting = true, next = CascadeStep(0, asserting = false)),
-                )
-            }
+        })
+        val run = session.openRun(3, nodePolicy = beforeBranch { context ->
+            if (issued || context.decisionLevel != 2) return@beforeBranch SearchNodeDisposition.Expand
+            issued = true
+            SearchNodeDisposition.Backjump(
+                CascadeStep(1, asserting = true, next = CascadeStep(0, asserting = false)),
+            )
         })
 
         val models = generateSequence { (run.next() as? SearchRunEvent.Satisfied)?.model }.toList()
@@ -580,13 +516,9 @@ class SearchRunTest {
     fun `root reset should retire an exhausted fragment budget`() {
         var remaining = 1
         var prune = false
-        val session = SearchSession(emptyList())
-        session.initialize()
+        val session = initializedSession()
         val run = session.openRun(1, decisionBudget = SearchDecisionBudget { remaining-- > 0 },
-            nodePolicy = object : SearchNodePolicy {
-                override fun beforeBranch(context: SearchContext): SearchNodeDisposition =
-                    if (prune) SearchNodeDisposition.Prune else SearchNodeDisposition.Expand
-            })
+            nodePolicy = beforeBranch { if (prune) SearchNodeDisposition.Prune else SearchNodeDisposition.Expand })
         assertIs<SearchRunEvent.Satisfied>(run.next())
         assertEquals(SearchRunEvent.Indeterminate.Budget, run.next())
         session.popTo(0)
@@ -618,11 +550,8 @@ class SearchRunTest {
                 }
                 override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
             }
-            val session = SearchSession(listOf(component), cancellation = ExecutionControl { cancelled })
-            session.initialize()
-            val run = session.openRun(1, lifecycle = object : SearchRunLifecycle {
-                override fun onCancellation(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Pause
-            })
+            val session = initializedSession(component, cancellation = ExecutionControl { cancelled })
+            val run = session.openRun(1, lifecycle = pauseOnCancellation)
 
             assertIs<SearchRunEvent.Paused>(run.next())
             assertEquals(0, session.decisionLevel)
@@ -642,26 +571,18 @@ class SearchRunTest {
             var cancelled = false
             var interrupted = false
             val checks = ArrayList<Boolean>()
-            val cp = CpSearchComponent(
-                PropagationSession(Problem(1, 0, emptyArray(), emptyArray()).bake()),
-                branching = CpBranching.None,
-            )
-            val component = object : SearchComponent {
-                override fun check(context: SearchContext): ComponentCheck {
-                    checks += checkNotNull(context.boolValue(0))
-                    if (!interrupted) {
-                        interrupted = true
-                        cancelled = true
-                        return ComponentCheck.Indeterminate
-                    }
-                    return ComponentCheck.Feasible
+            val cp = freeBooleans(1)
+            val component = leafCheck { context ->
+                checks += checkNotNull(context.boolValue(0))
+                if (!interrupted) {
+                    interrupted = true
+                    cancelled = true
+                    return@leafCheck ComponentCheck.Indeterminate
                 }
+                ComponentCheck.Feasible
             }
-            val session = SearchSession(listOf(cp, component), cancellation = ExecutionControl { cancelled })
-            session.initialize()
-            val run = session.openRun(1, modelContinuation = continuation, lifecycle = object : SearchRunLifecycle {
-                override fun onCancellation(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Pause
-            })
+            val session = initializedSession(cp, component, cancellation = ExecutionControl { cancelled })
+            val run = session.openRun(1, modelContinuation = continuation, lifecycle = pauseOnCancellation)
 
             assertIs<SearchRunEvent.Paused>(run.next())
             assertEquals(listOf(false), checks)
@@ -680,27 +601,18 @@ class SearchRunTest {
             for (unresolvedBeforePause in listOf(false, true)) {
                 var cancelled = false
                 var interrupted = false
-                val cp = CpSearchComponent(
-                    PropagationSession(Problem(1, 0, emptyArray(), emptyArray()).bake()),
-                    branching = CpBranching.None,
-                )
-                val component = object : SearchComponent {
-                    override fun check(context: SearchContext): ComponentCheck {
-                        val value = checkNotNull(context.boolValue(0))
-                        if (!interrupted && value == unresolvedBeforePause) {
-                            interrupted = true
-                            cancelled = true
-                            return ComponentCheck.Indeterminate
-                        }
-                        return if (value) ComponentCheck.Feasible else ComponentCheck.Indeterminate
+                val cp = freeBooleans(1)
+                val component = leafCheck { context ->
+                    val value = checkNotNull(context.boolValue(0))
+                    if (!interrupted && value == unresolvedBeforePause) {
+                        interrupted = true
+                        cancelled = true
+                        return@leafCheck ComponentCheck.Indeterminate
                     }
+                    if (value) ComponentCheck.Feasible else ComponentCheck.Indeterminate
                 }
-                val session = SearchSession(listOf(cp, component), cancellation = ExecutionControl { cancelled })
-                session.initialize()
-                val run = session.openRun(1, modelContinuation = continuation, lifecycle = object : SearchRunLifecycle {
-                    override fun onCancellation(context: SearchContext): SearchRunDisposition =
-                        SearchRunDisposition.Pause
-                })
+                val session = initializedSession(cp, component, cancellation = ExecutionControl { cancelled })
+                val run = session.openRun(1, modelContinuation = continuation, lifecycle = pauseOnCancellation)
 
                 assertIs<SearchRunEvent.Paused>(run.next())
                 cancelled = false
@@ -716,32 +628,20 @@ class SearchRunTest {
         for (disposition in listOf(SearchModelDisposition.Surface, SearchModelDisposition.Continue)) {
             var cancelled = false
             val models = ArrayList<Boolean>()
-            val cp = CpSearchComponent(
-                PropagationSession(Problem(1, 0, emptyArray(), emptyArray()).bake()),
-                branching = CpBranching.None,
-            )
+            val cp = freeBooleans(1)
             LpPropagator(object : LpSearchPolicy {
                 override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
             }).use { lp ->
-                val session = SearchSession(listOf(cp, lp), cancellation = ExecutionControl { cancelled })
-                session.initialize()
+                val session = initializedSession(cp, lp, cancellation = ExecutionControl { cancelled })
                 val run = session.openRun(
                     1,
                     modelContinuation = SearchModelContinuation.BlockAtRoot,
-                    modelPolicy = object : SearchModelPolicy {
-                        override fun onModel(
-                            model: AssembledSearchModel,
-                            context: SearchContext,
-                        ): SearchModelDisposition {
-                            models += checkNotNull(model.valueOf(SearchBoolValue(0)))
-                            if (models.size == 1) cancelled = true
-                            return disposition
-                        }
+                    modelPolicy = decideModels { model ->
+                        models += checkNotNull(model.valueOf(SearchBoolValue(0)))
+                        if (models.size == 1) cancelled = true
+                        disposition
                     },
-                    lifecycle = object : SearchRunLifecycle {
-                        override fun onCancellation(context: SearchContext): SearchRunDisposition =
-                            SearchRunDisposition.Pause
-                    },
+                    lifecycle = pauseOnCancellation,
                 )
 
                 val first = run.next()
@@ -772,15 +672,11 @@ class SearchRunTest {
     @Test
     fun `a hard cancellation before model blocking should remain terminal after rearming`() {
         var cancelled = false
-        val cp = CpSearchComponent(
-            PropagationSession(Problem(1, 0, emptyArray(), emptyArray()).bake()),
-            branching = CpBranching.None,
-        )
+        val cp = freeBooleans(1)
         LpPropagator(object : LpSearchPolicy {
             override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
         }).use { lp ->
-            val session = SearchSession(listOf(cp, lp), cancellation = ExecutionControl { cancelled })
-            session.initialize()
+            val session = initializedSession(cp, lp, cancellation = ExecutionControl { cancelled })
             val run = session.openRun(1, modelContinuation = SearchModelContinuation.BlockAtRoot)
             assertIs<SearchRunEvent.Satisfied>(run.next())
             cancelled = true
@@ -796,15 +692,11 @@ class SearchRunTest {
 
     @Test
     fun `a noncancelled model block decline should preserve incomplete coverage`() {
-        val cp = CpSearchComponent(
-            PropagationSession(Problem(1, 0, emptyArray(), emptyArray()).bake()),
-            branching = CpBranching.None,
-        )
+        val cp = freeBooleans(1)
         LpPropagator(object : LpSearchPolicy {
             override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
         }).use { lp ->
-            val session = SearchSession(listOf(cp, lp))
-            session.initialize()
+            val session = initializedSession(cp, lp)
             val run = session.openRun(1, modelContinuation = SearchModelContinuation.BlockAtRoot)
             assertIs<SearchRunEvent.Satisfied>(run.next())
             lp.close()
@@ -821,10 +713,7 @@ class SearchRunTest {
         for (record in listOf(false, true)) {
             var interruptBlock = false
             var cancelled = false
-            val cp = CpSearchComponent(
-                PropagationSession(Problem(1, 0, emptyArray(), emptyArray()).bake()),
-                branching = CpBranching.None,
-            )
+            val cp = freeBooleans(1)
             LpPropagator(object : LpSearchPolicy {
                 override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
                 override fun propagate(context: SearchContext): ComponentResult {
@@ -833,8 +722,7 @@ class SearchRunTest {
                     return ComponentResult.Indeterminate
                 }
             }).use { lp ->
-                val session = SearchSession(listOf(cp, lp), cancellation = ExecutionControl { cancelled })
-                session.initialize()
+                val session = initializedSession(cp, lp, cancellation = ExecutionControl { cancelled })
                 val run = session.openRun(1, modelContinuation = SearchModelContinuation.BlockAtRoot).also {
                     it.recordComponentStops = record
                 }
@@ -867,13 +755,9 @@ class SearchRunTest {
     @Test
     fun `component stop snapshots should reset with their traversal`() {
         var decline = true
-        val session = SearchSession(listOf(object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
-        }))
-        session.initialize()
-        val run = session.openRun(0, nodePolicy = object : SearchNodePolicy {
-            override fun beforeBranch(context: SearchContext): SearchNodeDisposition =
-                if (decline) SearchNodeDisposition.Indeterminate else SearchNodeDisposition.Expand
+        val session = initializedSession(leafCheck { ComponentCheck.Feasible })
+        val run = session.openRun(0, nodePolicy = beforeBranch {
+            if (decline) SearchNodeDisposition.Indeterminate else SearchNodeDisposition.Expand
         }).also { it.recordComponentStops = true }
         assertEquals(SearchRunEvent.Indeterminate.Component, run.next())
         assertEquals(SearchComponentStop.Site.NodePolicy, run.componentStop?.site)
@@ -898,19 +782,13 @@ class SearchRunTest {
             SearchComponentStop.Site.ModelPolicy, SearchComponentStop.Site.ExecutionControl)
         for (site in sites) {
             var cancelled = false
-            val cp = CpSearchComponent(
-                PropagationSession(Problem(1, 0, emptyArray(), emptyArray()).bake()),
-                branching = CpBranching.None,
-            )
-            val session = SearchSession(listOf(cp), cancellation = ExecutionControl { cancelled })
-            session.initialize()
+            val session = initializedSession(freeBooleans(1), cancellation = ExecutionControl { cancelled })
             val run = session.openRun(
                 1,
                 modelContinuation = SearchModelContinuation.BlockAtRoot,
-                modelPolicy = object : SearchModelPolicy {
-                    override fun onModel(model: AssembledSearchModel, context: SearchContext): SearchModelDisposition =
-                        if (site == SearchComponentStop.Site.ModelPolicy) SearchModelDisposition.Indeterminate
-                        else SearchModelDisposition.Surface
+                modelPolicy = decideModels {
+                    if (site == SearchComponentStop.Site.ModelPolicy) SearchModelDisposition.Indeterminate
+                    else SearchModelDisposition.Surface
                 },
                 lifecycle = object : SearchRunLifecycle {
                     override fun onStart(context: SearchContext): SearchRunDisposition =
@@ -979,22 +857,10 @@ class SearchRunTest {
             var observations = 0
             var nodes = 0
             val models = ArrayList<AssembledSearchModel>()
-            val cp = CpSearchComponent(
-                PropagationSession(Problem(1, 0, emptyArray(), emptyArray()).bake()),
-                branching = CpBranching.None,
-            )
-            val session = SearchSession(
-                listOf(
-                    cp,
-                    object : SearchComponent {
-                        override fun check(context: SearchContext): ComponentCheck {
-                            checks++
-                            return ComponentCheck.Feasible
-                        }
-                    },
-                ),
-            )
-            session.initialize()
+            val session = initializedSession(freeBooleans(1), leafCheck {
+                checks++
+                ComponentCheck.Feasible
+            })
             val run = session.openRun(
                 1,
                 modelContinuation = continuation,
@@ -1003,17 +869,13 @@ class SearchRunTest {
                         observations++
                     }
                 },
-                nodePolicy = object : SearchNodePolicy {
-                    override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
-                        nodes++
-                        return SearchNodeDisposition.Expand
-                    }
+                nodePolicy = beforeBranch {
+                    nodes++
+                    SearchNodeDisposition.Expand
                 },
-                modelPolicy = object : SearchModelPolicy {
-                    override fun onModel(model: AssembledSearchModel, context: SearchContext): SearchModelDisposition {
-                        models += model
-                        return if (models.size < 3) SearchModelDisposition.Pause else SearchModelDisposition.Surface
-                    }
+                modelPolicy = decideModels { model ->
+                    models += model
+                    if (models.size < 3) SearchModelDisposition.Pause else SearchModelDisposition.Surface
                 },
             )
 
@@ -1040,15 +902,12 @@ class SearchRunTest {
     fun `cancellation should stop pending completion before retrying the policy`() {
         var cancelled = false
         var retries = 0
-        val session = SearchSession(emptyList(), cancellation = ExecutionControl { cancelled })
-        session.initialize()
+        val session = initializedSession(cancellation = ExecutionControl { cancelled })
         val run = session.openRun(
             0,
-            modelPolicy = object : SearchModelPolicy {
-                override fun onModel(model: AssembledSearchModel, context: SearchContext): SearchModelDisposition {
-                    retries++
-                    return SearchModelDisposition.Pause
-                }
+            modelPolicy = decideModels {
+                retries++
+                SearchModelDisposition.Pause
             },
         )
         assertIs<SearchRunEvent.Paused>(run.next())
@@ -1064,21 +923,13 @@ class SearchRunTest {
     @Test
     fun `root reset should discard a pending model`() {
         var checks = 0
-        val session = SearchSession(
-            listOf(object : SearchComponent {
-                override fun check(context: SearchContext): ComponentCheck {
-                    checks++
-                    return ComponentCheck.Feasible
-                }
-            }),
-        )
-        session.initialize()
+        val session = initializedSession(leafCheck {
+            checks++
+            ComponentCheck.Feasible
+        })
         val run = session.openRun(
             0,
-            modelPolicy = object : SearchModelPolicy {
-                override fun onModel(model: AssembledSearchModel, context: SearchContext): SearchModelDisposition =
-                    SearchModelDisposition.Pause
-            },
+            modelPolicy = decideModels { SearchModelDisposition.Pause },
         )
         assertIs<SearchRunEvent.Paused>(run.next())
 
@@ -1096,19 +947,13 @@ class SearchRunTest {
                 listOf(SearchBranchKind.Arithmetic, SearchBranchKind.Finite, SearchBranchKind.Boolean),
             ),
         )) {
-            val session = SearchSession(
-                listOf(object : SearchComponent {
-                    override fun check(context: SearchContext): ComponentCheck =
-                        if (context.boolValue(0) == true && context.boolValue(1) == false) {
-                            ComponentCheck.Infeasible(
-                                SearchExplanation(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                            )
-                        } else {
-                            ComponentCheck.Feasible
-                        }
-                }),
-            )
-            session.initialize()
+            val session = initializedSession(leafCheck { context ->
+                if (context.boolValue(0) == true && context.boolValue(1) == false) {
+                    ComponentCheck.Infeasible(SearchExplanation(intArrayOf(Lit.make(0, false), Lit.make(1, true))))
+                } else {
+                    ComponentCheck.Feasible
+                }
+            })
             session.push(SearchDecision.Bool(Lit.make(0, true)))
             session.push(SearchDecision.Bool(Lit.make(2, true)))
             val run = session.openConditionedRun(3, branchSelection = selection)
