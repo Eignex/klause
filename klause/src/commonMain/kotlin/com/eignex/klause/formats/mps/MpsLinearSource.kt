@@ -9,6 +9,7 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
@@ -21,6 +22,11 @@ import com.eignex.util.numbers.BigFraction
 
 internal class CapturedMpsLinearSource(
     val source: LinearSourceProblem,
+    val droppedCoefficients: Long,
+)
+
+internal class CapturedMpsQuadraticSource(
+    val source: QuadraticSourceProblem,
     val droppedCoefficients: Long,
 )
 
