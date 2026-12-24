@@ -11,8 +11,10 @@ import com.eignex.klause.bench.runner.MiniZincRunner
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.factor.symmetry.SymmetryHandling
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -71,10 +73,7 @@ internal object ObjectiveSymmetryCapture {
             val stop = ExecutionControl.after(30.seconds)
             val budget = PresolveBudget(1_650_000_000L)
             val start = System.nanoTime()
-            val prepared = FinitePipeline.prepare(FinitePipelineRequest(
-                source, FiniteEngine.BACKTRACK, objective, PresolveConfig.parse(spec),
-                cancellation = stop, solveCancellation = stop, presolveBudget = budget, randomSeed = 1L,
-            ))
+            val prepared = FinitePipeline.prepare(preparationRequest(source, objective, spec, stop, budget))
             val elapsed = System.nanoTime() - start
             val model = prepared.problem
             val intCosts = prepared.objective?.intCoefficients ?: LongArray(0)
@@ -97,4 +96,16 @@ internal object ObjectiveSymmetryCapture {
             }
         }))
     }
+
+    internal fun preparationRequest(
+        source: Problem,
+        objective: LinearObjective,
+        spec: String,
+        stop: ExecutionControl,
+        budget: PresolveBudget,
+    ): FinitePipelineRequest = FinitePipelineRequest(
+        source, FiniteEngine.BACKTRACK, objective, PresolveConfig.parse(spec),
+        cancellation = stop, solveCancellation = stop, presolveBudget = budget, randomSeed = 1L,
+        numericalLp = source.semantics.relaxesFeasibility,
+    )
 }
