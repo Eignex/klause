@@ -425,16 +425,22 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             totalFlips++
             continue
         }
-        val move = timing.inPhase("selection") {
-            if (unified) descentStrategy.pickMove(state, params.cancellation)
-            else strategy.pickMove(state, params.cancellation)
-        }
+        val activeStrategy = if (unified) descentStrategy else strategy
+        val move = timing.inPhase("selection") { activeStrategy.pickMove(state, params.cancellation) }
         if (move == null) {
             if (params.cancellation()) {
                 cancelCountdown = 0
                 continue
             }
             if (unboundedEmpty) break
+            if (activeStrategy.escalateLocalMinimum(state)) {
+                stallCount++
+                flipsSinceRestart++
+                totalFlips++
+                progress.charge(totalFlips)
+                sink.ls.recordWork(moves = totalFlips, restarts = restartCount, stalls = stallCount)
+                continue
+            }
             val anchor = restartAnchor()
             restartAndRepair(state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor))
             checkInitialCompletion = bestSample == null && completesStarts
