@@ -29,9 +29,8 @@ class FiniteExecutionSchedulingTest {
                 executionOptions = ExecutionOptions.parse(settings), nodeBudget = NodeBudget(8),
             )
 
-            val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+            val completed = request.complete()
 
-            val completed = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
             assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
             completed.stats.portfolio.arms.map { it.label }
         }
@@ -44,13 +43,7 @@ class FiniteExecutionSchedulingTest {
     fun `typed and parsed proof shares should execute a curated finite optimization`() {
         for (options in listOf(ExecutionOptions(ExecutionOption.portfolioProofShare(0.75)),
             ExecutionOptions.parse(listOf("portfolio-proof-share=0.75")))) {
-            val problem = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-            val objective = LinearObjective(intCoefficients = longArrayOf(1))
-            val shape = FiniteSolveShape(problem, true, false, objective)
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE,
-                executionOptions = options, nodeBudget = NodeBudget(8),
-            )
+            val request = binaryMinimum(FiniteEngine.BACKTRACK, options, NodeBudget(8))
 
             val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
 
@@ -62,13 +55,8 @@ class FiniteExecutionSchedulingTest {
     @Test
     fun `proof share should reject values outside the existing floor and full allocation`() {
         for (share in listOf(-1.0, 0.49, 1.01, Double.NaN, Double.POSITIVE_INFINITY)) {
-            val problem = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-            val shape = FiniteSolveShape(problem, true, false,
-                LinearObjective(intCoefficients = longArrayOf(1)))
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.NONE,
-                executionOptions = ExecutionOptions(ExecutionOption.portfolioProofShare(share)),
-            )
+            val request = binaryMinimum(FiniteEngine.MIXED,
+                ExecutionOptions(ExecutionOption.portfolioProofShare(share)))
 
             assertFailsWith<PipelineConfigException> {
                 FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
@@ -79,13 +67,8 @@ class FiniteExecutionSchedulingTest {
     @Test
     fun `proof share should reject explicit recipe ownership`() {
         for (selection in listOf("bt-arm=satOptimized", "arms=1", "var-selector=vsids")) {
-            val problem = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-            val shape = FiniteSolveShape(problem, true, false,
-                LinearObjective(intCoefficients = longArrayOf(1)))
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.NONE,
-                executionOptions = ExecutionOptions.parse(listOf("portfolio-proof-share=0.75", selection)),
-            )
+            val request = binaryMinimum(FiniteEngine.MIXED,
+                ExecutionOptions.parse(listOf("portfolio-proof-share=0.75", selection)))
 
             assertFailsWith<PipelineConfigException> {
                 FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
@@ -110,4 +93,9 @@ class FiniteExecutionSchedulingTest {
             }
         }
     }
+
+    // Minimizes one binary column.
+    private fun binaryMinimum(engine: FiniteEngine, options: ExecutionOptions, nodeBudget: NodeBudget? = null) =
+        plainRequest(Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray()),
+            LinearObjective(intCoefficients = longArrayOf(1)), engine, options, nodeBudget)
 }

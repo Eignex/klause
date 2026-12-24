@@ -74,9 +74,8 @@ class FiniteExecutionTest {
                 randomSeed = 17L,
             )
 
-            val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+            val completed = request.complete()
 
-            val completed = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
             assertEquals(FiniteSolveVerdict.UNSAT, completed.verdict, "optimize=$optimize")
             assertEquals(0.0, completed.stats.ls.moves.sum)
             assertNull(completed.terminationReason)
@@ -93,9 +92,8 @@ class FiniteExecutionTest {
                 randomSeed = 17L, nodeBudget = NodeBudget(0L),
             )
 
-            val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+            val completed = request.complete()
 
-            val completed = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
             assertEquals(FiniteSolveVerdict.UNKNOWN, completed.verdict, "$engine")
             assertEquals(TerminationReason.BudgetExhausted, completed.terminationReason, "$engine")
         }
@@ -138,9 +136,7 @@ class FiniteExecutionTest {
             toleranceCheck = if (floatPoints) null else exactPointsOnly(program.sourceProgram.problem),
             nodeBudget = nodeBudget)
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks(onSample) { onImprovement(it.sample) })
-
-        return assertIs<FiniteSolveOutcome.Completed>(result.outcome).verdict
+        return request.complete({ onImprovement(it.sample) }, onSample).verdict
     }
 
     private fun solvePolynomial(invocation: PreparedSourceInvocation, onSample: (Sample) -> Unit): FiniteSolveVerdict {
@@ -454,9 +450,9 @@ class FiniteExecutionTest {
             presolveConfig = PresolveConfig.NONE, cancellation = ExecutionControl.Never,
             onPortfolioFault = { faults += it.toString() })
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+        val completed = request.complete()
 
-        assertEquals(FiniteSolveVerdict.OPTIMAL, assertIs<FiniteSolveOutcome.Completed>(result.outcome).verdict)
+        assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
         assertEquals(emptyList<String>(), faults)
     }
 
@@ -619,18 +615,14 @@ class FiniteExecutionTest {
     @Test
     fun `fixed cumulative optimization should automatically use cost aware propagation`() {
         for (hints in listOf(null, SearchHints(emptyList()))) {
-            val problem = Problem.of(0, 2, Array(2) { IntDomain(0, 4) }, arrayOf(
-                Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), 1),
-            ))
-            val shape = FiniteSolveShape(problem, true, false,
+            val shape = FiniteSolveShape(twoTasks(), true, false,
                 LinearObjective(intCoefficients = longArrayOf(1, 1)), searchHints = hints)
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
                 shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE,
             )
 
-            val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+            val completed = request.complete()
 
-            val completed = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
             assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
             assertTrue(completed.stats.search.learning.getValue("propagationScheduleDispatches") > 0)
         }
@@ -658,22 +650,19 @@ class FiniteExecutionTest {
     fun `explicit fifo should override automatic fixed cumulative scheduling`() {
         for (options in listOf(ExecutionOptions(ExecutionOption.costAwarePropagation(false)),
             ExecutionOptions.parse(listOf("cost-aware-propagation=false")))) {
-            val problem = Problem.of(0, 2, Array(2) { IntDomain(0, 4) }, arrayOf(
-                Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), 1),
-            ))
-            val shape = FiniteSolveShape(problem, true, false,
-                LinearObjective(intCoefficients = longArrayOf(1, 1)))
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, executionOptions = options,
-            )
+            val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
 
-            val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+            val completed = plainRequest(twoTasks(), objective, FiniteEngine.FIXED, options).complete()
 
-            val completed = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
             assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
             assertTrue(completed.stats.search.learning.keys.none { it.startsWith("propagationSchedule") })
         }
     }
+
+    // Two tasks of length two that share one unit of capacity.
+    private fun twoTasks() = Problem.of(0, 2, Array(2) { IntDomain(0, 4) }, arrayOf(
+        Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), 1),
+    ))
 
     @Test
     fun `unqualified fixed models should retain fifo scheduling`() {
@@ -690,15 +679,10 @@ class FiniteExecutionTest {
         )) {
             val problem = Problem.of(1, 3, Array(3) { if (it == 2) IntDomain(1, 2) else IntDomain(0, 4) },
                 listOfNotNull(factor).toTypedArray())
-            val shape = FiniteSolveShape(problem, optimize, false,
-                LinearObjective(intCoefficients = longArrayOf(1, 1, 0)).takeIf { optimize })
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE,
-            )
+            val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 0)).takeIf { optimize }
 
-            val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+            val completed = plainRequest(problem, objective, FiniteEngine.FIXED).complete()
 
-            val completed = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
             assertTrue(completed.stats.search.learning.keys.none { it.startsWith("propagationSchedule") })
         }
     }
@@ -715,19 +699,7 @@ class FiniteExecutionTest {
             true to ExecutionOptions(ExecutionOption.arms(2),
                 ExecutionOption.backtrackArmsByLabel(listOf("first-fail")), ExecutionOption.booleanProofTasks(true)),
         )) {
-            val problem = Problem.of(2, 0, emptyArray(), arrayOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            ))
-            val shape = FiniteSolveShape(problem, false, false, null)
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE,
-                executionOptions = options, nodeBudget = NodeBudget(8),
-            )
-
-            val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
-            val completed = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
-            assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
-            val observations = completed.stats.portfolio.booleanProof
+            val observations = booleanProof(eitherColumn(), options, NodeBudget(8))
 
             assertEquals(if (enabled) 1 else 0, observations.size)
             if (enabled) {
@@ -738,6 +710,15 @@ class FiniteExecutionTest {
             }
         }
     }
+
+    // Solves a satisfiable problem on the backtrack engine and returns what the Boolean proof tasks observed.
+    private fun booleanProof(problem: Problem, options: ExecutionOptions, nodeBudget: NodeBudget? = null) =
+        plainRequest(problem, null, FiniteEngine.BACKTRACK, options, nodeBudget).complete()
+            .also { assertEquals(FiniteSolveVerdict.SAT, it.verdict) }.stats.portfolio.booleanProof
+
+    private fun eitherColumn() = Problem.of(2, 0, emptyArray(), arrayOf(
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+    ))
 
     private fun clausalParityBase(): List<Clause> = (0 until 128).flatMap { row ->
         listOf(1, 2, 4, 7).map { mask ->
@@ -760,16 +741,8 @@ class FiniteExecutionTest {
 
         for ((engine, options) in clausalParityPortfolios()) {
             val samples = mutableListOf<Sample>()
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                FiniteSolveShape(satProblem, false, false, null),
-                engine,
-                presolveConfig = PresolveConfig.NONE,
-                executionOptions = options,
-                nodeBudget = NodeBudget(5_000),
-            )
-            val completed = assertIs<FiniteSolveOutcome.Completed>(
-                FinitePipeline.solve(request, FiniteSolveCallbacks({ samples += it }, {})).outcome,
-            )
+            val completed = plainRequest(satProblem, null, engine, options, NodeBudget(5_000))
+                .complete { samples += it }
             assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
             assertTrue(samples.isNotEmpty())
             for (sample in samples) {
@@ -803,16 +776,7 @@ class FiniteExecutionTest {
         )
 
         for ((engine, options) in clausalParityPortfolios()) {
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                FiniteSolveShape(unsatProblem, false, false, null),
-                engine,
-                presolveConfig = PresolveConfig.NONE,
-                executionOptions = options,
-                nodeBudget = NodeBudget(5_000),
-            )
-            val completed = assertIs<FiniteSolveOutcome.Completed>(
-                FinitePipeline.solve(request, FiniteSolveCallbacks({}, {})).outcome,
-            )
+            val completed = plainRequest(unsatProblem, null, engine, options, NodeBudget(5_000)).complete()
             assertEquals(FiniteSolveVerdict.UNSAT, completed.verdict)
             assertTrue(completed.stats.portfolio.arms.all { it.faults == 0L && it.failures == 0L })
         }
@@ -827,20 +791,8 @@ class FiniteExecutionTest {
             ExecutionOptions.parse(listOf("arms=2", "bt-arm=first-fail", "luby=8",
                 "boolean-proof-tasks=true")),
         )) {
-            val problem = Problem.of(2, 0, emptyArray(), arrayOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            ))
-            val shape = FiniteSolveShape(problem, false, false, null)
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE,
-                executionOptions = options, nodeBudget = NodeBudget(8),
-            )
+            val observation = booleanProof(eitherColumn(), options, NodeBudget(8)).single()
 
-            val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
-
-            val completed = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
-            assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
-            val observation = completed.stats.portfolio.booleanProof.single()
             assertEquals("worker-model-or-recipe-mismatch", observation.decline)
             assertEquals(0, observation.tasks)
             assertEquals(0, observation.probeSegments)
@@ -851,17 +803,10 @@ class FiniteExecutionTest {
     fun `unsupported source models should keep ordinary solving and report only explicit task declines`() {
         for (explicit in listOf(false, true)) {
             val problem = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-            val shape = FiniteSolveShape(problem, false, false, null)
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE,
-                executionOptions = ExecutionOptions.parse(listOf("arms=2", "bt-arm=first-fail") +
-                    if (explicit) listOf("boolean-proof-tasks=true") else emptyList()),
-            )
+            val options = ExecutionOptions.parse(listOf("arms=2", "bt-arm=first-fail") +
+                if (explicit) listOf("boolean-proof-tasks=true") else emptyList())
 
-            val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
-            val completed = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
-            assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
-            val observations = completed.stats.portfolio.booleanProof
+            val observations = booleanProof(problem, options)
 
             assertEquals(if (explicit) 1 else 0, observations.size)
             if (explicit) {
@@ -874,34 +819,29 @@ class FiniteExecutionTest {
 
     @Test
     fun `Boolean proof controls should reject optimization and parallel lanes`() {
-        for ((optimize, cores) in listOf(true to 1, false to 2)) {
-            val problem = Problem.of(2, 0, emptyArray(), emptyArray())
-            val objective = LinearObjective(boolWeights = longArrayOf(1L, 0L)).takeIf { optimize }
-            val shape = FiniteSolveShape(problem, optimize, false, objective)
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, cores = cores,
-                executionOptions = ExecutionOptions.parse(listOf("boolean-proof-tasks=true")),
-            )
-
+        for (request in requestsWithoutProofTasks("boolean-proof-tasks=true")) {
             assertFailsWith<PipelineConfigException> {
                 FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
             }
         }
     }
 
-    @Test
-    fun `automatic Boolean tasks should bypass optimization and parallel execution`() {
-        for ((optimize, cores) in listOf(true to 1, false to 2)) {
+    // An optimization and a parallel search, neither of which can run Boolean proof tasks.
+    private fun requestsWithoutProofTasks(vararg settings: String) =
+        listOf(true to 1, false to 2).map { (optimize, cores) ->
             val problem = Problem.of(2, 0, emptyArray(), emptyArray())
             val objective = LinearObjective(boolWeights = longArrayOf(1L, 0L)).takeIf { optimize }
-            val shape = FiniteSolveShape(problem, optimize, false, objective)
-            val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, cores = cores,
-                executionOptions = ExecutionOptions.parse(listOf("arms=2", "bt-arm=first-fail")),
+            SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
+                FiniteSolveShape(problem, optimize, false, objective), FiniteEngine.BACKTRACK,
+                presolveConfig = PresolveConfig.NONE, cores = cores,
+                executionOptions = ExecutionOptions.parse(settings.toList()),
             )
+        }
 
-            val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
-            val completed = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
+    @Test
+    fun `automatic Boolean tasks should bypass optimization and parallel execution`() {
+        for (request in requestsWithoutProofTasks("arms=2", "bt-arm=first-fail")) {
+            val completed = request.complete()
 
             assertTrue(completed.stats.portfolio.booleanProof.isEmpty())
         }
