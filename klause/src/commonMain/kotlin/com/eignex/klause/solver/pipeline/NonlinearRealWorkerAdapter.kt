@@ -21,6 +21,7 @@ import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioWorker
+import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake

@@ -15,6 +15,7 @@ import com.eignex.klause.lp.relaxation.provesUnbounded
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.portfolio.ArmFault
+import com.eignex.klause.portfolio.FiniteObjectiveBound
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig

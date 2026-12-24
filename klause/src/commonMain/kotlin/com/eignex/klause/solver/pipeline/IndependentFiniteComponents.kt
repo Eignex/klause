@@ -6,6 +6,7 @@ import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SearchHints
+import com.eignex.klause.portfolio.ResumableBlockSearch
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.result.MinimizeResult

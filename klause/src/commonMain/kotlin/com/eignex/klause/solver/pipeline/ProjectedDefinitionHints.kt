@@ -8,11 +8,11 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.unhintedDefinitionSweep
+import com.eignex.klause.portfolio.PreparedSourceHints
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.encodingPreparationScope
-import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ExecutionCapabilities
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -30,8 +30,6 @@ import com.eignex.klause.solver.plan.withAliases
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
-
-internal class PreparedSourceHints(val sweep: DefinitionalSweep?, val objective: IncrementalObjective?)
 
 internal class ProjectedDefinitionHints(
     val hints: List<DefinitionHint>,

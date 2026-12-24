@@ -5,7 +5,11 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.engine.Session
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
+import com.eignex.klause.portfolio.PortfolioInvocation
+import com.eignex.klause.portfolio.PortfolioInvocationControls
+import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.propagation.bake

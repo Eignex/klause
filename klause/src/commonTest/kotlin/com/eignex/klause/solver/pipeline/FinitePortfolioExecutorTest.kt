@@ -8,6 +8,7 @@ import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioBuilder
+import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.exactlyOneOver
 import com.eignex.klause.propagation.bake

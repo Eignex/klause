@@ -1,6 +1,11 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
+import com.eignex.klause.portfolio.PortfolioInvocation
+import com.eignex.klause.portfolio.PortfolioInvocationControls
+import com.eignex.klause.portfolio.PortfolioInvocationResources
+import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake

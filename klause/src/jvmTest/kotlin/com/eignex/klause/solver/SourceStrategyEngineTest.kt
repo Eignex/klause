@@ -2,6 +2,7 @@ package com.eignex.klause.solver
 
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
@@ -12,7 +13,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.ExecutionOption
 import com.eignex.klause.solver.pipeline.ExecutionOptions
-import com.eignex.klause.solver.pipeline.PipelineConfigException
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.util.numbers.BigFraction

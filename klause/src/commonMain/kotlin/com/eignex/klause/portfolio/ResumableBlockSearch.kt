@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.portfolio
 
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.stats.SolveStats

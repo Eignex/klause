@@ -897,6 +897,14 @@ public final class com/eignex/klause/config/LongConfigSpec$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
 }
 
+public final class com/eignex/klause/config/PipelineConfigException : java/lang/RuntimeException {
+	public fun <init> (Ljava/lang/String;)V
+}
+
+public final class com/eignex/klause/config/PipelineConfigExceptionKt {
+	public static final fun pipelineConfigError (Ljava/lang/String;)Ljava/lang/Void;
+}
+
 public final class com/eignex/klause/count/ApproxCountConfig {
 	public fun <init> ()V
 	public fun <init> (DD[I[ILjava/lang/Long;)V
@@ -13038,7 +13046,6 @@ public final class com/eignex/klause/solver/pipeline/EngineParamsKt {
 	public static final fun autoArms (I)I
 	public static final fun getBACKTRACK_OVERRIDE_KEYS ()Ljava/util/List;
 	public static final fun ineffectiveNumerics (Ljava/lang/String;Ljava/util/Set;Ljava/util/List;)Ljava/util/List;
-	public static final fun pipelineConfigError (Ljava/lang/String;)Ljava/lang/Void;
 	public static final fun resolveBtRecipes (Lcom/eignex/klause/solver/pipeline/EngineParams;Lcom/eignex/klause/portfolio/Kind;)Lcom/eignex/klause/solver/pipeline/BtResolution;
 	public static final fun resolveLocalSearchRecipes (Lcom/eignex/klause/solver/pipeline/EngineParams;)Lcom/eignex/klause/solver/pipeline/LsResolution;
 }
@@ -13451,10 +13458,6 @@ public final class com/eignex/klause/solver/pipeline/OpenTheoryPipeline {
 	public final fun searchWithoutTheory (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/open/TheoryParams;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/plan/FiniteEngine;IZLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solver/open/OpenTheoryExecution;
 	public static synthetic fun searchWithoutTheory$default (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/open/TheoryParams;Lcom/eignex/klause/solver/objective/LinearObjective;IZILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryExecution;
 	public static synthetic fun searchWithoutTheory$default (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/open/TheoryParams;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/plan/FiniteEngine;IILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryExecution;
-}
-
-public final class com/eignex/klause/solver/pipeline/PipelineConfigException : java/lang/RuntimeException {
-	public fun <init> (Ljava/lang/String;)V
 }
 
 public final class com/eignex/klause/solver/pipeline/PlannedSearch : java/lang/AutoCloseable {

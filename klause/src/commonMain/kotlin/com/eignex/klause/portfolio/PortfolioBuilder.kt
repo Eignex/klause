@@ -2,6 +2,7 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
+import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.localsearch.DefinitionalSweep
@@ -27,8 +28,6 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
-import com.eignex.klause.solver.pipeline.PreparedSourceHints
-import com.eignex.klause.solver.pipeline.pipelineConfigError
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.stats.ProblemProfile
@@ -48,7 +47,7 @@ object PortfolioBuilder {
      * [LinearObjective] is minimised by its score and needs a scenario of [Kind.COP]. Its workers share one guard, so
      * they call it one at a time unless it is a [com.eignex.klause.solver.objective.ConcurrentObjective]. The curated
      * pool then leaves out the arms that bound, ratchet or steer by a linear row, and an explicit pool that names one
-     * is rejected with a [com.eignex.klause.solver.pipeline.PipelineConfigException].
+     * is rejected with a [com.eignex.klause.config.PipelineConfigException].
      *
      * [lsObjective] is an optional per-move gradient view of a linear objective for local-search workers. Workers
      * call [onEvent] concurrently, so it must be thread-safe and cheap.

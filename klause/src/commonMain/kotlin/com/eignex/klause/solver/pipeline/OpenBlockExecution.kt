@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.portfolio.finiteObjectiveBound
 import com.eignex.klause.presolve.composeBlockModelSignatures
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.PreparedFactorProjections

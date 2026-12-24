@@ -7232,6 +7232,10 @@ final class com.eignex.klause.config/LongConfigSpec : com.eignex.klause.config/C
     }
 }
 
+final class com.eignex.klause.config/PipelineConfigException : kotlin/RuntimeException { // com.eignex.klause.config/PipelineConfigException|null[0]
+    constructor <init>(kotlin/String) // com.eignex.klause.config/PipelineConfigException.<init>|<init>(kotlin.String){}[0]
+}
+
 final class com.eignex.klause.count/ApproxCountConfig { // com.eignex.klause.count/ApproxCountConfig|null[0]
     constructor <init>(kotlin/Double = ..., kotlin/Double = ..., kotlin/IntArray? = ..., kotlin/IntArray? = ..., kotlin/Long? = ...) // com.eignex.klause.count/ApproxCountConfig.<init>|<init>(kotlin.Double;kotlin.Double;kotlin.IntArray?;kotlin.IntArray?;kotlin.Long?){}[0]
 
@@ -15623,10 +15627,6 @@ final class com.eignex.klause.solver.pipeline/OpenTheoryMinimizer { // com.eigne
     final fun minimize(com.eignex.klause.solver.open/TheoryParams = ...): com.eignex.klause.solver.open/OpenTheoryOptimum // com.eignex.klause.solver.pipeline/OpenTheoryMinimizer.minimize|minimize(com.eignex.klause.solver.open.TheoryParams){}[0]
 }
 
-final class com.eignex.klause.solver.pipeline/PipelineConfigException : kotlin/RuntimeException { // com.eignex.klause.solver.pipeline/PipelineConfigException|null[0]
-    constructor <init>(kotlin/String) // com.eignex.klause.solver.pipeline/PipelineConfigException.<init>|<init>(kotlin.String){}[0]
-}
-
 final class com.eignex.klause.solver.pipeline/PlannedSearch : kotlin/AutoCloseable { // com.eignex.klause.solver.pipeline/PlannedSearch|null[0]
     final val cp // com.eignex.klause.solver.pipeline/PlannedSearch.cp|{}cp[0]
         final fun <get-cp>(): com.eignex.klause.propagation/CpSearchComponent? // com.eignex.klause.solver.pipeline/PlannedSearch.cp.<get-cp>|<get-cp>(){}[0]
@@ -19957,6 +19957,7 @@ final fun (kotlin/String).com.eignex.klause.schema/inSet(com.eignex.klause.model
 final fun <#A: com.eignex.klause.engine/SolverParams> (com.eignex.klause.engine/Solver<#A>).com.eignex.klause.engine/satisfyUnderAssumptions(com.eignex.klause.solution/Assumptions, #A, kotlin/Boolean = ...): com.eignex.klause.result/SatisfyResult // com.eignex.klause.engine/satisfyUnderAssumptions|satisfyUnderAssumptions@com.eignex.klause.engine.Solver<0:0>(com.eignex.klause.solution.Assumptions;0:0;kotlin.Boolean){0§<com.eignex.klause.engine.SolverParams>}[0]
 final fun com.eignex.klause.backtrack.selector/Vsids(kotlin/Double = ..., kotlin/Double = ...): com.eignex.klause.backtrack.selector/VariableSelector // com.eignex.klause.backtrack.selector/Vsids|Vsids(kotlin.Double;kotlin.Double){}[0]
 final fun com.eignex.klause.config/klausePropertyKey(kotlin/String): kotlin/String // com.eignex.klause.config/klausePropertyKey|klausePropertyKey(kotlin.String){}[0]
+final fun com.eignex.klause.config/pipelineConfigError(kotlin/String): kotlin/Nothing // com.eignex.klause.config/pipelineConfigError|pipelineConfigError(kotlin.String){}[0]
 final fun com.eignex.klause.config/propertyKnob(): kotlin.properties/PropertyDelegateProvider<kotlin/Any?, kotlin.properties/ReadOnlyProperty<kotlin/Any?, kotlin/String>> // com.eignex.klause.config/propertyKnob|propertyKnob(){}[0]
 final fun com.eignex.klause.factor.scheduling.internals/applyCumulativeCapacityDelta(com.eignex.klause.factor.scheduling.internals/CumulativeLsState, kotlin/Long) // com.eignex.klause.factor.scheduling.internals/applyCumulativeCapacityDelta|applyCumulativeCapacityDelta(com.eignex.klause.factor.scheduling.internals.CumulativeLsState;kotlin.Long){}[0]
 final fun com.eignex.klause.factor.scheduling.internals/applyCumulativeDurDelta(com.eignex.klause.factor.scheduling.internals/CumulativeLsState, kotlin/Long, kotlin/Long, kotlin/Long, kotlin/Long) // com.eignex.klause.factor.scheduling.internals/applyCumulativeDurDelta|applyCumulativeDurDelta(com.eignex.klause.factor.scheduling.internals.CumulativeLsState;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long){}[0]
@@ -20052,7 +20053,6 @@ final fun com.eignex.klause.schema/valuePrecede(kotlin/Long, kotlin/Long, kotlin
 final fun com.eignex.klause.schema/xor(kotlin/Array<out com.eignex.klause.model/BoolTerm>...): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/xor|xor(kotlin.Array<out|com.eignex.klause.model.BoolTerm>...){}[0]
 final fun com.eignex.klause.solver.pipeline/autoArms(kotlin/Int): kotlin/Int // com.eignex.klause.solver.pipeline/autoArms|autoArms(kotlin.Int){}[0]
 final fun com.eignex.klause.solver.pipeline/ineffectiveNumerics(kotlin/String, kotlin.collections/Set<kotlin/String>, kotlin.collections/List<kotlin/String>): kotlin.collections/List<kotlin/String> // com.eignex.klause.solver.pipeline/ineffectiveNumerics|ineffectiveNumerics(kotlin.String;kotlin.collections.Set<kotlin.String>;kotlin.collections.List<kotlin.String>){}[0]
-final fun com.eignex.klause.solver.pipeline/pipelineConfigError(kotlin/String): kotlin/Nothing // com.eignex.klause.solver.pipeline/pipelineConfigError|pipelineConfigError(kotlin.String){}[0]
 final fun com.eignex.klause.solver.pipeline/resolveBtRecipes(com.eignex.klause.solver.pipeline/EngineParams, com.eignex.klause.portfolio/Kind): com.eignex.klause.solver.pipeline/BtResolution // com.eignex.klause.solver.pipeline/resolveBtRecipes|resolveBtRecipes(com.eignex.klause.solver.pipeline.EngineParams;com.eignex.klause.portfolio.Kind){}[0]
 final fun com.eignex.klause.solver.pipeline/resolveLocalSearchRecipes(com.eignex.klause.solver.pipeline/EngineParams): com.eignex.klause.solver.pipeline/LsResolution // com.eignex.klause.solver.pipeline/resolveLocalSearchRecipes|resolveLocalSearchRecipes(com.eignex.klause.solver.pipeline.EngineParams){}[0]
 final fun com.eignex.klause.util/ExecutionControl(kotlin/Function0<kotlin/Boolean>): com.eignex.klause.util/ExecutionControl // com.eignex.klause.util/ExecutionControl|ExecutionControl(kotlin.Function0<kotlin.Boolean>){}[0]

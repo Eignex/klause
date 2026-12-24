@@ -7,6 +7,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.toBacktrackParams
+import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.terminationReason
@@ -29,11 +30,15 @@ import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.portfolio.AttributedImprovement
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
+import com.eignex.klause.portfolio.FiniteObjectiveBound
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
+import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.ResumableBlockSearch
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
+import com.eignex.klause.portfolio.finiteObjectiveBound
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.propagation.BakedProblem
