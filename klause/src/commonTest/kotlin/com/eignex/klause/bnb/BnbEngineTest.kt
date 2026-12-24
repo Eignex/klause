@@ -1170,6 +1170,65 @@ class BnbEngineTest {
         }
     }
 
+    @Test
+    fun `node sync interrupted while pinning multiple bound changes should leave the node undecided`() {
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = Array(2) { IntDomain(0L, 255L) },
+            factors = arrayOf(Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.GE, 1L)),
+        ).bake()
+        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+        var interrupted: () -> Boolean = { false }
+        val stop = ExecutionControl { interrupted() }
+        val opened = FiniteBnbAdapter.open(
+            problem = problem,
+            objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L)),
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(numerical = true),
+            sink = SolveStatsSink("bnb", LpRoute.NODE),
+            boundSupplier = { Double.POSITIVE_INFINITY },
+            onLocalIncumbent = { _, _ -> },
+            onDualBound = {},
+            stop = stop,
+        )
+        assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter.use { adapter ->
+            val state = adapter.session.explanationState
+            val watched = IntArray(128) { state.atomVarLe(0, it.toLong()) }[15]
+            val root = BnbNode(
+                id = 1L, parent = null, depth = 0, boundChanges = emptyList(), localRows = emptyList(),
+                dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
+                branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
+                parentLpObjective = Double.NEGATIVE_INFINITY, estimate = Double.NEGATIVE_INFINITY,
+            )
+            adapter.syncToNode(root, stop)
+            val child = BnbNode(
+                id = 2L,
+                parent = root,
+                depth = 1,
+                boundChanges = listOf(
+                    BnbBoundChange(column = 0, upper = true, bound = ExactLpNumber.of(0L)),
+                    BnbBoundChange(column = 1, upper = true, bound = ExactLpNumber.of(0L)),
+                ),
+                localRows = emptyList(),
+                dualBound = Double.NEGATIVE_INFINITY,
+                exactDualBound = null,
+                warmBasis = null,
+                branchColumn = 0,
+                branchUpper = true,
+                branchFraction = 0.5,
+                parentLpObjective = Double.NEGATIVE_INFINITY,
+                estimate = Double.NEGATIVE_INFINITY,
+            )
+            interrupted = { state.atoms.truth[state.atomIdOf(watched)] == 1 }
+
+            val outcome = adapter.syncToNode(child, stop)
+
+            assertIs<BnbPropagationOutcome.Indeterminate>(outcome)
+        }
+    }
+
     // min -4 x0 - 3 x1 - 3 x2 - 2 x3 s.t. 3 x0 + 2 x1 + 2 x2 + 2 x3 <= 5, x in {0, 1}^4.
     // Optimal integer solution: x0=1, x1=1 (or x2=1) -> obj = -7.
     private fun binaryKnapsackModel(): ExactLpModel {

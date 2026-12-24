@@ -209,12 +209,19 @@ internal class FiniteBnbAdapter(
         for (i in lcaIdx until targetPath.size) {
             if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
             val step = targetPath[i]
-            val propOk = applyCpStep(step)
-            if (!propOk) {
-                // Undo failed step so cpSyncedPath stays consistent with session.
-                val revertLevel = if (cpNodeLevels.isEmpty()) rootCpLevel else cpNodeLevels[cpNodeLevels.size - 1]
-                session.popToLevel(revertLevel)
-                return BnbPropagationOutcome.Infeasible()
+            when (applyCpStep(step)) {
+                true -> Unit
+                false -> {
+                    // Undo failed step so cpSyncedPath stays consistent with session.
+                    val revertLevel = if (cpNodeLevels.isEmpty()) rootCpLevel else cpNodeLevels[cpNodeLevels.size - 1]
+                    session.popToLevel(revertLevel)
+                    return BnbPropagationOutcome.Infeasible()
+                }
+                null -> {
+                    val revertLevel = if (cpNodeLevels.isEmpty()) rootCpLevel else cpNodeLevels[cpNodeLevels.size - 1]
+                    session.popToLevel(revertLevel)
+                    return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
+                }
             }
             cpSyncedPath.add(step)
             cpNodeLevels.add(session.decisionLevel)
@@ -249,7 +256,9 @@ internal class FiniteBnbAdapter(
         return BnbPropagationOutcome.Consistent(extraBounds)
     }
 
-    private fun applyCpStep(step: BnbNode): Boolean {
+    // Whether every change stands without a conflict, or null once an interrupted pin leaves the session partial: its
+    // unfinished domain mutation admits no further pin.
+    private fun applyCpStep(step: BnbNode): Boolean? {
         for (change in step.boundChanges) {
             val col = change.column
             if (col !in relaxation.colVarId.indices) continue
@@ -317,6 +326,7 @@ internal class FiniteBnbAdapter(
                 }
             }
             if (res is PropagationResult.Unsat) return false
+            if (session.fixpointCancelled) return null
         }
         // Also handle adapter-specific CP decisions for variables outside the LP (e.g., domain holes).
         val extra = step.adapterState as? CpBranchAction ?: return true
@@ -331,7 +341,11 @@ internal class FiniteBnbAdapter(
             is CpBranchAction.IntAtLeast -> session.pinIntAtLeast(extra.varId, extra.bound)
             is CpBranchAction.IntEqual -> session.pinInt(extra.varId, extra.value)
         }
-        return res !is PropagationResult.Unsat
+        return when {
+            res is PropagationResult.Unsat -> false
+            session.fixpointCancelled -> null
+            else -> true
+        }
     }
 
     private fun newlyBindingRows(): List<Int> = conditionalRows.rows.indices.filter { index ->
@@ -885,12 +899,14 @@ internal class FiniteBnbAdapter(
                     else session.pinInt(v, rounded)
                 }
                 if (res is PropagationResult.Unsat) return LeafOutcome.Infeasible
+                if (session.fixpointCancelled) return LeafOutcome.Paused
             }
             // Pin any remaining unfixed discrete CP variables (e.g. auxiliary/objective vars outside LP) if trivial.
             for (b in 0 until problem.numBoolVars) {
                 if (stop()) return LeafOutcome.Paused
                 if (session.boolValue(b) == null) {
                     if (session.pinBool(b, false) is PropagationResult.Unsat) return LeafOutcome.Infeasible
+                    if (session.fixpointCancelled) return LeafOutcome.Paused
                 }
             }
             for (i in 0 until problem.numIntVars) {
@@ -898,6 +914,7 @@ internal class FiniteBnbAdapter(
                 val dom = session.intDomain(i)
                 if (!dom.isFixed) {
                     if (session.pinInt(i, dom.min) is PropagationResult.Unsat) return LeafOutcome.Infeasible
+                    if (session.fixpointCancelled) return LeafOutcome.Paused
                 }
             }
             return completeAndScoreSample(stop)
@@ -938,8 +955,10 @@ internal class FiniteBnbAdapter(
                     if (session.boolValue(v) != null) continue
                     val pref = x >= 0.5
                     var r = session.pinBool(v, pref)
+                    if (session.fixpointCancelled) return null
                     if (r is PropagationResult.Unsat) {
                         r = session.pinBool(v, !pref)
+                        if (session.fixpointCancelled) return null
                         if (r is PropagationResult.Unsat) return null
                     }
                 } else {
@@ -948,10 +967,12 @@ internal class FiniteBnbAdapter(
                     val target = round(x).toLong().coerceIn(dom.min, dom.max)
                     val candidate = if (dom.contains(target)) target else dom.min
                     var r = session.pinInt(v, candidate)
+                    if (session.fixpointCancelled) return null
                     if (r is PropagationResult.Unsat) {
                         val alt = if (x >= candidate) (candidate + 1L) else (candidate - 1L)
                         if (alt in dom.min..dom.max && dom.contains(alt)) {
                             r = session.pinInt(v, alt)
+                            if (session.fixpointCancelled) return null
                         }
                         if (r is PropagationResult.Unsat) return null
                     }
@@ -962,8 +983,10 @@ internal class FiniteBnbAdapter(
                 if (stop()) return null
                 if (session.boolValue(b) == null) {
                     var r = session.pinBool(b, false)
+                    if (session.fixpointCancelled) return null
                     if (r is PropagationResult.Unsat) {
                         r = session.pinBool(b, true)
+                        if (session.fixpointCancelled) return null
                         if (r is PropagationResult.Unsat) return null
                     }
                 }
@@ -973,6 +996,7 @@ internal class FiniteBnbAdapter(
                 val dom = session.intDomain(i)
                 if (!dom.isFixed) {
                     if (session.pinInt(i, dom.min) is PropagationResult.Unsat) return null
+                    if (session.fixpointCancelled) return null
                 }
             }
             return (completeAndScoreSample(stop) as? LeafOutcome.Feasible)?.check
