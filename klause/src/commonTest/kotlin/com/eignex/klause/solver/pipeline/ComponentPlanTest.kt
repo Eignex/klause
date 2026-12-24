@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.boundsUpTo
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -7,7 +8,6 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntVars
 import com.eignex.klause.ir.LinearForm
@@ -37,7 +37,7 @@ import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.qflra.exactTheoryOwnable
-import com.eignex.util.collections.Bits
+import com.eignex.klause.theory.replacedEncoders
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -58,11 +58,7 @@ class ComponentPlanTest {
         override fun structuralKey(): StructuralKey = StructuralKey.of(FactorKind.LINEAR) { int(0) }
     }
 
-    private fun specOf(vararg factors: Factor) = Problem(
-        numBoolVars = 0,
-        intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(9), null, null),
-        factors = arrayOf(*factors),
-    )
+    private fun specOf(vararg factors: Factor) = Problem(0, boundsUpTo(9), arrayOf(*factors))
 
     @Test
     fun `declared complete relation should keep finite variable ownership with CP`() {
@@ -169,14 +165,11 @@ class ComponentPlanTest {
         val row = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
         val source = realProblem(row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val installations = mutableMapOf<EncodingTarget, Int>()
-        val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-            if (target == EncodingTarget.POLYNOMIAL) BuiltInEncoderProvider.select(factor, target)
-            else Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                installations[target] = (installations[target] ?: 0) + 1
-                encoding.linear(assertNotNull(view.linearForm))
-                null
-            }
-        })
+        val providers = replacedEncoders({ _, target -> target != EncodingTarget.POLYNOMIAL }) { view, encoding ->
+            installations[encoding.target] = (installations[encoding.target] ?: 0) + 1
+            encoding.linear(assertNotNull(view.linearForm))
+            null
+        }
 
         val plan = source.componentPlan(providers.prepare(source))
 
@@ -202,14 +195,10 @@ class ComponentPlanTest {
 
     @Test
     fun `arithmetic eligible globals should retain enumerated coordinate ownership`() {
-        val spec = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0, 0), longArrayOf(9, 9, 9), null, null),
-            factors = arrayOf(
-                AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 10),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 5),
-            ),
-        )
+        val spec = Problem(0, boundsUpTo(9, 9, 9), arrayOf(
+            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 10),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 5),
+        ))
 
         val partition = spec.variablePartition()
 
@@ -222,15 +211,10 @@ class ComponentPlanTest {
 
     @Test
     fun `component plan should keep open theory columns out of the CP projection`() {
-        val openUpper = Bits(3).also { it.set(1) }
-        val spec = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0, 0), longArrayOf(3, 0, 3), null, openUpper),
-            factors = arrayOf(
-                AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 4),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 4),
-            ),
-        )
+        val spec = Problem(0, boundsUpTo(3, null, 3), arrayOf(
+            AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 4),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 4),
+        ))
 
         val plan = spec.componentPlan()
         val cp = plan.cpProjection(spec, mapOf(0 to IntDomain(0, 3), 2 to IntDomain(0, 3)))
@@ -286,7 +270,7 @@ class ComponentPlanTest {
                 bound = 3.0,
             ),
             numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(10), null, null),
+            intBounds = boundsUpTo(10),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(3.0),
         )
@@ -322,11 +306,9 @@ class ComponentPlanTest {
         val minimum = Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0)
         val placeholder = Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1)
         val source = Problem(0, openBounds(2), arrayOf(minimum, placeholder))
-        val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-            if (factor === minimum && target == EncodingTarget.LINEAR) {
-                Encoder(EncoderSupport.EQUIVALENT) { _, _ -> EncoderDecline.UNSUPPORTED }
-            } else BuiltInEncoderProvider.select(factor, target)
-        })
+        val providers = replacedEncoders({ factor, target ->
+            factor === minimum && target == EncodingTarget.LINEAR
+        }) { _, _ -> EncoderDecline.UNSUPPORTED }
         val original = source.componentPlan(providers.prepare(source))
         val cutoff = source.withFactors(arrayOf(minimum, Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -1)))
         val tightened = original.forObjectiveRound(cutoff, appended = true)
@@ -348,11 +330,7 @@ class ComponentPlanTest {
 
     @Test
     fun `forObjectiveRound should reject holes in an open declaration`() {
-        val source = Problem(
-            numBoolVars = 0,
-            intBounds = openBounds(),
-            factors = tighteningFactors().toTypedArray(),
-        )
+        val source = Problem(0, openBounds(), tighteningFactors().toTypedArray())
         val holed = Problem(0, 1, arrayOf(IntDomain(0, 3).excludeValue(1)), source.factors)
         val plan = source.componentPlan()
 

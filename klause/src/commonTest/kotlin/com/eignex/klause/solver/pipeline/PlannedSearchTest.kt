@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.boundsUpTo
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
@@ -46,7 +47,7 @@ class PlannedSearchTest {
         val model = realProblem(
             reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 2.0),
             numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            intBounds = boundsUpTo(),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(3.0),
         )
@@ -61,11 +62,8 @@ class PlannedSearchTest {
 
     @Test
     fun `shared engine should branch a finite global constraint and assemble its model`() {
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(3, 3), null, null),
-            factors = arrayOf(AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 4)),
-        )
+        val model = Problem(0, boundsUpTo(3, 3),
+            arrayOf(AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 4)))
         val planned = model.componentPlan().search(model, mapOf(0 to IntDomain(0, 3), 1 to IntDomain(0, 3)))
 
         assertIs<ComponentResult.Consistent>(planned.session.initialize())
@@ -78,15 +76,7 @@ class PlannedSearchTest {
 
     @Test
     fun `shared engine should combine CP branching with a symbolic theory`() {
-        val openUpper = Bits(3).also { it.set(1) }
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0, 0), longArrayOf(3, 0, 3), null, openUpper),
-            factors = arrayOf(
-                AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 4),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 4),
-            ),
-        )
+        val model = openMiddleColumn(upper = 4)
         val planned = model.componentPlan().search(model, mapOf(0 to IntDomain(0, 3), 2 to IntDomain(0, 3)))
 
         assertIs<ComponentResult.Consistent>(planned.session.initialize())
@@ -100,18 +90,19 @@ class PlannedSearchTest {
         assertNull(projection.cpId(SourceIntId(1)))
     }
 
+    // Two finite columns that have to differ around an open column with a row that keeps it at most `upper`.
+    private fun openMiddleColumn(upper: Int) = Problem(0, boundsUpTo(3, null, 3), arrayOf(
+        AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 4),
+        Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, upper),
+    ))
+
     @Test
     fun `hybrid theory rows should receive CP-owned values through the shared trail`() {
-        val openUpper = Bits(3).also { it.set(2) }
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0, 0), longArrayOf(1, 1, 0), null, openUpper),
-            factors = arrayOf(
-                AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear(intArrayOf(1, 2), intArrayOf(0, 2), LinearOp.EQ, 1),
-            ),
-        )
+        val model = Problem(0, boundsUpTo(1, 1, null), arrayOf(
+            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 2),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, 2), intArrayOf(0, 2), LinearOp.EQ, 1),
+        ))
         val plan = model.componentPlan()
         val planned = plan.search(model, mapOf(0 to IntDomain(0, 1), 1 to IntDomain(0, 1)))
 
@@ -142,15 +133,7 @@ class PlannedSearchTest {
 
     @Test
     fun `hybrid root conflict should be reported through the shared component session`() {
-        val openUpper = Bits(3).also { it.set(1) }
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0, 0), longArrayOf(3, 0, 3), null, openUpper),
-            factors = arrayOf(
-                AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 4),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, -1),
-            ),
-        )
+        val model = openMiddleColumn(upper = -1)
         val planned = model.componentPlan().search(model, mapOf(0 to IntDomain(0, 3), 2 to IntDomain(0, 3)))
 
         assertIs<ComponentResult.Conflict>(planned.session.initialize())
@@ -240,7 +223,7 @@ class PlannedSearchTest {
                 strict = true,
             ),
             numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
+            intBounds = boundsUpTo(1),
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         )
