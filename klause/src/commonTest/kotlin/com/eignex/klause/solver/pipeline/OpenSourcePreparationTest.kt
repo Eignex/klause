@@ -11,14 +11,15 @@ import com.eignex.klause.openBounds
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.FactorOwner
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.theory.BuiltInEncoderProvider
@@ -40,22 +41,41 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class OpenSourcePreparationTest {
+    private val dependentRows = PresolveConfig.parse("off,+dependent-rows")
 
-    private val aggregateOnly = PresolveConfig.parse(PresolvePass.AGGREGATE_SUB_SUMS.id)
+    private val unitRow = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
+
+    private fun repeatedRow() =
+        realProblem(unitRow, unitRow, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
+
+    private fun Problem.planned(
+        config: PresolveConfig,
+        projections: PreparedFactorProjections,
+        captured: ComponentPlan,
+    ) = assertIs<OpenSourcePreparation.Planned>(
+        prepareOpenSource(config = config, projections = projections, capturedPlan = captured),
+    )
+
+    // The built-in encoders, reporting each installation of one that enforces its source factor.
+    private fun observedEncoders(onInstall: () -> Unit) =
+        FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
+            val selected = BuiltInEncoderProvider.select(factor, target)
+            if (!selected.enforcesSource) selected else Encoder(selected.support) { view, encoding ->
+                onInstall()
+                selected.install(view, encoding)
+            }
+        })
 
     @Test
     fun `certified deletion should retain immutable rows with reduced source attribution`() {
-        val row = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
-        val model = Problem(0, 0, emptyArray(), arrayOf<Factor>(row, row, Abs.real(0, 1)),
+        val model = Problem(0, 0, emptyArray(), arrayOf<Factor>(unitRow, unitRow, Abs.real(0, 1)),
             numRealVars = 2, realLower = doubleArrayOf(-2.0, 0.0), realUpper = doubleArrayOf(2.0, 2.0))
         val projections = FactorProjectionProviders.Default.prepare(model)
         val captured = model.componentPlan(projections)
         val original = requireNotNull(captured.encodedTheoryFragment(model)).factors
             .filterIsInstance<EncodedTheoryFactor>().filter { it.attribution.sourceFactorIndex == 2 }
 
-        val planned = assertIs<OpenSourcePreparation.Planned>(model.prepareOpenSource(
-            config = PresolveConfig.parse("off,+dependent-rows"), projections = projections, capturedPlan = captured,
-        ))
+        val planned = model.planned(dependentRows, projections, captured)
 
         assertNotSame(captured, planned.plan)
         assertEquals(2, planned.model.numFactors)
@@ -90,31 +110,20 @@ class OpenSourcePreparationTest {
         val captured = model.componentPlan(projections)
         assertTrue(captured.factorEncoded(0))
 
-        val planned = assertIs<OpenSourcePreparation.Planned>(model.prepareOpenSource(
-            config = PresolveConfig.parse("off,+dependent-rows"), projections = projections, capturedPlan = captured,
-        ))
+        val planned = model.planned(dependentRows, projections, captured)
 
         assertFalse(planned.plan.factorEncoded(0))
     }
 
     @Test
     fun `certified deletion with custom providers should reinstall retained rows`() {
-        val row = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
-        val model = realProblem(row, row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
+        val model = repeatedRow()
         var installations = 0
-        val projections = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-            val selected = BuiltInEncoderProvider.select(factor, target)
-            if (!selected.enforcesSource) selected else Encoder(selected.support) { view, encoding ->
-                installations++
-                selected.install(view, encoding)
-            }
-        }).prepare(model)
+        val projections = observedEncoders { installations++ }.prepare(model)
         val captured = model.componentPlan(projections)
         installations = 0
 
-        val planned = assertIs<OpenSourcePreparation.Planned>(model.prepareOpenSource(
-            config = PresolveConfig.parse("off,+dependent-rows"), projections = projections, capturedPlan = captured,
-        ))
+        val planned = model.planned(dependentRows, projections, captured)
 
         assertEquals(1, planned.model.numFactors)
         assertEquals(1, installations)
@@ -122,9 +131,8 @@ class OpenSourcePreparationTest {
 
     @Test
     fun `uncertified deletion should prepare fresh rows`() {
-        val row = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
-        val model = realProblem(row, row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
-        val reduced = model.withFactors(arrayOf(row))
+        val model = repeatedRow()
+        val reduced = model.withFactors(arrayOf(unitRow))
         val projections = FactorProjectionProviders.Default.prepare(model)
         val captured = model.componentPlan(projections)
         val original = requireNotNull(captured.encodedTheoryFragment(model)).factors.first()
@@ -137,14 +145,11 @@ class OpenSourcePreparationTest {
 
     @Test
     fun `deletion after resource declined capture should prepare complete rows`() {
-        val row = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
-        val model = realProblem(row, row, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
+        val model = repeatedRow()
         val projections = FactorProjectionProviders.Default.prepare(model)
         val captured = model.componentPlan(projections, cancellation = ExecutionControl { true })
 
-        val planned = assertIs<OpenSourcePreparation.Planned>(model.prepareOpenSource(
-            config = PresolveConfig.parse("off,+dependent-rows"), projections = projections, capturedPlan = captured,
-        ))
+        val planned = model.planned(dependentRows, projections, captured)
 
         assertEquals(1, planned.model.numFactors)
         assertNull(planned.plan.encodingDecline)
@@ -192,9 +197,7 @@ class OpenSourcePreparationTest {
         val captured = model.componentPlan(projections, cancellation = ExecutionControl { true })
         assertEquals(EncoderDecline.RESOURCE, captured.encodingDecline)
 
-        val planned = assertIs<OpenSourcePreparation.Planned>(model.prepareOpenSource(
-            config = PresolveConfig.NONE, projections = projections, capturedPlan = captured,
-        ))
+        val planned = model.planned(PresolveConfig.NONE, projections, captured)
 
         assertNotSame(captured, planned.plan)
         assertNull(planned.plan.encodingDecline)
@@ -202,17 +205,10 @@ class OpenSourcePreparationTest {
 
     @Test
     fun `captured satisfaction plans should install once across independent executions`() {
-        val model = Problem(0, 0, emptyArray(), arrayOf<Factor>(
-            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
-        ), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
+        val model = Problem(0, 0, emptyArray(), arrayOf<Factor>(unitRow),
+            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         var installations = 0
-        val projections = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-            val selected = BuiltInEncoderProvider.select(factor, target)
-            if (!selected.enforcesSource) selected else Encoder(selected.support) { view, encoding ->
-                installations++
-                selected.install(view, encoding)
-            }
-        }).prepare(model)
+        val projections = observedEncoders { installations++ }.prepare(model)
         val captured = model.componentPlan(projections)
         val request = OpenTheoryRequest(model, componentPlan = captured).withPresolve(PresolveConfig.NONE)
         val first = OpenTheoryPipeline.engineFor(request)
@@ -251,11 +247,9 @@ class OpenSourcePreparationTest {
         val model = aggregatable(openColumns = true)
         val declared = model.componentPlan()
 
-        val planned = assertIs<OpenSourcePreparation.Planned>(model.prepareOpenSource(
-            config = PresolveConfig.parse("off,+aggregate,+strengthen"),
-            projections = declared.factorProjections,
-            capturedPlan = declared,
-        ))
+        val planned = model.planned(
+            PresolveConfig.parse("off,+aggregate,+strengthen"), declared.factorProjections, declared,
+        )
 
         assertNotSame(declared, planned.plan)
         assertEquals(FactorOwner.CP, planned.plan.factorOwner(1))
