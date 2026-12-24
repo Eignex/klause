@@ -110,7 +110,12 @@ class IntegerDualBoundTest {
         assertTrue(trail.pop(0))
         val parent = assertNotNull(trail.state.toWorkingModel())
         assertFalse(certificate.belongsTo(parent))
-        assertEquals(3.0, tightObjectiveLowerBound(parent, doubleArrayOf(), certificate))
+        assertEquals(
+            3.0,
+            certifiedTightObjectiveLowerBound(
+                parent, doubleArrayOf(), certificate, null, ProductionLpCertificationPolicy,
+            ),
+        )
     }
 
     @Test
