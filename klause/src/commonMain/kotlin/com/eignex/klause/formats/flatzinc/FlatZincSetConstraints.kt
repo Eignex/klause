@@ -32,13 +32,14 @@ internal fun FlatZincCompiler.resolveSetVar(e: FznExpr): SetVarLayout = when (e)
 }
 
 // `name` is the source text for diagnostics; a constant set declares no variable.
-private fun FlatZincCompiler.materialisePinnedSetLayout(name: String, members: IntArray): SetVarLayout {
-    val universe = if (members.isEmpty()) intArrayOf(0) else members
-    val indicatorIds = IntArray(universe.size) { newBool() }
-    val layout = SetVarLayout(name, universe, indicatorIds)
+private fun FlatZincCompiler.materialisePinnedSetLayout(name: String, members: IntArray): SetVarLayout =
+    pinnedSetLayout(name, if (members.isEmpty()) intArrayOf(0) else members, members)
+
+internal fun FlatZincCompiler.pinnedSetLayout(name: String, universe: IntArray, members: IntArray): SetVarLayout {
+    val layout = SetVarLayout(name, universe, IntArray(universe.size) { newBool() })
     for (i in universe.indices) {
-        val inSet = if (members.isEmpty()) false else members.binarySearchInt(universe[i]) >= 0
-        factors.add(Clause(intArrayOf(Lit.make(indicatorIds[i], inSet))))
+        val inSet = members.binarySearchInt(universe[i]) >= 0
+        factors.add(Clause(intArrayOf(Lit.make(layout.indicatorBoolIds[i], inSet))))
     }
     return layout
 }
