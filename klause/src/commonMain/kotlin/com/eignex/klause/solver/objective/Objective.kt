@@ -303,10 +303,8 @@ class LinearObjective private constructor(
     }
 
     /** Exact integer objective value of [sample]; lower is better. Throws on 64-bit overflow. */
-    fun evaluateLong(sample: Sample): Long = discreteSumOrNull(sample) ?: wideDiscreteBigInt(sample).let { exact ->
-        if (exact.fitsLong()) exact.toLongExact()
-        else throw ArithmeticException("objective value $exact exceeds 64-bit integer range")
-    }
+    fun evaluateLong(sample: Sample): Long =
+        discreteSumOrNull(sample) ?: wideDiscreteBigInt(sample).toObjectiveLong()
 
     /** Exact value of [sample], using certified real values when present and binary64 coefficients. */
     fun evaluateExact(sample: Sample): BigFraction {
@@ -341,39 +339,9 @@ class LinearObjective private constructor(
         return total
     }
 
-    // Null when a product or partial sum leaves the 64-bit range.
-    private fun discreteSumOrNull(sample: Sample): Long? {
-        var total = constant
-        for (b in 0 until minOf(sample.numBoolVars, boolWeightValues.size)) {
-            if (sample.boolValue(b)) total = addExactOrNull(total, boolWeightValues[b]) ?: return null
-        }
-        for (i in 0 until minOf(sample.numIntVars, intCoefficientValues.size)) {
-            val c = intCoefficientValues[i]
-            val x = sample.intValue(i)
-            if (c == 0L || x == 0L) continue
-            val term = if (fitsHalf(c) && fitsHalf(x)) c * x else mulExactOrNull(c, x) ?: return null
-            total = addExactOrNull(total, term) ?: return null
-        }
-        return total
-    }
-
-    private fun wideDiscreteBigInt(sample: Sample): BigInt {
-        var total = bigIntOf(constant)
-        for (b in 0 until minOf(sample.numBoolVars, boolWeightValues.size)) {
-            if (sample.boolValue(b)) total += bigIntOf(boolWeightValues[b])
-        }
-        for (i in 0 until minOf(sample.numIntVars, intCoefficientValues.size)) {
-            total += bigIntOf(intCoefficientValues[i]) * bigIntOf(sample.intValue(i))
-        }
-        return total
-    }
-
     /** Exact integer objective value of the live [assignment], read in place without a copy. */
     fun evaluateLong(assignment: Assignment): Long =
-        discreteSumOrNull(assignment) ?: wideDiscreteBigInt(assignment).let { exact ->
-            if (exact.fitsLong()) exact.toLongExact()
-            else throw ArithmeticException("objective value $exact exceeds 64-bit integer range")
-        }
+        discreteSumOrNull(assignment) ?: wideDiscreteBigInt(assignment).toObjectiveLong()
 
     override fun evaluate(assignment: Assignment): Double {
         var total = (discreteSumOrNull(assignment) ?: wideDiscreteBigInt(assignment).toDouble()).toDouble()
@@ -383,14 +351,29 @@ class LinearObjective private constructor(
         return total
     }
 
-    private fun discreteSumOrNull(assignment: Assignment): Long? {
+    private fun discreteSumOrNull(sample: Sample): Long? =
+        discreteSumOrNull(sample.numBoolVars, sample.numIntVars, sample::boolValue, sample::intValue)
+
+    private fun discreteSumOrNull(assignment: Assignment): Long? =
+        discreteSumOrNull(assignment.numBoolVars, assignment.numIntVars, assignment::boolValue, assignment::intValue)
+
+    private fun wideDiscreteBigInt(sample: Sample): BigInt =
+        wideDiscreteBigInt(sample.numBoolVars, sample.numIntVars, sample::boolValue, sample::intValue)
+
+    private fun wideDiscreteBigInt(assignment: Assignment): BigInt =
+        wideDiscreteBigInt(assignment.numBoolVars, assignment.numIntVars, assignment::boolValue, assignment::intValue)
+
+    // Null when a product or partial sum leaves the 64-bit range.
+    private inline fun discreteSumOrNull(
+        numBools: Int, numInts: Int, boolValue: (Int) -> Boolean, intValue: (Int) -> Long,
+    ): Long? {
         var total = constant
-        for (b in 0 until minOf(assignment.numBoolVars, boolWeightValues.size)) {
-            if (assignment.boolValue(b)) total = addExactOrNull(total, boolWeightValues[b]) ?: return null
+        for (b in 0 until minOf(numBools, boolWeightValues.size)) {
+            if (boolValue(b)) total = addExactOrNull(total, boolWeightValues[b]) ?: return null
         }
-        for (i in 0 until minOf(assignment.numIntVars, intCoefficientValues.size)) {
+        for (i in 0 until minOf(numInts, intCoefficientValues.size)) {
             val c = intCoefficientValues[i]
-            val x = assignment.intValue(i)
+            val x = intValue(i)
             if (c == 0L || x == 0L) continue
             val term = if (fitsHalf(c) && fitsHalf(x)) c * x else mulExactOrNull(c, x) ?: return null
             total = addExactOrNull(total, term) ?: return null
@@ -398,13 +381,15 @@ class LinearObjective private constructor(
         return total
     }
 
-    private fun wideDiscreteBigInt(assignment: Assignment): BigInt {
+    private inline fun wideDiscreteBigInt(
+        numBools: Int, numInts: Int, boolValue: (Int) -> Boolean, intValue: (Int) -> Long,
+    ): BigInt {
         var total = bigIntOf(constant)
-        for (b in 0 until minOf(assignment.numBoolVars, boolWeightValues.size)) {
-            if (assignment.boolValue(b)) total += bigIntOf(boolWeightValues[b])
+        for (b in 0 until minOf(numBools, boolWeightValues.size)) {
+            if (boolValue(b)) total += bigIntOf(boolWeightValues[b])
         }
-        for (i in 0 until minOf(assignment.numIntVars, intCoefficientValues.size)) {
-            total += bigIntOf(intCoefficientValues[i]) * bigIntOf(assignment.intValue(i))
+        for (i in 0 until minOf(numInts, intCoefficientValues.size)) {
+            total += bigIntOf(intCoefficientValues[i]) * bigIntOf(intValue(i))
         }
         return total
     }
@@ -451,6 +436,9 @@ data class SingleIntObjective(val varId: Int, val ascending: Boolean)
 
 /** Expose a lowered objective's captured coefficients to engine evaluation and bounding. */
 fun LinearObjectiveSpec.toLinearObjective(): LinearObjective = LinearObjective(this)
+
+private fun BigInt.toObjectiveLong(): Long =
+    if (fitsLong()) toLongExact() else throw ArithmeticException("objective value $this exceeds 64-bit integer range")
 
 // A product of two 31-bit values cannot leave the 64-bit range.
 private fun fitsHalf(v: Long): Boolean = v in -HALF_RANGE..HALF_RANGE
