@@ -568,113 +568,79 @@ internal class OpenPortfolio(
         }
     }
 
+    // Ends a local-search run as declined once the completion it depends on has declined. `refuse` turns the slice's
+    // result, or null for a paused one, into the declined verdict and keeps a result that settled something.
+    private class DeclineLatch<R : Any>(private val declined: () -> Boolean, private val refuse: (R?) -> R) {
+        var verdict: R? = null
+            private set
+
+        fun advance(step: () -> R?): R? {
+            verdict?.let { return it }
+            verdict = if (declined()) refuse(null) else step().let { if (declined()) refuse(it) else it }
+            return verdict
+        }
+    }
+
     private class DeclineAwareSolve(
-        private val delegate: ResumableSolve,
-        private val declined: () -> Boolean,
-    ) : InstructionSlicedSolve {
-        private var finished: SolveResult? = null
-        override val isDone: Boolean get() = finished != null || delegate.isDone
-        override val stats: SolveStats get() = delegate.stats
-        override val work: Long get() = delegate.work
-        override val initialWork: Long get() = delegate.initialWork
-        override val auxiliaryWork: Long get() = (delegate as? InstructionSlicedSolve)?.auxiliaryWork ?: 0L
+        private val delegate: InstructionSlicedSolve,
+        declined: () -> Boolean,
+    ) : InstructionSlicedSolve by delegate {
+        private val latch = DeclineLatch<SolveResult>(declined) {
+            if (it is SolveResult.Unknown) it.copy(reason = TerminationReason.RepresentationDeclined)
+            else it ?: SolveResult.Unknown(TerminationReason.RepresentationDeclined, delegate.stats)
+        }
+        override val isDone: Boolean get() = latch.verdict != null || delegate.isDone
 
         override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
-            wrap { delegate.runSlice(global, sliceMillis, sliceNodes) }
+            latch.advance { delegate.runSlice(global, sliceMillis, sliceNodes) }
 
         override fun runInstructionSlice(
             global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
-        ): SolveResult? = wrap {
-            val sliced = delegate as? InstructionSlicedSolve
-            if (sliced != null) sliced.runInstructionSlice(global, sliceMillis, sliceInstructions)
-            else delegate.runSlice(global, sliceMillis, -1L)
-        }
+        ): SolveResult? = latch.advance { delegate.runInstructionSlice(global, sliceMillis, sliceInstructions) }
 
         override fun runScheduledSlice(
             global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
             instructionsPerWork: Double,
-        ): SolveResult? = wrap {
-            val sliced = delegate as? InstructionSlicedSolve
-            if (sliced != null) {
-                sliced.runScheduledSlice(global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork)
-            } else delegate.runSlice(global, sliceMillis, sliceWork)
+        ): SolveResult? = latch.advance {
+            delegate.runScheduledSlice(global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork)
         }
-
-        private fun wrap(step: () -> SolveResult?): SolveResult? {
-            finished?.let { return it }
-            if (declined()) {
-                return SolveResult.Unknown(TerminationReason.RepresentationDeclined, delegate.stats)
-                    .also { finished = it }
-            }
-            val result = step()
-            return when {
-                result == null && declined() ->
-                    SolveResult.Unknown(TerminationReason.RepresentationDeclined, delegate.stats).also { finished = it }
-                result is SolveResult.Unknown && declined() ->
-                    result.copy(reason = TerminationReason.RepresentationDeclined).also { finished = it }
-                else -> result?.also { finished = it }
-            }
-        }
-
-        override fun close() = delegate.close()
     }
 
     private class DeclineAwareSearch(
-        private val delegate: ResumableSearch,
-        private val declined: () -> Boolean,
-    ) : InstructionSlicedSearch {
-        private var finished: MinimizeResult? = null
-        override val isDone: Boolean get() = finished != null || delegate.isDone
-        override val stats: SolveStats get() = delegate.stats
-        override val work: Long get() = delegate.work
-        override val initialWork: Long get() = delegate.initialWork
-        override val chargedInstructions: Long get() = (delegate as? InstructionSlicedSearch)?.chargedInstructions ?: 0L
-        override val auxiliaryWork: Long get() = (delegate as? InstructionSlicedSearch)?.auxiliaryWork ?: 0L
+        private val delegate: InstructionSlicedSearch,
+        declined: () -> Boolean,
+    ) : InstructionSlicedSearch by delegate {
+        private val latch = DeclineLatch<MinimizeResult>(declined) {
+            if (it is MinimizeResult.Unknown) it.copy(reason = TerminationReason.RepresentationDeclined)
+            else it ?: MinimizeResult.Unknown(TerminationReason.RepresentationDeclined, delegate.stats)
+        }
+        override val isDone: Boolean get() = latch.verdict != null || delegate.isDone
+
+        // Delegation alone would send this overload past the latch.
+        override fun runSlice(
+            global: ExecutionControl, sliceMillis: Long, onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ): MinimizeResult? = runSlice(global, sliceMillis, sliceNodes = -1L, onIncumbent)
 
         override fun runSlice(
             global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
             onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        ): MinimizeResult? = wrap { delegate.runSlice(global, sliceMillis, sliceNodes, onIncumbent) }
+        ): MinimizeResult? = latch.advance { delegate.runSlice(global, sliceMillis, sliceNodes, onIncumbent) }
 
         override fun runInstructionSlice(
             global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
             onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        ): MinimizeResult? = wrap {
-            val sliced = delegate as? InstructionSlicedSearch
-            if (sliced != null) sliced.runInstructionSlice(global, sliceMillis, sliceInstructions, onIncumbent)
-            else delegate.runSlice(global, sliceMillis, -1L, onIncumbent)
+        ): MinimizeResult? = latch.advance {
+            delegate.runInstructionSlice(global, sliceMillis, sliceInstructions, onIncumbent)
         }
 
         override fun runScheduledSlice(
             global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
             instructionsPerWork: Double, onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        ): MinimizeResult? = wrap {
-            val sliced = delegate as? InstructionSlicedSearch
-            if (sliced != null) {
-                sliced.runScheduledSlice(
-                    global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork, onIncumbent,
-                )
-            } else delegate.runSlice(global, sliceMillis, sliceWork, onIncumbent)
+        ): MinimizeResult? = latch.advance {
+            delegate.runScheduledSlice(
+                global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork, onIncumbent,
+            )
         }
-
-        private fun wrap(step: () -> MinimizeResult?): MinimizeResult? {
-            finished?.let { return it }
-            if (declined()) {
-                return MinimizeResult.Unknown(TerminationReason.RepresentationDeclined, delegate.stats)
-                    .also { finished = it }
-            }
-            val result = step()
-            return when {
-                result == null && declined() ->
-                    MinimizeResult.Unknown(TerminationReason.RepresentationDeclined, delegate.stats)
-                        .also { finished = it }
-                result is MinimizeResult.Unknown && declined() ->
-                    result.copy(reason = TerminationReason.RepresentationDeclined).also { finished = it }
-                else -> result?.also { finished = it }
-            }
-        }
-
-        override fun close() = delegate.close()
     }
 }
 
