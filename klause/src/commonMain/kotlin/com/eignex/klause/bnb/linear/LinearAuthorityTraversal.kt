@@ -214,29 +214,9 @@ internal class LinearAuthorityTraversal(
         activeCondition = condition
 
         numerical?.let { search ->
-            when (search.rejectsBooleanPrefix(condition, stop)) {
-                null -> return BnbPropagationOutcome.Indeterminate(
-                    if (stop()) TerminationReason.Cancelled else TerminationReason.RepresentationDeclined,
-                )
-                true -> {
-                    pending--
-                    observe("numericalClosedLeaves")
-                    return BnbPropagationOutcome.Infeasible()
-                }
-                false -> Unit
-            }
+            numericalClosure(search.rejectsBooleanPrefix(condition, stop), stop)?.let { return it }
             if (booleanCoordinates.all { condition.bools.containsKey(it) }) {
-                when (search.isBoxEmpty(condition, stop)) {
-                    null -> return BnbPropagationOutcome.Indeterminate(
-                        if (stop()) TerminationReason.Cancelled else TerminationReason.RepresentationDeclined,
-                    )
-                    true -> {
-                        pending--
-                        observe("numericalClosedLeaves")
-                        return BnbPropagationOutcome.Infeasible()
-                    }
-                    false -> Unit
-                }
+                numericalClosure(search.isBoxEmpty(condition, stop), stop)?.let { return it }
             }
             return BnbPropagationOutcome.Consistent()
         }
@@ -298,6 +278,19 @@ internal class LinearAuthorityTraversal(
         return BnbPropagationOutcome.Consistent()
     }
 
+    // How a check that may refute a numerical node ends it, or null when the node stays open.
+    private fun numericalClosure(refuted: Boolean?, stop: ExecutionControl): BnbPropagationOutcome? = when (refuted) {
+        null -> BnbPropagationOutcome.Indeterminate(
+            if (stop()) TerminationReason.Cancelled else TerminationReason.RepresentationDeclined,
+        )
+        true -> {
+            pending--
+            observe("numericalClosedLeaves")
+            BnbPropagationOutcome.Infeasible()
+        }
+        false -> null
+    }
+
     override fun preLpBranch(node: BnbNode, stop: ExecutionControl): BnbBranch? {
         val condition = conditionOf(node)
         for (id in booleanCoordinates) {
@@ -305,21 +298,16 @@ internal class LinearAuthorityTraversal(
                 if (numerical == null && !reserveSplit(condition)) {
                     return BnbBranch(emptyList(), BnbBranchSource.ADAPTER, id)
                 }
-                val falseCond = condition.pin(id, false)
-                val trueCond = condition.pin(id, true)
-                val c0 = BnbBranchChild(
-                    adapterState = if (numerical != null) falseCond else ProofNode(falseCond),
-                    preferred = true,
-                    branchColumn = id,
-                    branchUpper = true,
-                )
-                val c1 = BnbBranchChild(
-                    adapterState = if (numerical != null) trueCond else ProofNode(trueCond),
-                    preferred = false,
-                    branchColumn = id,
-                    branchUpper = false,
-                )
-                return BnbBranch(listOf(c0, c1), BnbBranchSource.ADAPTER, id)
+                fun child(value: Boolean): BnbBranchChild {
+                    val pinned = condition.pin(id, value)
+                    return BnbBranchChild(
+                        adapterState = if (numerical != null) pinned else ProofNode(pinned),
+                        preferred = !value,
+                        branchColumn = id,
+                        branchUpper = !value,
+                    )
+                }
+                return BnbBranch(listOf(child(false), child(true)), BnbBranchSource.ADAPTER, id)
             }
         }
         return null
@@ -435,16 +423,8 @@ internal class LinearAuthorityTraversal(
             observe("numericalClosedLeaves")
             pending--
             val boundVal = exactMinBound?.lowerBoundDouble() ?: Double.POSITIVE_INFINITY
-            return BnbNodeLpResult.Optimal(
-                objective = boundVal,
-                certifiedBound = boundVal,
-                exactBound = exactMinBound,
-                primal = DoubleArray(integerCoordinates.size),
-                duals = DoubleArray(0),
-                basis = null,
-                iterations = 1,
-                exactEvidence = ExactNodePayload(branch, result, closed = true),
-            )
+            val primal = DoubleArray(integerCoordinates.size)
+            return nodeOptimum(boundVal, exactMinBound, primal, ExactNodePayload(branch, result, closed = true))
         }
         if (result.evidence != null) {
             observe("numericalClosedLeaves")
@@ -456,16 +436,8 @@ internal class LinearAuthorityTraversal(
             }
             val minExact = claimObj?.let { if (minimizes) it else it.negated() } ?: exactMinBound
             val boundVal = minExact?.lowerBoundDouble() ?: 0.0
-            return BnbNodeLpResult.Optimal(
-                objective = boundVal,
-                certifiedBound = boundVal,
-                exactBound = minExact,
-                primal = DoubleArray(integerCoordinates.size),
-                duals = DoubleArray(0),
-                basis = null,
-                iterations = 1,
-                exactEvidence = ExactNodePayload(branch, result, closed = true),
-            )
+            val primal = DoubleArray(integerCoordinates.size)
+            return nodeOptimum(boundVal, minExact, primal, ExactNodePayload(branch, result, closed = true))
         }
 
         val primal = DoubleArray(integerCoordinates.size) { idx ->
@@ -476,17 +448,20 @@ internal class LinearAuthorityTraversal(
             intCoordIndex[coord]?.let { idx -> primal[idx] = value.toDouble() }
         }
         val objVal = exactMinBound?.lowerBoundDouble() ?: Double.NEGATIVE_INFINITY
-        return BnbNodeLpResult.Optimal(
-            objective = objVal,
-            certifiedBound = objVal,
-            exactBound = exactMinBound,
+        return nodeOptimum(objVal, exactMinBound, primal, ExactNodePayload(branch, result, closed = false))
+    }
+
+    private fun nodeOptimum(bound: Double, exact: BigFraction?, primal: DoubleArray, payload: ExactNodePayload) =
+        BnbNodeLpResult.Optimal(
+            objective = bound,
+            certifiedBound = bound,
+            exactBound = exact,
             primal = primal,
             duals = DoubleArray(0),
             basis = null,
             iterations = 1,
-            exactEvidence = ExactNodePayload(branch, result, closed = false),
+            exactEvidence = payload,
         )
-    }
 
     override fun separateRootCuts(
         node: BnbNode,
@@ -1042,14 +1017,7 @@ internal class LinearAuthorityTraversal(
                 val selected = listOfNotNull(below.value, above.value).reduceOrNull { left, right ->
                     if (if (minimizes) left <= right else left >= right) left else right
                 }
-                val proof = when (children) {
-                    is ProofSplit.Boolean -> SourceDerivation.BooleanSplit(children.id, below.proof, above.proof)
-                    is ProofSplit.Integer -> SourceDerivation.IntegerSplit(
-                        children.coordinate, children.threshold, below.proof, above.proof,
-                    )
-                    is ProofSplit.Aggregate -> SourceIntegerAggregateSplit(children.row, below.proof, above.proof)
-                }
-                return BoundCoverage(selected, proof)
+                return BoundCoverage(selected, children.join(below.proof, above.proof))
             }
             val terminal = result?.evidence
             if (terminal?.claim == SourceClaim.Refutation) return BoundCoverage(null, terminal.derivation)
@@ -1072,13 +1040,7 @@ internal class LinearAuthorityTraversal(
             if (children != null) {
                 val below = children.below.proof(strict) ?: return null
                 val above = children.above.proof(strict) ?: return null
-                return when (children) {
-                    is ProofSplit.Boolean -> SourceDerivation.BooleanSplit(children.id, below, above)
-                    is ProofSplit.Integer -> SourceDerivation.IntegerSplit(
-                        children.coordinate, children.threshold, below, above,
-                    )
-                    is ProofSplit.Aggregate -> SourceIntegerAggregateSplit(children.row, below, above)
-                }
+                return children.join(below, above)
             }
             val evidence = result?.evidence ?: return null
             return when (evidence.claim) {
@@ -1102,5 +1064,11 @@ internal class LinearAuthorityTraversal(
             below: ProofNode,
             above: ProofNode,
         ) : ProofSplit(below, above)
+
+        fun join(belowProof: SourceDerivation, aboveProof: SourceDerivation): SourceDerivation = when (this) {
+            is Boolean -> SourceDerivation.BooleanSplit(id, belowProof, aboveProof)
+            is Integer -> SourceDerivation.IntegerSplit(coordinate, threshold, belowProof, aboveProof)
+            is Aggregate -> SourceIntegerAggregateSplit(row, belowProof, aboveProof)
+        }
     }
 }
