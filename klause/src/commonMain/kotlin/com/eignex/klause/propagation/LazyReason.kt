@@ -92,9 +92,13 @@ internal fun PropagationState.lazyReason(payload: IntArray, factorId: Int = curr
 // Filled in place by the caller, so a deduction made on every propagation allocates only its marker.
 internal fun PropagationState.lazyReasonSlots(size: Int, factorId: Int = currentFactor): IntArray {
     check(factorId >= 0) { "a lazy reason needs the factor that explains it" }
-    val out = IntArray(HEADER + size)
+    return lazyMarker(factorId, size)
+}
+
+private fun PropagationState.lazyMarker(owner: Int, payloadSize: Int): IntArray {
+    val out = IntArray(HEADER + payloadSize)
     out[0] = LAZY_MARKER
-    out[1] = factorId
+    out[1] = owner
     out[2] = undo.size
     out[3] = currentLevel
     return out
@@ -139,22 +143,14 @@ internal class PremiseList : PremiseSink {
 }
 
 internal fun PropagationState.premiseReason(payload: IntArray): IntArray {
-    val out = IntArray(HEADER + payload.size)
-    out[0] = LAZY_MARKER
-    out[1] = PREMISES
-    out[2] = undo.size
-    out[3] = currentLevel
+    val out = lazyMarker(PREMISES, payload.size)
     payload.copyInto(out, LAZY_PAYLOAD)
     return out
 }
 
 // The term the native lane's objective cutoff pinned, and the overshoot its reason may leave uncited.
 internal fun PropagationState.objectiveCutoffReason(term: Int, excess: Long): IntArray {
-    val out = IntArray(HEADER + 3)
-    out[0] = LAZY_MARKER
-    out[1] = OBJECTIVE_CUTOFF
-    out[2] = undo.size
-    out[3] = currentLevel
+    val out = lazyMarker(OBJECTIVE_CUTOFF, 3)
     out[LAZY_PAYLOAD] = term
     writeCutoffExcess(out, LAZY_PAYLOAD + 1, excess)
     return out
@@ -162,11 +158,7 @@ internal fun PropagationState.objectiveCutoffReason(term: Int, excess: Long): In
 
 // The native learned PB row and term that pinned a literal, plus the overshoot its clausal fallback may leave uncited.
 internal fun PropagationState.nativePbReason(rowId: Int, termIndex: Int, excess: Long): IntArray {
-    val out = IntArray(HEADER + 4)
-    out[0] = LAZY_MARKER
-    out[1] = NATIVE_PB_ROW
-    out[2] = undo.size
-    out[3] = currentLevel
+    val out = lazyMarker(NATIVE_PB_ROW, 4)
     out[LAZY_PAYLOAD] = rowId
     out[LAZY_PAYLOAD + 1] = termIndex
     writeCutoffExcess(out, LAZY_PAYLOAD + 2, excess)

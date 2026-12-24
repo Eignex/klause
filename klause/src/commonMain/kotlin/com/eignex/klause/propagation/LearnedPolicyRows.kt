@@ -3,7 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.util.MutableIntObjectIndex
 import com.eignex.util.arrays.emptyIntArray
 
-internal class LearnedPolicyRows(
+internal open class LearnedPolicyRows(
     private val columns: Int,
     private val retiredFlag: Int,
     private val objectColumns: Boolean,
