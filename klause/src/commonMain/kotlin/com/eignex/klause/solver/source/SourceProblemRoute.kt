@@ -105,30 +105,21 @@ sealed interface SourceProblemRoute {
 }
 
 /**
- * Select the same source route as [SourceSetup.prepare]. [boundCancellation] bounds optional deduction and
- * required admission. [routePureRealToTheory] and [routeLinearToTheory] are ignored: source mathematics,
- * objective precision and the source feasibility tolerance determine ownership.
+ * Select the same source route as [SourceSetup.prepare]. Source mathematics, objective precision and the
+ * source feasibility tolerance determine ownership. [boundCancellation] bounds optional deduction and
+ * required admission.
  */
-@Suppress("UNUSED_PARAMETER")
 fun Problem.pipelineRoute(
     objective: LinearObjective? = null,
     maximize: Boolean = false,
-    routePureRealToTheory: Boolean = false,
     boundCancellation: ExecutionControl = ExecutionControl.Never,
-    routeLinearToTheory: Boolean = false,
 ): SourceProblemRoute = sharedPipelineRoute(objective, maximize, boundCancellation, boundCancellation)
 
-/**
- * Select the shared source route and observe bound-probing LP work. [routePureRealToTheory] and
- * [routeLinearToTheory] are ignored.
- */
-@Suppress("UNUSED_PARAMETER")
+/** Select the shared source route and observe bound-probing LP work. */
 fun Problem.pipelineRoute(
     objective: LinearObjective? = null,
     maximize: Boolean = false,
-    routePureRealToTheory: Boolean = false,
     boundCancellation: ExecutionControl = ExecutionControl.Never,
-    routeLinearToTheory: Boolean = false,
     onLpStats: (LpStats) -> Unit,
 ): SourceProblemRoute = sharedPipelineRoute(
     objective,
@@ -138,18 +129,12 @@ fun Problem.pipelineRoute(
     onLpStats = onLpStats,
 )
 
-/**
- * Select the shared source route with per-invocation factor projection providers. [routePureRealToTheory]
- * and [routeLinearToTheory] are ignored.
- */
-@Suppress("UNUSED_PARAMETER")
+/** Select the shared source route with per-invocation factor projection providers. */
 fun Problem.pipelineRoute(
     providers: FactorProjectionProviders,
     objective: LinearObjective? = null,
     maximize: Boolean = false,
-    routePureRealToTheory: Boolean = false,
     boundCancellation: ExecutionControl = ExecutionControl.Never,
-    routeLinearToTheory: Boolean = false,
     onLpStats: ((LpStats) -> Unit)? = null,
 ): SourceProblemRoute = sharedPipelineRoute(
     objective,
@@ -165,16 +150,13 @@ fun Problem.pipelineRoute(
  *
  * [boundCancellation] stops optional deductions. [preparationCancellation] bounds complete source
  * installation and retains the containing invocation's deadline and work allowance. Completed bounds
- * survive either stop. [routePureRealToTheory] and [routeLinearToTheory] are ignored.
+ * survive either stop.
  */
-@Suppress("UNUSED_PARAMETER")
 fun Problem.pipelineRoute(
     boundCancellation: ExecutionControl,
     preparationCancellation: ExecutionControl,
     objective: LinearObjective? = null,
     maximize: Boolean = false,
-    routePureRealToTheory: Boolean = false,
-    routeLinearToTheory: Boolean = false,
     providers: FactorProjectionProviders = (this as? BakedProblem)?.projectionProviders
         ?: FactorProjectionProviders.Default,
     onLpStats: ((LpStats) -> Unit)? = null,
