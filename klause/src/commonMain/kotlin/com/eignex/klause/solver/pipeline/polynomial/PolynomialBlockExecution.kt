@@ -58,10 +58,13 @@ import com.eignex.util.numbers.saturatedAdd
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.TimeSource
 
-internal val PolynomialStrategyParams.supportsBlockDecomposition: Boolean
+internal val PolynomialStrategyParams.hasNoAssumptions: Boolean
     get() = assumptions.hasNoPinsOrDeductions() &&
         backtrack.assumptions.hasNoPinsOrDeductions() &&
-        localSearch.assumptions.hasNoPinsOrDeductions() &&
+        localSearch.assumptions.hasNoPinsOrDeductions()
+
+internal val PolynomialStrategyParams.supportsBlockDecomposition: Boolean
+    get() = hasNoAssumptions &&
         backtrack.componentFactory == null &&
         backtrack.toleranceCheck == null &&
         backtrack.clauseExchange == null &&

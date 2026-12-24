@@ -13,13 +13,13 @@ import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.withSourceSemantics
-import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.linearWorkingPlan
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.maximizeSourceObjective
+import com.eignex.klause.solver.source.preparationDecline
 import com.eignex.klause.solver.source.workingLinearObjective
 
 internal object UnsupportedOpenRoute : SourceRouteExecutor<SourceProblemRoute.UnsupportedOpen> {
@@ -27,7 +27,7 @@ internal object UnsupportedOpenRoute : SourceRouteExecutor<SourceProblemRoute.Un
         val request = run.request
         val invocation = run.invocation
         val route = run.route
-        if (route.preparedPlan.decline == PreparedPlanDecline.RESOURCE) {
+        if (route.preparationDecline != null) {
             invocation.declineReason(route.preparedPlan)?.let { reason ->
                 return if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
                     invocation.declined(reason)

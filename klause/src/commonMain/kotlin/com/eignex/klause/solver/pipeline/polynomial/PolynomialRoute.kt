@@ -23,6 +23,7 @@ import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.sourceQuadraticObjective
 import com.eignex.klause.solver.source.workingGapTolerance
 import com.eignex.klause.solver.source.workingLinearObjective
+import com.eignex.klause.util.ExecutionControl
 
 internal object PolynomialRoute : SourceRouteExecutor<SourceProblemRoute.Polynomial> {
     override fun execute(run: SourceRouteRun<SourceProblemRoute.Polynomial>): SourceExecutionResult {
@@ -30,6 +31,7 @@ internal object PolynomialRoute : SourceRouteExecutor<SourceProblemRoute.Polynom
         val invocation = run.invocation
         val route = run.route
         val callbacks = run.callbacks
+        run.onScope?.invoke(ExecutionControl.Never, request.polynomial.strategy.hasNoAssumptions)
         invocation.declineBeforeExecution(route.preparedPlan)?.let { return it }
         val linearSource = invocation.linearSource
         val polynomial = if (linearSource == null) {
