@@ -31,9 +31,12 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
+import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertFinite
+import com.eignex.klause.solver.execution.assertLinear
+import com.eignex.klause.solver.execution.assertPolynomial
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -161,15 +164,15 @@ class FiniteExecutionTest {
         val execution = SourceSetup.execute(
             SourceExecutionRequest(invocation, polynomial = PolynomialTheoryParams()),
         )
-        val (verdict, assignment) = if (execution is SourceExecutionResult.Polynomial) {
-            when (val result = execution.result.result) {
+        val (verdict, assignment) = if (execution.work is RouteWork.Polynomial) {
+            when (val result = assertPolynomial(execution)) {
                 is OpenTheoryResult.Sat -> FiniteSolveVerdict.SAT to result.assignment
                 is OpenTheoryResult.Unsat -> FiniteSolveVerdict.UNSAT to null
                 is OpenTheoryResult.Unknown -> FiniteSolveVerdict.UNKNOWN to null
             }
         } else {
-            val linear = assertIs<SourceExecutionResult.Linear>(execution)
-            when (val result = assertIs<OpenTheoryExecution.Optimize>(linear.result).result) {
+            val linear = assertLinear(execution)
+            when (val result = assertIs<OpenTheoryExecution.Optimize>(linear).result) {
                 is OpenTheoryOptimum.Optimal -> FiniteSolveVerdict.OPTIMAL to result.assignment
                 is OpenTheoryOptimum.Infeasible -> FiniteSolveVerdict.UNSAT to null
                 else -> FiniteSolveVerdict.UNKNOWN to null
@@ -890,11 +893,12 @@ class FiniteExecutionTest {
             ExecutionOption.backtrackArms(0), ExecutionOption.localSearchArms(1),
         ))
 
-        val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(request))
+        val result = SourceSetup.execute(request)
+        val finite = assertFinite(result)
 
-        assertEquals(false, result.result.completeSearchAdmitted)
+        assertEquals(false, finite.completeSearchAdmitted)
         assertEquals(false, result.completeSearchAdmitted)
-        assertEquals(FiniteSolveVerdict.SAT, assertIs<FiniteSolveOutcome.Completed>(result.result.outcome).verdict)
+        assertEquals(FiniteSolveVerdict.SAT, assertIs<FiniteSolveOutcome.Completed>(finite.outcome).verdict)
     }
 
     @Test
@@ -902,10 +906,11 @@ class FiniteExecutionTest {
         val invocation = prepareSource(admitSmt("(declare-const b Bool) (assert b)").source)
         val request = SourceExecutionRequest(invocation, ExecutionOptions(ExecutionOption.dryRunPresolve(true)))
 
-        val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(request))
+        val result = SourceSetup.execute(request)
+        val finite = assertFinite(result)
 
-        assertIs<FiniteSolveOutcome.PreparedOnly>(result.result.outcome)
-        assertNull(result.result.completeSearchAdmitted)
+        assertIs<FiniteSolveOutcome.PreparedOnly>(finite.outcome)
+        assertNull(finite.completeSearchAdmitted)
         assertNull(result.completeSearchAdmitted)
     }
 
@@ -919,9 +924,10 @@ class FiniteExecutionTest {
             ExecutionControl { cancelled })
         cancelled = true
 
-        val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(request))
+        val result = SourceSetup.execute(request)
+        val finite = assertFinite(result)
 
-        assertEquals(FiniteSolveVerdict.UNKNOWN, assertIs<FiniteSolveOutcome.Completed>(result.result.outcome).verdict)
+        assertEquals(FiniteSolveVerdict.UNKNOWN, assertIs<FiniteSolveOutcome.Completed>(finite.outcome).verdict)
         assertNull(result.completeSearchAdmitted)
     }
 }

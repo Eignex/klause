@@ -16,7 +16,7 @@ import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertTranscendental
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
@@ -97,10 +97,10 @@ class FiniteTranscendentalWorkerTest(
             strategy = PolynomialStrategyParams(localSearch = LocalSearchParams(
                 maxFlips = 32, maxInstructions = 10000, randomSeed = 0), alnsIterations = 4))
 
-        val execution = assertIs<SourceExecutionResult.Transcendental>(
+        val execution = assertTranscendental(
             SourceSetup.execute(SourceExecutionRequest(invocation, params)))
 
-        val point = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+        val point = assertIs<OpenTheoryResult.Sat>(execution).assignment
         assertEquals(expected.toString(), point.intValue(0))
         assertEquals((1L - expected).toString(), point.intValue(1))
         assertEquals(input.toString(), point.realValue(0))

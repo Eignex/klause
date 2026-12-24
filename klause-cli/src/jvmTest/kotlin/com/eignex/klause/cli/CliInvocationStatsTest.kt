@@ -12,8 +12,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
@@ -28,6 +28,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
@@ -138,10 +139,9 @@ class CliInvocationStatsTest {
         val invocation = requireNotNull(solvable.sourceInvocation)
         assertIs<SourceProblemRoute.Declined>(invocation.route)
 
-        val execution = assertIs<SourceExecutionResult.Declined>(
-            SourceSetup.execute(SourceExecutionRequest(invocation)),
-        )
+        val execution = SourceSetup.execute(SourceExecutionRequest(invocation))
 
+        assertNull(execution.evidence)
         assertEquals(TerminationReason.Timeout, execution.reason)
     }
 
@@ -173,10 +173,10 @@ class CliInvocationStatsTest {
         val route = assertIs<SourceProblemRoute.UnsupportedOpen>(invocation.route)
         assertEquals(PreparedPlanDecline.RESOURCE, route.preparedPlan.decline)
 
-        val execution = assertIs<SourceExecutionResult.Linear>(
-            SourceSetup.execute(SourceExecutionRequest(invocation)),
-        )
-        val satisfy = assertIs<OpenTheoryExecution.Satisfy>(execution.result)
+        val execution = SourceSetup.execute(SourceExecutionRequest(invocation))
+        assertNull(execution.work)
+        val open = assertIs<NativeEvidence.Open>(execution.evidence)
+        val satisfy = assertIs<OpenTheoryExecution.Satisfy>(open.execution)
         val outcome = assertIs<OpenTheoryResult.Unknown>(satisfy.result)
 
         assertEquals(TerminationReason.Cancelled, outcome.reason)

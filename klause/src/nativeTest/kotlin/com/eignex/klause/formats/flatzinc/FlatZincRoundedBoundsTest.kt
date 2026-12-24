@@ -4,6 +4,8 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertQuadratic
+import com.eignex.klause.solver.execution.assertRefuted
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -25,10 +27,10 @@ internal class FlatZincRoundedBoundsTest {
 
         val result = optimize(program)
 
-        if (result !is SourceExecutionResult.Refuted) {
-            assertIs<QuadraticOptimizationResult.Infeasible>(
-                assertIs<SourceExecutionResult.Quadratic>(result).result.result,
-            )
+        if (result.evidence == null) {
+            assertRefuted(result)
+        } else {
+            assertIs<QuadraticOptimizationResult.Infeasible>(assertQuadratic(result).result)
         }
     }
 

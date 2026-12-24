@@ -8,7 +8,7 @@ import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.LinearSourceConclusion
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -47,8 +47,8 @@ class LinearSourceExecutionModeTest(private val engine: FiniteEngine) {
         assertEquals(BigFraction.ofLong(3).reciprocal(), point.objective)
         assertTrue(point.exact)
         if (engine == FiniteEngine.LOCAL_SEARCH) assertEquals(LinearSourceConclusion.SATISFIABLE, outcome.conclusion)
-        val finite = assertIs<SourceExecutionResult.Finite>(result)
-        val completed = assertIs<FiniteSolveOutcome.Completed>(finite.result.outcome)
+        val finite = assertFinite(result)
+        val completed = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
         assertTrue(completed.stats.portfolio.arms.any { it.segments > 0L })
         assertTrue(completed.stats.portfolio.arms.none { it.label.contains("exact-neighborhood") })
     }
@@ -63,8 +63,8 @@ class LinearSourceExecutionModeTest(private val engine: FiniteEngine) {
 
         val result = invocation.solveFinite { finiteRequest(it, engine, nodeBudget = budget) }
 
-        val finite = assertIs<SourceExecutionResult.Finite>(result)
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(finite.result.outcome)
+        val finite = assertFinite(result)
+        val outcome = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
         val arms = outcome.stats.portfolio.arms
         val prefix = if (engine == FiniteEngine.ALNS) "alns/" else "ls/"
         assertTrue(arms.isNotEmpty())

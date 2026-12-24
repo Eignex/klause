@@ -19,7 +19,7 @@ import com.eignex.klause.portfolio.finiteObjectiveBound
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.TransformationGuarantees
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.prepareSource
@@ -51,8 +51,9 @@ class LinearSourceBoundTest {
                 source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, maximize = sense == ObjectiveSense.MAXIMIZE,
             )
 
-            val result = assertIs<SourceExecutionResult.Finite>(invocation.solveUnpresolved())
+            val result = invocation.solveUnpresolved()
 
+            assertFinite(result)
             val bound = assertNotNull(result.linearSource?.nativeObjectiveBound)
             val expected = if (sense == ObjectiveSense.MINIMIZE) BigFraction.of(bigIntOf(4), bigIntOf(15))
             else BigFraction.of(bigIntOf(23), bigIntOf(30))

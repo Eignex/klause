@@ -7,7 +7,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertPolynomial
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
@@ -44,13 +44,13 @@ class PolynomialBlockExecutionTest {
             (check-sat)
         """.trimIndent()
 
-        val (execution, _) = executeSmt(
+        val (result, _) = executeSmt(
             script,
             polynomial = PolynomialTheoryParams(maximumWork = 5_000L),
             boundCancellation = ExecutionControl { true },
         )
 
-        assertIs<OpenTheoryResult.Unsat>(execution.result.result)
+        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
@@ -68,9 +68,9 @@ class PolynomialBlockExecutionTest {
             (check-sat)
         """.trimIndent()
 
-        val (execution, realNames) = executeSmt(script)
+        val (result, realNames) = executeSmt(script)
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
         val x = assertNotNull(assignment.algebraicRealValue(realNames.getValue("x")))
         val y = assertNotNull(assignment.algebraicRealValue(realNames.getValue("y")))
         val z = assertNotNull(assignment.algebraicRealValue(realNames.getValue("z")))
@@ -105,11 +105,11 @@ class PolynomialBlockExecutionTest {
             ),
         )
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(
+        val execution = assertPolynomial(
             SourceSetup.execute(SourceExecutionRequest(invocation, polynomial = params)),
         )
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(execution).assignment
         assertEquals(false, assignment.boolValue(boolId))
         val y = assertNotNull(assignment.algebraicRealValue(parsed.realVarNames.getValue("y")))
         assertEquals(0, AlgebraicArithmetic().compare(y, AlgebraicArithmetic().rational(BigFraction.ofLong(-3))))
@@ -137,7 +137,7 @@ class PolynomialBlockExecutionTest {
         var polls = 0
         val cancelAfterEntry = ExecutionControl { ++polls > 200 }
 
-        val (execution, _) = executeSmt(
+        val (result, _) = executeSmt(
             script,
             polynomial = PolynomialTheoryParams(
                 strategy = PolynomialStrategyParams(
@@ -149,7 +149,7 @@ class PolynomialBlockExecutionTest {
             ),
         )
 
-        val unknown = assertIs<OpenTheoryResult.Unknown>(execution.result.result)
+        val unknown = assertIs<OpenTheoryResult.Unknown>(result)
         assertEquals(TerminationReason.Cancelled, unknown.reason)
     }
 
@@ -183,11 +183,11 @@ class PolynomialBlockExecutionTest {
             ),
         )
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(
+        val execution = assertPolynomial(
             SourceSetup.execute(SourceExecutionRequest(invocation, polynomial = params)),
         )
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(execution).assignment
         assertEquals(false, assignment.boolValue(b0Id))
         assertEquals(true, assignment.boolValue(b1Id))
         val x = assertNotNull(assignment.algebraicRealValue(parsed.realVarNames.getValue("x")))
@@ -214,7 +214,7 @@ class PolynomialBlockExecutionTest {
             (check-sat)
         """.trimIndent()
 
-        val (execution, _) = executeSmt(
+        val (result, _) = executeSmt(
             script,
             polynomial = PolynomialTheoryParams(
                 strategy = PolynomialStrategyParams(
@@ -223,7 +223,7 @@ class PolynomialBlockExecutionTest {
             ),
         )
 
-        assertIs<OpenTheoryResult.Unknown>(execution.result.result)
+        assertIs<OpenTheoryResult.Unknown>(result)
     }
 
     @Test
@@ -236,7 +236,7 @@ class PolynomialBlockExecutionTest {
             (check-sat)
         """.trimIndent()
 
-        val (execution, _) = executeSmt(
+        val (result, _) = executeSmt(
             script,
             polynomial = PolynomialTheoryParams(
                 strategy = PolynomialStrategyParams(
@@ -245,6 +245,6 @@ class PolynomialBlockExecutionTest {
             ),
         )
 
-        assertIs<OpenTheoryResult.Sat>(execution.result.result)
+        assertIs<OpenTheoryResult.Sat>(result)
     }
 }

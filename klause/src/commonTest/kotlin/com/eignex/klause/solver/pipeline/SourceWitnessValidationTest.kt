@@ -11,9 +11,14 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
+import com.eignex.klause.solver.execution.NativeEvidence
+import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertFinite
+import com.eignex.klause.solver.execution.assertQuadratic
+import com.eignex.klause.solver.execution.assertSatisfaction
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -35,6 +40,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertIsNot
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -90,17 +96,16 @@ class SourceWitnessValidationTest {
 
             val (result, publications) = executeCounting(invocation)
 
-            if (result is SourceExecutionResult.Finite) {
-                val outcome = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
+            if (result.evidence is NativeEvidence.Finite) {
+                val finite = assertFinite(result)
+                val outcome = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
                 assertEquals(FiniteSolveVerdict.UNKNOWN, outcome.verdict)
                 assertNull(outcome.bestSample)
-                assertNull(result.result.nativeSourceResult)
-                assertNull(result.result.nativeSourceMinimum)
-            } else when (result) {
-                is SourceExecutionResult.Linear -> assertIs<OpenTheoryResult.Unknown>(
-                    assertIs<OpenTheoryExecution.Satisfy>(result.result).result)
-                is SourceExecutionResult.Polynomial -> assertIs<OpenTheoryResult.Unknown>(result.result.result)
-                else -> error("unexpected source result")
+                assertNull(finite.nativeSourceResult)
+                assertNull(finite.nativeSourceMinimum)
+            } else {
+                assertIsNot<RouteWork.Transcendental>(result.work)
+                assertIs<OpenTheoryResult.Unknown>(assertSatisfaction(result))
             }
             assertEquals(0, publications)
         }
@@ -120,16 +125,13 @@ class SourceWitnessValidationTest {
             val result = execute(invocation, SourceExecutionCallbacks(
                 finite = FiniteSolveCallbacks({ publications++ }, { publications++ })))
 
-            if (result is SourceExecutionResult.Finite) {
-                val outcome = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
+            if (result.evidence is NativeEvidence.Finite) {
+                val outcome = assertIs<FiniteSolveOutcome.Completed>(assertFinite(result).outcome)
                 assertEquals(FiniteSolveVerdict.UNKNOWN, outcome.verdict)
             } else {
-                val verdict = when (result) {
-                    is SourceExecutionResult.Linear -> assertIs<OpenTheoryExecution.Satisfy>(result.result).result
-                    is SourceExecutionResult.Polynomial -> result.result.result
-                    else -> error("unexpected source result")
-                }
-                assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(verdict).reason)
+                assertIsNot<RouteWork.Transcendental>(result.work)
+                val unknown = assertIs<OpenTheoryResult.Unknown>(assertSatisfaction(result))
+                assertEquals(TerminationReason.Cancelled, unknown.reason)
             }
             assertEquals(0, publications)
         }
@@ -198,19 +200,21 @@ class SourceWitnessValidationTest {
 
             val (result, publications) = executeCounting(invocation)
 
-            if (result is SourceExecutionResult.Finite) {
-                val outcome = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
+            if (result.evidence is NativeEvidence.Finite) {
+                val finite = assertFinite(result)
+                val outcome = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
                 assertEquals(FiniteSolveVerdict.UNKNOWN, outcome.verdict)
-                assertNull(result.result.nativeSourceMinimum)
-            } else when (result) {
-                is SourceExecutionResult.Linear -> {
+                assertNull(finite.nativeSourceMinimum)
+            } else when (val evidence = result.evidence) {
+                is NativeEvidence.Open -> {
+                    assertIsNot<RouteWork.Transcendental>(result.work)
                     val optimum = assertIs<OpenTheoryOptimum.Bounded>(
-                        assertIs<OpenTheoryExecution.Optimize>(result.result).result)
+                        assertIs<OpenTheoryExecution.Optimize>(evidence.execution).result)
                     assertNull(optimum.incumbent)
                     assertNull(optimum.linearResult)
                 }
-                is SourceExecutionResult.Quadratic ->
-                    assertIs<QuadraticOptimizationResult.Unknown>(result.result.result)
+                is NativeEvidence.Quadratic ->
+                    assertIs<QuadraticOptimizationResult.Unknown>(evidence.execution.result)
                 else -> error("unexpected source result")
             }
             assertEquals(0, publications)
@@ -236,12 +240,7 @@ class SourceWitnessValidationTest {
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE))
 
-            val verdict = when (result) {
-                is SourceExecutionResult.Linear -> assertIs<OpenTheoryExecution.Satisfy>(result.result).result
-                is SourceExecutionResult.Polynomial -> result.result.result
-                is SourceExecutionResult.Transcendental -> result.result.result
-                else -> error("unexpected source result")
-            }
+            val verdict = assertSatisfaction(result)
             val witness = assertIs<OpenTheoryResult.Sat>(verdict).assignment
             assertTrue(observed.isNotEmpty())
             val model = parsed.reconstructModel(witness)
@@ -263,10 +262,10 @@ class SourceWitnessValidationTest {
             requireNotNull(parsed.quadraticObjective)))
         var publications = 0
 
-        val result = assertIs<SourceExecutionResult.Quadratic>(SourceSetup.execute(SourceExecutionRequest(invocation,
+        val result = assertQuadratic(SourceSetup.execute(SourceExecutionRequest(invocation,
             presolveConfig = PresolveConfig.NONE), SourceExecutionCallbacks(onQuadraticIncumbent = { publications++ })))
 
-        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result.result)
+        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result)
         assertTrue(publications > 0)
         val model = parsed.reconstructModel(optimum.incumbent.sample)
         assertEquals(SmtValue.Real(observed.last()), model.values.single().second)

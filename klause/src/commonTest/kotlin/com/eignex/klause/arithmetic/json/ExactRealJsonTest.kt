@@ -8,7 +8,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
@@ -125,8 +125,8 @@ class ExactRealJsonTest : RuntimeInitializedTest() {
         val cancelled = prepareSource(
             SourceAttachment(problem), cancellation = ExecutionControl(Cancellation { ++polls >= 3 }),
         )
-        val declined = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(cancelled)))
-        assertEquals(TerminationReason.Cancelled, declined.reason)
+        val declined = assertDeclined(SourceSetup.execute(SourceExecutionRequest(cancelled)))
+        assertEquals(TerminationReason.Cancelled, declined)
 
         val ready = prepareSource(SourceAttachment(problem))
         assertEquals(0, decoded.compareExactly(decoded))

@@ -7,9 +7,9 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
-import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.execution.assertSatisfaction
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
@@ -29,6 +29,7 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertIs
+import kotlin.test.assertIsNot
 import kotlin.test.assertTrue
 
 @RunWith(Parameterized::class)
@@ -67,11 +68,8 @@ class PreparedEncoderTargetsTest(language: String, private val engine: FiniteEng
             ExecutionOption.alnsIterations(4))
         val execution = SourceSetup.execute(SourceExecutionRequest(invocation, controls))
 
-        val result = when (execution) {
-            is SourceExecutionResult.Linear -> assertIs<OpenTheoryExecution.Satisfy>(execution.result).result
-            is SourceExecutionResult.Polynomial -> execution.result.result
-            else -> error("$target $engine: $execution")
-        }
+        assertIsNot<RouteWork.Transcendental>(execution.work)
+        val result = assertSatisfaction(execution)
         val point = assertIs<OpenTheoryResult.Sat>(result, "$target $engine").assignment
         assertTrue(parseBigInt(point.intValue(0)) <= parseBigInt(point.intValue(1)))
     }

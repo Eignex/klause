@@ -15,6 +15,8 @@ import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.LinearSourceBound
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.LinearSourceOutcome
+import com.eignex.klause.solver.execution.NativeEvidence
+import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
@@ -111,7 +113,7 @@ internal fun executeLinearSource(
         finiteUnrestricted = unrestricted
     }
     val answer = result.answer
-    val open = (result as? SourceExecutionResult.Linear)?.result as? OpenTheoryExecution.Optimize
+    val open = (result.evidence as? NativeEvidence.Open)?.execution as? OpenTheoryExecution.Optimize
     val linear = open?.result?.linearResult
     val tail = open?.evidence?.logisticRay?.base?.takeIf { it.quadraticSource === prepared.quadratic }
     val numerical = prepared.view.source.semantics.effective.feasibilityTolerance?.isExact == false
@@ -137,8 +139,9 @@ internal fun executeLinearSource(
         }
     }
     val strategy = request.polynomial.strategy
+    // Neither the invocation nor the request states which runs apply the strategy, so the kind of result tells.
     val polynomialScope = invocation.engineRoute is SourceProblemRoute.Polynomial ||
-        result is SourceExecutionResult.Polynomial || result is SourceExecutionResult.Quadratic
+        result.work is RouteWork.Polynomial || result.evidence is NativeEvidence.Quadratic
     val nativeClaimsUnrestricted = finiteUnrestricted && if (polynomialScope) {
         listOf(strategy.assumptions, strategy.backtrack.assumptions, strategy.localSearch.assumptions)
             .all { it.isEmpty && it.deductions.isEmpty }
@@ -243,12 +246,12 @@ private fun SourceValue.rational(): BigFraction? = when (this) {
 
 // The improving ray beside an unbounded answer, in source declaration order. Only a numerical finite solve offers one.
 private fun PreparedLinearSource.provedRay(result: SourceExecutionResult, numerical: Boolean): List<BigFraction>? =
-    when (result) {
-        is SourceExecutionResult.Linear -> (result.result as? OpenTheoryExecution.Optimize)?.let { open ->
+    when (val evidence = result.evidence) {
+        is NativeEvidence.Open -> (evidence.execution as? OpenTheoryExecution.Optimize)?.let { open ->
             (open.result.linearResult?.terminal?.claim as? SourceClaim.Ray)?.let { sourceRay(it) }
                 ?: open.evidence.recessionDirection
         }
-        is SourceExecutionResult.Finite -> (result.result.outcome as? FiniteSolveOutcome.Completed)
+        is NativeEvidence.Finite -> (evidence.result.outcome as? FiniteSolveOutcome.Completed)
             ?.unboundedDirection?.takeIf { numerical }?.let { sourceRay(it) }
         else -> null
     }
@@ -258,8 +261,8 @@ private fun PreparedLinearSource.provedBound(
     result: SourceExecutionResult,
     unrestricted: Boolean,
 ): LinearSourceBound? {
-    val open = (result as? SourceExecutionResult.Linear)?.result as? OpenTheoryExecution.Optimize
-    val finite = (result as? SourceExecutionResult.Finite)?.result
+    val open = (result.evidence as? NativeEvidence.Open)?.execution as? OpenTheoryExecution.Optimize
+    val finite = (result.evidence as? NativeEvidence.Finite)?.result
     val composed = open?.evidence?.componentBound ?: finite?.componentBound
     val objective = view.source.objective
     if (composed != null && unrestricted && (view.exact || acceptedModelExact) && objective != null) {

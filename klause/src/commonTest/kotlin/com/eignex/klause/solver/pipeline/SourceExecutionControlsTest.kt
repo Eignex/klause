@@ -19,7 +19,9 @@ import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertFinite
+import com.eignex.klause.solver.execution.assertLinear
+import com.eignex.klause.solver.execution.assertPolynomial
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -173,10 +175,10 @@ class SourceExecutionControlsTest {
                     val options = ExecutionOptions.parse(listOf("open-linear-incremental=$enabled"))
                     val request = executionRequest(invocation, options, applicationFactory)
 
-                    val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(request))
+                    val result = assertFinite(SourceSetup.execute(request))
 
                     assertEquals(FiniteSolveVerdict.SAT,
-                        assertIs<FiniteSolveOutcome.Completed>(result.result.outcome).verdict)
+                        assertIs<FiniteSolveOutcome.Completed>(result.outcome).verdict)
                 }
             }
         }
@@ -235,7 +237,7 @@ class SourceExecutionControlsTest {
             invocation, ExecutionOptions.parse(listOf("node-limit=5000", "portfolio-progress=false")),
         )
 
-        assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
+        assertLinear(SourceSetup.execute(request))
     }
 
     @Test
@@ -283,11 +285,11 @@ class SourceExecutionControlsTest {
         val request = SourceExecutionRequest(invocation, ExecutionOptions.parse(listOf(
             "node-limit=0", "open-work-limit=unlimited",
         )))
-        val result = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
+        val result = assertLinear(SourceSetup.execute(request))
 
         assertEquals(0L, assertNotNull(request.nodeBudget).limit)
         assertEquals(Long.MAX_VALUE, request.theory.openWorkLimit)
-        assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(result.result).result)
+        assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(result).result)
         assertEquals(0L, request.nodeBudget.spent)
     }
 
@@ -316,9 +318,9 @@ class SourceExecutionControlsTest {
             ExecutionOption.nodeLimit(7L), ExecutionOption.nraWorkLimit(0L),
         ))
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request)).result
+        val execution = assertPolynomial(SourceSetup.execute(request))
 
-        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
+        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(execution).reason)
         assertEquals(0L, request.nodeBudget?.spent)
     }
 

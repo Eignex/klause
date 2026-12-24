@@ -12,6 +12,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executeLinearSource
@@ -138,8 +139,8 @@ class MpsQuadraticLoweringTest {
             FiniteEngine.FIXED,
             cancellation = ExecutionControl { ++polls >= 20 },
         )
-        val declined = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(cancelled)))
-        assertEquals(TerminationReason.Cancelled, declined.reason)
+        val declined = assertDeclined(SourceSetup.execute(SourceExecutionRequest(cancelled)))
+        assertEquals(TerminationReason.Cancelled, declined)
 
         val ready = assertIs<DeferredSourceOutcome.Ready>(model.prepare(ProblemSettings()))
         val quadratic = assertIs<QuadraticSourceProblem>(ready.attachment.originalSource)

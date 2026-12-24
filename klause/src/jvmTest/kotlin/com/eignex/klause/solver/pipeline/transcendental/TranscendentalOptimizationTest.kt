@@ -10,7 +10,7 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertTranscendentalOptimization
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
@@ -83,7 +83,7 @@ class TranscendentalOptimizationTest {
         val params = TranscendentalTheoryParams(cancellation = ExecutionControl { accepted.size == 2 })
         val invocation = finiteInvocation()
 
-        val execution = assertIs<SourceExecutionResult.TranscendentalOptimization>(SourceSetup.execute(
+        val execution = assertTranscendentalOptimization(SourceSetup.execute(
             SourceExecutionRequest(invocation, params), SourceExecutionCallbacks(onLinearIncumbent = {
                 assertEquals(0L, it.sample.intValue(0))
                 assertEquals(1L, it.sample.intValue(1))
@@ -93,7 +93,7 @@ class TranscendentalOptimizationTest {
 
         assertEquals(2, accepted.size)
         assertTrue(accepted[1] < accepted[0])
-        assertEquals(accepted[1], assertIs<OpenTheoryOptimum.Bounded>(execution.result.result.result).value)
+        assertEquals(accepted[1], assertIs<OpenTheoryOptimum.Bounded>(execution.result).value)
     }
 
     @Test
@@ -184,12 +184,12 @@ class TranscendentalOptimizationTest {
         val invocation = prepareSource(attachment, ExecutionOperation.OPTIMIZE)
         val accepted = ArrayList<BigFraction>()
 
-        val execution = assertIs<SourceExecutionResult.TranscendentalOptimization>(SourceSetup.execute(
+        val execution = assertTranscendentalOptimization(SourceSetup.execute(
             SourceExecutionRequest(invocation, TranscendentalTheoryParams()),
             SourceExecutionCallbacks(onLinearIncumbent = { accepted += expWitnessValue(it) }),
         ))
 
-        val result = assertIs<OpenTheoryOptimum.Bounded>(execution.result.result.result)
+        val result = assertIs<OpenTheoryOptimum.Bounded>(execution.result)
         assertEquals(2, checked)
         assertEquals(accepted.single(), result.value)
         assertEquals(TerminationReason.RepresentationDeclined, result.reason)

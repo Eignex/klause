@@ -10,7 +10,7 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertRefuted
 import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -304,7 +304,7 @@ class DimacsTest {
         val invocation = prepareSource(SourceAttachment(doc), ExecutionOperation.OPTIMIZE)
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
-        assertIs<SourceExecutionResult.Refuted>(result)
+        assertRefuted(result)
     }
 
     @Test
@@ -322,7 +322,7 @@ class DimacsTest {
         val invocation = prepareSource(SourceAttachment(doc))
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
-        assertIs<SourceExecutionResult.Refuted>(result)
+        assertRefuted(result)
     }
 
     @Test

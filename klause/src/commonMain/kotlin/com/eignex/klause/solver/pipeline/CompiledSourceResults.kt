@@ -3,18 +3,18 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.compile.CompiledSourceBinding
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.source.PreparedSourceInvocation
 
 internal fun CompiledSourceBinding.bindResult(
-    execution: SourceExecutionResult.Quadratic,
+    invocation: PreparedSourceInvocation,
+    native: QuadraticOptimizationExecution,
     stopped: () -> TerminationReason,
 ): QuadraticOptimizationExecution {
-    require(execution.invocation.source.originalSource === originalProblem)
-    val stop = execution.invocation.cancellation
-    val native = execution.result
+    require(invocation.source.originalSource === originalProblem)
+    val stop = invocation.cancellation
     fun interrupted(): QuadraticOptimizationExecution = native.copy(result = QuadraticOptimizationResult.Unknown(
         null, stopped(), native.result.sense, native.result.stats,
     ))

@@ -21,26 +21,20 @@ internal fun TheoryParams.boundTo(invocation: PreparedSourceInvocation): TheoryP
     timeout = timeout.includingStop( invocation.containingDeadline(timeout)),
 )
 
-internal fun PreparedSourceInvocation.declineBeforeExecution(
-    plan: PreparedSourcePlan,
-): SourceExecutionResult.Declined? {
-    plan.decline?.let { decline ->
-        return SourceExecutionResult.Declined(
-            this,
-            when {
-                nativeDeadline()() -> TerminationReason.Timeout
-                cancellation() -> TerminationReason.Cancelled
-                decline == PreparedPlanDecline.RESOURCE -> TerminationReason.BudgetExhausted
-                else -> TerminationReason.Unsupported
-            },
-        )
-    }
-    return if (arithmetic == SourceArithmetic.UNSUPPORTED) {
-        SourceExecutionResult.Declined(this, TerminationReason.Unsupported)
-    } else {
-        null
+// Why no engine may run `plan`, or null when one may.
+internal fun PreparedSourceInvocation.declineReason(plan: PreparedSourcePlan): TerminationReason? {
+    val decline = plan.decline
+        ?: return TerminationReason.Unsupported.takeIf { arithmetic == SourceArithmetic.UNSUPPORTED }
+    return when {
+        nativeDeadline()() -> TerminationReason.Timeout
+        cancellation() -> TerminationReason.Cancelled
+        decline == PreparedPlanDecline.RESOURCE -> TerminationReason.BudgetExhausted
+        else -> TerminationReason.Unsupported
     }
 }
+
+internal fun PreparedSourceInvocation.declineBeforeExecution(plan: PreparedSourcePlan): SourceExecutionResult? =
+    declineReason(plan)?.let { SourceExecutionResult.Declined(this, it) }
 
 internal val PreparedSourceInvocation.sourceSense: ObjectiveSense
     get() = if (maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE

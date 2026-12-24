@@ -48,10 +48,18 @@ import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.LinearSourceConclusion
+import com.eignex.klause.solver.execution.NativeEvidence
+import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertDeclined
+import com.eignex.klause.solver.execution.assertFinite
+import com.eignex.klause.solver.execution.assertLinear
+import com.eignex.klause.solver.execution.assertPolynomial
+import com.eignex.klause.solver.execution.assertQuadratic
+import com.eignex.klause.solver.execution.assertRefuted
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -92,6 +100,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertIsNot
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -113,12 +122,12 @@ class SourceExecutionTest {
         realUpper = doubleArrayOf(1.0, 1.0),
     )
 
-    private inline fun <reified R : SourceExecutionResult> execute(
+    private fun execute(
         request: SourceExecutionRequest,
         callbacks: SourceExecutionCallbacks = SourceExecutionCallbacks(),
-    ): R = assertIs<R>(SourceSetup.execute(request, callbacks))
+    ) = SourceSetup.execute(request, callbacks)
 
-    private fun SourceExecutionResult.Linear.verdict() = assertIs<OpenTheoryExecution.Satisfy>(result).result
+    private fun SourceExecutionResult.verdict() = assertIs<OpenTheoryExecution.Satisfy>(assertLinear(this)).result
 
     @Test
     fun `mixed source observations should retain the selected native worker binding`() {
@@ -146,9 +155,9 @@ class SourceExecutionTest {
             guidanceKinds += observation.kind
         }
 
-        val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(request))
+        val result = assertFinite(SourceSetup.execute(request))
 
-        assertEquals(FiniteSolveVerdict.OPTIMAL, assertIs<FiniteSolveOutcome.Completed>(result.result.outcome).verdict)
+        assertEquals(FiniteSolveVerdict.OPTIMAL, assertIs<FiniteSolveOutcome.Completed>(result.outcome).verdict)
         assertTrue(workers.isNotEmpty())
         assertTrue(workers.all { it == "bt/conflictDriven" })
         assertEquals(workers.size, captures.size)
@@ -187,12 +196,12 @@ class SourceExecutionTest {
         val invocation = prepareSource(SourceAttachment(source))
         val budget = PresolveBudget(1_000_000)
 
-        val result = execute<SourceExecutionResult.Polynomial>(SourceExecutionRequest(
+        val result = execute(SourceExecutionRequest(
             invocation, presolveConfig = PresolveConfig.parse("off,+probe-open"), presolveBudget = budget,
         ))
 
-        assertTrue(assertIs<OpenTheoryResult.Sat>(result.result.result).assignment.boolValue(0))
-        val stats = assertNotNull(result.result.result.stats.presolve)
+        assertTrue(assertIs<OpenTheoryResult.Sat>(assertPolynomial(result)).assignment.boolValue(0))
+        val stats = assertNotNull(assertPolynomial(result).stats.presolve)
         assertTrue(PresolvePass.PROBE_OPEN_RANGES.id in stats.passes)
         val effort = assertNotNull(stats.effort)
         assertEquals(budget.spent(), effort.work)
@@ -205,11 +214,11 @@ class SourceExecutionTest {
         val source = clausesBesideSquare()
         val invocation = prepareSource(SourceAttachment(source))
 
-        val result = execute<SourceExecutionResult.Polynomial>(SourceExecutionRequest(
+        val result = execute(SourceExecutionRequest(
             invocation, presolveConfig = PresolveConfig.parse("off,+bve"),
         ))
 
-        val point = assertIs<OpenTheoryResult.Sat>(result.result.result).assignment
+        val point = assertIs<OpenTheoryResult.Sat>(assertPolynomial(result)).assignment
         assertTrue(point.boolValue(0))
         assertEquals(BigFraction.ONE, assertNotNull(point.algebraicRealValue(0)).rational)
         assertTrue(assertNotNull(result.preparationStats).constraintsRemoved > 0)
@@ -226,11 +235,11 @@ class SourceExecutionTest {
         )
         val points = mutableListOf<Sample>()
 
-        val result = assertIs<SourceExecutionResult.Quadratic>(SourceSetup.execute(SourceExecutionRequest(
+        val result = assertQuadratic(SourceSetup.execute(SourceExecutionRequest(
             invocation, presolveConfig = PresolveConfig.parse("off,+bve"),
         ), SourceExecutionCallbacks(onQuadraticIncumbent = { points += it.incumbent.sample })))
 
-        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result.result)
+        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result)
         assertTrue(optimum.incumbent.sample.boolValue(0))
         assertTrue(optimum.incumbent.sample.boolValue(1))
         assertTrue(points.isNotEmpty())
@@ -269,7 +278,7 @@ class SourceExecutionTest {
         for (engine in engines) {
             val invocation = prepareSource(admitSmt(text).source, engine = engine)
 
-            val result = execute<SourceExecutionResult.Linear>(SourceExecutionRequest(
+            val result = execute(SourceExecutionRequest(
                 invocation, theory = TheoryParams(timeout = ExecutionControl.after(30.seconds)),
             ))
 
@@ -283,7 +292,7 @@ class SourceExecutionTest {
         val invocation = prepareSource(admitSmt("(declare-const x Real) (assert (> x 0))").source)
         val budget = PresolveBudget(3).apply { charge(3) }
 
-        val outcome = execute<SourceExecutionResult.Linear>(
+        val outcome = execute(
             SourceExecutionRequest(invocation, presolveBudget = budget),
         ).verdict()
 
@@ -328,20 +337,21 @@ class SourceExecutionTest {
         val completed = prepareSource(attachment, ExecutionOperation.OPTIMIZE, objective = objective)
 
         val interrupted = BacktrackParams(maxDecisions = 3L, nativeSat = false, randomSeed = 0L)
-        val first = execute<SourceExecutionResult.Finite>(
+        val first = execute(
             SourceExecutionRequest(stopped, finiteRequest = { backtrackRequest(it, interrupted) }),
         )
-        val second = execute<SourceExecutionResult.Finite>(
+        val second = execute(
             SourceExecutionRequest(completed, finiteRequest = { backtrackRequest(it) }),
         )
 
-        val retained = assertIs<MinimizeResult.BestFound>(first.result.nativeSourceMinimum)
+        val retained = assertIs<MinimizeResult.BestFound>(assertFinite(first).nativeSourceMinimum)
         assertEquals(TerminationReason.BudgetExhausted, retained.reason)
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(first.result.outcome)
+        val outcome = assertIs<FiniteSolveOutcome.Completed>(assertFinite(first).outcome)
         assertEquals(FiniteSolveVerdict.BEST_FOUND, outcome.verdict)
         assertEquals(retained.sample, outcome.bestSample)
-        assertIs<MinimizeResult.Optimal>(second.result.nativeSourceMinimum)
-        assertEquals(FiniteSolveVerdict.OPTIMAL, assertIs<FiniteSolveOutcome.Completed>(second.result.outcome).verdict)
+        val finished = assertFinite(second)
+        assertIs<MinimizeResult.Optimal>(finished.nativeSourceMinimum)
+        assertEquals(FiniteSolveVerdict.OPTIMAL, assertIs<FiniteSolveOutcome.Completed>(finished.outcome).verdict)
         assertSame(stopped, first.invocation)
         assertSame(completed, second.invocation)
     }
@@ -352,14 +362,14 @@ class SourceExecutionTest {
         val invocation = prepareSource(SourceAttachment(source), engine = FiniteEngine.MIXED)
         val samples = mutableListOf<Sample>()
 
-        val result = execute<SourceExecutionResult.Finite>(
+        val result = execute(
             SourceExecutionRequest(invocation, finiteRequest = { shape ->
                 finiteRequest(shape, FiniteEngine.MIXED, lpConfig = LpConfig.OFF)
             }),
             SourceExecutionCallbacks(finite = FiniteSolveCallbacks(samples::add, { samples += it.sample })),
         )
 
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
+        val outcome = assertIs<FiniteSolveOutcome.Completed>(assertFinite(result).outcome)
         assertEquals(FiniteSolveVerdict.SAT, outcome.verdict)
         assertEquals(1L, outcome.solutions)
         assertEquals(2L, samples.last().intValue(0))
@@ -378,14 +388,14 @@ class SourceExecutionTest {
         val invocation = prepareSource(SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective)
         val values = mutableListOf<SourceValue>()
 
-        val result = execute<SourceExecutionResult.Linear>(
+        val result = execute(
             SourceExecutionRequest(
                 invocation, finiteRequest = { error("an unused finite consumer was constructed") },
             ),
             SourceExecutionCallbacks(onLinearIncumbent = { values += it.value }),
         )
 
-        val native = assertIs<OpenTheoryExecution.Optimize>(result.result)
+        val native = assertIs<OpenTheoryExecution.Optimize>(assertLinear(result))
         val optimum = assertIs<OpenTheoryOptimum.Optimal>(native.result)
         val expected = BigFraction.ofLong(22) * BigFraction.ofLong(3).reciprocal()
         assertEquals(expected, optimum.value)
@@ -399,13 +409,13 @@ class SourceExecutionTest {
         val source = fixedSquare()
         val invocation = prepareSource(SourceAttachment(source))
 
-        val result = execute<SourceExecutionResult.Polynomial>(SourceExecutionRequest(invocation))
+        val result = execute(SourceExecutionRequest(invocation))
 
-        val point = assertIs<OpenTheoryResult.Sat>(result.result.result).assignment
+        val point = assertIs<OpenTheoryResult.Sat>(assertPolynomial(result)).assignment
         assertEquals(BigFraction.ONE, assertNotNull(point.algebraicRealValue(0)).rational)
         assertEquals(BigFraction.ONE, assertNotNull(point.algebraicRealValue(1)).rational)
-        assertTrue(result.result.stats.workSpent > 0)
-        assertSame(source.semantics, result.result.result.semantics)
+        assertTrue(assertIs<RouteWork.Polynomial>(result.work).stats.workSpent > 0)
+        assertSame(source.semantics, assertPolynomial(result).semantics)
     }
 
     @Test
@@ -415,9 +425,9 @@ class SourceExecutionTest {
             SourceAttachment(fixedSquare()), ExecutionOperation.OPTIMIZE, objective = objective, maximize = true,
         )
 
-        val result = execute<SourceExecutionResult.Quadratic>(SourceExecutionRequest(invocation))
+        val result = execute(SourceExecutionRequest(invocation))
 
-        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result.result)
+        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(assertQuadratic(result).result)
         assertEquals(ObjectiveSense.MAXIMIZE, optimum.sense)
         assertEquals(BigFraction.ofLong(8), optimum.incumbent.value.rational)
         assertSame(objective, result.invocation.sourceObjective)
@@ -430,9 +440,9 @@ class SourceExecutionTest {
         val invocation = prepareSource(SourceAttachment(source), cancellation = ExecutionControl { stopped })
         stopped = true
 
-        val first = execute<SourceExecutionResult.Linear>(SourceExecutionRequest(invocation))
+        val first = execute(SourceExecutionRequest(invocation))
         stopped = false
-        val second = execute<SourceExecutionResult.Linear>(SourceExecutionRequest(invocation))
+        val second = execute(SourceExecutionRequest(invocation))
 
         for (result in listOf(first, second)) {
             assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(result.verdict()).reason)
@@ -448,7 +458,7 @@ class SourceExecutionTest {
         val result = SourceSetup.execute(SourceExecutionRequest(invocation,
             finiteRequest = { error("an incompatible finite consumer was constructed") }))
 
-        assertEquals(TerminationReason.Unsupported, assertIs<SourceExecutionResult.Declined>(result).reason)
+        assertEquals(TerminationReason.Unsupported, assertDeclined(result))
     }
 
     @Test
@@ -488,7 +498,7 @@ class SourceExecutionTest {
         )
         assertEquals(SourceExecutionKind.HEURISTIC, invocation.executionKind)
 
-        val result = execute<SourceExecutionResult.Linear>(
+        val result = execute(
             SourceExecutionRequest(invocation, theory = TheoryParams(maxFlips = 32, randomSeed = 17)),
         )
 
@@ -518,7 +528,7 @@ class SourceExecutionTest {
             ),
         )
 
-        assertIs<SourceExecutionResult.Refuted>(result)
+        assertRefuted(result)
         assertSame(source, result.invocation.source.originalSource)
         assertEquals(ExecutionOperation.ENUMERATE, result.invocation.operation)
     }
@@ -528,7 +538,7 @@ class SourceExecutionTest {
         val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val invocation = prepareSource(SourceAttachment(source), cancellation = ExecutionControl.after(Duration.ZERO))
 
-        val result = execute<SourceExecutionResult.Linear>(SourceExecutionRequest(invocation))
+        val result = execute(SourceExecutionRequest(invocation))
 
         assertEquals(TerminationReason.Timeout, assertIs<OpenTheoryResult.Unknown>(result.verdict()).reason)
         assertSame(source.semantics, result.semantics)
@@ -625,13 +635,13 @@ class SourceExecutionTest {
     }
 
     private fun mpsOptimum(source: String, theory: TheoryParams = TheoryParams()): OpenTheoryOptimum {
-        val execution = assertIs<SourceExecutionResult.Linear>(executeMps(source, SemanticOverrides(), theory))
-        return assertIs<OpenTheoryExecution.Optimize>(execution.result).result
+        val execution = assertLinear(executeMps(source, SemanticOverrides(), theory))
+        return assertIs<OpenTheoryExecution.Optimize>(execution).result
     }
 
     private fun productVerdict(source: String, nodeBudget: NodeBudget? = null): OpenTheoryResult {
         val execution = executeFlatZinc(source.trimIndent(), SemanticOverrides(), nodeBudget)
-        return assertIs<SourceExecutionResult.Polynomial>(execution).result.result
+        return assertPolynomial(execution)
     }
 
     private fun sampled(verdict: OpenTheoryResult): Sample =
@@ -647,7 +657,7 @@ class SourceExecutionTest {
             constraint bool_eq(equal, false);
             solve satisfy;
         """.trimIndent()
-        val result = assertIs<SourceExecutionResult.Linear>(executeFlatZinc(source, SemanticOverrides()))
+        val result = executeFlatZinc(source, SemanticOverrides())
         val point = sampled(result.verdict())
 
         val reals = assertNotNull(point.exactReals)
@@ -705,8 +715,9 @@ class SourceExecutionTest {
              FR bnd y
             ENDATA
         """.trimIndent()
-        val result = assertIs<SourceExecutionResult.Linear>(executeMps(source, SemanticOverrides()))
+        val result = executeMps(source, SemanticOverrides())
 
+        assertLinear(result)
         assertEquals(LinearSourceConclusion.UNBOUNDED, result.linearSource?.conclusion)
     }
 
@@ -728,7 +739,7 @@ class SourceExecutionTest {
         val verdicts = constraints.mapValues { (_, constraint) ->
             val execution = executeFlatZinc("$variables $constraint solve satisfy;", open, NodeBudget(64),
                 LinearObjective(intCoefficients = longArrayOf(1L, 0L, 0L)))
-            val linear = assertIs<SourceExecutionResult.Linear>(execution).result
+            val linear = assertLinear(execution)
             assertIs<OpenTheoryExecution.Optimize>(linear).result is OpenTheoryOptimum.Unbounded
         }
 
@@ -755,9 +766,9 @@ class SourceExecutionTest {
     @Test
     fun `a numerical product should publish a source checked float witness`() {
         val defaultMode = theorySources.getValue("polynomial")(SemanticOverrides())
-        val execution = assertIs<SourceExecutionResult.Polynomial>(defaultMode)
+        val execution = assertPolynomial(defaultMode)
 
-        val point = sampled(execution.result.result)
+        val point = sampled(execution)
         assertNull(point.exactReals)
         assertNull(point.algebraicReals)
     }
@@ -841,13 +852,18 @@ class SourceExecutionTest {
         val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
 
         val verdicts = theorySources.mapValues { (_, execute) ->
-            when (val result = execute(exact)) {
-                is SourceExecutionResult.Polynomial -> result.result.result::class.simpleName
-                is SourceExecutionResult.Linear -> when (val native = result.result) {
+            val result = execute(exact)
+            assertIsNot<RouteWork.Transcendental>(result.work)
+            when (val evidence = result.evidence) {
+                is NativeEvidence.Open -> when (val native = evidence.execution) {
                     is OpenTheoryExecution.Satisfy -> native.result::class.simpleName
                     is OpenTheoryExecution.Optimize -> native.result::class.simpleName
                 }
-                else -> result::class.simpleName
+                null -> {
+                    assertRefuted(result)
+                    "Refuted"
+                }
+                else -> evidence::class.simpleName
             }
         }
 

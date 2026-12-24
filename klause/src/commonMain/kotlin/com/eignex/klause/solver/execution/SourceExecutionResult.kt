@@ -6,14 +6,11 @@ import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.OpenPreparation
 import com.eignex.klause.solver.open.OpenTheoryExecution
-import com.eignex.klause.solver.open.OpenTheoryOptimum
-import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.open.TranscendentalOptimizationExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
 import com.eignex.klause.solver.plan.ExecutionStrategy
-import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.executionKind
@@ -29,14 +26,18 @@ sealed class SourceExecutionResult protected constructor(
     val linearSource: LinearSourceOutcome?,
     /** What this execution established, in the original source's objective direction and units. */
     val answer: SourceAnswer,
+    /** Payload of the engine or preparation that ended the execution, or null when none ran. */
+    val evidence: NativeEvidence?,
+    /** Native counters of a polynomial or function run, or null when [evidence] holds all there are. */
+    val work: RouteWork? = null,
 ) : SourceSemanticsOwner {
     override val semantics: EffectiveSourceSemantics = invocation.source.semantics
 
     /** Statistics of the engines that ran, empty when none did. */
-    abstract val stats: SolveStats
+    val stats: SolveStats get() = evidence?.stats ?: SolveStats.EMPTY
 
     /** Recorded cause of an incomplete answer, or null when the producing engine recorded none. */
-    abstract val reason: TerminationReason?
+    open val reason: TerminationReason? get() = evidence?.reason
 
     // This result as the dispatcher concluded it over its linear source.
     internal abstract fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult
@@ -45,44 +46,36 @@ sealed class SourceExecutionResult protected constructor(
     var preparationStats: PresolveStats? = null
         internal set
 
-    /** Source preparation diagnostics, without a solved witness, bound or terminal. */
-    class Prepared internal constructor(
-        invocation: PreparedSourceInvocation,
-        /** Original model before optional preparation. */
-        val originalProblem: Problem,
-        /** Prepared model and phase diagnostics. */
-        val result: OpenPreparation,
-        /** Time spent in the optional preparation phase. */
-        val elapsed: Duration,
-    ) : SourceExecutionResult(invocation, null, SourceAnswer.Prepared) {
-        override val stats: SolveStats get() = SolveStats.EMPTY
-        override val reason: TerminationReason? get() = null
-        override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult = this
-    }
-
     /** Resolved complete-search admission, independent of source witness and terminal qualification. */
     val completeSearchAdmitted: Boolean?
-        get() = when (this) {
-            is Finite -> result.completeSearchAdmitted
-            is Prepared, is Declined, is Refuted -> null
-            else -> invocation.admission?.let { admission ->
+        get() = when (evidence) {
+            is NativeEvidence.Finite -> evidence.result.completeSearchAdmitted
+            is NativeEvidence.Preparation, null -> null
+            is NativeEvidence.Open, is NativeEvidence.Quadratic -> invocation.admission?.let { admission ->
                 ExecutionStrategy.COMPLETE in admission.arms &&
                     invocation.executionKind != SourceExecutionKind.HEURISTIC
             }
         }
 
+    /** Source preparation diagnostics, without a solved witness, bound or terminal. */
+    class Prepared internal constructor(
+        invocation: PreparedSourceInvocation,
+        originalProblem: Problem,
+        result: OpenPreparation,
+        elapsed: Duration,
+    ) : SourceExecutionResult(
+        invocation, null, SourceAnswer.Prepared, NativeEvidence.Preparation(originalProblem, result, elapsed),
+    ) {
+        override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult = this
+    }
+
     /** Finite preparation, native outcome and scoped engine evidence. */
     class Finite internal constructor(
         invocation: PreparedSourceInvocation,
-        /** Unmodified native result. */
-        val result: FiniteSolveResult,
+        private val result: FiniteSolveResult,
         answer: SourceAnswer,
         linearSource: LinearSourceOutcome? = null,
-    ) : SourceExecutionResult(invocation, linearSource, answer) {
-        private val completed: FiniteSolveOutcome.Completed? get() = result.outcome as? FiniteSolveOutcome.Completed
-        override val stats: SolveStats get() = completed?.stats ?: SolveStats.EMPTY
-        override val reason: TerminationReason?
-            get() = completed?.terminationReason ?: TerminationReason.Timeout.takeIf { stats.run.timedOut }
+    ) : SourceExecutionResult(invocation, linearSource, answer, NativeEvidence.Finite(result)) {
         override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
             Finite(invocation, result, answer, linearSource)
     }
@@ -90,19 +83,10 @@ sealed class SourceExecutionResult protected constructor(
     /** Linear search or source-checked heuristic result, including values, limits and rays. */
     class Linear internal constructor(
         invocation: PreparedSourceInvocation,
-        /** Unmodified native result. */
-        val result: OpenTheoryExecution,
+        private val result: OpenTheoryExecution,
         answer: SourceAnswer,
         linearSource: LinearSourceOutcome? = null,
-    ) : SourceExecutionResult(invocation, linearSource, answer) {
-        override val stats: SolveStats get() = when (result) {
-            is OpenTheoryExecution.Satisfy -> result.result.stats
-            is OpenTheoryExecution.Optimize -> result.result.stats
-        }
-        override val reason: TerminationReason? get() = when (result) {
-            is OpenTheoryExecution.Satisfy -> result.result.incompleteReason
-            is OpenTheoryExecution.Optimize -> result.result.incompleteReason
-        }
+    ) : SourceExecutionResult(invocation, linearSource, answer, NativeEvidence.Open(result)) {
         override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
             Linear(invocation, result, answer, linearSource)
     }
@@ -110,13 +94,13 @@ sealed class SourceExecutionResult protected constructor(
     /** Polynomial source satisfaction and native resource telemetry. */
     class Polynomial internal constructor(
         invocation: PreparedSourceInvocation,
-        /** Unmodified native result. */
-        val result: PolynomialTheoryExecution,
+        private val result: PolynomialTheoryExecution,
         answer: SourceAnswer,
         linearSource: LinearSourceOutcome? = null,
-    ) : SourceExecutionResult(invocation, linearSource, answer) {
-        override val stats: SolveStats get() = result.result.stats
-        override val reason: TerminationReason? get() = result.result.incompleteReason
+    ) : SourceExecutionResult(
+        invocation, linearSource, answer, NativeEvidence.Open(OpenTheoryExecution.Satisfy(result.result)),
+        RouteWork.Polynomial(result.stats, result.resource, result.nativeWorkScope, result.nativeResource),
+    ) {
         override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
             Polynomial(invocation, result, answer, linearSource)
     }
@@ -124,17 +108,10 @@ sealed class SourceExecutionResult protected constructor(
     /** Source optimization with algebraic scores and completion attestations. */
     class Quadratic internal constructor(
         invocation: PreparedSourceInvocation,
-        /** Result in the quadratic objective surface. */
-        val result: QuadraticOptimizationExecution,
+        private val result: QuadraticOptimizationExecution,
         answer: SourceAnswer,
         linearSource: LinearSourceOutcome? = null,
-    ) : SourceExecutionResult(invocation, linearSource, answer) {
-        override val stats: SolveStats get() = result.result.stats
-        override val reason: TerminationReason? get() = when (val optimum = result.result) {
-            is QuadraticOptimizationResult.BestFound -> optimum.reason
-            is QuadraticOptimizationResult.Unknown -> optimum.reason
-            else -> null
-        }
+    ) : SourceExecutionResult(invocation, linearSource, answer, NativeEvidence.Quadratic(result)) {
         override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
             Quadratic(invocation, result, answer, linearSource)
     }
@@ -142,12 +119,12 @@ sealed class SourceExecutionResult protected constructor(
     /** Exact function result with its complete native resource observations. */
     class Transcendental internal constructor(
         invocation: PreparedSourceInvocation,
-        /** Unmodified native result. */
-        val result: TranscendentalTheoryExecution,
+        result: TranscendentalTheoryExecution,
         answer: SourceAnswer,
-    ) : SourceExecutionResult(invocation, null, answer) {
-        override val stats: SolveStats get() = result.result.stats
-        override val reason: TerminationReason? get() = result.result.incompleteReason
+    ) : SourceExecutionResult(
+        invocation, null, answer, NativeEvidence.Open(OpenTheoryExecution.Satisfy(result.result)),
+        RouteWork.Transcendental(result.workSpent, result.representationDeclined),
+    ) {
         override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
             error("linear source selected function execution")
     }
@@ -155,12 +132,12 @@ sealed class SourceExecutionResult protected constructor(
     /** Optimization with exact original-function incumbent checks. */
     class TranscendentalOptimization internal constructor(
         invocation: PreparedSourceInvocation,
-        /** Optimization verdict and cumulative native work diagnostics. */
-        val result: TranscendentalOptimizationExecution,
+        result: TranscendentalOptimizationExecution,
         answer: SourceAnswer,
-    ) : SourceExecutionResult(invocation, null, answer) {
-        override val stats: SolveStats get() = result.result.result.stats
-        override val reason: TerminationReason? get() = result.result.result.incompleteReason
+    ) : SourceExecutionResult(
+        invocation, null, answer, NativeEvidence.Open(result.result),
+        RouteWork.Transcendental(result.workSpent, result.representationDeclined),
+    ) {
         override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
             error("linear source selected function execution")
     }
@@ -171,8 +148,7 @@ sealed class SourceExecutionResult protected constructor(
         /** Containing interruption or unsupported source preparation. */
         override val reason: TerminationReason,
         linearSource: LinearSourceOutcome? = null,
-    ) : SourceExecutionResult(invocation, linearSource, SourceAnswer.Undecided()) {
-        override val stats: SolveStats get() = SolveStats.EMPTY
+    ) : SourceExecutionResult(invocation, linearSource, SourceAnswer.Undecided(), null) {
         override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
             Declined(invocation, reason, linearSource)
     }
@@ -182,14 +158,8 @@ sealed class SourceExecutionResult protected constructor(
         invocation: PreparedSourceInvocation,
         answer: SourceAnswer = SourceAnswer.Infeasible,
         linearSource: LinearSourceOutcome? = null,
-    ) : SourceExecutionResult(invocation, linearSource, answer) {
-        override val stats: SolveStats get() = SolveStats.EMPTY
-        override val reason: TerminationReason? get() = null
+    ) : SourceExecutionResult(invocation, linearSource, answer, null) {
         override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
             Refuted(invocation, answer, linearSource)
     }
 }
-
-private val OpenTheoryResult.incompleteReason: TerminationReason? get() = (this as? OpenTheoryResult.Unknown)?.reason
-
-private val OpenTheoryOptimum.incompleteReason: TerminationReason? get() = (this as? OpenTheoryOptimum.Bounded)?.reason

@@ -37,6 +37,9 @@ import com.eignex.klause.solver.execution.LinearSourceOutcome
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertDeclined
+import com.eignex.klause.solver.execution.assertFinite
+import com.eignex.klause.solver.execution.assertLinear
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -512,13 +515,11 @@ class LinearSourceExecutionTest {
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
         assertIs<SourceProblemRoute.Finite>(invocation.route)
 
-        val result = assertIs<SourceExecutionResult.Finite>(
-            invocation.solveUnpresolved(ExecutionOptions(ExecutionOption.sourceLpWorkLimit(0))),
-        )
+        val result = invocation.solveUnpresolved(ExecutionOptions(ExecutionOption.sourceLpWorkLimit(0)))
 
         assertEquals(LinearSourceConclusion.OPTIMAL, result.linearSource?.conclusion)
         assertEquals(BigFraction.ZERO, result.linearSource?.incumbent?.objective)
-        val completed = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
+        val completed = assertIs<FiniteSolveOutcome.Completed>(assertFinite(result).outcome)
         assertEquals(0L, completed.stats.smt.completeSearchStages?.get("finiteNumericalCompanionOptimal"))
     }
 
@@ -546,13 +547,13 @@ class LinearSourceExecutionTest {
                 source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, maximize = sense == ObjectiveSense.MAXIMIZE,
             )
 
-            val result = assertIs<SourceExecutionResult.Finite>(invocation.solveUnpresolved())
+            val result = invocation.solveUnpresolved()
 
             assertEquals(LinearSourceConclusion.OPTIMAL, result.linearSource?.conclusion)
             val expected = if (sense == ObjectiveSense.MAXIMIZE) BigFraction.ofLong(2)
             else BigFraction.of(BIG_ONE, bigIntOf(2))
             assertEquals(expected, result.linearSource?.incumbent?.objective)
-            val completed = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
+            val completed = assertIs<FiniteSolveOutcome.Completed>(assertFinite(result).outcome)
             assertEquals(1L, completed.stats.smt.completeSearchStages?.get("finiteNumericalCompanionOptimal"))
         }
     }
@@ -572,7 +573,7 @@ class LinearSourceExecutionTest {
             val result = invocation.solveFinite { error("a wide source row cannot construct a finite consumer") }
 
             assertEquals(SourceExecutionKind.LINEAR, invocation.executionKind)
-            assertEquals(TerminationReason.Unsupported, assertIs<SourceExecutionResult.Declined>(result).reason)
+            assertEquals(TerminationReason.Unsupported, assertDeclined(result))
             assertEquals(LinearSourceConclusion.UNKNOWN, assertNotNull(result.linearSource).conclusion)
         }
     }
@@ -590,8 +591,8 @@ class LinearSourceExecutionTest {
             finiteRequest(it, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig(), nodeBudget = NodeBudget(100))
         }
 
-        val finite = assertIs<SourceExecutionResult.Finite>(result)
-        val completed = assertIs<FiniteSolveOutcome.Completed>(finite.result.outcome)
+        val finite = assertFinite(result)
+        val completed = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
         val outcome = assertNotNull(result.linearSource)
         val diagnostic = "native=${outcome.nativeConclusion}, source=${outcome.conclusion}, " +
             "nominal=${outcome.nominalSourceExact}, " +
@@ -617,12 +618,12 @@ class LinearSourceExecutionTest {
             finiteRequest(it, FiniteEngine.BACKTRACK, nodeBudget = NodeBudget(100))
         }
 
-        val finite = assertIs<SourceExecutionResult.Finite>(result)
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(finite.result.outcome)
+        val finite = assertFinite(result)
+        val outcome = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
         assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
         assertTrue(outcome.stats.portfolio.arms.any { it.segments > 0L })
-        assertEquals(LinearSourceConclusion.OPTIMAL, finite.linearSource?.conclusion)
-        assertEquals(BigFraction.ofLong(2), finite.linearSource?.incumbent?.objective)
+        assertEquals(LinearSourceConclusion.OPTIMAL, result.linearSource?.conclusion)
+        assertEquals(BigFraction.ofLong(2), result.linearSource?.incumbent?.objective)
     }
 
     @Test
@@ -643,7 +644,7 @@ class LinearSourceExecutionTest {
 
         val result = invocation.solveFinite { error("declined closure installed finite execution") }
 
-        assertIs<SourceExecutionResult.Linear>(result)
+        assertLinear(result)
         val outcome = assertNotNull(result.linearSource)
         assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
         assertEquals(BigFraction.ofLong(5), outcome.incumbent?.objective)
@@ -724,15 +725,14 @@ class LinearSourceExecutionTest {
         val points = mutableListOf<LinearSourceWitness>()
         val nativeValues = mutableListOf<SourceValue>()
 
-        val result = assertIs<SourceExecutionResult.Linear>(
-            invocation.solveFinite(
-                SourceExecutionCallbacks(
-                    onLinearSourceIncumbent = points::add,
-                    onLinearIncumbent = { nativeValues += it.value },
-                ),
-            ) { error("open source has no finite consumer") },
-        )
+        val result = invocation.solveFinite(
+            SourceExecutionCallbacks(
+                onLinearSourceIncumbent = points::add,
+                onLinearIncumbent = { nativeValues += it.value },
+            ),
+        ) { error("open source has no finite consumer") }
 
+        assertLinear(result)
         val outcome = assertNotNull(result.linearSource)
         assertSame(source, invocation.source.originalSource)
         assertSame(source.objective, invocation.sourceLinearObjective)
@@ -740,7 +740,7 @@ class LinearSourceExecutionTest {
         assertSame(source, assertNotNull(invocation.preparedPlan).originalSource)
         assertEquals(0, assertNotNull(invocation.preparedPlan).sourceRealCount)
         assertEquals(BigFraction.ofLong(10), outcome.objectiveScale)
-        val native = assertNotNull(assertIs<OpenTheoryExecution.Optimize>(result.result).result.linearResult)
+        val native = assertNotNull(assertIs<OpenTheoryExecution.Optimize>(assertLinear(result)).result.linearResult)
         assertEquals(BigFraction.ofLong(31), native.value)
         assertEquals(BigFraction.ofLong(31), assertIs<SourceValue.Rational>(nativeValues.last()).value)
         assertIs<SourceClaim.Optimal>(assertNotNull(native.terminal).claim)
@@ -765,7 +765,7 @@ class LinearSourceExecutionTest {
 
         val result = invocation.solveFinite { error("stopped preparation constructed a finite consumer") }
 
-        assertIs<SourceExecutionResult.Declined>(result)
+        assertDeclined(result)
         assertNull(invocation.preparedPlan)
         assertSame(source.semantics, result.semantics)
     }
@@ -796,12 +796,11 @@ class LinearSourceExecutionTest {
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = true)
         val values = mutableListOf<LinearSourceWitness>()
 
-        val result = assertIs<SourceExecutionResult.Finite>(
-            invocation.solveFinite(SourceExecutionCallbacks(onLinearSourceIncumbent = values::add)) {
-                finiteRequest(it, lpConfig = LpConfig.OFF)
-            },
-        )
+        val result = invocation.solveFinite(SourceExecutionCallbacks(onLinearSourceIncumbent = values::add)) {
+            finiteRequest(it, lpConfig = LpConfig.OFF)
+        }
 
+        assertFinite(result)
         val outcome = assertNotNull(result.linearSource)
         assertSame(source, outcome.source)
         assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
@@ -810,7 +809,7 @@ class LinearSourceExecutionTest {
         assertEquals(BigFraction.ofLong(30), outcome.objectiveScale)
         assertEquals(
             FiniteSolveVerdict.OPTIMAL,
-            assertIs<FiniteSolveOutcome.Completed>(result.result.outcome).verdict,
+            assertIs<FiniteSolveOutcome.Completed>(assertFinite(result).outcome).verdict,
         )
     }
 
@@ -926,7 +925,7 @@ class LinearSourceExecutionTest {
         assertEquals(LinearSourceConclusion.OPTIMAL, outcome.nativeConclusion)
         assertEquals(LinearSourceConclusion.SATISFIABLE, outcome.conclusion)
         assertEquals(BigFraction.ONE, outcome.incumbent?.objective)
-        assertSame(native, assertIs<SourceExecutionResult.Linear>(result).result)
+        assertSame(native, assertLinear(result))
     }
 
     @Test
@@ -982,7 +981,7 @@ class LinearSourceExecutionTest {
 
         assertTrue(points.isEmpty())
         assertEquals(LinearSourceConclusion.UNKNOWN, assertNotNull(result.linearSource).conclusion)
-        assertEquals(TerminationReason.Cancelled, assertIs<SourceExecutionResult.Declined>(result).reason)
+        assertEquals(TerminationReason.Cancelled, assertDeclined(result))
     }
 
     @Test
@@ -1020,7 +1019,7 @@ class LinearSourceExecutionTest {
                 " X COST 1 R 1\nBOUNDS\n LI B I 0\n FR B X\nENDATA\n",
         )
 
-        val native = assertIs<OpenTheoryExecution.Optimize>(assertIs<SourceExecutionResult.Linear>(result).result)
+        val native = assertIs<OpenTheoryExecution.Optimize>(assertLinear(result))
         assertIs<SourceClaim.Ray>(assertNotNull(assertNotNull(native.result.linearResult).terminal).claim)
         assertNotNull(assertNotNull(result.linearSource).incumbent)
     }
@@ -1138,8 +1137,8 @@ class LinearSourceExecutionTest {
             ),
         )
 
-        val withCuts = assertNotNull(assertIs<SourceExecutionResult.Linear>(solve(cuts = true)).linearSource)
-        val withoutCuts = assertNotNull(assertIs<SourceExecutionResult.Linear>(solve(cuts = false)).linearSource)
+        val withCuts = assertNotNull(solve(cuts = true).also(::assertLinear).linearSource)
+        val withoutCuts = assertNotNull(solve(cuts = false).also(::assertLinear).linearSource)
 
         assertEquals(LinearSourceConclusion.OPTIMAL, withCuts.conclusion)
         assertEquals(BigFraction.ofLong(-2L), withCuts.incumbent?.objective)

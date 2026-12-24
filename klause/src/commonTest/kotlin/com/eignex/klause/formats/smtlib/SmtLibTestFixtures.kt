@@ -15,12 +15,12 @@ import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceFiniteControls
+import com.eignex.klause.solver.execution.assertSatisfaction
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.source
@@ -94,23 +94,21 @@ internal fun SmtLibProblem.solveThroughSetup(
         ),
         SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ sample = it }, { sample = it.sample })),
     )
-    return when (result) {
-        is SourceExecutionResult.Linear -> assertIs<OpenTheoryExecution.Satisfy>(result.result).result
-        is SourceExecutionResult.Polynomial -> result.result.result
-        is SourceExecutionResult.Transcendental -> result.result.result
-        is SourceExecutionResult.Refuted -> OpenTheoryResult.Unsat(SolveStats.EMPTY)
-        is SourceExecutionResult.Declined -> OpenTheoryResult.Unknown(result.reason, SolveStats.EMPTY)
-        is SourceExecutionResult.Finite -> {
-            val outcome = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
+    return when (val evidence = result.evidence) {
+        is NativeEvidence.Open -> assertSatisfaction(result)
+        is NativeEvidence.Finite -> {
+            val outcome = assertIs<FiniteSolveOutcome.Completed>(evidence.result.outcome)
             when (outcome.verdict) {
                 FiniteSolveVerdict.SAT -> OpenTheoryResult.Sat(
                     OpenTheoryAssignment.Sampled(requireNotNull(outcome.bestSample ?: sample)), outcome.stats)
                 FiniteSolveVerdict.UNSAT -> OpenTheoryResult.Unsat(outcome.stats)
                 else -> OpenTheoryResult.Unknown(
-                    (result.result.nativeSourceResult as? SolveResult.Unknown)?.reason
+                    (evidence.result.nativeSourceResult as? SolveResult.Unknown)?.reason
                         ?: TerminationReason.RepresentationDeclined, outcome.stats)
             }
         }
+        null -> result.reason?.let { OpenTheoryResult.Unknown(it, SolveStats.EMPTY) }
+            ?: OpenTheoryResult.Unsat(SolveStats.EMPTY)
         else -> error("unexpected SMT source result: $result")
     }
 }

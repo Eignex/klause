@@ -30,11 +30,12 @@ import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertDeclined
+import com.eignex.klause.solver.execution.assertSatisfaction
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.transcendental.FiniteTranscendentalWorkerTest
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -179,30 +180,22 @@ class PreparedCustomMechanismsTest(
             SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ finiteSample = it }, {})))
 
         if (!expected) {
-            when (execution) {
-                is SourceExecutionResult.Declined -> Unit
-                is SourceExecutionResult.Polynomial -> assertIs<OpenTheoryResult.Unknown>(execution.result.result)
-                is SourceExecutionResult.Transcendental -> assertIs<OpenTheoryResult.Unknown>(execution.result.result)
-                is SourceExecutionResult.Linear -> assertIs<OpenTheoryResult.Unknown>(
-                    assertIs<OpenTheoryExecution.Satisfy>(execution.result).result)
-                is SourceExecutionResult.Finite -> assertEquals(FiniteSolveVerdict.UNKNOWN,
-                    assertIs<FiniteSolveOutcome.Completed>(execution.result.outcome).verdict)
+            when (val evidence = execution.evidence) {
+                null -> assertDeclined(execution)
+                is NativeEvidence.Open -> assertIs<OpenTheoryResult.Unknown>(assertSatisfaction(execution))
+                is NativeEvidence.Finite -> assertEquals(FiniteSolveVerdict.UNKNOWN,
+                    assertIs<FiniteSolveOutcome.Completed>(evidence.result.outcome).verdict)
                 else -> error("$route $mechanisms $engine: $execution")
             }
             return
         }
-        val point = when (execution) {
-            is SourceExecutionResult.Finite -> {
-                val outcome = assertIs<FiniteSolveOutcome.Completed>(execution.result.outcome)
+        val point = when (val evidence = execution.evidence) {
+            is NativeEvidence.Finite -> {
+                val outcome = assertIs<FiniteSolveOutcome.Completed>(evidence.result.outcome)
                 assertEquals(FiniteSolveVerdict.SAT, outcome.verdict)
                 OpenTheoryAssignment.Sampled(requireNotNull(outcome.bestSample ?: finiteSample))
             }
-            is SourceExecutionResult.Polynomial -> assertIs<OpenTheoryResult.Sat>(execution.result.result,
-                "$route $mechanisms $engine").assignment
-            is SourceExecutionResult.Transcendental -> assertIs<OpenTheoryResult.Sat>(execution.result.result,
-                "$route $mechanisms $engine").assignment
-            is SourceExecutionResult.Linear -> assertIs<OpenTheoryResult.Sat>(
-                assertIs<OpenTheoryExecution.Satisfy>(execution.result).result,
+            is NativeEvidence.Open -> assertIs<OpenTheoryResult.Sat>(assertSatisfaction(execution),
                 "$route $mechanisms $engine").assignment
             else -> error("$route $mechanisms $engine: $execution")
         }

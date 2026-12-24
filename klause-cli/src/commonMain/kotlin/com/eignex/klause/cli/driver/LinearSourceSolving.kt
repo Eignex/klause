@@ -7,9 +7,9 @@ import com.eignex.klause.cli.stats.printPresolveDiagnostics
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.validation.LinearSourceWitness
@@ -51,11 +51,11 @@ internal fun solveLinearSource(
             }),
         ),
     )
-    if (result is SourceExecutionResult.Finite) {
-        when (val outcome = result.result.outcome) {
+    (result.evidence as? NativeEvidence.Finite)?.result?.let { finite ->
+        when (val outcome = finite.outcome) {
             FiniteSolveOutcome.PreparedOnly -> {
-                printFiniteLinearSourcePreparation(result.result.preparation.problem)
-                printPresolveDiagnostics(result.result.preparation.presolve)
+                printFiniteLinearSourcePreparation(finite.preparation.problem)
+                printPresolveDiagnostics(finite.preparation.presolve)
                 return
             }
 

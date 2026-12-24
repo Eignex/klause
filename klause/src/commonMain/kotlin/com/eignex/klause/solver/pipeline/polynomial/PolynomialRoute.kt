@@ -56,8 +56,8 @@ internal object PolynomialRoute : SourceRouteExecutor<SourceProblemRoute.Polynom
             )
         }
         return result.also {
-            it.preparationStats = if (it is SourceExecutionResult.Polynomial) {
-                it.result.result.stats.presolve ?: execution.preparationStats
+            it.preparationStats = if (execution is PolynomialRouteExecution.Satisfaction) {
+                it.stats.presolve ?: execution.preparationStats
             } else {
                 execution.preparationStats
             }

@@ -18,10 +18,10 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -367,7 +367,7 @@ internal object FinitePortfolioLpCapture {
                                 } else null
                             }, finite = FiniteSolveCallbacks({}, { producer = it.workerLabel })))
                         val rootExecutionNs = rootPoints?.let { System.nanoTime() - executionStarted }
-                        val finite = (result as? SourceExecutionResult.Finite)?.result?.outcome
+                        val finite = (result.evidence as? NativeEvidence.Finite)?.result?.outcome
                             as? FiniteSolveOutcome.Completed
                         val rootLibraryFailures = finite?.stats?.lp?.phases
                             ?.get("ROOT_POINT_OBSERVATION_ROOT")?.outcomes?.get("FAILED")
@@ -382,7 +382,7 @@ internal object FinitePortfolioLpCapture {
                             System.nanoTime() - started
                         } ?: 0L
                         out.resolve("result.json").writeText(buildJsonObject {
-                            put("nativeResultKind", result.javaClass.simpleName)
+                            put("nativeResultKind", result.recordedKind())
                             put("sourceSemantics", original.semantics.toString())
                             put("portfolioPolicy", options["portfolio-policy"] ?: "retained")
                             put("finiteEngine", FiniteEngine.MIXED.id)
@@ -408,7 +408,7 @@ internal object FinitePortfolioLpCapture {
                             if (captureJoint) {
                                 put("sourceSha256", sourceHash)
                                 put("captureMode", "ordinary-finite-joint")
-                                put("completeSearchAdmitted", (result as? SourceExecutionResult.Finite)
+                                put("completeSearchAdmitted", (result.evidence as? NativeEvidence.Finite)
                                     ?.result?.completeSearchAdmitted)
                                 put("stages", buildJsonObject {
                                     finite?.stats?.smt?.completeSearchStages.orEmpty()

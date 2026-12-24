@@ -24,13 +24,18 @@ import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.SourceWitnessPublication
+import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.open.QuadraticOptimizationExecution
+import com.eignex.klause.solver.open.SourceIncumbentPublication
+import com.eignex.klause.solver.open.TranscendentalOptimizationExecution
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.pipeline.polynomial.sourceAnswer
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -41,8 +46,10 @@ import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -158,5 +165,48 @@ class SourceExecutionQualificationTest {
         val answer = scored.weakenedTo(LinearSourceConclusion.SATISFIABLE, SourceAnswer.Satisfied(scored.point))
 
         assertEquals(scored.copy(optimal = false), answer)
+    }
+
+    // A function minimum over one real, whose witnesses are checked by `check`.
+    private fun functionMinimum(check: () -> SourceEvidenceCheck): SourceAttachment =
+        admitSmt("(declare-const x Real) (assert (= (exp x) (exp 1))) (minimize x)").source
+            .withWitnessValidator { _, _ -> check() }
+
+    // The function minimum stopped after it published a point, as `answer` states it.
+    private fun stoppedFunctionRun(source: SourceAttachment, answer: SourceAnswer): SourceExecutionResult {
+        val stopped = OpenTheoryOptimum.Bounded(null, null, TerminationReason.BudgetExhausted, SolveStats.EMPTY)
+        val published = SourceIncumbentPublication(1L, point(1, 0), SourceValue.Rational(BigFraction.ONE))
+        val native = OpenTheoryExecution.Optimize(stopped, OpenEvidence(publication = published))
+        return SourceExecutionResult.TranscendentalOptimization(
+            prepareSource(source, ExecutionOperation.OPTIMIZE),
+            TranscendentalOptimizationExecution(native, 1L, false), answer,
+        )
+    }
+
+    @Test
+    fun `a point that only a function optimization published should not be checked again`() {
+        var checks = 0
+        val source = functionMinimum {
+            checks++
+            SourceEvidenceCheck.Checked
+        }
+
+        SourceWitnessPublication(source, ExecutionControl.Never)
+            .qualify(stoppedFunctionRun(source, SourceAnswer.Undecided()))
+
+        assertEquals(0, checks)
+    }
+
+    @Test
+    fun `a function optimization whose answered point is rejected should be declined`() {
+        val source = functionMinimum { SourceEvidenceCheck.Rejected("invalid source") }
+        val answer = SourceAnswer.Incumbent(
+            OpenTheoryAssignment.Sampled(point(1, 0)), SourceValue.Rational(BigFraction.ONE),
+        )
+
+        val result = SourceWitnessPublication(source, ExecutionControl.Never)
+            .qualify(stoppedFunctionRun(source, answer))
+
+        assertEquals(TerminationReason.RepresentationDeclined, assertDeclined(result))
     }
 }
