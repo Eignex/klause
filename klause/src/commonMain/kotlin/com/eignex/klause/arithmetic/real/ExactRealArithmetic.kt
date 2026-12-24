@@ -1,9 +1,11 @@
 package com.eignex.klause.arithmetic.real
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExactRealExpression
@@ -21,6 +23,28 @@ import com.eignex.util.numbers.shr
 
 internal class RealCertificationUnavailable : RuntimeException()
 internal class RealDomainInvalid : RuntimeException()
+
+// Answers `withheld` when a stop, a resource limit or a missing certificate keeps `block` from its own answer.
+internal inline fun <T> certifiedOr(withheld: T, block: () -> T): T = try {
+    block()
+} catch (_: PolynomialInterrupted) {
+    withheld
+} catch (_: PolynomialResourceLimit) {
+    withheld
+} catch (_: TranscendentalInterrupted) {
+    withheld
+} catch (_: TranscendentalResourceLimit) {
+    withheld
+} catch (_: RealCertificationUnavailable) {
+    withheld
+}
+
+// Answers `invalid` when an argument lies outside its function's domain.
+internal inline fun <T> certifiedOr(withheld: T, invalid: T, block: () -> T): T = try {
+    certifiedOr(withheld, block)
+} catch (_: RealDomainInvalid) {
+    invalid
+}
 
 internal class ExactRealArithmetic(
     val transcendental: TranscendentalArithmetic,
