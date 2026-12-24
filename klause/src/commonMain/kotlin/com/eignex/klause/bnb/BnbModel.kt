@@ -129,6 +129,15 @@ internal sealed interface BnbPropagationOutcome {
     data class Indeterminate(val reason: TerminationReason) : BnbPropagationOutcome
 }
 
+// How a node ends whose LP edit did not stand, or null when it did.
+internal fun Boolean?.lpRejection(stop: ExecutionControl): BnbPropagationOutcome? = when (this) {
+    true -> null
+    false -> BnbPropagationOutcome.Infeasible()
+    null -> BnbPropagationOutcome.Indeterminate(
+        if (stop()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted,
+    )
+}
+
 internal sealed interface BnbNodeLpResult {
     val iterations: Int
 
@@ -164,6 +173,12 @@ internal sealed interface BnbNodeLpResult {
         override val iterations: Int = 0,
     ) : BnbNodeLpResult
 }
+
+internal fun cancelledNodeLp(iterations: Int, paused: Boolean = false) = BnbNodeLpResult.Indeterminate(
+    paused = paused,
+    reason = TerminationReason.Cancelled,
+    iterations = iterations,
+)
 
 internal sealed interface BnbIncumbentCheck {
     data class Feasible(

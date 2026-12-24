@@ -200,28 +200,20 @@ internal class FiniteBnbAdapter(
         }
 
         // 2. Sync LP solver via LCA first so its bounds reflect `node`, not the previous sibling.
-        val synced = driver.syncTo(node, stop = stop)
-            ?: return BnbPropagationOutcome.Indeterminate(
-                if (stop()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted,
-            )
-        if (!synced) return BnbPropagationOutcome.Infeasible()
+        driver.syncTo(node, stop = stop).lpRejection(stop)?.let { return it }
 
         // 3. Collect tightened finite-domain bounds from PropagationSession relative to `node`'s LP model.
         val extraBounds = collectTightenedCpBounds()
         val newRows = newlyBindingRows()
         if (extraBounds.isNotEmpty() || newRows.isNotEmpty()) {
-            when (driver.applyNodeEdits(extraBounds, newRows.map { conditionalRows.rows[it].scoped() }, stop)) {
-                true -> if (newRows.isNotEmpty()) {
-                    for (index in newRows) {
-                        isBinding[index] = true
-                        bindingRows.add(index)
-                    }
-                    cpNodeBindingRows[cpNodeBindingRows.size - 1] = bindingRows.size
+            driver.applyNodeEdits(extraBounds, newRows.map { conditionalRows.rows[it].scoped() }, stop)
+                .lpRejection(stop)?.let { return it }
+            if (newRows.isNotEmpty()) {
+                for (index in newRows) {
+                    isBinding[index] = true
+                    bindingRows.add(index)
                 }
-                false -> return BnbPropagationOutcome.Infeasible()
-                null -> return BnbPropagationOutcome.Indeterminate(
-                    if (stop()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted,
-                )
+                cpNodeBindingRows[cpNodeBindingRows.size - 1] = bindingRows.size
             }
         }
         return BnbPropagationOutcome.Consistent(extraBounds)
@@ -319,13 +311,7 @@ internal class FiniteBnbAdapter(
     ): BnbNodeLpResult {
         if (!driver.hasPendingFloat(node)) sink.lp.observeNodePass()
         val outcome = driver.solveNodeFloat(node, warm, stop, sink.lp, shouldPause)
-        if (outcome.paused) {
-            return BnbNodeLpResult.Indeterminate(
-                reason = TerminationReason.Cancelled,
-                iterations = outcome.pivots,
-                paused = true,
-            )
-        }
+        if (outcome.paused) return cancelledNodeLp(outcome.pivots, paused = true)
         return interpretLpResult(node, outcome.termination, outcome.result, outcome.pivots, stop)
     }
 
@@ -348,7 +334,7 @@ internal class FiniteBnbAdapter(
                         sink.lp.observeInfeasiblePrune()
                         BnbNodeLpResult.Infeasible(exactCertified = true, iterations = iters)
                     } else if (stop()) {
-                        BnbNodeLpResult.Indeterminate(reason = TerminationReason.Cancelled, iterations = iters)
+                        cancelledNodeLp(iters)
                     } else {
                         // Exact infeasibility declined on float candidate: retain sound inherited dual bound.
                         fallbackNodeResult(node, floatRes, iters)
@@ -377,13 +363,10 @@ internal class FiniteBnbAdapter(
                 BnbNodeLpResult.Unbounded(primal, ray, iters)
             }
 
-            LpFloatTermination.CANCELLED -> BnbNodeLpResult.Indeterminate(
-                reason = TerminationReason.Cancelled,
-                iterations = iters,
-            )
+            LpFloatTermination.CANCELLED -> cancelledNodeLp(iters)
 
             else -> if (stop()) {
-                BnbNodeLpResult.Indeterminate(reason = TerminationReason.Cancelled, iterations = iters)
+                cancelledNodeLp(iters)
             } else {
                 // Non-fatal LP stop (work/iteration/numerical): preserve parent bound and keep branching.
                 fallbackNodeResult(node, floatRes, iters)
@@ -656,23 +639,12 @@ internal class FiniteBnbAdapter(
             return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
         }
         if (tightened.isNotEmpty()) {
-            when (driver.applyNodeEdits(tightened, emptyList(), stop)) {
-                true -> {
-                    // Update recorded CP level for the current node so backtracking restores reduced-cost fixes too.
-                    cpTrail.retainPins()
-                    return BnbPropagationOutcome.Consistent(tightened, dualBoundCap = cutoff)
-                }
-                false -> {
-                    session.popToLevel(savedLevel)
-                    return BnbPropagationOutcome.Infeasible()
-                }
-                null -> {
-                    session.popToLevel(savedLevel)
-                    return BnbPropagationOutcome.Indeterminate(
-                        if (stop()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted,
-                    )
-                }
-            }
+            val applied = driver.applyNodeEdits(tightened, emptyList(), stop)
+            if (applied != true) session.popToLevel(savedLevel)
+            applied.lpRejection(stop)?.let { return it }
+            // Update recorded CP level for the current node so backtracking restores reduced-cost fixes too.
+            cpTrail.retainPins()
+            return BnbPropagationOutcome.Consistent(tightened, dualBoundCap = cutoff)
         }
         return BnbPropagationOutcome.Consistent()
     }
