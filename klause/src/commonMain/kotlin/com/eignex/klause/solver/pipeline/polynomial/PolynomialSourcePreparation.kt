@@ -8,7 +8,6 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.observePreparation
 import com.eignex.klause.presolve.preparationInterrupted
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -171,10 +170,4 @@ internal fun PolynomialTheoryRequest.preparationStats(stats: SolveStats): SolveS
     val preparation = sourcePreparation?.stats ?: return stats
     val elapsedMs = requireNotNull(preparation.effort).elapsed.inWholeMilliseconds
     return stats.copy(presolve = preparation, run = stats.run.copy(wallMs = stats.run.wallMs + elapsedMs))
-}
-
-internal fun SolveResult.withStats(stats: SolveStats): SolveResult = when (this) {
-    is SolveResult.Sat -> copy(stats = stats)
-    is SolveResult.Unsat -> copy(stats = stats)
-    is SolveResult.Unknown -> copy(stats = stats)
 }

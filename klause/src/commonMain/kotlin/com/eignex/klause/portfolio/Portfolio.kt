@@ -21,6 +21,7 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.UnsoundnessException
 import com.eignex.klause.result.withSourceSemantics
+import com.eignex.klause.result.withStats
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
@@ -355,9 +356,7 @@ class Portfolio(
                 closeResources(null)
                 val folded = stats
                 val result = when (val r = decided) {
-                    is SolveResult.Sat -> r.copy(stats = folded)
-
-                    is SolveResult.Unsat -> r.copy(stats = folded)
+                    is SolveResult.Sat, is SolveResult.Unsat -> r.withStats(folded)
 
                     else -> if (run.allRetired) {
                         SolveResult.Unknown(PortfolioReduction.unsettledReason(

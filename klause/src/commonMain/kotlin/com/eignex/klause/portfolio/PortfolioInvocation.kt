@@ -5,6 +5,7 @@ import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.withStats
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.stats.ProblemClass
@@ -181,27 +182,11 @@ internal class PortfolioInvocation(
         return withPreparationStats(result)
     }
 
-    private fun withPreparationStats(result: SolveResult): SolveResult {
-        if (preparationStages.isEmpty()) return result
-        val stats = withPreparationStats(result.stats)
-        return when (result) {
-            is SolveResult.Sat -> result.copy(stats = stats)
-            is SolveResult.Unsat -> result.copy(stats = stats)
-            is SolveResult.Unknown -> result.copy(stats = stats)
-        }
-    }
+    private fun withPreparationStats(result: SolveResult): SolveResult =
+        if (preparationStages.isEmpty()) result else result.withStats(withPreparationStats(result.stats))
 
-    private fun withPreparationStats(result: MinimizeResult): MinimizeResult {
-        if (preparationStages.isEmpty()) return result
-        val stats = withPreparationStats(result.stats)
-        return when (result) {
-            is MinimizeResult.Optimal -> result.copy(stats = stats)
-            is MinimizeResult.BestFound -> result.copy(stats = stats)
-            is MinimizeResult.Unbounded -> result.copy(stats = stats)
-            is MinimizeResult.Infeasible -> result.copy(stats = stats)
-            is MinimizeResult.Unknown -> result.copy(stats = stats)
-        }
-    }
+    private fun withPreparationStats(result: MinimizeResult): MinimizeResult =
+        if (preparationStages.isEmpty()) result else result.withStats(withPreparationStats(result.stats))
 
     internal fun openSolve(cancellation: ExecutionControl): PortfolioSolveHandle {
         check(!closed) { "portfolio invocation is closed" }

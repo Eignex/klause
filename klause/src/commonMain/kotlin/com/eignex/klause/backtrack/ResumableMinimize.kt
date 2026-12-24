@@ -48,6 +48,7 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.UnsatCore
 import com.eignex.klause.result.withSourceSemantics
+import com.eignex.klause.result.withStats
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
@@ -1275,14 +1276,7 @@ internal class ResumableMinimize(
         done = qualified
         if (!rebindable) {
             close()
-            val finalStats = qualified.stats.copy(lp = sink.lp.snapshot())
-            done = when (qualified) {
-                is MinimizeResult.Optimal -> qualified.copy(stats = finalStats)
-                is MinimizeResult.BestFound -> qualified.copy(stats = finalStats)
-                is MinimizeResult.Infeasible -> qualified.copy(stats = finalStats)
-                is MinimizeResult.Unknown -> qualified.copy(stats = finalStats)
-                is MinimizeResult.Unbounded -> qualified.copy(stats = finalStats)
-            }
+            done = qualified.withStats(qualified.stats.copy(lp = sink.lp.snapshot()))
         }
         return StepEvent.Terminal(checkNotNull(done))
     }

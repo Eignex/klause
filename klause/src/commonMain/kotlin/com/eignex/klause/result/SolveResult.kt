@@ -59,3 +59,9 @@ sealed interface SolveResult {
         override val semantics: EffectiveSourceSemantics? = null,
     ) : SolveResult
 }
+
+internal fun SolveResult.withStats(stats: SolveStats): SolveResult = when (this) {
+    is SolveResult.Sat -> copy(stats = stats)
+    is SolveResult.Unsat -> copy(stats = stats)
+    is SolveResult.Unknown -> copy(stats = stats)
+}

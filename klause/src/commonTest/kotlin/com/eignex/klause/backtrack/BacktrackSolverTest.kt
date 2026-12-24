@@ -50,7 +50,6 @@ import com.eignex.klause.solver.search.SearchLearnedConflictResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.solver.search.VarRef
-import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
@@ -599,12 +598,4 @@ private fun pairWithinEight(reification: Linear.Reification): Problem {
         activatorLit = if (reification == Linear.Reification.NONE) Lit.NONE else always,
     )
     return Problem(1, 2, arrayOf(IntDomain(0, 9), IntDomain(0, 9)), arrayOf<Factor>(row, Clause(intArrayOf(always))))
-}
-
-private fun MinimizeResult.withoutStats(): MinimizeResult = when (this) {
-    is MinimizeResult.Optimal -> copy(stats = SolveStats.EMPTY)
-    is MinimizeResult.BestFound -> copy(stats = SolveStats.EMPTY)
-    is MinimizeResult.Unbounded -> copy(stats = SolveStats.EMPTY)
-    is MinimizeResult.Infeasible -> copy(stats = SolveStats.EMPTY)
-    is MinimizeResult.Unknown -> copy(stats = SolveStats.EMPTY)
 }

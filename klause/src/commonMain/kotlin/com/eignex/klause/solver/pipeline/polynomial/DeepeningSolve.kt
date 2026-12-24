@@ -5,6 +5,7 @@ import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.withStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.saturatedAdd
@@ -96,11 +97,7 @@ internal fun solveDeepening(
     }
 }
 
-private fun SolveResult.after(earlier: SolveStats): SolveResult = when (this) {
-    is SolveResult.Sat -> copy(stats = earlier.followedBy(stats))
-    is SolveResult.Unsat -> copy(stats = earlier.followedBy(stats))
-    is SolveResult.Unknown -> copy(stats = earlier.followedBy(stats))
-}
+private fun SolveResult.after(earlier: SolveStats): SolveResult = withStats(earlier.followedBy(stats))
 
 // Passes run one after the other, so their wall times add up.
 private fun SolveStats.followedBy(next: SolveStats): SolveStats = mergedWith(next).let {
