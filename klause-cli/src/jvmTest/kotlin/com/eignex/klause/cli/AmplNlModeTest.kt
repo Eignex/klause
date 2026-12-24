@@ -222,7 +222,7 @@ class AmplNlModeTest {
 
     @Test
     fun `a logarithm in an inactive NL branch should impose no domain restriction`() {
-        val output = solveSingleNlRow("o35\no29\nv0\nn0\no43\nv0\no3\nn28\no5\nn2\nn2", "4 7", "4 0")
+        val output = solveSingleNlRow("o35 o29 v0 n0 o43 v0 o3 n28 o5 n2 n2", "4 7", "4 0")
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
         assertTrue("v x0=0" in output.lines(), output)
@@ -250,7 +250,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an NL square root should determine its operand through an irrational value`() {
-        val output = solveSingleNlRow("o5\no39\nv0\nn2", "4 2", "0 0 4")
+        val output = solveSingleNlRow("o5 o39 v0 n2", "4 2", "0 0 4")
 
         assertTrue("v x0=2" in output.lines(), output)
     }
@@ -278,7 +278,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an inactive NL quotient should permit a zero divisor`() {
-        val output = solveSingleNlRow("o35\no29\nv0\nn0\no3\nn6\nv0\nn7", "4 7", "4 0")
+        val output = solveSingleNlRow("o35 o29 v0 n0 o3 n6 v0 n7", "4 7", "4 0")
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
     }
@@ -317,6 +317,7 @@ class AmplNlModeTest {
     private fun solveNl(text: String, exact: Boolean = true): String =
         solveSource(".nl", text, *(if (exact) arrayOf("--exact") else emptyArray<String>()), "-p", "1", "-e", "cp")
 
+    // Spaces in [expression] separate its lines.
     private fun solveSingleNlRow(
         expression: String,
         row: String,
@@ -326,7 +327,8 @@ class AmplNlModeTest {
         logical: String? = null,
         nativeWorkLimit: Int? = 100000,
     ): String {
-        val body = if (logical == null) expression else "$expression\nL0\n$logical"
+        val lines = expression.replace(' ', '\n')
+        val body = if (logical == null) lines else "$lines\nL0\n$logical"
         val mode = if (exact) listOf("--exact") else buildList {
             addAll(listOf("--param", "node-limit=$nodeLimit"))
             if (nativeWorkLimit != null) addAll(listOf("--param", "nra-work-limit=$nativeWorkLimit"))
@@ -342,7 +344,7 @@ class AmplNlModeTest {
 
     @Test
     fun `an NL quotient should share coordinates with real functions`() {
-        val output = solveSingleNlRow("o3\nn6\no44\nv0", "4 6", "4 0")
+        val output = solveSingleNlRow("o3 n6 o44 v0", "4 6", "4 0")
 
         assertTrue("v x0=0" in output.lines(), output)
     }
@@ -702,7 +704,7 @@ class AmplNlModeTest {
             nlHeaderRows(
                 "$variables 0 1 0 0 ${if (logical == null) 0 else 1}", nonlinear = "0 1",
                 nonlinearVariables = "0 $variables 0", nonzeros = "0 ${if (gradientCoefficient == null) 0 else 1}",
-            ) + "O0 ${if (minimize) 0 else 1}\no$opcode\n$objective\nb\n$bounds$gradient",
+            ) + listOf("O0 ${if (minimize) 0 else 1}", "o$opcode", objective, "b\n$bounds$gradient").joinToString("\n"),
             *mode, *options.toTypedArray(), "-p", "1", "-e", "cp",
         )
     }
@@ -747,14 +749,14 @@ class AmplNlModeTest {
 
     @Test
     fun `an empty NL numberof operation should require a defined target`() {
-        val output = solveSingleNlRow("o60\n1\no43\nv0", "4 0", "4 0")
+        val output = solveSingleNlRow("o60 1 o43 v0", "4 0", "4 0")
 
         assertTrue("s UNSATISFIABLE" in output.lines(), output)
     }
 
     @Test
     fun `an NL piecewise-linear term should keep its zero anchor between breakpoints`() {
-        val output = solveSingleNlRow("o64\n2\ns1\nn-1\ns3\nv0", "4 -4", "4 -2")
+        val output = solveSingleNlRow("o64 2 s1 n-1 s3 v0", "4 -4", "4 -2")
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
         assertTrue("v x0=-2" in output.lines(), output)
