@@ -432,6 +432,21 @@ class DisjunctivePropagatorTest {
     }
 
     @Test
+    fun `a task of negative duration should keep its start inside another task`() {
+        val factor = Cumulative.unary(
+            starts = intArrayOf(0, 1), durations = longArrayOf(5, 6), durationVars = intArrayOf(2, 3),
+        )
+        val problem = intProblem(
+            factor, IntDomain(10, 20), IntDomain(5, 6), IntDomain(-3, -3), IntDomain(6, 6),
+        )
+
+        val result = problem.propagate()
+
+        assertTrue(result is PropagationResult.Implied, "$result")
+        assertNull(result.deductions.intMinOrNull(0))
+    }
+
+    @Test
     fun `a smaller unary sweep should ignore spare slots from a larger factor`() {
         val problem = intProblem(
             Array(20) { i ->
