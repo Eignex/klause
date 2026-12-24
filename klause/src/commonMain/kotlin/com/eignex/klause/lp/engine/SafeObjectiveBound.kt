@@ -121,38 +121,6 @@ internal fun LpModel.exactObjectiveLowerBoundCeil(y: DoubleArray, observer: LpCe
         integerDualLowerBoundCeil(this, y, observer = observer)
     }
 
-// The larger of `safeObjectiveLowerBound` and `exactObjectiveLowerBoundCeil`, which may lose different information.
-// Null only when neither side is available.
-internal fun tightObjectiveLowerBound(
-    model: LpModel,
-    y: DoubleArray,
-    observer: LpCertificationObserver? = null,
-): Double? = tighterLowerBound(
-    safeObjectiveLowerBound(model, y, observer),
-    model.exactObjectiveLowerBoundCeil(y, observer),
-)
-
-// `certificate` was computed over the same `model` and `y`, or is null when it declined. It contributes a ceiling
-// only when the source objective has an integer lattice.
-internal fun tightObjectiveLowerBound(
-    model: LpModel,
-    y: DoubleArray,
-    certificate: IntegerCertificate?,
-    observer: LpCertificationObserver? = null,
-): Double? = tighterLowerBound(
-    safeObjectiveLowerBound(model, y, observer),
-    certificate?.takeIf { it.belongsTo(model, observer) && model.hasIntegralObjective() }?.objectiveBoundCeil(0L),
-)
-
-private fun tighterLowerBound(safe: Double?, exactCeil: Long?): Double? {
-    val exact = exactCeil?.let(::lowerBoundAsDouble)
-    return when {
-        safe == null -> exact
-        exact == null -> safe
-        else -> maxOf(safe, exact)
-    }
-}
-
 // Past 2⁵³ widening rounds to nearest; a lower bound that grew in the conversion would be unsound.
 internal fun lowerBoundAsDouble(v: Long): Double {
     val d = v.toDouble()

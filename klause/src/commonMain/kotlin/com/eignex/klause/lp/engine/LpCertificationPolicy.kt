@@ -110,6 +110,7 @@ internal fun LpModel.certifiedTightVariableBound(
     }
 }
 
+// The two bounds may lose different information, so neither replaces the other.
 private fun tighterAcceptedLowerBound(safe: Double?, exactCeil: Long?): Double? {
     val exact = exactCeil?.let(::acceptedLowerBoundAsDouble)
     return when {
