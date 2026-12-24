@@ -30,9 +30,7 @@ class LearnedPolicyRowsTest {
             assertTrue(budget.work <= 32_768L)
         }
 
-        val idle = ReclamationPreparation(24L, 256L, { false }, {})
-        rows.sweepDirectory(idle)
-        assertEquals(0L, idle.work)
+        assertTrue(sweepFinished(rows::sweepDirectory))
         assertFalse(rows.hasRetiredRows)
         assertEquals(20_016, rows.size)
         assertEquals(15L, rows.admission(15))
@@ -50,9 +48,10 @@ class LearnedPolicyRowsTest {
         assertFailsWith<ReclamationPreparation.Deferred> { rows.sweepDirectory(budget) }
 
         assertEquals(24L, work)
-        val retry = ReclamationPreparation(24L, 256L, { false }, {})
-        rows.sweepDirectory(retry)
-        assertEquals(24L, retry.work)
+        assertFalse(sweepFinished(rows::sweepDirectory))
+        rows.sweepDirectory(ReclamationPreparation(1_000L, 256L, { false }, {}))
+        assertTrue(sweepFinished(rows::sweepDirectory))
+        assertEquals(15L, rows.admission(15))
     }
 
     @Test
@@ -64,9 +63,7 @@ class LearnedPolicyRowsTest {
         for (index in 32_768 until 72_768) rows.release(index)
         rows.sweepDirectory(ReclamationPreparation(1_000_000L, 256L, { false }, {}))
 
-        val idle = ReclamationPreparation(24L, 256L, { false }, {})
-        rows.sweepDirectory(idle)
-        assertEquals(0L, idle.work)
+        assertTrue(sweepFinished(rows::sweepDirectory))
         assertEquals(9, rows[32_767, NativeLearnedMetadata.LBD])
     }
 

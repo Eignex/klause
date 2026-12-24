@@ -55,11 +55,15 @@ internal fun clauseSession(numBoolVars: Int, vararg clauses: Clause, nativeSat: 
     return session
 }
 
-// Whether cleanup has nothing left to release: a small grant then pays for the refused compaction preflight alone.
-internal fun cleanupFinished(session: PropagationSession): Boolean {
-    val before = session.work
-    session.compactLearnedClauses(40L, 1_048_576L, { false }) { _, _ -> true }
-    return session.work - before < 16L
+// An unfunded sweep defers at the first piece it finds to release, so it completes only when none is left.
+internal fun cleanupFinished(session: PropagationSession): Boolean =
+    session.explanationState.sweepRetiredLearnedMemory(ReclamationPreparation(0L, 0L, { false }, {}))
+
+internal fun sweepFinished(sweep: (ReclamationPreparation) -> Unit): Boolean = try {
+    sweep(ReclamationPreparation(0L, 0L, { false }, {}))
+    true
+} catch (_: ReclamationPreparation.Deferred) {
+    false
 }
 
 // A state over [problem] without assumptions that records undo entries and stands at decision [level].
