@@ -5,7 +5,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.flatzinc.SolveDirective
 import com.eignex.klause.formats.flatzinc.linearObjective
-import com.eignex.klause.formats.flatzinc.parseFlatZincWithMetadata
+import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.nl.AmplNl
@@ -106,7 +106,7 @@ class SpatialCarriedCasesTest {
         operation: ExecutionOperation,
         nodeLimit: Long = 5_000L,
     ): SourceExecutionResult {
-        val program = parseFlatZincWithMetadata(StringCharSource(fznText))
+        val program = parseFlatZinc(StringCharSource(fznText))
         return execute(
             SourceAttachment(program.problem), operation, nodeLimit,
             program.linearObjective(), program.solve is SolveDirective.Maximize,
