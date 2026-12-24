@@ -79,12 +79,15 @@ internal fun OpenTheoryExecution.mapComponentStats(merged: (SolveStats) -> Solve
             is OpenTheoryResult.Unsat -> verdict.copy(stats = merged(verdict.stats))
             is OpenTheoryResult.Unknown -> verdict.copy(stats = merged(verdict.stats))
         })
-        is OpenTheoryExecution.Optimize -> OpenTheoryExecution.Optimize(when (val verdict = result.result) {
-            is OpenTheoryOptimum.Optimal -> verdict.copy(stats = merged(verdict.stats))
-            is OpenTheoryOptimum.ExactOptimal -> verdict.copy(stats = merged(verdict.stats))
-            is OpenTheoryOptimum.Infeasible -> verdict.copy(stats = merged(verdict.stats))
-            is OpenTheoryOptimum.Unbounded -> verdict.copy(stats = merged(verdict.stats))
-            is OpenTheoryOptimum.Bounded -> verdict.copy(stats = merged(verdict.stats))
-        }, result.semantics).also { it.retainResultMetadata(result) }
+        is OpenTheoryExecution.Optimize -> {
+            val counted = when (val verdict = result.result) {
+                is OpenTheoryOptimum.Optimal -> verdict.copy(stats = merged(verdict.stats))
+                is OpenTheoryOptimum.ExactOptimal -> verdict.copy(stats = merged(verdict.stats))
+                is OpenTheoryOptimum.Infeasible -> verdict.copy(stats = merged(verdict.stats))
+                is OpenTheoryOptimum.Unbounded -> verdict.copy(stats = merged(verdict.stats))
+                is OpenTheoryOptimum.Bounded -> verdict.copy(stats = merged(verdict.stats))
+            }
+            OpenTheoryExecution.Optimize(counted, result.evidence, result.semantics)
+        }
     }
 }

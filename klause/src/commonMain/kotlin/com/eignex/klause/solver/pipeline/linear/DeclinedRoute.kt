@@ -26,7 +26,7 @@ internal object DeclinedRoute : SourceRouteExecutor<SourceProblemRoute.Declined>
                 incompleteOpenExecution(objective,
                     if (stop()) remaining.preparationStopReason(stop) else TerminationReason.Unsupported)
             }
-            return SourceExecutionResult.Linear(invocation, result)
+            return SourceExecutionResult.Linear(invocation, result, result.sourceAnswer(invocation))
         }
         val reason = if (invocation.nativeDeadline()()) TerminationReason.Timeout else run.route.reason
         return SourceExecutionResult.Declined(invocation, reason)

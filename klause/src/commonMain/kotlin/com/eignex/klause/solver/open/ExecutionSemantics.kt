@@ -23,8 +23,7 @@ internal fun OpenTheoryExecution.withSourceSemantics(semantics: EffectiveSourceS
             requireMatchingSemantics(acceptedIncumbent?.sample?.semantics, semantics)
             val qualified = result.withSourceSemantics(semantics)
             if (this.semantics === semantics && qualified === result) this else {
-                copy(result = qualified, semantics = semantics)
-                    .also { it.retainResultMetadata(this) }
+                OpenTheoryExecution.Optimize(qualified, evidence, semantics)
             }
         }
     }

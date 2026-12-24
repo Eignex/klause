@@ -21,6 +21,7 @@ import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
+import com.eignex.klause.solver.pipeline.linear.sourceAnswer
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
@@ -67,5 +68,5 @@ internal fun PreparedSourceInvocation.conclude(
 ): SourceExecutionResult =
     executeLinearSource(SourceExecutionRequest(this), SourceExecutionCallbacks()) { _, hooks, _ ->
         published?.let { hooks.finite.onSample(it) }
-        SourceExecutionResult.Linear(this, native)
+        SourceExecutionResult.Linear(this, native, native.sourceAnswer(this))
     }

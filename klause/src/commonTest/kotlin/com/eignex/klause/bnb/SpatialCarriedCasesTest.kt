@@ -122,7 +122,7 @@ class SpatialCarriedCasesTest {
         is OpenTheoryOptimum.Optimal -> r.assignment to r.value.toDouble()
         is OpenTheoryOptimum.Bounded -> {
             assertEquals(com.eignex.klause.result.TerminationReason.SearchExhausted, r.reason)
-            r.incumbent to assertNotNull(numericalNonrationalGapBound).toDouble()
+            r.incumbent to assertNotNull(evidence.nonrationalGapBound).toDouble()
         }
         else -> error("unexpected optimum result: $r")
     }
@@ -365,10 +365,10 @@ class SpatialCarriedCasesTest {
                 assertEquals(
                     com.eignex.klause.result.TerminationReason.SearchExhausted,
                     r.reason,
-                    "cos(1e100) r=$r nonrat=${execCos.numericalNonrationalGapBound}",
+                    "cos(1e100) r=$r nonrat=${execCos.evidence.nonrationalGapBound}",
                 )
-                assertTrue(execCos.numericalNonrationalGapBound != null)
-                execCos.numericalNonrationalGapBound!!.toDouble()
+                assertTrue(execCos.evidence.nonrationalGapBound != null)
+                execCos.evidence.nonrationalGapBound!!.toDouble()
             }
             else -> error("unexpected cos(1e100) result: $r")
         }

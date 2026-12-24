@@ -19,6 +19,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
+import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.PolynomialTheoryStats
@@ -142,7 +143,7 @@ internal fun optimizeTranscendental(
             TranscendentalDescent(worker, params, objective, sense, publication, validate).use { descent ->
                 val result = requireNotNull(descent.advance(ExecutionControl.Never, Long.MAX_VALUE, -1L))
                     .withSourceSemantics(semantics)
-                val execution = OpenTheoryExecution.Optimize(result).also { it.retainPublication(publication.latest) }
+                val execution = OpenTheoryExecution.Optimize(result, OpenEvidence(publication = publication.latest))
                 TranscendentalOptimizationExecution(execution, worker.nativeWork, worker.representationDeclined)
             }
         }

@@ -27,6 +27,7 @@ import com.eignex.klause.solver.execution.FiniteSolveResult
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.LinearSourceOutcome
+import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
@@ -357,7 +358,9 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
             realSample(listOf(value, value)), 0L, gapBound = if (maximize) bound.negated() else bound)
         val preparation = FinitePipelinePreparation(Problem(0, 0, emptyArray(), emptyArray()), null, { it }, null)
         val result = executeLinearSource(SourceExecutionRequest(invocation), SourceExecutionCallbacks()) { _, _, _ ->
-            SourceExecutionResult.Finite(invocation, FiniteSolveResult(preparation, Duration.ZERO, completed))
+            SourceExecutionResult.Finite(
+                invocation, FiniteSolveResult(preparation, Duration.ZERO, completed), SourceAnswer.Undecided(),
+            )
         }
         return assertNotNull(result.linearSource)
     }

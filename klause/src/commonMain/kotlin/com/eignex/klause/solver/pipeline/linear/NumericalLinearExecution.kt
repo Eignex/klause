@@ -12,6 +12,7 @@ import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -187,14 +188,13 @@ private fun numericalLinearSearch(
                     stats, semantics = semantics,
                 )
             }
-            OpenTheoryExecution.Optimize(optimum).also {
-                it.terminalValueMinimized = true
-                it.retainPublication(publication.latest)
-                if (recession != null && (linear != null || block != null)) {
-                    it.numericalRecessionDirection = if (linear == null) recession.direction
-                    else originalDirection(recession.direction)
-                }
-            }
+            OpenTheoryExecution.Optimize(optimum, OpenEvidence(
+                publication = publication.latest,
+                terminalValueMinimized = true,
+                recessionDirection = recession?.direction?.let {
+                    if (linear != null) originalDirection(it) else it.takeIf { block != null }
+                },
+            ))
         }
     }
 }

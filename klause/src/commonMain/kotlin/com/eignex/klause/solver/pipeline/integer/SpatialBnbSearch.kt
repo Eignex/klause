@@ -24,6 +24,7 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -93,7 +94,7 @@ internal fun optimizeNumericalNonlinearInteger(
             )
             else -> OpenTheoryOptimum.Bounded(point, value, search.reason, search.stats, semantics = semantics)
         }
-        OpenTheoryExecution.Optimize(result).also { it.retainPublication(publication.latest) }
+        OpenTheoryExecution.Optimize(result, OpenEvidence(publication = publication.latest))
     }
 }
 
