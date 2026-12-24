@@ -235,11 +235,11 @@ class LocalSearchSessionTest {
         val solver = LocalSearchSolver(problem.bake())
         val session = LocalSearchSession(solver)
         session.sample(LocalSearchParams(maxFlips = 2_000L, randomSeed = 3L))
-        assertTrue(session.warmStateView.activityTouches().isNotEmpty())
+        assertTrue(session.warmState.activityTouches().isNotEmpty())
 
         session.reset()
 
-        assertTrue(session.warmStateView.activityTouches().isEmpty())
+        assertTrue(session.warmState.activityTouches().isEmpty())
     }
 
     @Test
