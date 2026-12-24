@@ -387,6 +387,9 @@ internal fun TranscendentalArithmetic.exactAtan2Box(
     return defaultRange
 }
 
+internal fun BigFraction.toIntExactOrNull(): Int? =
+    toLongExactOrNull()?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
+
 internal fun TranscendentalArithmetic.exactRationalPowerBox(
     box: ExactBox,
     exponent: BigFraction,
@@ -394,10 +397,7 @@ internal fun TranscendentalArithmetic.exactRationalPowerBox(
 ): ExactBox {
     if (box.isEmpty) return ExactBox.EMPTY
     if (exponent.isZero) return ExactBox.ONE
-    val intExp = exponent.toLongExactOrNull()
-    if (intExp != null && intExp in Int.MIN_VALUE..Int.MAX_VALUE) {
-        return exactIntPowerBox(box, intExp.toInt())
-    }
+    exponent.toIntExactOrNull()?.let { return exactIntPowerBox(box, it) }
     if (exponent == HALF) return exactSqrtBox(box, terms)
     val positive = exponent.signum() > 0
     val valid = box.intersect(ExactBox.NONNEGATIVE)
@@ -682,24 +682,17 @@ internal fun TranscendentalArithmetic.exactMvtStripEstimators(
     return cuts
 }
 
+private fun exactScaledOperand(operand: Int, factor: BigFraction): List<ExactLinearCut> =
+    if (!factor.fitsExactLp()) emptyList()
+    else listOf(
+        ExactLinearCut(intArrayOf(operand), listOf(factor.negated()), BigFraction.ONE, BigFraction.ZERO),
+        ExactLinearCut(intArrayOf(operand), listOf(factor), BigFraction.MINUS_ONE, BigFraction.ZERO),
+    )
+
 internal fun TranscendentalArithmetic.exactProductEstimators(left: ExactBox, right: ExactBox): List<ExactLinearCut> {
     if (left.isEmpty || right.isEmpty) return emptyList()
-    if (left.isPoint) {
-        val c = checkNotNull(left.lower)
-        if (!c.fitsExactLp()) return emptyList()
-        return listOf(
-            ExactLinearCut(intArrayOf(1), listOf(c.negated()), BigFraction.ONE, BigFraction.ZERO),
-            ExactLinearCut(intArrayOf(1), listOf(c), BigFraction.MINUS_ONE, BigFraction.ZERO),
-        )
-    }
-    if (right.isPoint) {
-        val c = checkNotNull(right.lower)
-        if (!c.fitsExactLp()) return emptyList()
-        return listOf(
-            ExactLinearCut(intArrayOf(0), listOf(c.negated()), BigFraction.ONE, BigFraction.ZERO),
-            ExactLinearCut(intArrayOf(0), listOf(c), BigFraction.MINUS_ONE, BigFraction.ZERO),
-        )
-    }
+    if (left.isPoint) return exactScaledOperand(1, checkNotNull(left.lower))
+    if (right.isPoint) return exactScaledOperand(0, checkNotNull(right.lower))
     val lLo = left.lower ?: return emptyList()
     val lHi = left.upper ?: return emptyList()
     val rLo = right.lower ?: return emptyList()

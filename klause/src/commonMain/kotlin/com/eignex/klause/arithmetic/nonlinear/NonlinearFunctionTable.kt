@@ -54,16 +54,8 @@ internal object NonlinearFunctionTable {
             NonlinearOperator.Sin -> circularBox(CircularFunction.SIN, args[0], step) ?: RealBox.UNIT
             NonlinearOperator.Cos -> circularBox(CircularFunction.COS, args[0], step) ?: RealBox.UNIT
             NonlinearOperator.Tan -> circularBox(CircularFunction.TAN, args[0], step) ?: RealBox.ENTIRE
-            NonlinearOperator.Asin -> {
-                val dom = args[0].intersect(RealBox.UNIT)
-                if (dom.isEmpty) RealBox.EMPTY
-                else circularBox(CircularFunction.ASIN, dom, step) ?: RealBox.EMPTY
-            }
-            NonlinearOperator.Acos -> {
-                val dom = args[0].intersect(RealBox.UNIT)
-                if (dom.isEmpty) RealBox.EMPTY
-                else circularBox(CircularFunction.ACOS, dom, step) ?: RealBox.EMPTY
-            }
+            NonlinearOperator.Asin -> unitDomainBox(CircularFunction.ASIN, args[0], step)
+            NonlinearOperator.Acos -> unitDomainBox(CircularFunction.ACOS, args[0], step)
             NonlinearOperator.Atan -> circularBox(CircularFunction.ATAN, args[0], step)
                 ?: RealBox(-halfPiBox.upper, halfPiBox.upper)
             is NonlinearOperator.Atan2 -> {
@@ -278,40 +270,17 @@ internal object NonlinearFunctionTable {
                 val out = MutableList(args.size) { i ->
                     args[i].intersect(RealBox(image.lower, Double.POSITIVE_INFINITY))
                 }
-                // If every other operand strictly exceeds image.upper, the unique remaining one must be <= image.upper.
-                var eligible = -1
-                var eligibleCount = 0
-                for (i in out.indices) {
-                    if (out[i].isEmpty) return null
-                    if (out[i].lower <= image.upper) {
-                        eligible = i
-                        eligibleCount++
-                    }
-                }
-                if (eligibleCount == 0) return null
-                if (eligibleCount == 1) {
-                    out[eligible] = out[eligible].intersect(RealBox(Double.NEGATIVE_INFINITY, image.upper))
-                }
-                out
+                tightenOnlyAttaining(out, { it.lower <= image.upper }) {
+                    it.intersect(RealBox(Double.NEGATIVE_INFINITY, image.upper))
+                } ?: return null
             }
             is NonlinearOperator.Maximum -> {
                 val out = MutableList(args.size) { i ->
                     args[i].intersect(RealBox(Double.NEGATIVE_INFINITY, image.upper))
                 }
-                var eligible = -1
-                var eligibleCount = 0
-                for (i in out.indices) {
-                    if (out[i].isEmpty) return null
-                    if (out[i].upper >= image.lower) {
-                        eligible = i
-                        eligibleCount++
-                    }
-                }
-                if (eligibleCount == 0) return null
-                if (eligibleCount == 1) {
-                    out[eligible] = out[eligible].intersect(RealBox(image.lower, Double.POSITIVE_INFINITY))
-                }
-                out
+                tightenOnlyAttaining(out, { it.upper >= image.lower }) {
+                    it.intersect(RealBox(image.lower, Double.POSITIVE_INFINITY))
+                } ?: return null
             }
         }
         return if (updated.any { it.isEmpty }) null else updated
@@ -402,26 +371,8 @@ internal object NonlinearFunctionTable {
                     s.timesOutward(RealBox.ONE.minusOutward(s))
                 },
             )
-            NonlinearOperator.Sin -> {
-                val box = args[0]
-                if (!box.isBounded || box.isPoint) emptyList()
-                else {
-                    val deriv = circularBox(CircularFunction.COS, box, step) ?: RealBox.UNIT
-                    mvtStripNumericalEstimators(box, a0, deriv) { x ->
-                        circularBox(CircularFunction.SIN, RealBox(x, x), step) ?: RealBox.UNIT
-                    }
-                }
-            }
-            NonlinearOperator.Cos -> {
-                val box = args[0]
-                if (!box.isBounded || box.isPoint) emptyList()
-                else {
-                    val deriv = circularBox(CircularFunction.SIN, box, step)?.negate() ?: RealBox.UNIT
-                    mvtStripNumericalEstimators(box, a0, deriv) { x ->
-                        circularBox(CircularFunction.COS, RealBox(x, x), step) ?: RealBox.UNIT
-                    }
-                }
-            }
+            NonlinearOperator.Sin -> waveNumericalEstimators(CircularFunction.SIN, args[0], a0, step)
+            NonlinearOperator.Cos -> waveNumericalEstimators(CircularFunction.COS, args[0], a0, step)
             NonlinearOperator.Tan -> tanNumericalEstimators(args[0], a0, step)
             NonlinearOperator.Asin -> {
                 val box = args[0].intersect(RealBox.UNIT)
@@ -791,38 +742,18 @@ internal object NonlinearFunctionTable {
             is NonlinearOperator.Minimum -> {
                 val out = MutableList(args.size) { i -> args[i].intersect(ExactBox(image.lower, null)) }
                 val yHi = image.upper
-                if (yHi != null) {
-                    var eligible = -1
-                    var count = 0
-                    for (i in out.indices) {
-                        if (out[i].isEmpty) return null
-                        if (out[i].lower == null || out[i].lower!! <= yHi) {
-                            eligible = i
-                            count++
-                        }
-                    }
-                    if (count == 0) return null
-                    if (count == 1) out[eligible] = out[eligible].intersect(ExactBox(null, yHi))
-                }
-                out
+                if (yHi == null) out
+                else tightenOnlyAttaining(out, { it.lower == null || it.lower <= yHi }) {
+                    it.intersect(ExactBox(null, yHi))
+                } ?: return null
             }
             is NonlinearOperator.Maximum -> {
                 val out = MutableList(args.size) { i -> args[i].intersect(ExactBox(null, image.upper)) }
                 val yLo = image.lower
-                if (yLo != null) {
-                    var eligible = -1
-                    var count = 0
-                    for (i in out.indices) {
-                        if (out[i].isEmpty) return null
-                        if (out[i].upper == null || out[i].upper!! >= yLo) {
-                            eligible = i
-                            count++
-                        }
-                    }
-                    if (count == 0) return null
-                    if (count == 1) out[eligible] = out[eligible].intersect(ExactBox(yLo, null))
-                }
-                out
+                if (yLo == null) out
+                else tightenOnlyAttaining(out, { it.upper == null || it.upper >= yLo }) {
+                    it.intersect(ExactBox(yLo, null))
+                } ?: return null
             }
         }
         return if (updated.any { it.isEmpty }) null else updated
@@ -1164,10 +1095,48 @@ internal object NonlinearFunctionTable {
     private fun circularBox(function: CircularFunction, box: RealBox, step: () -> Unit): RealBox? =
         circularImage(function, box.lower, box.upper, step)?.let(RealBox::fromFloatInterval)
 
+    private fun unitDomainBox(function: CircularFunction, box: RealBox, step: () -> Unit): RealBox {
+        val domain = box.intersect(RealBox.UNIT)
+        return if (domain.isEmpty) RealBox.EMPTY else circularBox(function, domain, step) ?: RealBox.EMPTY
+    }
+
+    private fun waveNumericalEstimators(
+        function: CircularFunction,
+        box: RealBox,
+        anchor: Double?,
+        step: () -> Unit,
+    ): List<NumericalLinearCut> {
+        if (!box.isBounded || box.isPoint) return emptyList()
+        val slope = if (function == CircularFunction.SIN) circularBox(CircularFunction.COS, box, step)
+        else circularBox(CircularFunction.SIN, box, step)?.negate()
+        return mvtStripNumericalEstimators(box, anchor, slope ?: RealBox.UNIT) { x ->
+            circularBox(function, RealBox(x, x), step) ?: RealBox.UNIT
+        }
+    }
+
     // The slope is infinite at an endpoint where the denominator reaches zero.
     private fun reciprocalSlope(denominator: RealBox): RealBox =
         if (denominator.lower <= 0.0) RealBox(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
         else numericalReciprocalBox(denominator)
+
+    // One operand of an extremum attains the image, so the last operand that still can carries the image's far bound.
+    // The caller rejects an empty operand; null when no operand can attain the image.
+    private inline fun <T> tightenOnlyAttaining(
+        operands: MutableList<T>,
+        attains: (T) -> Boolean,
+        tighten: (T) -> T,
+    ): List<T>? {
+        var eligible = -1
+        var count = 0
+        for (i in operands.indices) {
+            if (attains(operands[i])) {
+                eligible = i
+                count++
+            }
+        }
+        if (count == 1) operands[eligible] = tighten(operands[eligible])
+        return operands.takeIf { count > 0 }
+    }
 
     private fun resultIsOneNumerical() = listOf(
         NumericalLinearCut(intArrayOf(), doubleArrayOf(), 1.0, 1.0),
@@ -1208,40 +1177,19 @@ internal object NonlinearFunctionTable {
     private fun backwardProductOperand(target: RealBox, other: RealBox, image: RealBox): RealBox = when {
         other.lower > 0.0 || other.upper < 0.0 -> target.intersect(numericalQuotientBox(image, other))
         other.isPoint && other.lower == 0.0 -> if (0.0 in image) target else RealBox.EMPTY
-        other.lower == 0.0 && other.upper > 0.0 && image.lower > 0.0 -> {
-            val lo = if (other.upper.isFinite()) {
-                numericalQuotientBox(RealBox.point(image.lower), RealBox.point(other.upper)).lower
-            } else {
-                0.0
-            }
-            target.intersect(RealBox(lo, Double.POSITIVE_INFINITY))
-        }
-        other.lower == 0.0 && other.upper > 0.0 && image.upper < 0.0 -> {
-            val hi = if (other.upper.isFinite()) {
-                numericalQuotientBox(RealBox.point(image.upper), RealBox.point(other.upper)).upper
-            } else {
-                0.0
-            }
-            target.intersect(RealBox(Double.NEGATIVE_INFINITY, hi))
-        }
-        other.upper == 0.0 && other.lower < 0.0 && image.lower > 0.0 -> {
-            val hi = if (other.lower.isFinite()) {
-                numericalQuotientBox(RealBox.point(image.lower), RealBox.point(other.lower)).upper
-            } else {
-                0.0
-            }
-            target.intersect(RealBox(Double.NEGATIVE_INFINITY, hi))
-        }
-        other.upper == 0.0 && other.lower < 0.0 && image.upper < 0.0 -> {
-            val lo = if (other.lower.isFinite()) {
-                numericalQuotientBox(RealBox.point(image.upper), RealBox.point(other.lower)).lower
-            } else {
-                0.0
-            }
-            target.intersect(RealBox(lo, Double.POSITIVE_INFINITY))
-        }
+        other.lower == 0.0 && other.upper > 0.0 && image.lower > 0.0 ->
+            target.intersect(RealBox(endpointQuotient(image.lower, other.upper).lower, Double.POSITIVE_INFINITY))
+        other.lower == 0.0 && other.upper > 0.0 && image.upper < 0.0 ->
+            target.intersect(RealBox(Double.NEGATIVE_INFINITY, endpointQuotient(image.upper, other.upper).upper))
+        other.upper == 0.0 && other.lower < 0.0 && image.lower > 0.0 ->
+            target.intersect(RealBox(Double.NEGATIVE_INFINITY, endpointQuotient(image.lower, other.lower).upper))
+        other.upper == 0.0 && other.lower < 0.0 && image.upper < 0.0 ->
+            target.intersect(RealBox(endpointQuotient(image.upper, other.lower).lower, Double.POSITIVE_INFINITY))
         else -> target
     }
+
+    private fun endpointQuotient(image: Double, other: Double): RealBox =
+        if (other.isFinite()) numericalQuotientBox(RealBox.point(image), RealBox.point(other)) else RealBox.ZERO
 
     private fun backwardIntPowerNumerical(arg: RealBox, exponent: Int, image: RealBox, step: () -> Unit): RealBox {
         if (exponent == 0) return if (1.0 in image) arg else RealBox.EMPTY
@@ -1281,10 +1229,7 @@ internal object NonlinearFunctionTable {
         step: () -> Unit,
     ): RealBox {
         if (exponent.isZero) return if (1.0 in image) arg else RealBox.EMPTY
-        val intExp = exponent.toLongExactOrNull()
-        if (intExp != null && intExp in Int.MIN_VALUE..Int.MAX_VALUE) {
-            return backwardIntPowerNumerical(arg, intExp.toInt(), image, step)
-        }
+        exponent.toIntExactOrNull()?.let { return backwardIntPowerNumerical(arg, it, image, step) }
         val y = image.intersect(RealBox.NONNEGATIVE)
         if (y.isEmpty) return RealBox.EMPTY
         val base = arg.intersect(RealBox.NONNEGATIVE)
@@ -1389,10 +1334,7 @@ internal object NonlinearFunctionTable {
         step: () -> Unit,
     ): List<NumericalLinearCut> {
         if (exponent.isInteger) {
-            val intExp = exponent.toLongExactOrNull()
-            if (intExp != null && intExp in Int.MIN_VALUE..Int.MAX_VALUE) {
-                return intPowerNumericalEstimators(box, intExp.toInt(), anchor, step)
-            }
+            exponent.toIntExactOrNull()?.let { return intPowerNumericalEstimators(box, it, anchor, step) }
             if (box.lower < 0.0) return emptyList()
         }
         val valid = box.intersect(RealBox.NONNEGATIVE)
@@ -1676,10 +1618,7 @@ internal object NonlinearFunctionTable {
         terms: Int,
     ): ExactBox {
         if (exponent.isZero) return if (BigFraction.ONE in image) arg else ExactBox.EMPTY
-        val intExp = exponent.toLongExactOrNull()
-        if (intExp != null && intExp in Int.MIN_VALUE..Int.MAX_VALUE) {
-            return backwardIntPowerExact(arg, intExp.toInt(), image, arithmetic, terms)
-        }
+        exponent.toIntExactOrNull()?.let { return backwardIntPowerExact(arg, it, image, arithmetic, terms) }
         val y = image.intersect(ExactBox.NONNEGATIVE)
         if (y.isEmpty) return ExactBox.EMPTY
         val base = arg.intersect(ExactBox.NONNEGATIVE)
@@ -1830,10 +1769,7 @@ internal object NonlinearFunctionTable {
         terms: Int,
     ): List<ExactLinearCut> {
         if (exponent.isInteger) {
-            val intExp = exponent.toLongExactOrNull()
-            if (intExp != null && intExp in Int.MIN_VALUE..Int.MAX_VALUE) {
-                return exactIntPowerEstimators(box, intExp.toInt(), anchor, arithmetic)
-            }
+            exponent.toIntExactOrNull()?.let { return exactIntPowerEstimators(box, it, anchor, arithmetic) }
             if (box.lower == null || box.lower.signum() < 0) return emptyList()
         }
         val valid = box.intersect(ExactBox.NONNEGATIVE)
