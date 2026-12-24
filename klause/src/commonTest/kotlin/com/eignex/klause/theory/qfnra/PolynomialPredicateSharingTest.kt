@@ -2,7 +2,7 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.polynomialSource
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.util.numbers.BigFraction
@@ -17,10 +17,7 @@ class PolynomialPredicateSharingTest {
     @Test
     fun `definition free complementary siblings remove every numeric boundary`() {
         for ((gate, truth) in listOf("or" to PolynomialFormula.TRUE, "and" to PolynomialFormula.FALSE)) {
-            val source = SmtLibPolynomial.parse(
-                "(declare-const x Real) (declare-const y Real) " +
-                    "(assert ($gate (< x 0) (>= (* 2 x) 0) (> y 0)))",
-            )
+            val source = polynomialSource("($gate (< x 0) (>= (* 2 x) 0) (> y 0))", reals = "x y")
             val arithmetic = PolynomialArithmetic()
 
             val formula = PolynomialFormula.normalize(source.formula, arithmetic)
@@ -33,9 +30,7 @@ class PolynomialPredicateSharingTest {
     @Test
     fun `definition free duplicate children expose one conjunctive predicate`() {
         for (gate in listOf("and", "or")) {
-            val source = SmtLibPolynomial.parse(
-                "(declare-const x Real) (assert ($gate (> x 0) (< (* (- 2) x) 0) (> x 0)))",
-            )
+            val source = polynomialSource("($gate (> x 0) (< (* (- 2) x) 0) (> x 0))", reals = "x")
             val arithmetic = PolynomialArithmetic()
 
             val formula = PolynomialFormula.normalize(source.formula, arithmetic)
@@ -47,10 +42,7 @@ class PolynomialPredicateSharingTest {
 
     @Test
     fun `Boolean constant siblings compact numeric predicates in retained order`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (declare-const z Real) " +
-                "(assert (and true (> y 0) (or true (> z 0)) (> x 0)))",
-        )
+        val source = polynomialSource("(and true (> y 0) (or true (> z 0)) (> x 0))", reals = "x y z")
         val arithmetic = PolynomialArithmetic()
 
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
@@ -61,7 +53,7 @@ class PolynomialPredicateSharingTest {
 
     @Test
     fun `numeric constants retain their predicates until Boolean propagation`() {
-        val source = SmtLibPolynomial.parse("(assert (and (= 0 0) (< 1 0)))")
+        val source = polynomialSource("(and (= 0 0) (< 1 0))")
         val arithmetic = PolynomialArithmetic()
 
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
@@ -72,9 +64,7 @@ class PolynomialPredicateSharingTest {
 
     @Test
     fun `atom replacement compacts exposed complements without changing its source`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (assert (or (< x 0) (>= y 0)))",
-        )
+        val source = polynomialSource("(or (< x 0) (>= y 0))", reals = "x y")
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
         val original = formula.atoms.toList()
@@ -89,10 +79,7 @@ class PolynomialPredicateSharingTest {
 
     @Test
     fun `compacted tautologies retain sparse source Boolean identities and conditioned pins`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const unused Bool) (declare-const b Bool) (declare-const c Bool) " +
-                "(assert (and (or b (not b)) c))",
-        )
+        val source = polynomialSource("(and (or b (not b)) c)", bools = "unused b c")
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
         assertEquals(listOf(2), formula.booleanVariables)
@@ -113,9 +100,7 @@ class PolynomialPredicateSharingTest {
 
     @Test
     fun `cancelled atom compaction preserves the immutable source`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (assert (or (< x 0) (>= y 0)))",
-        )
+        val source = polynomialSource("(or (< x 0) (>= y 0))", reals = "x y")
         val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
         val original = formula.atoms.toList()
         val arithmetic = PolynomialArithmetic(PresolveBudget(7L).slice(7L))
@@ -128,10 +113,7 @@ class PolynomialPredicateSharingTest {
 
     @Test
     fun `graph substitution removes exposed complements and reconstructs the source fibre`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) " +
-                "(assert (and (= x (+ y 1)) (or (< x 1) (>= y 0))))",
-        )
+        val source = polynomialSource("(and (= x (+ y 1)) (or (< x 1) (>= y 0)))", reals = "x y")
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
         val reduction = formula.reduced(source.realCount, arithmetic)
@@ -144,10 +126,7 @@ class PolynomialPredicateSharingTest {
 
     @Test
     fun `Boolean definition substitution retains numeric predicate order`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (declare-const b Bool) " +
-                "(assert (and (or b (> y 0)) (= b (> x 0))))",
-        )
+        val source = polynomialSource("(and (or b (> y 0)) (= b (> x 0)))", reals = "x y", bools = "b")
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 

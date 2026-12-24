@@ -3,8 +3,8 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
+import com.eignex.klause.formats.smtlib.polynomialSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -19,12 +19,7 @@ import kotlin.test.assertTrue
 class PolynomialWitnessDefinitionsTest {
     @Test
     fun `prepared definitions reconstruct each proposal independently`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const y Real) (declare-const z Real) (declare-const unused Real)
-            (assert (and (= y (* x x)) (= z (+ y 1))))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= y (* x x)) (= z (+ y 1)))", reals = "x y z unused")
         val plan = assertNotNull(source.prepared())
 
         val first = assertNotNull(plan.point(0, BigFraction.ofLong(2)))
@@ -40,9 +35,7 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `prepared proposals preserve fixed and dependent coordinates`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (declare-const fixed Real) (assert (= y (* x x)))",
-        )
+        val source = polynomialSource("(= y (* x x))", reals = "x y fixed")
         val plan = assertNotNull(source.prepared(fixed = mapOf(2 to BigFraction.ofLong(3))))
 
         for (variable in listOf(1, 2)) assertNull(plan.point(variable, BigFraction.ofLong(2)))
@@ -50,12 +43,7 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `prepared axes decline coefficient growth before root isolation`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const y Real) (declare-const z Real)
-            (assert (and (= y (* x x)) (<= (* 2 x z) 1)))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= y (* x x)) (<= (* 2 x z) 1))", reals = "x y z")
         val plan = assertNotNull(source.prepared(fixed = mapOf(2 to BigFraction.ofLong(3)), bits = 2))
 
         val axis = plan.axis(plan.residualAtoms.single().polynomial, 0)
@@ -65,11 +53,8 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `boundary proposals retain complete Boolean and strict source obligations`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const y Real) (declare-const unused Real)
-            (assert (and (= y (* x x)) (< (* x x) 2) (or (= y (- 1)) (> x 1))))
-            """.trimIndent(),
+        val source = polynomialSource(
+            "(and (= y (* x x)) (< (* x x) 2) (or (= y (- 1)) (> x 1)))", reals = "x y unused",
         )
         val algebraic = AlgebraicArithmetic()
 
@@ -84,12 +69,7 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `a source boundary cannot satisfy a strict guarded alternative`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const y Real)
-            (assert (and (= y (* x x)) (<= (* x x) 2) (or (> y 2) (< y 0))))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= y (* x x)) (<= (* x x) 2) (or (> y 2) (< y 0)))", reals = "x y")
 
         val result = source.solve()
 
@@ -98,12 +78,7 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `completion reconstructs chained definitions and unused declarations`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const y Real) (declare-const z Real) (declare-const unused Real)
-            (assert (and (= x (* y y)) (= y (+ z 1)) (< z 0)))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= x (* y y)) (= y (+ z 1)) (< z 0))", reals = "x y z unused")
         val arithmetic = PolynomialArithmetic()
         val atoms = source.conjunctiveAtoms(arithmetic)
 
@@ -123,9 +98,7 @@ class PolynomialWitnessDefinitionsTest {
             "(> x (/ 3 2))", "(< x (/ (- 3) 2))", "(>= (* (- 2) x) 1)",
             "(<= (+ (* (- 2) x) 1) 0)", "(= (+ (* 2 x) 1) 0)", "(distinct (+ (* 2 x) 1) 3)",
         )) {
-            val source = SmtLibPolynomial.parse(
-                "(declare-const x Real) (declare-const y Real) (assert (and (= y (* x x)) $comparison))",
-            )
+            val source = polynomialSource("(and (= y (* x x)) $comparison)", reals = "x y")
             val arithmetic = PolynomialArithmetic()
             val algebraic = AlgebraicArithmetic(arithmetic)
             val atoms = source.conjunctiveAtoms(arithmetic)
@@ -140,9 +113,7 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `a nonconstant coefficient cannot define a coordinate`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (assert (= (* x y) 1))",
-        )
+        val source = polynomialSource("(= (* x y) 1)", reals = "x y")
         val arithmetic = PolynomialArithmetic()
         val atoms = source.conjunctiveAtoms(arithmetic)
 
@@ -153,9 +124,7 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `fixed coordinates survive reconstruction`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (assert (= y (+ x 1)))",
-        )
+        val source = polynomialSource("(= y (+ x 1))", reals = "x y")
         val arithmetic = PolynomialArithmetic()
         val atoms = source.conjunctiveAtoms(arithmetic)
         val fixed = mapOf(0 to BigFraction.ofLong(2))
@@ -168,9 +137,7 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `admission decline supplies no partial point`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (assert (= x (* 3 y y)))",
-        )
+        val source = polynomialSource("(= x (* 3 y y))", reals = "x y")
         val arithmetic = PolynomialArithmetic()
         val atoms = source.conjunctiveAtoms(arithmetic)
 
@@ -181,9 +148,7 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `interruption supplies no partially reconstructed point`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (assert (= x (* y y)))",
-        )
+        val source = polynomialSource("(= x (* y y))", reals = "x y")
         val atoms = source.conjunctiveAtoms()
         var completedWork = 0L
         val counter = ExecutionControl(accounting = WorkMeter { completedWork += it })
@@ -202,12 +167,7 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `guarded definitions leave a feasible alternative available`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real) (declare-const y Real)
-            (assert (or (and (= x (* y y)) (< x 0)) (and (= x 1) (= y 0))))
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(or (and (= x (* y y)) (< x 0)) (and (= x 1) (= y 0)))", reals = "x y")
 
         val point = source.satisfyingAssignment()
 
@@ -217,9 +177,7 @@ class PolynomialWitnessDefinitionsTest {
 
     @Test
     fun `a rejected reconstructed point preserves complete source search`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (assert (and (= x (* y y)) (> x 2) (< y 0)))",
-        )
+        val source = polynomialSource("(and (= x (* y y)) (> x 2) (< y 0))", reals = "x y")
         val algebraic = AlgebraicArithmetic()
 
         val point = source.satisfyingAssignment()

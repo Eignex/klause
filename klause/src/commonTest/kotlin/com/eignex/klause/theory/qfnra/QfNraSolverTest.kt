@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.polynomialSource
 import com.eignex.klause.simplex.exact.ContinuationBudget
 import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ContinuationStop
@@ -25,9 +26,7 @@ import kotlin.test.assertTrue
 class QfNraSolverTest {
     @Test
     fun `a sparse high degree query should publish its checked irrational root`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (assert (and (= (^ x 65536) 2) (> x 0)))",
-        )
+        val source = polynomialSource("(and (= (^ x 65536) 2) (> x 0))", reals = "x")
 
         val root = source.satisfyingAssignment(QfNraParams(maximumWork = 100_000)).realValue(0)
 
@@ -93,10 +92,7 @@ class QfNraSolverTest {
 
     @Test
     fun `a checked witness can complete before optional root reduction finishes`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) " +
-                "(assert (and (= x (+ (* y y) 1)) (= y 2)))",
-        )
+        val source = polynomialSource("(and (= x (+ (* y y) 1)) (= y 2))", reals = "x y")
         val query = QfNraQuery(source.formula, source.boolCount, source.realCount,
             QfNraParams(maximumWork = 100_000), PolynomialCondition())
 
@@ -184,13 +180,7 @@ class QfNraSolverTest {
 
     @Test
     fun `solver should find an exact irrational satisfying section`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (assert (and (= (* x x) 2) (> x 0)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= (* x x) 2) (> x 0))", reals = "x")
 
         val value = source.satisfyingAssignment().realValue(0)
 
@@ -200,14 +190,7 @@ class QfNraSolverTest {
 
     @Test
     fun `solver should lift an exact witness above an irrational coordinate`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (and (= (* x x) 2) (> x 0) (= (* y y) x) (> y 0)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= (* x x) 2) (> x 0) (= (* y y) x) (> y 0))", reals = "x y")
 
         val assignment = source.satisfyingAssignment()
 
@@ -217,14 +200,7 @@ class QfNraSolverTest {
 
     @Test
     fun `solver should refute a genuinely coupled multivariate system`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (and (= (* x y) 1) (= (+ x y) 0)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= (* x y) 1) (= (+ x y) 0))", reals = "x y")
 
         val result = source.solve()
 
@@ -233,14 +209,7 @@ class QfNraSolverTest {
 
     @Test
     fun `solver should solve a coupled irrational intersection`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (and (= (+ (* x x) (* y y)) 1) (= (+ x y) 0) (> x 0) (< y 0)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= (+ (* x x) (* y y)) 1) (= (+ x y) 0) (> x 0) (< y 0))", reals = "x y")
 
         val assignment = source.satisfyingAssignment()
 
@@ -250,14 +219,7 @@ class QfNraSolverTest {
 
     @Test
     fun `selected irrational coordinates should not satisfy false disequality`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (and (= (* x x) 2) (> x 0) (= (* y y) 2) (> y 0) (distinct x y)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= (* x x) 2) (> x 0) (= (* y y) 2) (> y 0) (distinct x y))", reals = "x y")
 
         val result = source.solve()
 
@@ -267,14 +229,7 @@ class QfNraSolverTest {
     @Test
     fun `zero specialization should retain its exact constraint truth`() {
         for ((target, satisfiable) in listOf(0 to true, 1 to false)) {
-            val source = SmtLibPolynomial.parse(
-                """
-                (declare-const x Real)
-                (declare-const y Real)
-                (assert (and (= x 0) (= (* x y) $target)))
-                (check-sat)
-                """.trimIndent(),
-            )
+            val source = polynomialSource("(and (= x 0) (= (* x y) $target))", reals = "x y")
 
             val result = source.solve()
 
@@ -288,15 +243,7 @@ class QfNraSolverTest {
 
     @Test
     fun `nullification on a positive dimensional base should retain feasible sectors`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (declare-const z Real)
-            (assert (and (= x 0) (= (* x y z) 0) (> y 1) (> z 1)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= x 0) (= (* x y z) 0) (> y 1) (> z 1))", reals = "x y z")
 
         val assignment = source.satisfyingAssignment()
 
@@ -307,14 +254,7 @@ class QfNraSolverTest {
 
     @Test
     fun `lifting should handle a vanished leading coefficient`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (and (= x 0) (= (+ (* x y y) y (- 1)) 0)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= x 0) (= (+ (* x y y) y (- 1)) 0))", reals = "x y")
 
         val assignment = source.satisfyingAssignment()
 
@@ -323,14 +263,7 @@ class QfNraSolverTest {
 
     @Test
     fun `solver should retain a lower dimensional singular witness`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (= (+ (* x x) (* y y)) 0))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(= (+ (* x x) (* y y)) 0)", reals = "x y")
 
         val assignment = source.satisfyingAssignment()
 
@@ -340,13 +273,7 @@ class QfNraSolverTest {
 
     @Test
     fun `strict inequalities should exclude a shared boundary`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (assert (and (<= (* x x) 1) (> x 1)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (<= (* x x) 1) (> x 1))", reals = "x")
 
         val result = source.solve()
 
@@ -355,13 +282,7 @@ class QfNraSolverTest {
 
     @Test
     fun `strict feasible sectors should have exact interior samples`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (assert (and (< (* x x) 2) (> x 1)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (< (* x x) 2) (> x 1))", reals = "x")
 
         val value = source.satisfyingAssignment().realValue(0)
 
@@ -371,13 +292,7 @@ class QfNraSolverTest {
 
     @Test
     fun `repeated roots should remain satisfying sections`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (assert (= (* (- x 1) (- x 1)) 0))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(= (* (- x 1) (- x 1)) 0)", reals = "x")
 
         val result = source.solve()
 
@@ -386,13 +301,7 @@ class QfNraSolverTest {
 
     @Test
     fun `Boolean alternatives should retain an irrational satisfying disjunct`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (assert (or (= (+ (* x x) 1) 0) (= (* x x) 2)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(or (= (+ (* x x) 1) 0) (= (* x x) 2))", reals = "x")
 
         val value = source.satisfyingAssignment().realValue(0)
 
@@ -401,13 +310,8 @@ class QfNraSolverTest {
 
     @Test
     fun `source Boolean references should preserve correlation`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const b Bool)
-            (declare-const x Real)
-            (assert (and (or b (= (* x x) 2)) (not b) (not (= (* x x) 2))))
-            (check-sat)
-            """.trimIndent(),
+        val source = polynomialSource(
+            "(and (or b (= (* x x) 2)) (not b) (not (= (* x x) 2)))", reals = "x", bools = "b",
         )
 
         val result = source.solve()
@@ -425,13 +329,7 @@ class QfNraSolverTest {
             ">" to false,
             ">=" to true,
         )) {
-            val source = SmtLibPolynomial.parse(
-                """
-                (declare-const x Real)
-                (assert (and (= x 0) ($relation (* x x) 0)))
-                (check-sat)
-                """.trimIndent(),
-            )
+            val source = polynomialSource("(and (= x 0) ($relation (* x x) 0))", reals = "x")
 
             val result = source.solve()
 
@@ -445,15 +343,7 @@ class QfNraSolverTest {
 
     @Test
     fun `unused source declarations should receive complete coordinates`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const b Bool)
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (>= (* x x) 0))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(>= (* x x) 0)", reals = "x y", bools = "b")
 
         val assignment = source.satisfyingAssignment()
 
@@ -464,14 +354,7 @@ class QfNraSolverTest {
 
     @Test
     fun `numeric conditionals should retain every auxiliary coordinate`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const b Bool)
-            (declare-const x Real)
-            (assert (and (not b) (= (ite b (* x x) 2) 2)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (not b) (= (ite b (* x x) 2) 2))", reals = "x", bools = "b")
 
         val assignment = source.satisfyingAssignment()
 
@@ -482,14 +365,7 @@ class QfNraSolverTest {
 
     @Test
     fun `Boolean only formulas should receive a complete satisfying assignment`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const b Bool)
-            (declare-const c Bool)
-            (assert (xor b c))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(xor b c)", bools = "b c")
 
         val assignment = source.satisfyingAssignment()
 
@@ -500,13 +376,7 @@ class QfNraSolverTest {
 
     @Test
     fun `wide rational coefficients should retain their exact witness`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (assert (= x (/ 18446744073709551617 3)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(= x (/ 18446744073709551617 3))", reals = "x")
 
         val value = source.satisfyingAssignment().realValue(0)
 
@@ -515,7 +385,7 @@ class QfNraSolverTest {
 
     @Test
     fun `exhaustion before refutation publication should return unknown`() {
-        val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (< (* x x) 0)) (check-sat)")
+        val source = polynomialSource("(< (* x x) 0)", reals = "x")
         val completed = source.solve()
         val limit = assertIs<QfNraResult.Unsatisfiable>(completed).stats.workSpent - 1
 
@@ -526,13 +396,7 @@ class QfNraSolverTest {
 
     @Test
     fun `caller interruption after lifting should publish no witness`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (assert (and (> x 1) (< x 2)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (> x 1) (< x 2))", reals = "x")
         val completed = assertIs<QfNraResult.Satisfiable>(
             source.solve(),
         )
@@ -550,14 +414,7 @@ class QfNraSolverTest {
 
     @Test
     fun `total equality sections can refute without matrix allocation`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const x Real)
-            (declare-const y Real)
-            (assert (and (= (* x y) 1) (= (+ x y) 0)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and (= (* x y) 1) (= (+ x y) 0))", reals = "x y")
         val params = QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0))
 
         val result = source.solve(params)
@@ -567,14 +424,7 @@ class QfNraSolverTest {
 
     @Test
     fun `returned witnesses should survive buffer mutation and another invocation`() {
-        val source = SmtLibPolynomial.parse(
-            """
-            (declare-const b Bool)
-            (declare-const x Real)
-            (assert (and b (= (* x x) 2) (> x 0)))
-            (check-sat)
-            """.trimIndent(),
-        )
+        val source = polynomialSource("(and b (= (* x x) 2) (> x 0))", reals = "x", bools = "b")
         val assignment = source.satisfyingAssignment()
 
         assignment.bools[0] = false
