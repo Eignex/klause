@@ -19,7 +19,8 @@ internal data class ReconstructionLimits(
     val maxWork: Long = 250000L,
     val maxAllocation: Long = 16L * 1024L * 1024L,
     val maxAttempts: Int = 4,
-    // Threshold above which BasisDualReconstruction switches from full component solves to partial open-direction repair.
+    // Threshold above which BasisDualReconstruction switches from full component solves to
+    // partial open-direction repair.
     val maxBasisDimension: Int = 128,
     val maxBasisFill: Int = 16384,
 ) {
