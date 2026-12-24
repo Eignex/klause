@@ -11,12 +11,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class SmtFixedModelTest {
-    private val unreadValues = object : SmtModelValues {
+    private val unreadValues = modelValues { error(it) }
+
+    private fun modelValues(read: (String) -> SmtValue): SmtModelValues = object : SmtModelValues {
         override fun checkpoint(units: Long) = Unit
         override fun boolean(name: String): Boolean = error(name)
         override fun integer(name: String): String = error(name)
         override fun real(name: String): String = error(name)
-        override fun value(name: String): SmtValue = error(name)
+        override fun value(name: String): SmtValue = read(name)
     }
 
     @Test
@@ -187,12 +189,8 @@ class SmtFixedModelTest {
 
     @Test
     fun `division queries reuse the checked zero divisor interpretation`() {
-        val values = object : SmtModelValues {
-            override fun checkpoint(units: Long) = Unit
-            override fun boolean(name: String): Boolean = error(name)
-            override fun integer(name: String): String = error(name)
-            override fun real(name: String): String = error(name)
-            override fun value(name: String): SmtValue = when (name) {
+        val values = modelValues { name ->
+            when (name) {
                 "@operation:div" -> SmtValue.Function(listOf(SmtSort.Int, SmtSort.Int),
                     listOf(listOf(SmtValue.Integer("3"), SmtValue.Integer("0")) to SmtValue.Integer("7")),
                     SmtValue.Integer("9"))
@@ -221,13 +219,7 @@ class SmtFixedModelTest {
             smtSelectorInterpretationKey("value", boolBox, SmtSort.Bool) to
                 SmtValue.Function(listOf(boolBox), emptyList(), SmtValue.Boolean(true)),
         )
-        val values = object : SmtModelValues {
-            override fun checkpoint(units: Long) = Unit
-            override fun boolean(name: String): Boolean = error(name)
-            override fun integer(name: String): String = error(name)
-            override fun real(name: String): String = error(name)
-            override fun value(name: String): SmtValue = interpretations[name] ?: error(name)
-        }
+        val values = modelValues { interpretations[it] ?: error(it) }
         val model = SmtFixedModel(source, SmtSourceModel(emptyList()), values, ExecutionControl.Never)
 
         val integer = model.evaluate(SExprReader("((as value Int) (as none (Box Int)))").readAll().single())

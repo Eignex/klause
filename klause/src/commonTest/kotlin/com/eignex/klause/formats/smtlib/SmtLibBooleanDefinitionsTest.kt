@@ -38,18 +38,7 @@ class SmtLibBooleanDefinitionsTest {
     fun `neutral and repeated operands should retain the source literal truth`() {
         for (expression in listOf("(and p true p)", "(or p false p)")) {
             for (truth in listOf(false, true)) {
-                val source = admitSmt(
-                    """
-                        (declare-const p Bool)
-                        (declare-const q Bool)
-                        (declare-const x Real)
-                        (assert (= p $truth))
-                        (assert (= q $expression))
-                    """.trimIndent(),
-                )
-
-                val point = source.satisfyingAssignment()
-                assertEquals(truth, point.boolValue(source.boolVarNames.getValue("q")))
+                assertEquals(truth, definedTruth(expression, truth))
             }
         }
     }
@@ -66,19 +55,22 @@ class SmtLibBooleanDefinitionsTest {
                 "(= false p)" to !truth,
             )
             for ((expression, expected) in expressions) {
-                val source = admitSmt(
-                    """
-                        (declare-const p Bool)
-                        (declare-const q Bool)
-                        (declare-const x Real)
-                        (assert (= p $truth))
-                        (assert (= q $expression))
-                    """.trimIndent(),
-                )
-
-                val point = source.satisfyingAssignment()
-                assertEquals(expected, point.boolValue(source.boolVarNames.getValue("q")))
+                assertEquals(expected, definedTruth(expression, truth))
             }
         }
+    }
+
+    // The value of `expression` over a Boolean `p` that is fixed to `truth`.
+    private fun definedTruth(expression: String, truth: Boolean): Boolean {
+        val source = admitSmt(
+            """
+                (declare-const p Bool)
+                (declare-const q Bool)
+                (declare-const x Real)
+                (assert (= p $truth))
+                (assert (= q $expression))
+            """.trimIndent(),
+        )
+        return source.satisfyingAssignment().boolValue(source.boolVarNames.getValue("q"))
     }
 }
