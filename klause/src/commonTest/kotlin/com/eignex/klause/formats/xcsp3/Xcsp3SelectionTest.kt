@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.factor.table.Table
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
@@ -139,13 +138,13 @@ class Xcsp3SelectionTest {
             )
 
             assertIs<SolveResult.Unsat>(invalid)
-            assertIs<SolveResult.Sat>(baked.solve())
-            assertEquals(1, parsed.problem.factors.filterIsInstance<Table>().size)
+            val sat = assertIs<SolveResult.Sat>(baked.solve()).assignment
+            assertEquals(9L, sat.intValue(parsed.intVarNames.getValue("v")))
         }
     }
 
     @Test
-    fun `repeated variable-array element conditions should merge into one element selection`() {
+    fun `repeated variable-array element conditions should enforce all bounds on the selected cell`() {
         val parsed = Xcsp3.parse(
             """
             <instance><variables>
@@ -158,11 +157,14 @@ class Xcsp3SelectionTest {
             </constraints></instance>
             """.trimIndent(),
         )
-        assertEquals(1, parsed.problem.factors.filterIsInstance<Element>().size)
-        val sat = assertIs<SolveResult.Sat>(parsed.problem.bake().solve()).assignment
-        val idxVal = sat.intValue(parsed.intVarNames.getValue("idx")).toInt()
-        val cellVal = sat.intValue(parsed.intVarNames.getValue("a[$idxVal]"))
-        assertTrue(cellVal in 5L..7L)
+        val baked = parsed.problem.bake()
+        val idxVar = parsed.intVarNames.getValue("idx")
+        val cell1 = parsed.intVarNames.getValue("a[1]")
+        val sat = assertIs<SolveResult.Sat>(baked.solve()).assignment
+        val idxVal = sat.intValue(idxVar).toInt()
+        assertTrue(sat.intValue(parsed.intVarNames.getValue("a[$idxVal]")) in 5L..7L)
+        assertIs<SolveResult.Unsat>(baked.solve(idxVar to 1L, cell1 to 4L))
+        assertIs<SolveResult.Unsat>(baked.solve(idxVar to 1L, cell1 to 8L))
     }
 
     @Test
