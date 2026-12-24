@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.arithmetic.difference.differenceFragmentOf
+import com.eignex.klause.arithmetic.difference.realDifferenceFragmentOf
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -290,6 +291,8 @@ class ExactLiraSearchComponent internal constructor(
     private var dirty = true
     private var useIntegerDifference = false
     private var integerDifference: IntegerDifferencePropagation? = null
+    private var useRealDifference = false
+    private var realDifference: RealDifferencePropagation? = null
     private var publishedIntegerBoundLevel: Int? = null
     private var partialLinearPropagation = false
     private var incrementalLinearPropagation = false
@@ -545,6 +548,11 @@ class ExactLiraSearchComponent internal constructor(
     internal fun useIntegerDifferenceStructure() {
         check(context == null)
         useIntegerDifference = true
+    }
+
+    internal fun useRealDifferenceStructure() {
+        check(context == null)
+        useRealDifference = true
     }
 
     internal val prefersRelativeIntegerBranches: Boolean get() = integerDifference?.hasRelativeBranches == true
@@ -1223,12 +1231,22 @@ class ExactLiraSearchComponent internal constructor(
             integerDifference = differenceFragment?.let {
                 IntegerDifferencePropagation.prepare(it, model.numBoolVars, finiteIntVars.isEmpty(), lpStop)
             }
-            if (integerDifference != null && pointHintRows != null) {
+            val realDifferenceFragment = if (useRealDifference && model.numIntVars == 0 && model.numRealVars > 0 &&
+                solveContext.certificationPolicy === ProductionLpCertificationPolicy
+            ) {
+                realDifferenceFragmentOf(
+                    model.factors, model.numRealVars, model.realLower, model.realUpper, complete = true, stop = lpStop,
+                )
+            } else null
+            realDifference = realDifferenceFragment?.let {
+                RealDifferencePropagation.prepare(it, model.numBoolVars, lpStop)
+            }
+            if ((integerDifference != null || realDifference != null) && pointHintRows != null) {
                 defaultPointHintsRetired = true
                 releasePartialPointHints()
                 smtStats?.hintUsage?.providerMissing()
             }
-            val needsLp = integerDifference == null || finiteIntVars.isNotEmpty()
+            val needsLp = (integerDifference == null && realDifference == null) || finiteIntVars.isNotEmpty()
             if ((needsLp && !installSource()) || operationStop()) {
                 ComponentResult.Indeterminate
             } else {
@@ -1410,6 +1428,7 @@ class ExactLiraSearchComponent internal constructor(
     override fun close() {
         integerDifference?.close()
         integerDifference = null
+        realDifference = null
         floatCandidate = null
         retainedGmiBasis = null
         partialLinearSharedInputs.clear()
@@ -2220,6 +2239,7 @@ class ExactLiraSearchComponent internal constructor(
         // The implied row is not asserted yet; solving now would only be repeated once it is delivered.
         if (impliedDisjunct) return ComponentResult.Consistent
         tryIntegerDifference(context)?.let { return it }
+        tryRealDifference(context)?.let { return it }
         if (model.numIntVars > 0 && unassignedBooleans > 0 && indexGuardedDisjunctions.isEmpty() &&
             arithmeticRows.none {
                 it.truthUnder(bools) != null
@@ -2507,6 +2527,38 @@ class ExactLiraSearchComponent internal constructor(
         outcome = ComponentCheck.Feasible
         dirty = false
         observeCompleteStage("INTEGER_DIFFERENCE_POINT_ACCEPTED")
+        return result
+    }
+
+    private fun tryRealDifference(context: SearchContext): ComponentResult? {
+        val difference = realDifference ?: return null
+        if (node.sourceBranches.isNotEmpty() || node.rowAssertions.isNotEmpty()) return null
+        val partial = unassignedBooleans > 0
+        var implied = false
+        val imply: ((Int, SearchExplanation) -> ComponentResult)? = if (partial) {
+            { literal, explanation ->
+                implied = true
+                acceptDifferenceImplication(literal, explanation, context)
+            }
+        } else null
+        val result = difference.propagate(boolTrail, bools, boolLevels, context, lpStop, imply) ?: return null
+        if (result is ComponentResult.Conflict) {
+            smtStats?.observeConflict(result.explanation?.literals?.size)
+            outcome = ComponentCheck.Infeasible(result.explanation)
+            observeCompleteStage("REAL_DIFFERENCE_CONFLICT")
+        }
+        if (result !is ComponentResult.Consistent || implied) return result
+        if (partial) {
+            dirty = false
+            observeCompleteStage("REAL_DIFFERENCE_PARTIAL")
+            return result
+        }
+        val witness = checkedCompleteWitness(difference.sourcePoint(model, lpStop)) ?: return null
+        if (!context.consumeCheck() || operationStop()) return ComponentResult.Indeterminate
+        assignment = witness
+        outcome = ComponentCheck.Feasible
+        dirty = false
+        observeCompleteStage("REAL_DIFFERENCE_POINT_ACCEPTED")
         return result
     }
 
@@ -3140,6 +3192,7 @@ class ExactLiraSearchComponent internal constructor(
             bools[variable] = UNASSIGNED
             boolLevels[variable] = -1
         }
+        realDifference?.retract(decisionLevel, boolTrail.size)
         if (sourceCheckedTrailPrefix > boolTrail.size) sourceCheckedTrailPrefix = boolTrail.size
         if (floatSourceCheckedTrailPrefix > boolTrail.size) floatSourceCheckedTrailPrefix = boolTrail.size
         if (indexGuardedDisjunctions.isNotEmpty()) {

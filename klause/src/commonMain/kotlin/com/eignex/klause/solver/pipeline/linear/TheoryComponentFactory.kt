@@ -34,6 +34,7 @@ internal fun ComponentPlan.theoryComponentFactory(
             opening.ownComponent(component)
             component.useSolveStop(opening.theorySolveStop)
             if (theoryPipeline == ProblemPipeline.EXACT_LIRA) component.useIntegerDifferenceStructure()
+            if (theoryPipeline == ProblemPipeline.EXACT_LRA) component.useRealDifferenceStructure()
             opening.smtStats?.let(component::observeWith)
         })
     }
