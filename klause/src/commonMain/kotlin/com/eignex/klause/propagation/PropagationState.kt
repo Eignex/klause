@@ -164,7 +164,7 @@ class PropagationState private constructor(
     internal val dirtyInts: IntArrayDeque =
         prepared?.dirtyInts ?: propagationDeque(problem.numIntVars)
 
-    internal val intEvents: IntEventMachinery = prepared?.intEvents ?: IntEventMachinery(projection)
+    internal val intEvents: IntEventMachinery = prepared?.intEvents ?: IntEventMachinery.create(projection)
 
     // Learned rows with Boolean terms subscribe by falsified literal so [advise] updates activity without queuing.
     internal var boolRowAdvisors: IntEventOverflow? = null
