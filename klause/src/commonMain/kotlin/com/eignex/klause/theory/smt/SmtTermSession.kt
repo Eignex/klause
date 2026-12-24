@@ -249,12 +249,12 @@ class SmtTermSession(
 
             SmtTermSort.Int -> {
                 val v = lira.addIntVariable()
-                registerTerm(sort, boolLit = -1, ccNode = -1, affine = AffineForm.singleInt(v))
+                linearTerm(sort, AffineForm.singleInt(v))
             }
 
             SmtTermSort.Real -> {
                 val v = lira.addRealVariable()
-                registerTerm(sort, boolLit = -1, ccNode = -1, affine = AffineForm.singleReal(v))
+                linearTerm(sort, AffineForm.singleReal(v))
             }
 
             is SmtTermSort.Uninterpreted, is SmtTermSort.Array -> {
@@ -296,12 +296,7 @@ class SmtTermSession(
     /** Return a constant `Int` term for [value]. */
     fun intConst(value: BigInt): SmtTerm {
         checkOpen()
-        return registerTerm(
-            SmtTermSort.Int,
-            boolLit = -1,
-            ccNode = -1,
-            affine = AffineForm.constant(BigFraction.of(value, BIG_ONE), isReal = false),
-        )
+        return linearTerm(SmtTermSort.Int, AffineForm.constant(BigFraction.of(value, BIG_ONE), isReal = false))
     }
 
     /** Return a constant `Int` term for [value]. */
@@ -310,12 +305,7 @@ class SmtTermSession(
     /** Return a constant `Real` term for [value]. */
     fun realConst(value: BigFraction): SmtTerm {
         checkOpen()
-        return registerTerm(
-            SmtTermSort.Real,
-            boolLit = -1,
-            ccNode = -1,
-            affine = AffineForm.constant(value, isReal = true),
-        )
+        return linearTerm(SmtTermSort.Real, AffineForm.constant(value, isReal = true))
     }
 
     /** Return a constant `Real` term for [value]. */
@@ -351,7 +341,7 @@ class SmtTermSession(
         checkOpen()
         require(arg.sort == SmtTermSort.Bool) { "not expects Bool, got ${arg.sort}" }
         val lit = termBoolLit[arg.id]
-        return registerTerm(SmtTermSort.Bool, boolLit = lit xor 1, ccNode = -1, affine = null)
+        return boolTerm(lit xor 1)
     }
 
     /** Boolean conjunction. */
@@ -377,7 +367,7 @@ class SmtTermSession(
             addPermanentClause(intArrayOf(gate xor flip, lit xor 1))
         }
         addPermanentClause(lits + (gate xor flip xor 1))
-        return registerTerm(SmtTermSort.Bool, boolLit = gate, ccNode = -1, affine = null)
+        return boolTerm(gate)
     }
 
     /** Boolean exclusive disjunction. */
@@ -391,7 +381,7 @@ class SmtTermSession(
         addPermanentClause(intArrayOf(gate xor 1, a xor 1, b xor 1))
         addPermanentClause(intArrayOf(gate, a xor 1, b))
         addPermanentClause(intArrayOf(gate, a, b xor 1))
-        return registerTerm(SmtTermSort.Bool, boolLit = gate, ccNode = -1, affine = null)
+        return boolTerm(gate)
     }
 
     /** Boolean implication `lhs => rhs`. */
@@ -414,7 +404,7 @@ class SmtTermSession(
             addPermanentClause(intArrayOf(c xor 1, t, gate xor 1))
             addPermanentClause(intArrayOf(c, e xor 1, gate))
             addPermanentClause(intArrayOf(c, e, gate xor 1))
-            return registerTerm(SmtTermSort.Bool, boolLit = gate, ccNode = -1, affine = null)
+            return boolTerm(gate)
         }
         val result = declareConst(".ite.${termSorts.size}", thenBranch.sort)
         val eqThen = termBoolLit[eq(result, thenBranch).id]
@@ -429,39 +419,31 @@ class SmtTermSession(
         checkOpen()
         require(lhs.sort == rhs.sort) { "equality sorts differ: ${lhs.sort} vs ${rhs.sort}" }
         if (lhs.id == rhs.id) return boolConst(true)
-        return when (lhs.sort) {
-            SmtTermSort.Bool -> not(xor(lhs, rhs))
+        val lit = when (lhs.sort) {
+            SmtTermSort.Bool -> return not(xor(lhs, rhs))
 
             SmtTermSort.Int, SmtTermSort.Real -> {
                 val ccA = termCcNode[lhs.id]
                 val ccB = termCcNode[rhs.id]
                 if (ccA >= 0 && ccB >= 0) {
-                    val lit = sharer.equalityLiteral(search, ccA, ccB)
+                    sharer.equalityLiteral(search, ccA, ccB)
                         ?: error("failed to allocate shared arithmetic equality literal")
-                    syncAllocatedBools(lit)
-                    registerTerm(SmtTermSort.Bool, boolLit = lit, ccNode = -1, affine = null)
                 } else {
                     val diff = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
-                    if (diff.terms.isEmpty()) {
-                        boolConst(diff.constant == BigFraction.ZERO)
-                    } else {
-                        val lit = lira.equalityLiteral(search, diff.toBoundTerms(), diff.constant.negated())
-                            ?: error("failed to allocate linear equality literal")
-                        syncAllocatedBools(lit)
-                        registerTerm(SmtTermSort.Bool, boolLit = lit, ccNode = -1, affine = null)
-                    }
+                    if (diff.terms.isEmpty()) return boolConst(diff.constant == BigFraction.ZERO)
+                    lira.equalityLiteral(search, diff.toBoundTerms(), diff.constant.negated())
+                        ?: error("failed to allocate linear equality literal")
                 }
             }
 
             is SmtTermSort.Uninterpreted, is SmtTermSort.Array, is SmtTermSort.Datatype -> {
                 val ccA = ensureCcNode(lhs)
                 val ccB = ensureCcNode(rhs)
-                val lit = cc.equalityLiteral(search, ccA, ccB)
-                    ?: error("failed to allocate EUF equality literal")
-                syncAllocatedBools(lit)
-                registerTerm(SmtTermSort.Bool, boolLit = lit, ccNode = -1, affine = null)
+                cc.equalityLiteral(search, ccA, ccB) ?: error("failed to allocate EUF equality literal")
             }
         }
+        syncAllocatedBools(lit)
+        return boolTerm(lit)
     }
 
     /** Pairwise distinctness over two or more terms of the same sort. */
@@ -492,7 +474,7 @@ class SmtTermSession(
             require(args[i].sort == sort) { "add argument sorts differ" }
             acc += requireNotNull(termAffine[args[i].id])
         }
-        return registerTerm(sort, boolLit = -1, ccNode = -1, affine = acc)
+        return linearTerm(sort, acc)
     }
 
     /** Exact linear subtraction `lhs - rhs`. */
@@ -502,7 +484,7 @@ class SmtTermSession(
             "sub expects matching Int or Real terms"
         }
         val diff = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
-        return registerTerm(lhs.sort, boolLit = -1, ccNode = -1, affine = diff)
+        return linearTerm(lhs.sort, diff)
     }
 
     /** Exact arithmetic negation `-arg`. */
@@ -510,7 +492,7 @@ class SmtTermSession(
         checkOpen()
         require(arg.sort == SmtTermSort.Int || arg.sort == SmtTermSort.Real) { "neg expects Int or Real" }
         val negated = requireNotNull(termAffine[arg.id]).scale(BigFraction.MINUS_ONE)
-        return registerTerm(arg.sort, boolLit = -1, ccNode = -1, affine = negated)
+        return linearTerm(arg.sort, negated)
     }
 
     /** Exact constant-integer scaling `coefficient * term`. */
@@ -518,7 +500,7 @@ class SmtTermSession(
         checkOpen()
         require(term.sort == SmtTermSort.Int) { "integer mul expects Int term, got ${term.sort}" }
         val scaled = requireNotNull(termAffine[term.id]).scale(BigFraction.of(coefficient, BIG_ONE))
-        return registerTerm(SmtTermSort.Int, boolLit = -1, ccNode = -1, affine = scaled)
+        return linearTerm(SmtTermSort.Int, scaled)
     }
 
     /** Exact constant-rational scaling `coefficient * term`. */
@@ -526,7 +508,7 @@ class SmtTermSession(
         checkOpen()
         require(term.sort == SmtTermSort.Real) { "real mul expects Real term, got ${term.sort}" }
         val scaled = requireNotNull(termAffine[term.id]).scale(coefficient)
-        return registerTerm(SmtTermSort.Real, boolLit = -1, ccNode = -1, affine = scaled)
+        return linearTerm(SmtTermSort.Real, scaled)
     }
 
     /** Exact integer-to-real conversion `to_real(intTerm)`. */
@@ -534,7 +516,7 @@ class SmtTermSession(
         checkOpen()
         require(intTerm.sort == SmtTermSort.Int) { "toReal expects Int term, got ${intTerm.sort}" }
         val affine = requireNotNull(termAffine[intTerm.id]).asReal()
-        return registerTerm(SmtTermSort.Real, boolLit = -1, ccNode = -1, affine = affine)
+        return linearTerm(SmtTermSort.Real, affine)
     }
 
     /** Linear inequality `lhs <= rhs`. */
@@ -549,14 +531,19 @@ class SmtTermSession(
     /** Strict linear inequality `lhs > rhs`. */
     fun gt(lhs: SmtTerm, rhs: SmtTerm): SmtTerm = linearCompare(rhs, lhs, strict = true)
 
+    private fun arraySortOf(operation: String, array: SmtTerm, index: SmtTerm): SmtTermSort.Array {
+        val arraySort = array.sort as? SmtTermSort.Array
+            ?: error("$operation expects Array sort, got ${array.sort}")
+        require(index.sort == arraySort.index) {
+            "$operation index sort mismatch: expected ${arraySort.index}, got ${index.sort}"
+        }
+        return arraySort
+    }
+
     /** Extensional array read `select(array, index)`. */
     fun select(array: SmtTerm, index: SmtTerm): SmtTerm {
         checkOpen()
-        val arraySort = array.sort as? SmtTermSort.Array
-            ?: error("select expects Array sort, got ${array.sort}")
-        require(index.sort == arraySort.index) {
-            "select index sort mismatch: expected ${arraySort.index}, got ${index.sort}"
-        }
+        val arraySort = arraySortOf("select", array, index)
         internSortId(arraySort)
         val arrNode = ensureCcNode(array)
         val idxNode = ensureCcNode(index)
@@ -569,11 +556,7 @@ class SmtTermSession(
     /** Extensional array update `store(array, index, value)`. */
     fun store(array: SmtTerm, index: SmtTerm, value: SmtTerm): SmtTerm {
         checkOpen()
-        val arraySort = array.sort as? SmtTermSort.Array
-            ?: error("store expects Array sort, got ${array.sort}")
-        require(index.sort == arraySort.index) {
-            "store index sort mismatch: expected ${arraySort.index}, got ${index.sort}"
-        }
+        val arraySort = arraySortOf("store", array, index)
         require(value.sort == arraySort.element) {
             "store value sort mismatch: expected ${arraySort.element}, got ${value.sort}"
         }
@@ -628,6 +611,16 @@ class SmtTermSession(
         }
     }
 
+    // The sort id of a declared datatype with one of its constructors.
+    private fun constructorOf(sort: SmtTermSort.Datatype, constructorIndex: Int): Pair<Int, SmtDatatypeConstructor> {
+        val sortId = sortIds[sort] ?: error("undeclared datatype sort $sort")
+        val decl = datatypeDeclarations[sortId] ?: error("undeclared datatype sort $sort")
+        require(constructorIndex in decl.constructors.indices) {
+            "constructor index $constructorIndex out of bounds for $sort"
+        }
+        return sortId to decl.constructors[constructorIndex]
+    }
+
     /** Apply constructor [constructorIndex] of declared datatype [sort] to [args]. */
     fun construct(
         sort: SmtTermSort.Datatype,
@@ -635,12 +628,7 @@ class SmtTermSession(
         args: List<SmtTerm> = emptyList(),
     ): SmtTerm {
         checkOpen()
-        val sortId = sortIds[sort] ?: error("undeclared datatype sort $sort")
-        val decl = datatypeDeclarations[sortId] ?: error("undeclared datatype sort $sort")
-        require(constructorIndex in decl.constructors.indices) {
-            "constructor index $constructorIndex out of bounds for $sort"
-        }
-        val ctor = decl.constructors[constructorIndex]
+        val (sortId, ctor) = constructorOf(sort, constructorIndex)
         require(args.size == ctor.fields.size) {
             "constructor '${ctor.name}' expects ${ctor.fields.size} arguments, got ${args.size}"
         }
@@ -659,12 +647,7 @@ class SmtTermSession(
         checkOpen()
         val dtSort = arg.sort as? SmtTermSort.Datatype
             ?: error("selectField expects Datatype sort, got ${arg.sort}")
-        val sortId = sortIds[dtSort] ?: error("undeclared datatype sort $dtSort")
-        val decl = datatypeDeclarations[sortId] ?: error("undeclared datatype sort $dtSort")
-        require(constructorIndex in decl.constructors.indices) {
-            "constructor index $constructorIndex out of bounds for $dtSort"
-        }
-        val ctor = decl.constructors[constructorIndex]
+        val (sortId, ctor) = constructorOf(dtSort, constructorIndex)
         require(fieldIndex in ctor.fields.indices) {
             "field index $fieldIndex out of bounds for constructor '${ctor.name}'"
         }
@@ -690,15 +673,11 @@ class SmtTermSession(
         checkOpen()
         val dtSort = arg.sort as? SmtTermSort.Datatype
             ?: error("isConstructor expects Datatype sort, got ${arg.sort}")
-        val sortId = sortIds[dtSort] ?: error("undeclared datatype sort $dtSort")
-        val decl = datatypeDeclarations[sortId] ?: error("undeclared datatype sort $dtSort")
-        require(constructorIndex in decl.constructors.indices) {
-            "constructor index $constructorIndex out of bounds for $dtSort"
-        }
+        val (sortId) = constructorOf(dtSort, constructorIndex)
         val argNode = ensureCcNode(arg)
         val lit = datatypes.getOrRegisterTesterLiteral(sortId, constructorIndex, argNode, ::allocateBoolLit)
         syncAllocatedBools(lit)
-        return registerTerm(SmtTermSort.Bool, boolLit = lit, ccNode = -1, affine = null)
+        return boolTerm(lit)
     }
 
     /**
@@ -996,6 +975,22 @@ class SmtTermSession(
         return SmtTerm(id, sort)
     }
 
+    private fun boolTerm(literal: Int): SmtTerm =
+        registerTerm(SmtTermSort.Bool, boolLit = literal, ccNode = -1, affine = null)
+
+    private fun linearTerm(sort: SmtTermSort, affine: AffineForm): SmtTerm =
+        registerTerm(sort, boolLit = -1, ccNode = -1, affine = affine)
+
+    private fun shareIntVariable(variable: Int): Int = cc.addConstant(intSortId).also {
+        ccNodeToIntVar.put(it, variable)
+        sharer.shareIntTerm(it, variable)
+    }
+
+    private fun shareRealVariable(variable: Int): Int = cc.addConstant(realSortId).also {
+        ccNodeToRealVar.put(it, variable)
+        sharer.shareRealTerm(it, variable)
+    }
+
     private fun ensureCcNode(term: SmtTerm): Int {
         val existing = termCcNode[term.id]
         if (existing >= 0) return existing
@@ -1017,18 +1012,10 @@ class SmtTermSession(
                 val affine = requireNotNull(termAffine[term.id])
                 if (affine.terms.isEmpty() && affine.constant.isInteger) {
                     intConstCcCache.getOrPut(affine.constant.num) {
-                        val v = lira.addIntVariable(lower = affine.constant.num, upper = affine.constant.num)
-                        val created = cc.addConstant(intSortId)
-                        ccNodeToIntVar.put(created, v)
-                        sharer.shareIntTerm(created, v)
-                        created
+                        shareIntVariable(lira.addIntVariable(lower = affine.constant.num, upper = affine.constant.num))
                     }
                 } else {
-                    val v = materializeAffineVar(affine, isReal = false)
-                    val created = cc.addConstant(intSortId)
-                    ccNodeToIntVar.put(created, v)
-                    sharer.shareIntTerm(created, v)
-                    created
+                    shareIntVariable(materializeAffineVar(affine, isReal = false))
                 }
             }
 
@@ -1036,18 +1023,10 @@ class SmtTermSession(
                 val affine = requireNotNull(termAffine[term.id])
                 if (affine.terms.isEmpty()) {
                     realConstCcCache.getOrPut(affine.constant) {
-                        val v = lira.addRealVariable(lower = affine.constant, upper = affine.constant)
-                        val created = cc.addConstant(realSortId)
-                        ccNodeToRealVar.put(created, v)
-                        sharer.shareRealTerm(created, v)
-                        created
+                        shareRealVariable(lira.addRealVariable(lower = affine.constant, upper = affine.constant))
                     }
                 } else {
-                    val v = materializeAffineVar(affine, isReal = true)
-                    val created = cc.addConstant(realSortId)
-                    ccNodeToRealVar.put(created, v)
-                    sharer.shareRealTerm(created, v)
-                    created
+                    shareRealVariable(materializeAffineVar(affine, isReal = true))
                 }
             }
 
@@ -1204,7 +1183,7 @@ class SmtTermSession(
             reified = true,
         )
         check(added) { "failed to register guarded linear inequality" }
-        return registerTerm(SmtTermSort.Bool, boolLit = lit, ccNode = -1, affine = null)
+        return boolTerm(lit)
     }
 
     private fun captureModelSnapshot(): SmtTermModel {

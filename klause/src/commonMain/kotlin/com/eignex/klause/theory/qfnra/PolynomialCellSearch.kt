@@ -325,23 +325,10 @@ internal fun checkSample(
     reusePowers: Boolean = false,
 ): QfNraAssignment? {
     val evaluation = if (reusePowers) algebraic.pointEvaluation(coordinates) else null
-    val signs = if (rejected == null) null else {
-        repeat(formula.atoms.size + 1) { arithmetic.step() }
-        IntArray(formula.atoms.size)
-    }
-    val atomValues = IntArray(formula.atoms.size) { index ->
-        arithmetic.step()
-        val atom = formula.atoms[index]
-        val sign = evaluation?.signAt(atom.polynomial) ?: algebraic.signAt(atom.polynomial, coordinates)
-        if (signs != null) {
-            arithmetic.step()
-            signs[index] = sign
-        }
-        if (atom.holds(sign)) {
-            PolynomialFormula.TRUE
-        } else PolynomialFormula.FALSE
-    }
-    val bools = checkedBooleans(formula, boolCount, atomValues, arithmetic) ?: run {
+    val signs = if (rejected == null) null else signStore(formula, arithmetic)
+    val bools = checkedBooleans(formula, boolCount, signs, arithmetic) {
+        evaluation?.signAt(it) ?: algebraic.signAt(it, coordinates)
+    } ?: run {
         if (signs != null) {
             arithmetic.step()
             rejected?.invoke(requireNotNull(evaluation), signs)
@@ -392,21 +379,8 @@ internal fun checkLineSample(
     algebraic: AlgebraicArithmetic,
     rejected: ((AlgebraicArithmetic.PointEvaluation, IntArray) -> Unit)? = null,
 ): QfNraAssignment? {
-    val signs = if (rejected == null) null else {
-        repeat(formula.atoms.size + 1) { arithmetic.step() }
-        IntArray(formula.atoms.size)
-    }
-    val atomValues = IntArray(formula.atoms.size) { index ->
-        arithmetic.step()
-        val atom = formula.atoms[index]
-        val sign = point.sign(atom.polynomial)
-        if (signs != null) {
-            arithmetic.step()
-            signs[index] = sign
-        }
-        if (atom.holds(sign)) PolynomialFormula.TRUE else PolynomialFormula.FALSE
-    }
-    val bools = checkedBooleans(formula, boolCount, atomValues, arithmetic) ?: run {
+    val signs = if (rejected == null) null else signStore(formula, arithmetic)
+    val bools = checkedBooleans(formula, boolCount, signs, arithmetic, point::sign) ?: run {
         if (signs != null) {
             val coordinates = (0 until point.coordinateCount).associateWith { id ->
                 arithmetic.step()
@@ -423,6 +397,32 @@ internal fun checkLineSample(
         arithmetic.step()
         point.coordinate(id)
     })
+}
+
+private fun signStore(formula: PolynomialFormula, arithmetic: PolynomialArithmetic): IntArray {
+    repeat(formula.atoms.size + 1) { arithmetic.step() }
+    return IntArray(formula.atoms.size)
+}
+
+// Completes the Booleans under the sign of every atom, which it also writes to [signs].
+private inline fun checkedBooleans(
+    formula: PolynomialFormula,
+    boolCount: Int,
+    signs: IntArray?,
+    arithmetic: PolynomialArithmetic,
+    signOf: (Polynomial) -> Int,
+): BooleanArray? {
+    val atomValues = IntArray(formula.atoms.size) { index ->
+        arithmetic.step()
+        val atom = formula.atoms[index]
+        val sign = signOf(atom.polynomial)
+        if (signs != null) {
+            arithmetic.step()
+            signs[index] = sign
+        }
+        if (atom.holds(sign)) PolynomialFormula.TRUE else PolynomialFormula.FALSE
+    }
+    return checkedBooleans(formula, boolCount, atomValues, arithmetic)
 }
 
 private fun checkedBooleans(

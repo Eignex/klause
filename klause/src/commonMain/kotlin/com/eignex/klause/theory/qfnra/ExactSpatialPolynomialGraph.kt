@@ -247,6 +247,17 @@ private fun buildExactPolynomialGraphChecked(
     return ExactPolynomialGraphBuild.Ready(SpatialExpressionGraph(columns, rows, ops, objective = null))
 }
 
+// A search that only refutes or bounds the region, so it accepts no point.
+private fun openRefuter(graph: SpatialExpressionGraph, work: QfNraWork): SpatialBnbAdapter? =
+    SpatialBnbAdapter.open(
+        graph = graph,
+        config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true),
+        witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
+        solveContext = LpSolveContext.Production,
+        exactArithmetic = TranscendentalArithmetic(work),
+        stop = work,
+    )
+
 internal fun checkExactPolynomialRegionInfeasible(
     atoms: List<PolynomialAtom>,
     variables: Int,
@@ -258,14 +269,7 @@ internal fun checkExactPolynomialRegionInfeasible(
         ExactPolynomialGraphBuild.Unsupported -> return false
         is ExactPolynomialGraphBuild.Ready -> built.graph
     }
-    val adapter = SpatialBnbAdapter.open(
-        graph = graph,
-        config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true),
-        witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
-        solveContext = LpSolveContext.Production,
-        exactArithmetic = TranscendentalArithmetic(work),
-        stop = work,
-    ) ?: return false
+    val adapter = openRefuter(graph, work) ?: return false
     return adapter.use {
         val root = exactRootNode()
         when (it.syncToNode(root, work)) {
@@ -296,14 +300,7 @@ internal fun queryExactPolynomialBounds(
         ExactPolynomialGraphBuild.Unsupported -> return PolynomialLpBounds()
         is ExactPolynomialGraphBuild.Ready -> built.graph
     }
-    val adapter = SpatialBnbAdapter.open(
-        graph = graph,
-        config = SpatialBnbConfig(numericalMode = false, satisfactionOnly = true),
-        witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
-        solveContext = LpSolveContext.Production,
-        exactArithmetic = TranscendentalArithmetic(work),
-        stop = work,
-    ) ?: run {
+    val adapter = openRefuter(graph, work) ?: run {
         if (work()) arithmetic.checkpoint()
         return PolynomialLpBounds()
     }
