@@ -8,6 +8,7 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.ProblemPipeline
 import com.eignex.klause.solver.pipeline.componentPlan
 import com.eignex.klause.solver.pipeline.search
 import com.eignex.klause.solver.search.ComponentResult
@@ -281,7 +282,9 @@ class SmtLibSelectionTest {
                 assertIs<OpenTheoryResult.Sat>(result, result.toString()).assignment
                     .realValue(parsed.realVarNames.getValue("y")),
             )
-            assertEquals(1, parsed.model.factors.count { it is Element && it.isReal })
+            assertEquals(0, parsed.model.numIntVars)
+            assertEquals(ProblemPipeline.EXACT_LRA, parsed.model.componentPlan().theoryPipeline)
+            assertTrue(parsed.model.factors.none { it is Element })
         }
     }
 
@@ -297,6 +300,27 @@ class SmtLibSelectionTest {
 
         val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
 
+        assertEquals(0, parsed.model.numIntVars)
+        assertEquals(ProblemPipeline.EXACT_LRA, parsed.model.componentPlan().theoryPipeline)
         assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    @Test
+    fun `real conditionals with strict inequalities should stay in exact LRA`() {
+        val parsed = admitSmt(
+            """
+            (set-logic QF_LRA)
+            (declare-const b Bool) (declare-const x Real) (declare-const y Real)
+            (assert (< x 1.0))
+            (assert (= y (ite b x (+ x 1.0))))
+            (assert (>= y 2.0))
+            """.trimIndent(),
+        )
+
+        assertEquals(0, parsed.model.numIntVars)
+        assertEquals(ProblemPipeline.EXACT_LRA, parsed.model.componentPlan().theoryPipeline)
+        assertIs<OpenTheoryResult.Unsat>(
+            BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100)),
+        )
     }
 }

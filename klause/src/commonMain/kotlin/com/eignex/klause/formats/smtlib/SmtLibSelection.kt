@@ -47,27 +47,19 @@ internal fun Compiler.Builder.exclusiveIntegerSelection(
     return listOf(relation)
 }
 
-internal fun Compiler.Builder.realSelection(condition: Int, whenTrue: RealComb, whenFalse: RealComb): RealComb {
-    if (trueLitCache >= 0) {
-        if (condition == trueLitCache) return whenTrue
-        if (condition == Lit.negate(trueLitCache)) return whenFalse
+internal fun Compiler.Builder.realSelection(condition: Int, whenTrue: RealComb, whenFalse: RealComb): RealComb = when {
+    trueLitCache >= 0 && condition == trueLitCache -> whenTrue
+    trueLitCache >= 0 && condition == Lit.negate(trueLitCache) -> whenFalse
+    whenTrue.plus(whenFalse.scaled(BigFraction.MINUS_ONE)).let { it.isConstant && it.constant.isZero } -> whenTrue
+    else -> {
+        val result = nextReal++
+        val target = RealComb(emptyMap(), mapOf(result to BigFraction.ONE), BigFraction.ZERO)
+        factors.add(impliedRealRow(target.plus(whenTrue.scaled(BigFraction.MINUS_ONE)), LinearOp.EQ, condition))
+        factors.add(
+            impliedRealRow(target.plus(whenFalse.scaled(BigFraction.MINUS_ONE)), LinearOp.EQ, Lit.negate(condition)),
+        )
+        target
     }
-    val entries = intArrayOf(selectionRealColumn(whenFalse), selectionRealColumn(whenTrue))
-    val index = selectionIndex(listOf(condition))
-    val result = nextReal++
-    factors.add(Element.real(index, result, entries, indexOffset = 0))
-    return RealComb(emptyMap(), mapOf(result to BigFraction.ONE), BigFraction.ZERO)
-}
-
-private fun Compiler.Builder.selectionRealColumn(term: RealComb): Int {
-    if (term.intCoeffs.isEmpty() && term.realCoeffs.size == 1 && term.constant.isZero) {
-        val entry = term.realCoeffs.entries.single()
-        if (entry.value == BigFraction.ONE) return entry.key
-    }
-    val column = nextReal++
-    val result = RealComb(emptyMap(), mapOf(column to BigFraction.ONE), BigFraction.ZERO)
-    factors.add(realRow(result.plus(term.scaled(BigFraction.MINUS_ONE)), LinearOp.EQ))
-    return column
 }
 
 internal fun Compiler.Builder.wideIntegerSelection(
