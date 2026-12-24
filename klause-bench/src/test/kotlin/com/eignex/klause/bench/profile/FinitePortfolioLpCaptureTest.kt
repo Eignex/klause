@@ -8,7 +8,7 @@ import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.solver.pipeline.SourceExecutionRequest
+import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOptions

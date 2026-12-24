@@ -9,10 +9,10 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
+import com.eignex.klause.solver.execution.SourceExecutionCallbacks
+import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
-import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.ExecutionOperation

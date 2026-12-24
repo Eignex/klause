@@ -31,6 +31,7 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.TranscendentalAssignment
@@ -40,7 +41,6 @@ import com.eignex.klause.solver.open.expOf
 import com.eignex.klause.solver.open.functionConstant
 import com.eignex.klause.solver.open.openBesideDistinctPair
 import com.eignex.klause.solver.open.pipelineRequest
-import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline

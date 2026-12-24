@@ -31,6 +31,9 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.execution.SourceExecutionKind
+import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.execution.executionKind
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
@@ -41,11 +44,8 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.algebraicRealValue
-import com.eignex.klause.solver.pipeline.SourceExecutionKind
-import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.executionKind
 import com.eignex.klause.solver.pipeline.polynomial.checkQuadraticSourceWitness
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.SourceAttachment

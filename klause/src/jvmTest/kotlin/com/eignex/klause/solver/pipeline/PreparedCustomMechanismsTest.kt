@@ -30,6 +30,10 @@ import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
+import com.eignex.klause.solver.execution.SourceExecutionCallbacks
+import com.eignex.klause.solver.execution.SourceExecutionKind
+import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.execution.executionKind
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult

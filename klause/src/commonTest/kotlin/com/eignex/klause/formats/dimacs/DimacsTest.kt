@@ -9,8 +9,8 @@ import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.objective.evaluateCost
-import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation

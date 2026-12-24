@@ -1,8 +1,8 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.solver.execution.SourceExecutionKind
+import com.eignex.klause.solver.execution.executionKind
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.SourceExecutionKind
-import com.eignex.klause.solver.pipeline.executionKind
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test

@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.execution
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.config.pipelineConfigError
@@ -11,7 +11,6 @@ import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptionScope

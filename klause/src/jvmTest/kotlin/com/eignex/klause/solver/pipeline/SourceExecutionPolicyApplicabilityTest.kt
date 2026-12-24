@@ -4,6 +4,10 @@ import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
+import com.eignex.klause.solver.execution.SourceExecutionKind
+import com.eignex.klause.solver.execution.SourceExecutionPolicy
+import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.execution.executionKind
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.freeIntegerSource

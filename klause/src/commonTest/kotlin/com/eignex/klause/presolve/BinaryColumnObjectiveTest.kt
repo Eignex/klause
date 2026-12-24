@@ -25,9 +25,9 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
+import com.eignex.klause.solver.execution.SourceExecutionPolicy
+import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.SourceExecutionPolicy
-import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
