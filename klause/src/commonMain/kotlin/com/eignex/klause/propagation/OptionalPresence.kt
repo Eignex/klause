@@ -31,7 +31,9 @@ internal object OptionalPresence {
         if (presents.isEmpty()) return base
         val out = IntArrayList()
         base?.forEach { out.add(it) }
-        for (i in tasks ?: IntArray(presents.size) { it }) {
+        val count = if (tasks == null) presents.size else tasks.size
+        for (k in 0 until count) {
+            val i = if (tasks == null) k else tasks[k]
             when {
                 isDefinitelyPresent(presents, i, state) -> out.add(Lit.negate(presents[i]))
                 isDefinitelyAbsent(presents, i, state) -> out.add(presents[i])
