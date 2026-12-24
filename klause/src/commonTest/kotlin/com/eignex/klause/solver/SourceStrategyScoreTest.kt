@@ -17,6 +17,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.SelectiveObjective
+import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test

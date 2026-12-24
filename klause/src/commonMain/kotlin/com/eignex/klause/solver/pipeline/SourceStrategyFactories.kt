@@ -1,4 +1,4 @@
-package com.eignex.klause.solver
+package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.CompiledSchema

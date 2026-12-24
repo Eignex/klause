@@ -61,6 +61,7 @@ import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.linearNeighborhoodInvocation
 import com.eignex.klause.solver.pipeline.linear.search
 import com.eignex.klause.solver.pipeline.polynomial.execute
+import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FactorOwner
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -76,7 +77,6 @@ import com.eignex.klause.solver.search.SearchBoolValue
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchResult
-import com.eignex.klause.solver.source
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.pipelineRoute
 import com.eignex.klause.theory.qfnra.QfNraResult

@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.linear.search
+import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ComponentResult
@@ -17,7 +18,6 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSolveParams
-import com.eignex.klause.solver.source
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

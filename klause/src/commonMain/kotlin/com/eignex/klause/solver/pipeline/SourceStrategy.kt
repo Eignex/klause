@@ -1,10 +1,9 @@
-package com.eignex.klause.solver
+package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.compile.CompiledSchema
-import com.eignex.klause.compile.bindResult
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
@@ -18,6 +17,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
@@ -32,10 +32,6 @@ import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.withNearestReals
 import com.eignex.klause.solver.open.withSourceSemantics
-import com.eignex.klause.solver.pipeline.SourceExecutionCallbacks
-import com.eignex.klause.solver.pipeline.SourceExecutionRequest
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
-import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveRequest

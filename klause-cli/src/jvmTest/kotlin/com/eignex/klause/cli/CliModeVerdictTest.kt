@@ -24,7 +24,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
-import com.eignex.klause.solver.source
+import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.stats.ConflictAnalysisStats
 import com.eignex.klause.stats.OpenTheoryClauseStats
 import com.eignex.klause.stats.RunStats

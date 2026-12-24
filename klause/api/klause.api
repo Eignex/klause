@@ -11922,11 +11922,6 @@ public final class com/eignex/klause/solution/Sample {
 	public final fun undeterminedReals ()Ljava/util/List;
 }
 
-public final class com/eignex/klause/solver/ExactRealSampleCheckKt {
-	public static final fun checkExactRealSample (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/util/ExecutionControl;)Ljava/lang/Boolean;
-	public static synthetic fun checkExactRealSample$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Ljava/lang/Boolean;
-}
-
 public final class com/eignex/klause/solver/FactorExecutionCapabilities {
 	public final fun component1 ()Lcom/eignex/klause/ir/PropagationCapability;
 	public final fun component2 ()Lcom/eignex/klause/ir/AssignmentCheckCapability;
@@ -11974,52 +11969,6 @@ public final class com/eignex/klause/solver/PreparedFactorProjections {
 
 public final class com/eignex/klause/solver/SampleExactRealsKt {
 	public static final fun exactRealValue (Lcom/eignex/klause/solution/Sample;I)Lcom/eignex/klause/util/ExactRealValue;
-}
-
-public final class com/eignex/klause/solver/SourceSamplesKt {
-	public static final fun solveSample (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/result/SolveResult;
-	public static synthetic fun solveSample$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/backtrack/BacktrackParams;ILjava/lang/Object;)Lcom/eignex/klause/result/SolveResult;
-}
-
-public final class com/eignex/klause/solver/SourceStrategy {
-	public final fun getCompiledSchema ()Lcom/eignex/klause/compile/CompiledSchema;
-	public final fun getEngine ()Lcom/eignex/klause/solver/plan/FiniteEngine;
-	public final fun getProjectionProviders ()Lcom/eignex/klause/solver/FactorProjectionProviders;
-	public final fun getSource ()Lcom/eignex/klause/ir/Problem;
-	public final fun optimize (Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
-	public final fun optimize (Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;Lcom/eignex/klause/ir/ObjectiveSense;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
-	public final fun optimize (Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/backtrack/BacktrackParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
-	public final fun optimize (Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/localsearch/LocalSearchParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
-	public final fun optimize (Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
-	public final fun optimize (Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;Lcom/eignex/klause/ir/ObjectiveSense;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
-	public final fun optimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;)Lcom/eignex/klause/result/MinimizeResult;
-	public static synthetic fun optimize$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
-	public static synthetic fun optimize$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;Lcom/eignex/klause/ir/ObjectiveSense;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
-	public static synthetic fun optimize$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/backtrack/BacktrackParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
-	public static synthetic fun optimize$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/localsearch/LocalSearchParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
-	public static synthetic fun optimize$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
-	public static synthetic fun optimize$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;Lcom/eignex/klause/ir/ObjectiveSense;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
-	public static synthetic fun optimize$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;ILjava/lang/Object;)Lcom/eignex/klause/result/MinimizeResult;
-	public final fun optimizeOpen (Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;)Lcom/eignex/klause/solver/open/OpenTheoryExecution;
-	public static synthetic fun optimizeOpen$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryExecution;
-	public final fun solve (Lcom/eignex/klause/backtrack/BacktrackParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
-	public final fun solve (Lcom/eignex/klause/localsearch/LocalSearchParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
-	public final fun solve (Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
-	public final fun solve (Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
-	public static synthetic fun solve$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/backtrack/BacktrackParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
-	public static synthetic fun solve$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/localsearch/LocalSearchParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
-	public static synthetic fun solve$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
-	public static synthetic fun solve$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
-	public final fun withProjectionProviders (Lcom/eignex/klause/solver/FactorProjectionProviders;)Lcom/eignex/klause/solver/SourceStrategy;
-}
-
-public final class com/eignex/klause/solver/SourceStrategyFactoriesKt {
-	public static final fun source (Lcom/eignex/klause/backtrack/BacktrackSolver$Companion;Lcom/eignex/klause/compile/CompiledSchema;)Lcom/eignex/klause/solver/SourceStrategy;
-	public static final fun source (Lcom/eignex/klause/backtrack/BacktrackSolver$Companion;Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/solver/SourceStrategy;
-	public static final fun source (Lcom/eignex/klause/backtrack/BacktrackSolver$Companion;Lcom/eignex/klause/schema/VariableSchema;)Lcom/eignex/klause/solver/SourceStrategy;
-	public static final fun source (Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;Lcom/eignex/klause/compile/CompiledSchema;)Lcom/eignex/klause/solver/SourceStrategy;
-	public static final fun source (Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/solver/SourceStrategy;
-	public static final fun source (Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;Lcom/eignex/klause/schema/VariableSchema;)Lcom/eignex/klause/solver/SourceStrategy;
 }
 
 public final class com/eignex/klause/solver/evidence/PreparedSourceEvidenceKt {
@@ -13130,6 +13079,52 @@ public final class com/eignex/klause/solver/pipeline/SourceExecutionResult$Trans
 
 public final class com/eignex/klause/solver/pipeline/SourceExecutionResult$TranscendentalOptimization : com/eignex/klause/solver/pipeline/SourceExecutionResult {
 	public final fun getResult ()Lcom/eignex/klause/solver/open/TranscendentalOptimizationExecution;
+}
+
+public final class com/eignex/klause/solver/pipeline/SourceSamplesKt {
+	public static final fun solveSample (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/result/SolveResult;
+	public static synthetic fun solveSample$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/backtrack/BacktrackParams;ILjava/lang/Object;)Lcom/eignex/klause/result/SolveResult;
+}
+
+public final class com/eignex/klause/solver/pipeline/SourceStrategy {
+	public final fun getCompiledSchema ()Lcom/eignex/klause/compile/CompiledSchema;
+	public final fun getEngine ()Lcom/eignex/klause/solver/plan/FiniteEngine;
+	public final fun getProjectionProviders ()Lcom/eignex/klause/solver/FactorProjectionProviders;
+	public final fun getSource ()Lcom/eignex/klause/ir/Problem;
+	public final fun optimize (Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
+	public final fun optimize (Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;Lcom/eignex/klause/ir/ObjectiveSense;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
+	public final fun optimize (Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/backtrack/BacktrackParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
+	public final fun optimize (Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/localsearch/LocalSearchParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
+	public final fun optimize (Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
+	public final fun optimize (Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;Lcom/eignex/klause/ir/ObjectiveSense;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
+	public final fun optimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;)Lcom/eignex/klause/result/MinimizeResult;
+	public static synthetic fun optimize$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
+	public static synthetic fun optimize$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/ir/QuadraticObjectiveSpec;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;Lcom/eignex/klause/ir/ObjectiveSense;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
+	public static synthetic fun optimize$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/backtrack/BacktrackParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
+	public static synthetic fun optimize$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/localsearch/LocalSearchParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
+	public static synthetic fun optimize$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
+	public static synthetic fun optimize$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;Lcom/eignex/klause/ir/ObjectiveSense;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/QuadraticOptimizationExecution;
+	public static synthetic fun optimize$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;ILjava/lang/Object;)Lcom/eignex/klause/result/MinimizeResult;
+	public final fun optimizeOpen (Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;)Lcom/eignex/klause/solver/open/OpenTheoryExecution;
+	public static synthetic fun optimizeOpen$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;Lcom/eignex/klause/ir/ObjectiveSense;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryExecution;
+	public final fun solve (Lcom/eignex/klause/backtrack/BacktrackParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
+	public final fun solve (Lcom/eignex/klause/localsearch/LocalSearchParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
+	public final fun solve (Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
+	public final fun solve (Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
+	public static synthetic fun solve$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/backtrack/BacktrackParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
+	public static synthetic fun solve$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/localsearch/LocalSearchParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
+	public static synthetic fun solve$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;Lcom/eignex/klause/solver/open/TheoryParams;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
+	public static synthetic fun solve$default (Lcom/eignex/klause/solver/pipeline/SourceStrategy;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/solver/source/ExecutionOptions;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;ILjava/lang/Object;)Lcom/eignex/klause/solver/open/OpenTheoryResult;
+	public final fun withProjectionProviders (Lcom/eignex/klause/solver/FactorProjectionProviders;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
+}
+
+public final class com/eignex/klause/solver/pipeline/SourceStrategyFactoriesKt {
+	public static final fun source (Lcom/eignex/klause/backtrack/BacktrackSolver$Companion;Lcom/eignex/klause/compile/CompiledSchema;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
+	public static final fun source (Lcom/eignex/klause/backtrack/BacktrackSolver$Companion;Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
+	public static final fun source (Lcom/eignex/klause/backtrack/BacktrackSolver$Companion;Lcom/eignex/klause/schema/VariableSchema;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
+	public static final fun source (Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;Lcom/eignex/klause/compile/CompiledSchema;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
+	public static final fun source (Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
+	public static final fun source (Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;Lcom/eignex/klause/schema/VariableSchema;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
 }
 
 public final class com/eignex/klause/solver/pipeline/finite/FiniteExecutionKt {
@@ -15453,6 +15448,11 @@ public final class com/eignex/klause/solver/source/EngineParamsKt {
 	public static final fun ineffectiveNumerics (Ljava/lang/String;Ljava/util/Set;Ljava/util/List;)Ljava/util/List;
 	public static final fun resolveBtRecipes (Lcom/eignex/klause/solver/source/EngineParams;Lcom/eignex/klause/portfolio/Kind;)Lcom/eignex/klause/solver/source/BtResolution;
 	public static final fun resolveLocalSearchRecipes (Lcom/eignex/klause/solver/source/EngineParams;)Lcom/eignex/klause/solver/source/LsResolution;
+}
+
+public final class com/eignex/klause/solver/source/ExactRealSampleCheckKt {
+	public static final fun checkExactRealSample (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/util/ExecutionControl;)Ljava/lang/Boolean;
+	public static synthetic fun checkExactRealSample$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Ljava/lang/Boolean;
 }
 
 public final class com/eignex/klause/solver/source/ExecutionOption {
