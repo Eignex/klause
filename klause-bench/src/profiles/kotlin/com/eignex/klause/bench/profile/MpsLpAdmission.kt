@@ -27,7 +27,6 @@ import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
-import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
@@ -80,9 +79,12 @@ internal object MpsLpAdmission {
         val canonical = requireNotNull(plan.model)
         val sourceObjective = preparedObjective(plan)
         val budget = PresolveBudget(1_650_000_000L)
-        val preparation = FinitePipeline.prepare(
-            preparationRequest(invocation, plan, canonical, sourceObjective, stop, budget),
-        )
+        val preparation = FinitePipeline.prepare(FinitePipelineRequest(
+            canonical, FiniteEngine.BACKTRACK, sourceObjective,
+            cancellation = stop, solveCancellation = stop, presolveBudget = budget,
+            randomSeed = 3L, preparedPlan = plan,
+            numericalLp = invocation.arithmetic == SourceArithmetic.NUMERICAL,
+        ))
         check(preparation.presolve?.infeasible != true) { "preparation refuted source" }
         val problem = preparation.problem
         val objective = preparation.objective
@@ -132,20 +134,6 @@ internal object MpsLpAdmission {
             "queries=checkpoint" -> MpsLpCheckpoint.measure(problem, checkNotNull(objective), out)
         }
     }
-
-    internal fun preparationRequest(
-        invocation: PreparedSourceInvocation,
-        plan: PreparedSourcePlan,
-        canonical: Problem,
-        objective: LinearObjective?,
-        stop: ExecutionControl,
-        budget: PresolveBudget,
-    ): FinitePipelineRequest = FinitePipelineRequest(
-        canonical, FiniteEngine.BACKTRACK, objective,
-        cancellation = stop, solveCancellation = stop, presolveBudget = budget,
-        randomSeed = 3L, preparedPlan = plan,
-        numericalLp = invocation.arithmetic == SourceArithmetic.NUMERICAL,
-    )
 
     internal fun preparedObjective(plan: PreparedSourcePlan): LinearObjective? {
         val method = plan.javaClass.methods.single { it.name.startsWith("getWorkingLinearObjective") }

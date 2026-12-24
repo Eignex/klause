@@ -17,12 +17,10 @@ import com.eignex.klause.bench.runner.Runners
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.formats.json.ProblemJson
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -129,7 +127,11 @@ internal object OrdinaryArithmeticLearningProfile {
                 val entry = Runners.resolve(ref)
                 val original = entry.problem
                 require(original.numIntVars <= 4096 && original.numBoolVars <= 4096)
-                val prepared = FinitePipeline.prepare(preparationRequest(original, entry.objective, stop))
+                val prepared = FinitePipeline.prepare(FinitePipelineRequest(
+                    original, FiniteEngine.BACKTRACK, entry.objective,
+                    cancellation = stop, solveCancellation = stop, randomSeed = 3L,
+                    numericalLp = original.semantics.relaxesFeasibility,
+                ))
                 val label = if (learning) learningKind else "clause"
                 val originalJson = codec.encodeToString(original)
                 val preparedJson = codec.encodeToString(prepared.problem)
@@ -286,14 +288,4 @@ internal object OrdinaryArithmeticLearningProfile {
         val chunks = (stdoutBytes + 65_535L) / 65_536L
         Thread.sleep(5_000L + chunks * 1_100L)
     }
-
-    internal fun preparationRequest(
-        original: Problem,
-        objective: LinearObjective?,
-        stop: ExecutionControl,
-    ): FinitePipelineRequest = FinitePipelineRequest(
-        original, FiniteEngine.BACKTRACK, objective,
-        cancellation = stop, solveCancellation = stop, randomSeed = 3L,
-        numericalLp = original.semantics.relaxesFeasibility,
-    )
 }
