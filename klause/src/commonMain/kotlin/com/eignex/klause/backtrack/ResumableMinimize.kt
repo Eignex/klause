@@ -99,6 +99,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BIG_ONE
@@ -2178,8 +2179,16 @@ internal class ResumableMinimize(
 
         override fun onResume(context: SearchContext): SearchRunDisposition {
             if (restartImports.pending) return finishRestart(context)
+            val cursor = session.nativeCapContinuationCursor
+            val heap = session.nativeCapContinuationHeap
+            val operation = session.nativeCapContinuationOperation
+            if (context.decisionLevel == 0 && session.nativeCapWindowPending) {
+                forgetIfOverCap(session, params, inprocessing?.retainsPublication == true)
+            }
             val simplified = simplify(context, false)
             if (simplified != SearchRunDisposition.Continue) return simplified
+            val continued = capContinuation(context, cursor, heap, operation)
+            if (continued != SearchRunDisposition.Continue) return continued
             if (leafPending) return SearchRunDisposition.Continue
             boundExchange.applySharedFloor()
             val local = incumbents.current()
@@ -2194,6 +2203,32 @@ internal class ResumableMinimize(
                             observedExternalCutoff, rootRoundingPending || rootLayoutPending)
                     }
                 }
+            }
+            return SearchRunDisposition.Continue
+        }
+
+        // A pending window that advanced takes its next bounded attempt inside the same slice so clauses admitted
+        // between restarts cannot outrun a single maintenance window.
+        private fun capContinuation(
+            context: SearchContext,
+            cursor: Long,
+            heap: Long,
+            operation: Long,
+        ): SearchRunDisposition {
+            var seenCursor = cursor
+            var seenHeap = heap
+            var seenOperation = operation
+            while (context.decisionLevel == 0 && session.nativeCapWindowPending &&
+                (session.nativeCapContinuationCursor != seenCursor || session.nativeCapContinuationHeap != seenHeap ||
+                    session.nativeCapContinuationOperation != seenOperation)
+            ) {
+                if (params.cancellation.pollStop()) {
+                    return if (pausable) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
+                }
+                seenCursor = session.nativeCapContinuationCursor
+                seenHeap = session.nativeCapContinuationHeap
+                seenOperation = session.nativeCapContinuationOperation
+                forgetIfOverCap(session, params, inprocessing?.retainsPublication == true)
             }
             return SearchRunDisposition.Continue
         }
@@ -2216,6 +2251,9 @@ internal class ResumableMinimize(
             boundExchange.applySharedFloor()
             boundExchange.publishFloor()
             boundExchange.importGlobalVarBounds()
+            val cursor = session.nativeCapContinuationCursor
+            val heap = session.nativeCapContinuationHeap
+            val operation = session.nativeCapContinuationOperation
             forgetIfOverCap(session, params, inprocessing?.retainsPublication == true)
             val simplified = simplify(context, true)
             if (simplified != SearchRunDisposition.Continue) return simplified
@@ -2224,7 +2262,7 @@ internal class ResumableMinimize(
                 val replay = replayPooledIncumbent && incumbents.current() == null
                 brancher.importPooledSolution(it.assignment, replay = replay)
             }
-            return SearchRunDisposition.Continue
+            return capContinuation(context, cursor, heap, operation)
         }
 
         override fun onCancellation(context: SearchContext): SearchRunDisposition {
