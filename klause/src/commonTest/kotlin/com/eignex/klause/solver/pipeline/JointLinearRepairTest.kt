@@ -11,6 +11,10 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
+import com.eignex.klause.solver.neighborhood.JointLinearRepair
+import com.eignex.klause.solver.neighborhood.JointRepairComparison
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.util.ExecutionControl

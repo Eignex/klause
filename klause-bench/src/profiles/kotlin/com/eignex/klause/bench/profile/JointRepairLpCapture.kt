@@ -34,6 +34,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 internal object JointRepairLpCapture {
     private const val PIPELINE = "com.eignex.klause.solver.pipeline."
+    private const val NEIGHBORHOOD = "com.eignex.klause.solver.neighborhood."
 
     fun inspect(options: Map<String, String>, bytes: ByteArray, out: File) {
         val timeout = options["timeout-ms"]?.toLong() ?: 30_000L
@@ -71,7 +72,7 @@ internal object JointRepairLpCapture {
         val params = TheoryParams(timeout = active, randomSeed = seed + 9,
             sourceLpWorkLimit = 500_000_000L, sourceLpAllocationLimit = 256L * 1024 * 1024)
         val policy = Class.forName("com.eignex.klause.lp.SparseSourceLpPolicy").getConstructor().newInstance()
-        val owner = Class.forName(PIPELINE + "JointLinearRepair").constructors.single { it.parameterCount == 14 }
+        val owner = Class.forName(NEIGHBORHOOD + "JointLinearRepair").constructors.single { it.parameterCount == 14 }
             .newInstance(model, context, objective, params, policy, true, { null }, active, null,
                 null, null, true, null, null)
         val window = ConditionWindow(limit)

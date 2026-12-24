@@ -6,8 +6,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.pipeline.ExactNeighborhoodCondition
-import com.eignex.klause.solver.pipeline.ExactNeighborhoodResult
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.pipeline.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.search
 import com.eignex.klause.solver.plan.ComponentPlan

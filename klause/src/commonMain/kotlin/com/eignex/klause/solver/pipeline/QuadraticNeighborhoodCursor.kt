@@ -1,6 +1,9 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.resources.NodeAllowance
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink

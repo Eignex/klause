@@ -7,6 +7,9 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.realProblem
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
+import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
+import com.eignex.klause.solver.neighborhood.JointLinearRepair
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.util.ExecutionControl
