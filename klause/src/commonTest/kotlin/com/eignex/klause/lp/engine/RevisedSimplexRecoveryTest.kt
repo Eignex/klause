@@ -1,9 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
-import com.eignex.klause.simplex.basis.BasisRepairControl
 import com.eignex.klause.simplex.basis.BasisSolver
-import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -26,22 +24,19 @@ class RevisedSimplexRecoveryTest {
         solver = RevisedSimplex(
             model,
             cancellation = ExecutionControl { cancelled },
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
-                        if (fail) {
-                            fail = false
-                            throw BasisArithmeticException("initial solve")
-                        }
-                        delegate.ftran(x, expectedDensity)
+            basisSolverFactory = hookedBasisSolvers(
+                onFtran = { solve ->
+                    if (fail) {
+                        fail = false
+                        throw BasisArithmeticException("initial solve")
                     }
-                    override fun btran(x: IndexedVector, expectedDensity: Double) {
-                        delegate.btran(x, expectedDensity)
-                        if (solver.lastPivots > 0) cancelled = true
-                    }
-                }
-            },
+                    solve()
+                },
+                onBtran = { solve ->
+                    solve()
+                    if (solver.lastPivots > 0) cancelled = true
+                },
+            ),
         )
 
         assertNull(solver.solve())
@@ -63,18 +58,13 @@ class RevisedSimplexRecoveryTest {
         val solver = RevisedSimplex(
             model,
             iterationLimit = 2,
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
-                        if (fail) {
-                            fail = false
-                            throw BasisArithmeticException("first iteration")
-                        }
-                        delegate.ftran(x, expectedDensity)
-                    }
+            basisSolverFactory = hookedBasisSolvers(onFtran = { solve ->
+                if (fail) {
+                    fail = false
+                    throw BasisArithmeticException("first iteration")
                 }
-            },
+                solve()
+            }),
         )
 
         val result = assertNotNull(solver.solve())
@@ -119,13 +109,7 @@ class RevisedSimplexRecoveryTest {
         builder.addRow(mapOf(column to 1024L), Relation.GE, 1024L)
         RevisedSimplex(
             builder.build(Sense.MINIMIZE),
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun ftran(x: IndexedVector, expectedDensity: Double): Unit =
-                        throw BasisArithmeticException("numerical control")
-                }
-            },
+            basisSolverFactory = hookedBasisSolvers(onFtran = { throw BasisArithmeticException("numerical control") }),
         ).use { solver ->
             assertNull(solver.solve())
 
@@ -149,17 +133,10 @@ class RevisedSimplexRecoveryTest {
         lateinit var solver: RevisedSimplex
         solver = RevisedSimplex(
             model,
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
-                        if (failScaled && solver.scalingMetrics.applied) {
-                            throw BasisArithmeticException("scaled failure")
-                        }
-                        delegate.ftran(x, expectedDensity)
-                    }
-                }
-            },
+            basisSolverFactory = hookedBasisSolvers(onFtran = { solve ->
+                if (failScaled && solver.scalingMetrics.applied) throw BasisArithmeticException("scaled failure")
+                solve()
+            }),
         )
         val first = assertNotNull(solver.solve())
         assertTrue(solver.rejectSingularBasis(model, first.basis))
@@ -182,20 +159,17 @@ class RevisedSimplexRecoveryTest {
         val solver = RevisedSimplex(
             b.build(Sense.MINIMIZE),
             workLimit = 100L,
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun refactorize(basicIndex: IntArray): Boolean {
-                        builds++
-                        return false
-                    }
-                    override fun refactorizeRepairing(basicIndex: IntArray, control: BasisRepairControl): Nothing? {
-                        control.charge(100L)
-                        control.check()
-                        return null
-                    }
-                }
-            },
+            basisSolverFactory = hookedBasisSolvers(
+                onRefactorize = {
+                    builds++
+                    false
+                },
+                onRepair = { control, _ ->
+                    control.charge(100L)
+                    control.check()
+                    null
+                },
+            ),
         )
 
         assertNull(solver.solve())

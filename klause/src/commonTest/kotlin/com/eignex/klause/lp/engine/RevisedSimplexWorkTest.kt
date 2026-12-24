@@ -1,9 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.simplex.basis.BasisRepair
-import com.eignex.klause.simplex.basis.BasisRepairControl
-import com.eignex.klause.simplex.basis.BasisSolver
-import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -60,21 +56,17 @@ class RevisedSimplexWorkTest {
         RevisedSimplex(
             coverModel(),
             workLimit = 100000,
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun refactorize(basicIndex: IntArray): Boolean {
-                        factorCalls++
-                        return false
-                    }
-
-                    override fun refactorizeRepairing(basicIndex: IntArray, control: BasisRepairControl): BasisRepair? {
-                        repairAllowance = control.maxWork
-                        control.charge(assertNotNull(control.maxWork) + 7)
-                        return null
-                    }
-                }
-            },
+            basisSolverFactory = hookedBasisSolvers(
+                onRefactorize = {
+                    factorCalls++
+                    false
+                },
+                onRepair = { control, _ ->
+                    repairAllowance = control.maxWork
+                    control.charge(assertNotNull(control.maxWork) + 7)
+                    null
+                },
+            ),
         ).use { solver ->
             val result = solver.resolveBounds(LpFloatAllowance(retainedLimit, 100))
 

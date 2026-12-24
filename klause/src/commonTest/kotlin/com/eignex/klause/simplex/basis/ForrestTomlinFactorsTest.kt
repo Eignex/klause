@@ -205,19 +205,26 @@ internal fun ftSource(shape: String, n: Int = 8): SparseMatrix {
     )
 }
 
+// A negative entry of `basis` stands for the unit column of the row that `unitRows` names in its place.
 internal fun ftResidual(
     source: SparseMatrix,
     basis: IntArray,
     rhs: DoubleArray,
     solution: IndexedVector,
     transpose: Boolean,
+    unitRows: IntArray = IntArray(basis.size) { -1 },
 ): Double {
+    fun entry(row: Int, slot: Int): Double = when {
+        basis[slot] >= 0 -> source[row, basis[slot]]
+        row == unitRows[slot] -> 1.0
+        else -> 0.0
+    }
     var error = 0.0
     var scale = 1.0
     for (i in basis.indices) {
         var product = 0.0
         for (j in basis.indices) {
-            product += (if (transpose) source[j, basis[i]] else source[i, basis[j]]) * solution[j]
+            product += (if (transpose) entry(j, i) else entry(i, j)) * solution[j]
         }
         error = max(error, abs(product - rhs[i]))
         scale = max(scale, max(abs(product), abs(rhs[i])))

@@ -23,15 +23,10 @@ class DualSimplexPhaseTest {
         var ftranCalls = 0
         val compactResult = RevisedSimplex(
             compact,
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
-                        ftranCalls++
-                        delegate.ftran(x, expectedDensity)
-                    }
-                }
-            },
+            basisSolverFactory = hookedBasisSolvers(onFtran = { solve ->
+                ftranCalls++
+                solve()
+            }),
         ).use { solver ->
             val result = assertNotNull(solver.solve())
             assertTrue(solver.lastMetrics.dualLeavingIndexedSelections > 0L)

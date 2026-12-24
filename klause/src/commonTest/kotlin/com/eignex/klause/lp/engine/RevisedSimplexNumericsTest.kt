@@ -58,15 +58,10 @@ class RevisedSimplexNumericsTest {
         var fail = true
         val solver = RevisedSimplex(
             model,
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun btran(x: IndexedVector, expectedDensity: Double) {
-                        if (fail) error("cleanup injected")
-                        delegate.btran(x, expectedDensity)
-                    }
-                }
-            },
+            basisSolverFactory = hookedBasisSolvers(onBtran = { solve ->
+                if (fail) error("cleanup injected")
+                solve()
+            }),
         )
 
         assertFailsWith<IllegalStateException> { solver.solve() }
@@ -225,20 +220,19 @@ class RevisedSimplexNumericsTest {
         for (gated in listOf(false, true)) {
             var fail = false
             var closed = 0
-            val simplex = RevisedSimplex(model, basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
+            val simplex = RevisedSimplex(
+                model,
+                basisSolverFactory = hookedBasisSolvers(
+                    onFtran = { solve ->
                         if (fail) throw BasisArithmeticException("injected retained solve")
-                        delegate.ftran(x, expectedDensity)
-                    }
-
-                    override fun close() {
+                        solve()
+                    },
+                    onClose = { close ->
                         closed++
-                        delegate.close()
-                    }
-                }
-            })
+                        close()
+                    },
+                ),
+            )
             assertNotNull(simplex.solve())
             assertTrue(simplex.tableauCuts(TableauCutRequest(4, 0)).gomory.isNotEmpty())
             fail = true

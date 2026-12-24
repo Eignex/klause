@@ -2,8 +2,6 @@ package com.eignex.klause.simplex.basis
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.linalg.SparseMatrix
-import kotlin.math.abs
-import kotlin.math.max
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -151,50 +149,11 @@ internal fun assertBasisSolves(solver: BasisSolver, source: SparseMatrix, column
     for (transpose in listOf(false, true)) {
         val vector = IndexedVector(source.rows).also { it.scatter(rhs) }
         if (transpose) solver.btran(vector, 0.0) else solver.ftran(vector, 0.0)
-        val residual = describedResidual(source, columns, unitRows, rhs, vector, transpose)
+        val residual = ftResidual(source, columns, rhs, vector, transpose, unitRows)
         assertTrue(residual <= 1e-9, "transpose=$transpose residual=$residual")
         assertTrue(solver.solveQuality(rhs, vector, transpose).relativeResidual <= 1e-9)
         assertEquals(vector.toDoubleArray().count { it != 0.0 }, vector.count)
     }
-}
-
-private fun describedResidual(
-    source: SparseMatrix,
-    columns: IntArray,
-    unitRows: IntArray,
-    rhs: DoubleArray,
-    solution: IndexedVector,
-    transpose: Boolean,
-): Double {
-    var error = 0.0
-    var scale = 1.0
-    for (i in columns.indices) {
-        var product = 0.0
-        for (j in columns.indices) {
-            val value = if (columns[j] >= 0) {
-                source[i, columns[j]]
-            } else if (i == unitRows[j]) {
-                1.0
-            } else {
-                0.0
-            }
-            product += if (transpose) {
-                val transposed = if (columns[i] >= 0) {
-                    source[j, columns[i]]
-                } else if (j == unitRows[i]) {
-                    1.0
-                } else {
-                    0.0
-                }
-                transposed * solution[j]
-            } else {
-                value * solution[j]
-            }
-        }
-        error = max(error, abs(product - rhs[i]))
-        scale = max(scale, max(abs(product), abs(rhs[i])))
-    }
-    return error / scale
 }
 
 private fun matrix(values: Array<DoubleArray>): SparseMatrix = SparseMatrix.ofColumns(

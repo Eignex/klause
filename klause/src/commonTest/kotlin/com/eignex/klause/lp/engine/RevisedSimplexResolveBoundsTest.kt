@@ -1,8 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.simplex.basis.BasisSolver
-import com.eignex.klause.simplex.basis.IndexedVector
-import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -141,15 +138,11 @@ class RevisedSimplexResolveBoundsTest {
         val trail = LpBoundTrail(source)
         var cancelDuringFtran = false
         var cancelled = false
-        RevisedSimplex(assertNotNull(trail.state.toWorkingModel()), basisSolverFactory = { matrix ->
-            val delegate = KotlinBasisSolver(matrix)
-            object : BasisSolver by delegate {
-                override fun ftran(x: IndexedVector, expectedDensity: Double) {
-                    delegate.ftran(x, expectedDensity)
-                    if (cancelDuringFtran) cancelled = true
-                }
-            }
-        }).use { solver ->
+        val basisSolvers = hookedBasisSolvers(onFtran = { solve ->
+            solve()
+            if (cancelDuringFtran) cancelled = true
+        })
+        RevisedSimplex(assertNotNull(trail.state.toWorkingModel()), basisSolverFactory = basisSolvers).use { solver ->
             assertNotNull(solver.solve())
             assertTrue(trail.assertBound(0, false, ExactLpSide(one), 1L))
             assertTrue(solver.adopt(trail.state, ExecutionControl { cancelled }))
@@ -204,15 +197,11 @@ class RevisedSimplexResolveBoundsTest {
         )
         val trail = LpBoundTrail(source)
         var forwardSolves = 0
-        RevisedSimplex(assertNotNull(trail.state.toWorkingModel()), basisSolverFactory = { matrix ->
-            val delegate = KotlinBasisSolver(matrix)
-            object : BasisSolver by delegate {
-                override fun ftran(x: IndexedVector, expectedDensity: Double) {
-                    forwardSolves++
-                    delegate.ftran(x, expectedDensity)
-                }
-            }
-        }).use { solver ->
+        val basisSolvers = hookedBasisSolvers(onFtran = { solve ->
+            forwardSolves++
+            solve()
+        })
+        RevisedSimplex(assertNotNull(trail.state.toWorkingModel()), basisSolverFactory = basisSolvers).use { solver ->
             assertEquals(VarStatus.BASIC, assertNotNull(solver.solve()).basis.status[0])
             val before = forwardSolves
             assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 1L))
