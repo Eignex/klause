@@ -249,6 +249,38 @@ class NonlinearIntegerTheoryRequestTest {
     }
 
     @Test
+    fun `a mixed nonlinear integer portfolio should find a witness when branching has no decisions`() {
+        val source = integerModel("(declare-const n Int) (assert (= (* n n) 4))")
+        val params = NonlinearIntegerTheoryParams(
+            polynomial = PolynomialTheoryParams(
+                strategy = PolynomialStrategyParams(backtrack = BacktrackParams(maxDecisions = 0L)),
+            ),
+        )
+
+        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, FiniteEngine.MIXED)
+
+        val witness = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
+        val value = parseBigInt(witness.intValue(0))
+        assertEquals(parseBigInt("4"), value * value)
+    }
+
+    @Test
+    fun `parallel neighborhoods should report an exhausted node budget`() {
+        val source = integerModel(
+            "(declare-const x Int) (declare-const y Int) (assert (= (- (* x x) (* 61 (* y y))) 1)) (assert (> y 0))",
+        )
+
+        val execution = OpenTheoryPipeline.execute(
+            source.pipelineRequest(),
+            NonlinearIntegerTheoryParams(nodeBudget = NodeBudget(64L)),
+            FiniteEngine.LOCAL_SEARCH,
+            2,
+        )
+
+        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
+    }
+
+    @Test
     fun `shared integer branching should refute fractional nonlinear real relaxations`() {
         val sources = listOf(
             "(declare-const n Int) (assert (= (* n n n) 2))",

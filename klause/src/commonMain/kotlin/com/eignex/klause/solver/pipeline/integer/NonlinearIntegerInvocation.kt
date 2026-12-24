@@ -276,7 +276,7 @@ internal class NonlinearIntegerInvocation(
             strategy.arm,
             family = strategy.family,
             objective = null,
-            lifetime = stop,
+            lifetime = external,
             timeout = polynomial.timeout,
             exhausted = { stop() },
             open = {
