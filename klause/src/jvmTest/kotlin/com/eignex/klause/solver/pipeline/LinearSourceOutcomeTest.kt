@@ -21,13 +21,13 @@ import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.FinitePipelinePreparation
+import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.FiniteSolveResult
+import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
-import com.eignex.klause.solver.pipeline.finite.FinitePipelinePreparation
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveResult
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveVerdict
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.prepareSource

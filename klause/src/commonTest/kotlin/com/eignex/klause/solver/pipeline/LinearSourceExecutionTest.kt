@@ -29,6 +29,9 @@ import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.FinitePipelinePreparation
+import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -36,10 +39,7 @@ import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.pipeline.finite.FinitePipelinePreparation
 import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveVerdict
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.pipeline.finite.leafToleranceModel
 import com.eignex.klause.solver.pipeline.finite.requestsFiniteNumericalCompanions

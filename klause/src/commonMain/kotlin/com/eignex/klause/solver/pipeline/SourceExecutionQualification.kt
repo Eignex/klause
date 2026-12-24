@@ -1,12 +1,12 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.solver.execution.FiniteSolveCallbacks
+import com.eignex.klause.solver.execution.SourceWitnessPublication
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.QuadraticIncumbentPublication
 import com.eignex.klause.solver.open.SourceIncumbentPublication
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks
-import com.eignex.klause.solver.pipeline.finite.SourceWitnessPublication
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 
 internal fun SourceWitnessPublication.callbacks(original: SourceExecutionCallbacks): SourceExecutionCallbacks {

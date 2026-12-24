@@ -667,6 +667,21 @@ final enum class com.eignex.klause.result/TerminationReason : kotlin/Enum<com.ei
     final fun values(): kotlin/Array<com.eignex.klause.result/TerminationReason> // com.eignex.klause.result/TerminationReason.values|values#static(){}[0]
 }
 
+final enum class com.eignex.klause.solver.execution/FiniteSolveVerdict : kotlin/Enum<com.eignex.klause.solver.execution/FiniteSolveVerdict> { // com.eignex.klause.solver.execution/FiniteSolveVerdict|null[0]
+    enum entry BEST_FOUND // com.eignex.klause.solver.execution/FiniteSolveVerdict.BEST_FOUND|null[0]
+    enum entry OPTIMAL // com.eignex.klause.solver.execution/FiniteSolveVerdict.OPTIMAL|null[0]
+    enum entry SAT // com.eignex.klause.solver.execution/FiniteSolveVerdict.SAT|null[0]
+    enum entry UNBOUNDED // com.eignex.klause.solver.execution/FiniteSolveVerdict.UNBOUNDED|null[0]
+    enum entry UNKNOWN // com.eignex.klause.solver.execution/FiniteSolveVerdict.UNKNOWN|null[0]
+    enum entry UNSAT // com.eignex.klause.solver.execution/FiniteSolveVerdict.UNSAT|null[0]
+
+    final val entries // com.eignex.klause.solver.execution/FiniteSolveVerdict.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.execution/FiniteSolveVerdict> // com.eignex.klause.solver.execution/FiniteSolveVerdict.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.eignex.klause.solver.execution/FiniteSolveVerdict // com.eignex.klause.solver.execution/FiniteSolveVerdict.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.eignex.klause.solver.execution/FiniteSolveVerdict> // com.eignex.klause.solver.execution/FiniteSolveVerdict.values|values#static(){}[0]
+}
+
 final enum class com.eignex.klause.solver.open/OpenBranching : kotlin/Enum<com.eignex.klause.solver.open/OpenBranching> { // com.eignex.klause.solver.open/OpenBranching|null[0]
     enum entry Activity // com.eignex.klause.solver.open/OpenBranching.Activity|null[0]
     enum entry Automatic // com.eignex.klause.solver.open/OpenBranching.Automatic|null[0]
@@ -695,21 +710,6 @@ final enum class com.eignex.klause.solver.open/PolynomialTheoryResource : kotlin
 
     final fun valueOf(kotlin/String): com.eignex.klause.solver.open/PolynomialTheoryResource // com.eignex.klause.solver.open/PolynomialTheoryResource.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<com.eignex.klause.solver.open/PolynomialTheoryResource> // com.eignex.klause.solver.open/PolynomialTheoryResource.values|values#static(){}[0]
-}
-
-final enum class com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict : kotlin/Enum<com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict> { // com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict|null[0]
-    enum entry BEST_FOUND // com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict.BEST_FOUND|null[0]
-    enum entry OPTIMAL // com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict.OPTIMAL|null[0]
-    enum entry SAT // com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict.SAT|null[0]
-    enum entry UNBOUNDED // com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict.UNBOUNDED|null[0]
-    enum entry UNKNOWN // com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict.UNKNOWN|null[0]
-    enum entry UNSAT // com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict.UNSAT|null[0]
-
-    final val entries // com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict> // com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict // com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict> // com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict.values|values#static(){}[0]
 }
 
 final enum class com.eignex.klause.solver.pipeline/LinearSourceConclusion : kotlin/Enum<com.eignex.klause.solver.pipeline/LinearSourceConclusion> { // com.eignex.klause.solver.pipeline/LinearSourceConclusion|null[0]
@@ -14842,6 +14842,114 @@ final class com.eignex.klause.solver.evidence/SourceResultCapture { // com.eigne
     final fun solve(com.eignex.klause.result/SolveResult, kotlin/String, com.eignex.klause.evidence/SourceDerivation? = ...): com.eignex.klause.result/SolveResult // com.eignex.klause.solver.evidence/SourceResultCapture.solve|solve(com.eignex.klause.result.SolveResult;kotlin.String;com.eignex.klause.evidence.SourceDerivation?){}[0]
 }
 
+final class com.eignex.klause.solver.execution/FinitePipelinePreparation { // com.eignex.klause.solver.execution/FinitePipelinePreparation|null[0]
+    constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.solver.objective/LinearObjective?, kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.klause.solution/Sample>, com.eignex.klause.stats/PresolveStats?, kotlin.time/Duration = ...) // com.eignex.klause.solver.execution/FinitePipelinePreparation.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Function1<com.eignex.klause.solution.Sample,com.eignex.klause.solution.Sample>;com.eignex.klause.stats.PresolveStats?;kotlin.time.Duration){}[0]
+
+    final val constructionBakeElapsed // com.eignex.klause.solver.execution/FinitePipelinePreparation.constructionBakeElapsed|{}constructionBakeElapsed[0]
+        final fun <get-constructionBakeElapsed>(): kotlin.time/Duration // com.eignex.klause.solver.execution/FinitePipelinePreparation.constructionBakeElapsed.<get-constructionBakeElapsed>|<get-constructionBakeElapsed>(){}[0]
+    final val objective // com.eignex.klause.solver.execution/FinitePipelinePreparation.objective|{}objective[0]
+        final fun <get-objective>(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.solver.execution/FinitePipelinePreparation.objective.<get-objective>|<get-objective>(){}[0]
+    final val presolve // com.eignex.klause.solver.execution/FinitePipelinePreparation.presolve|{}presolve[0]
+        final fun <get-presolve>(): com.eignex.klause.stats/PresolveStats? // com.eignex.klause.solver.execution/FinitePipelinePreparation.presolve.<get-presolve>|<get-presolve>(){}[0]
+    final val problem // com.eignex.klause.solver.execution/FinitePipelinePreparation.problem|{}problem[0]
+        final fun <get-problem>(): com.eignex.klause.ir/Problem // com.eignex.klause.solver.execution/FinitePipelinePreparation.problem.<get-problem>|<get-problem>(){}[0]
+    final val reconstruct // com.eignex.klause.solver.execution/FinitePipelinePreparation.reconstruct|{}reconstruct[0]
+        final fun <get-reconstruct>(): kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.klause.solution/Sample> // com.eignex.klause.solver.execution/FinitePipelinePreparation.reconstruct.<get-reconstruct>|<get-reconstruct>(){}[0]
+}
+
+final class com.eignex.klause.solver.execution/FiniteSolveCallbacks { // com.eignex.klause.solver.execution/FiniteSolveCallbacks|null[0]
+    constructor <init>(kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Unit>, kotlin/Function1<com.eignex.klause.solver.execution/FiniteSolveImprovement, kotlin/Unit>) // com.eignex.klause.solver.execution/FiniteSolveCallbacks.<init>|<init>(kotlin.Function1<com.eignex.klause.solution.Sample,kotlin.Unit>;kotlin.Function1<com.eignex.klause.solver.execution.FiniteSolveImprovement,kotlin.Unit>){}[0]
+
+    final val onImprovement // com.eignex.klause.solver.execution/FiniteSolveCallbacks.onImprovement|{}onImprovement[0]
+        final fun <get-onImprovement>(): kotlin/Function1<com.eignex.klause.solver.execution/FiniteSolveImprovement, kotlin/Unit> // com.eignex.klause.solver.execution/FiniteSolveCallbacks.onImprovement.<get-onImprovement>|<get-onImprovement>(){}[0]
+    final val onSample // com.eignex.klause.solver.execution/FiniteSolveCallbacks.onSample|{}onSample[0]
+        final fun <get-onSample>(): kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Unit> // com.eignex.klause.solver.execution/FiniteSolveCallbacks.onSample.<get-onSample>|<get-onSample>(){}[0]
+}
+
+final class com.eignex.klause.solver.execution/FiniteSolveImprovement { // com.eignex.klause.solver.execution/FiniteSolveImprovement|null[0]
+    constructor <init>(com.eignex.klause.solution/Sample, kotlin/String, kotlin/Long, kotlin/Double) // com.eignex.klause.solver.execution/FiniteSolveImprovement.<init>|<init>(com.eignex.klause.solution.Sample;kotlin.String;kotlin.Long;kotlin.Double){}[0]
+
+    final val elapsedMs // com.eignex.klause.solver.execution/FiniteSolveImprovement.elapsedMs|{}elapsedMs[0]
+        final fun <get-elapsedMs>(): kotlin/Long // com.eignex.klause.solver.execution/FiniteSolveImprovement.elapsedMs.<get-elapsedMs>|<get-elapsedMs>(){}[0]
+    final val objective // com.eignex.klause.solver.execution/FiniteSolveImprovement.objective|{}objective[0]
+        final fun <get-objective>(): kotlin/Double // com.eignex.klause.solver.execution/FiniteSolveImprovement.objective.<get-objective>|<get-objective>(){}[0]
+    final val sample // com.eignex.klause.solver.execution/FiniteSolveImprovement.sample|{}sample[0]
+        final fun <get-sample>(): com.eignex.klause.solution/Sample // com.eignex.klause.solver.execution/FiniteSolveImprovement.sample.<get-sample>|<get-sample>(){}[0]
+    final val workerLabel // com.eignex.klause.solver.execution/FiniteSolveImprovement.workerLabel|{}workerLabel[0]
+        final fun <get-workerLabel>(): kotlin/String // com.eignex.klause.solver.execution/FiniteSolveImprovement.workerLabel.<get-workerLabel>|<get-workerLabel>(){}[0]
+}
+
+final class com.eignex.klause.solver.execution/FiniteSolveRequest { // com.eignex.klause.solver.execution/FiniteSolveRequest|null[0]
+    constructor <init>(com.eignex.klause.solver.source/FiniteSolveShape, com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.presolve/PresolveConfig, kotlin/Boolean, kotlin/Boolean, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget?, kotlin/Int, com.eignex.klause.solver.source/ExecutionOptions, kotlin/Long?, kotlin/Int, com.eignex.klause.lp.bounding/LpConfig, com.eignex.klause.lp.engine/LpZeroObjectivePricing, com.eignex.klause.backtrack/NodeBudget?, kotlin/Long?, kotlin/Boolean, kotlin/Long?, kotlin/Function0<kotlin/Boolean>, kotlin/Function1<com.eignex.klause.engine/SearchEvent, kotlin/Unit>?, kotlin/Function2<kotlin/String, com.eignex.klause.engine/SearchEvent, kotlin/Unit>?, kotlin/Function1<com.eignex.klause.portfolio/ArmFault, kotlin/Unit>? = ..., kotlin/Boolean = ..., kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Boolean>? = ...) // com.eignex.klause.solver.execution/FiniteSolveRequest.<init>|<init>(com.eignex.klause.solver.source.FiniteSolveShape;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.presolve.PresolveConfig;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?;kotlin.Int;com.eignex.klause.solver.source.ExecutionOptions;kotlin.Long?;kotlin.Int;com.eignex.klause.lp.bounding.LpConfig;com.eignex.klause.lp.engine.LpZeroObjectivePricing;com.eignex.klause.backtrack.NodeBudget?;kotlin.Long?;kotlin.Boolean;kotlin.Long?;kotlin.Function0<kotlin.Boolean>;kotlin.Function1<com.eignex.klause.engine.SearchEvent,kotlin.Unit>?;kotlin.Function2<kotlin.String,com.eignex.klause.engine.SearchEvent,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.portfolio.ArmFault,kotlin.Unit>?;kotlin.Boolean;kotlin.Function1<com.eignex.klause.solution.Sample,kotlin.Boolean>?){}[0]
+    constructor <init>(com.eignex.klause.solver.source/FiniteSolveShape, com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.presolve/PresolveConfig, kotlin/Boolean, kotlin/Boolean, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget?, kotlin/Int, kotlin.collections/List<kotlin/String>, kotlin/Long?, kotlin/Int, com.eignex.klause.lp.bounding/LpConfig, com.eignex.klause.lp.engine/LpZeroObjectivePricing, com.eignex.klause.backtrack/NodeBudget?, kotlin/Long?, kotlin/Boolean, kotlin/Long?, kotlin/Function0<kotlin/Boolean>, kotlin/Function1<com.eignex.klause.engine/SearchEvent, kotlin/Unit>?, kotlin/Function2<kotlin/String, com.eignex.klause.engine/SearchEvent, kotlin/Unit>?, kotlin/Function1<com.eignex.klause.portfolio/ArmFault, kotlin/Unit>? = ..., kotlin/Boolean = ..., kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Boolean>? = ...) // com.eignex.klause.solver.execution/FiniteSolveRequest.<init>|<init>(com.eignex.klause.solver.source.FiniteSolveShape;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.presolve.PresolveConfig;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?;kotlin.Int;kotlin.collections.List<kotlin.String>;kotlin.Long?;kotlin.Int;com.eignex.klause.lp.bounding.LpConfig;com.eignex.klause.lp.engine.LpZeroObjectivePricing;com.eignex.klause.backtrack.NodeBudget?;kotlin.Long?;kotlin.Boolean;kotlin.Long?;kotlin.Function0<kotlin.Boolean>;kotlin.Function1<com.eignex.klause.engine.SearchEvent,kotlin.Unit>?;kotlin.Function2<kotlin.String,com.eignex.klause.engine.SearchEvent,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.portfolio.ArmFault,kotlin.Unit>?;kotlin.Boolean;kotlin.Function1<com.eignex.klause.solution.Sample,kotlin.Boolean>?){}[0]
+
+    final val allSolutions // com.eignex.klause.solver.execution/FiniteSolveRequest.allSolutions|{}allSolutions[0]
+        final fun <get-allSolutions>(): kotlin/Boolean // com.eignex.klause.solver.execution/FiniteSolveRequest.allSolutions.<get-allSolutions>|<get-allSolutions>(){}[0]
+    final val cancellation // com.eignex.klause.solver.execution/FiniteSolveRequest.cancellation|{}cancellation[0]
+        final fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.execution/FiniteSolveRequest.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
+    final val cores // com.eignex.klause.solver.execution/FiniteSolveRequest.cores|{}cores[0]
+        final fun <get-cores>(): kotlin/Int // com.eignex.klause.solver.execution/FiniteSolveRequest.cores.<get-cores>|<get-cores>(){}[0]
+    final val deadlineExceeded // com.eignex.klause.solver.execution/FiniteSolveRequest.deadlineExceeded|{}deadlineExceeded[0]
+        final fun <get-deadlineExceeded>(): kotlin/Function0<kotlin/Boolean> // com.eignex.klause.solver.execution/FiniteSolveRequest.deadlineExceeded.<get-deadlineExceeded>|<get-deadlineExceeded>(){}[0]
+    final val defaultArms // com.eignex.klause.solver.execution/FiniteSolveRequest.defaultArms|{}defaultArms[0]
+        final fun <get-defaultArms>(): kotlin/Int // com.eignex.klause.solver.execution/FiniteSolveRequest.defaultArms.<get-defaultArms>|<get-defaultArms>(){}[0]
+    final val engine // com.eignex.klause.solver.execution/FiniteSolveRequest.engine|{}engine[0]
+        final fun <get-engine>(): com.eignex.klause.solver.plan/FiniteEngine // com.eignex.klause.solver.execution/FiniteSolveRequest.engine.<get-engine>|<get-engine>(){}[0]
+    final val engineParams // com.eignex.klause.solver.execution/FiniteSolveRequest.engineParams|{}engineParams[0]
+        final fun <get-engineParams>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.solver.execution/FiniteSolveRequest.engineParams.<get-engineParams>|<get-engineParams>(){}[0]
+    final val executionOptions // com.eignex.klause.solver.execution/FiniteSolveRequest.executionOptions|{}executionOptions[0]
+        final fun <get-executionOptions>(): com.eignex.klause.solver.source/ExecutionOptions // com.eignex.klause.solver.execution/FiniteSolveRequest.executionOptions.<get-executionOptions>|<get-executionOptions>(){}[0]
+    final val explicitPresolveConfig // com.eignex.klause.solver.execution/FiniteSolveRequest.explicitPresolveConfig|{}explicitPresolveConfig[0]
+        final fun <get-explicitPresolveConfig>(): kotlin/Boolean // com.eignex.klause.solver.execution/FiniteSolveRequest.explicitPresolveConfig.<get-explicitPresolveConfig>|<get-explicitPresolveConfig>(){}[0]
+    final val lpConfig // com.eignex.klause.solver.execution/FiniteSolveRequest.lpConfig|{}lpConfig[0]
+        final fun <get-lpConfig>(): com.eignex.klause.lp.bounding/LpConfig // com.eignex.klause.solver.execution/FiniteSolveRequest.lpConfig.<get-lpConfig>|<get-lpConfig>(){}[0]
+    final val nodeBudget // com.eignex.klause.solver.execution/FiniteSolveRequest.nodeBudget|{}nodeBudget[0]
+        final fun <get-nodeBudget>(): com.eignex.klause.backtrack/NodeBudget? // com.eignex.klause.solver.execution/FiniteSolveRequest.nodeBudget.<get-nodeBudget>|<get-nodeBudget>(){}[0]
+    final val onEvent // com.eignex.klause.solver.execution/FiniteSolveRequest.onEvent|{}onEvent[0]
+        final fun <get-onEvent>(): kotlin/Function1<com.eignex.klause.engine/SearchEvent, kotlin/Unit>? // com.eignex.klause.solver.execution/FiniteSolveRequest.onEvent.<get-onEvent>|<get-onEvent>(){}[0]
+    final val onPortfolioEvent // com.eignex.klause.solver.execution/FiniteSolveRequest.onPortfolioEvent|{}onPortfolioEvent[0]
+        final fun <get-onPortfolioEvent>(): kotlin/Function2<kotlin/String, com.eignex.klause.engine/SearchEvent, kotlin/Unit>? // com.eignex.klause.solver.execution/FiniteSolveRequest.onPortfolioEvent.<get-onPortfolioEvent>|<get-onPortfolioEvent>(){}[0]
+    final val onPortfolioFault // com.eignex.klause.solver.execution/FiniteSolveRequest.onPortfolioFault|{}onPortfolioFault[0]
+        final fun <get-onPortfolioFault>(): kotlin/Function1<com.eignex.klause.portfolio/ArmFault, kotlin/Unit>? // com.eignex.klause.solver.execution/FiniteSolveRequest.onPortfolioFault.<get-onPortfolioFault>|<get-onPortfolioFault>(){}[0]
+    final val operation // com.eignex.klause.solver.execution/FiniteSolveRequest.operation|{}operation[0]
+        final fun <get-operation>(): com.eignex.klause.solver.plan/ExecutionOperation // com.eignex.klause.solver.execution/FiniteSolveRequest.operation.<get-operation>|<get-operation>(){}[0]
+    final val prepareOnly // com.eignex.klause.solver.execution/FiniteSolveRequest.prepareOnly|{}prepareOnly[0]
+        final fun <get-prepareOnly>(): kotlin/Boolean // com.eignex.klause.solver.execution/FiniteSolveRequest.prepareOnly.<get-prepareOnly>|<get-prepareOnly>(){}[0]
+    final val presolveBudget // com.eignex.klause.solver.execution/FiniteSolveRequest.presolveBudget|{}presolveBudget[0]
+        final fun <get-presolveBudget>(): com.eignex.klause.presolve/PresolveBudget? // com.eignex.klause.solver.execution/FiniteSolveRequest.presolveBudget.<get-presolveBudget>|<get-presolveBudget>(){}[0]
+    final val presolveCancellation // com.eignex.klause.solver.execution/FiniteSolveRequest.presolveCancellation|{}presolveCancellation[0]
+        final fun <get-presolveCancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.execution/FiniteSolveRequest.presolveCancellation.<get-presolveCancellation>|<get-presolveCancellation>(){}[0]
+    final val presolveConfig // com.eignex.klause.solver.execution/FiniteSolveRequest.presolveConfig|{}presolveConfig[0]
+        final fun <get-presolveConfig>(): com.eignex.klause.presolve/PresolveConfig // com.eignex.klause.solver.execution/FiniteSolveRequest.presolveConfig.<get-presolveConfig>|<get-presolveConfig>(){}[0]
+    final val randomSeed // com.eignex.klause.solver.execution/FiniteSolveRequest.randomSeed|{}randomSeed[0]
+        final fun <get-randomSeed>(): kotlin/Long? // com.eignex.klause.solver.execution/FiniteSolveRequest.randomSeed.<get-randomSeed>|<get-randomSeed>(){}[0]
+    final val shape // com.eignex.klause.solver.execution/FiniteSolveRequest.shape|{}shape[0]
+        final fun <get-shape>(): com.eignex.klause.solver.source/FiniteSolveShape // com.eignex.klause.solver.execution/FiniteSolveRequest.shape.<get-shape>|<get-shape>(){}[0]
+    final val solutionCap // com.eignex.klause.solver.execution/FiniteSolveRequest.solutionCap|{}solutionCap[0]
+        final fun <get-solutionCap>(): kotlin/Long? // com.eignex.klause.solver.execution/FiniteSolveRequest.solutionCap.<get-solutionCap>|<get-solutionCap>(){}[0]
+    final val solutionSetSensitive // com.eignex.klause.solver.execution/FiniteSolveRequest.solutionSetSensitive|{}solutionSetSensitive[0]
+        final fun <get-solutionSetSensitive>(): kotlin/Boolean // com.eignex.klause.solver.execution/FiniteSolveRequest.solutionSetSensitive.<get-solutionSetSensitive>|<get-solutionSetSensitive>(){}[0]
+    final val solveBudgetMillis // com.eignex.klause.solver.execution/FiniteSolveRequest.solveBudgetMillis|{}solveBudgetMillis[0]
+        final fun <get-solveBudgetMillis>(): kotlin/Long? // com.eignex.klause.solver.execution/FiniteSolveRequest.solveBudgetMillis.<get-solveBudgetMillis>|<get-solveBudgetMillis>(){}[0]
+    final val toleranceCheck // com.eignex.klause.solver.execution/FiniteSolveRequest.toleranceCheck|{}toleranceCheck[0]
+        final fun <get-toleranceCheck>(): kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Boolean>? // com.eignex.klause.solver.execution/FiniteSolveRequest.toleranceCheck.<get-toleranceCheck>|<get-toleranceCheck>(){}[0]
+    final val zeroObjectivePricing // com.eignex.klause.solver.execution/FiniteSolveRequest.zeroObjectivePricing|{}zeroObjectivePricing[0]
+        final fun <get-zeroObjectivePricing>(): com.eignex.klause.lp.engine/LpZeroObjectivePricing // com.eignex.klause.solver.execution/FiniteSolveRequest.zeroObjectivePricing.<get-zeroObjectivePricing>|<get-zeroObjectivePricing>(){}[0]
+}
+
+final class com.eignex.klause.solver.execution/FiniteSolveResult { // com.eignex.klause.solver.execution/FiniteSolveResult|null[0]
+    constructor <init>(com.eignex.klause.solver.execution/FinitePipelinePreparation, kotlin.time/Duration, com.eignex.klause.solver.execution/FiniteSolveOutcome) // com.eignex.klause.solver.execution/FiniteSolveResult.<init>|<init>(com.eignex.klause.solver.execution.FinitePipelinePreparation;kotlin.time.Duration;com.eignex.klause.solver.execution.FiniteSolveOutcome){}[0]
+
+    final val completeSearchAdmitted // com.eignex.klause.solver.execution/FiniteSolveResult.completeSearchAdmitted|{}completeSearchAdmitted[0]
+        final fun <get-completeSearchAdmitted>(): kotlin/Boolean? // com.eignex.klause.solver.execution/FiniteSolveResult.completeSearchAdmitted.<get-completeSearchAdmitted>|<get-completeSearchAdmitted>(){}[0]
+    final val outcome // com.eignex.klause.solver.execution/FiniteSolveResult.outcome|{}outcome[0]
+        final fun <get-outcome>(): com.eignex.klause.solver.execution/FiniteSolveOutcome // com.eignex.klause.solver.execution/FiniteSolveResult.outcome.<get-outcome>|<get-outcome>(){}[0]
+    final val preparation // com.eignex.klause.solver.execution/FiniteSolveResult.preparation|{}preparation[0]
+        final fun <get-preparation>(): com.eignex.klause.solver.execution/FinitePipelinePreparation // com.eignex.klause.solver.execution/FiniteSolveResult.preparation.<get-preparation>|<get-preparation>(){}[0]
+    final val preparationElapsed // com.eignex.klause.solver.execution/FiniteSolveResult.preparationElapsed|{}preparationElapsed[0]
+        final fun <get-preparationElapsed>(): kotlin.time/Duration // com.eignex.klause.solver.execution/FiniteSolveResult.preparationElapsed.<get-preparationElapsed>|<get-preparationElapsed>(){}[0]
+}
+
 final class com.eignex.klause.solver.objective/LinearObjective : com.eignex.klause.solver.objective/Objective { // com.eignex.klause.solver.objective/LinearObjective|null[0]
     constructor <init>(kotlin/LongArray = ..., kotlin/LongArray = ..., kotlin/Long = ..., kotlin/DoubleArray = ...) // com.eignex.klause.solver.objective/LinearObjective.<init>|<init>(kotlin.LongArray;kotlin.LongArray;kotlin.Long;kotlin.DoubleArray){}[0]
 
@@ -15325,21 +15433,6 @@ final class com.eignex.klause.solver.open/TranscendentalTheoryRequest { // com.e
         final fun <get-problem>(): com.eignex.klause.ir/TranscendentalProblem // com.eignex.klause.solver.open/TranscendentalTheoryRequest.problem.<get-problem>|<get-problem>(){}[0]
 }
 
-final class com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation { // com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation|null[0]
-    constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.solver.objective/LinearObjective?, kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.klause.solution/Sample>, com.eignex.klause.stats/PresolveStats?, kotlin.time/Duration = ...) // com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Function1<com.eignex.klause.solution.Sample,com.eignex.klause.solution.Sample>;com.eignex.klause.stats.PresolveStats?;kotlin.time.Duration){}[0]
-
-    final val constructionBakeElapsed // com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation.constructionBakeElapsed|{}constructionBakeElapsed[0]
-        final fun <get-constructionBakeElapsed>(): kotlin.time/Duration // com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation.constructionBakeElapsed.<get-constructionBakeElapsed>|<get-constructionBakeElapsed>(){}[0]
-    final val objective // com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation.objective|{}objective[0]
-        final fun <get-objective>(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation.objective.<get-objective>|<get-objective>(){}[0]
-    final val presolve // com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation.presolve|{}presolve[0]
-        final fun <get-presolve>(): com.eignex.klause.stats/PresolveStats? // com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation.presolve.<get-presolve>|<get-presolve>(){}[0]
-    final val problem // com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation.problem|{}problem[0]
-        final fun <get-problem>(): com.eignex.klause.ir/Problem // com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation.problem.<get-problem>|<get-problem>(){}[0]
-    final val reconstruct // com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation.reconstruct|{}reconstruct[0]
-        final fun <get-reconstruct>(): kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.klause.solution/Sample> // com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation.reconstruct.<get-reconstruct>|<get-reconstruct>(){}[0]
-}
-
 final class com.eignex.klause.solver.pipeline.finite/FinitePipelineRequest { // com.eignex.klause.solver.pipeline.finite/FinitePipelineRequest|null[0]
     constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.solver.objective/LinearObjective? = ..., com.eignex.klause.presolve/PresolveConfig = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget? = ..., com.eignex.klause.lp.engine/LpZeroObjectivePricing = ..., kotlin/Long? = ..., com.eignex.klause.solver.plan/ComponentPlan? = ..., com.eignex.klause.solver.plan/PreparedSourcePlan = ..., com.eignex.klause.lp.relaxation/LpSourcePreparation = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // com.eignex.klause.solver.pipeline.finite/FinitePipelineRequest.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.solver.objective.LinearObjective?;com.eignex.klause.presolve.PresolveConfig;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?;com.eignex.klause.lp.engine.LpZeroObjectivePricing;kotlin.Long?;com.eignex.klause.solver.plan.ComponentPlan?;com.eignex.klause.solver.plan.PreparedSourcePlan;com.eignex.klause.lp.relaxation.LpSourcePreparation;kotlin.Boolean;kotlin.Boolean){}[0]
 
@@ -15375,99 +15468,6 @@ final class com.eignex.klause.solver.pipeline.finite/FinitePipelineRequest { // 
         final fun <get-sourcePreparation>(): com.eignex.klause.lp.relaxation/LpSourcePreparation // com.eignex.klause.solver.pipeline.finite/FinitePipelineRequest.sourcePreparation.<get-sourcePreparation>|<get-sourcePreparation>(){}[0]
     final val zeroObjectivePricing // com.eignex.klause.solver.pipeline.finite/FinitePipelineRequest.zeroObjectivePricing|{}zeroObjectivePricing[0]
         final fun <get-zeroObjectivePricing>(): com.eignex.klause.lp.engine/LpZeroObjectivePricing // com.eignex.klause.solver.pipeline.finite/FinitePipelineRequest.zeroObjectivePricing.<get-zeroObjectivePricing>|<get-zeroObjectivePricing>(){}[0]
-}
-
-final class com.eignex.klause.solver.pipeline.finite/FiniteSolveCallbacks { // com.eignex.klause.solver.pipeline.finite/FiniteSolveCallbacks|null[0]
-    constructor <init>(kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Unit>, kotlin/Function1<com.eignex.klause.solver.pipeline.finite/FiniteSolveImprovement, kotlin/Unit>) // com.eignex.klause.solver.pipeline.finite/FiniteSolveCallbacks.<init>|<init>(kotlin.Function1<com.eignex.klause.solution.Sample,kotlin.Unit>;kotlin.Function1<com.eignex.klause.solver.pipeline.finite.FiniteSolveImprovement,kotlin.Unit>){}[0]
-
-    final val onImprovement // com.eignex.klause.solver.pipeline.finite/FiniteSolveCallbacks.onImprovement|{}onImprovement[0]
-        final fun <get-onImprovement>(): kotlin/Function1<com.eignex.klause.solver.pipeline.finite/FiniteSolveImprovement, kotlin/Unit> // com.eignex.klause.solver.pipeline.finite/FiniteSolveCallbacks.onImprovement.<get-onImprovement>|<get-onImprovement>(){}[0]
-    final val onSample // com.eignex.klause.solver.pipeline.finite/FiniteSolveCallbacks.onSample|{}onSample[0]
-        final fun <get-onSample>(): kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Unit> // com.eignex.klause.solver.pipeline.finite/FiniteSolveCallbacks.onSample.<get-onSample>|<get-onSample>(){}[0]
-}
-
-final class com.eignex.klause.solver.pipeline.finite/FiniteSolveImprovement { // com.eignex.klause.solver.pipeline.finite/FiniteSolveImprovement|null[0]
-    constructor <init>(com.eignex.klause.solution/Sample, kotlin/String, kotlin/Long, kotlin/Double) // com.eignex.klause.solver.pipeline.finite/FiniteSolveImprovement.<init>|<init>(com.eignex.klause.solution.Sample;kotlin.String;kotlin.Long;kotlin.Double){}[0]
-
-    final val elapsedMs // com.eignex.klause.solver.pipeline.finite/FiniteSolveImprovement.elapsedMs|{}elapsedMs[0]
-        final fun <get-elapsedMs>(): kotlin/Long // com.eignex.klause.solver.pipeline.finite/FiniteSolveImprovement.elapsedMs.<get-elapsedMs>|<get-elapsedMs>(){}[0]
-    final val objective // com.eignex.klause.solver.pipeline.finite/FiniteSolveImprovement.objective|{}objective[0]
-        final fun <get-objective>(): kotlin/Double // com.eignex.klause.solver.pipeline.finite/FiniteSolveImprovement.objective.<get-objective>|<get-objective>(){}[0]
-    final val sample // com.eignex.klause.solver.pipeline.finite/FiniteSolveImprovement.sample|{}sample[0]
-        final fun <get-sample>(): com.eignex.klause.solution/Sample // com.eignex.klause.solver.pipeline.finite/FiniteSolveImprovement.sample.<get-sample>|<get-sample>(){}[0]
-    final val workerLabel // com.eignex.klause.solver.pipeline.finite/FiniteSolveImprovement.workerLabel|{}workerLabel[0]
-        final fun <get-workerLabel>(): kotlin/String // com.eignex.klause.solver.pipeline.finite/FiniteSolveImprovement.workerLabel.<get-workerLabel>|<get-workerLabel>(){}[0]
-}
-
-final class com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest { // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest|null[0]
-    constructor <init>(com.eignex.klause.solver.source/FiniteSolveShape, com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.presolve/PresolveConfig, kotlin/Boolean, kotlin/Boolean, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget?, kotlin/Int, com.eignex.klause.solver.source/ExecutionOptions, kotlin/Long?, kotlin/Int, com.eignex.klause.lp.bounding/LpConfig, com.eignex.klause.lp.engine/LpZeroObjectivePricing, com.eignex.klause.backtrack/NodeBudget?, kotlin/Long?, kotlin/Boolean, kotlin/Long?, kotlin/Function0<kotlin/Boolean>, kotlin/Function1<com.eignex.klause.engine/SearchEvent, kotlin/Unit>?, kotlin/Function2<kotlin/String, com.eignex.klause.engine/SearchEvent, kotlin/Unit>?, kotlin/Function1<com.eignex.klause.portfolio/ArmFault, kotlin/Unit>? = ..., kotlin/Boolean = ..., kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Boolean>? = ...) // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.<init>|<init>(com.eignex.klause.solver.source.FiniteSolveShape;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.presolve.PresolveConfig;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?;kotlin.Int;com.eignex.klause.solver.source.ExecutionOptions;kotlin.Long?;kotlin.Int;com.eignex.klause.lp.bounding.LpConfig;com.eignex.klause.lp.engine.LpZeroObjectivePricing;com.eignex.klause.backtrack.NodeBudget?;kotlin.Long?;kotlin.Boolean;kotlin.Long?;kotlin.Function0<kotlin.Boolean>;kotlin.Function1<com.eignex.klause.engine.SearchEvent,kotlin.Unit>?;kotlin.Function2<kotlin.String,com.eignex.klause.engine.SearchEvent,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.portfolio.ArmFault,kotlin.Unit>?;kotlin.Boolean;kotlin.Function1<com.eignex.klause.solution.Sample,kotlin.Boolean>?){}[0]
-    constructor <init>(com.eignex.klause.solver.source/FiniteSolveShape, com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.presolve/PresolveConfig, kotlin/Boolean, kotlin/Boolean, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget?, kotlin/Int, kotlin.collections/List<kotlin/String>, kotlin/Long?, kotlin/Int, com.eignex.klause.lp.bounding/LpConfig, com.eignex.klause.lp.engine/LpZeroObjectivePricing, com.eignex.klause.backtrack/NodeBudget?, kotlin/Long?, kotlin/Boolean, kotlin/Long?, kotlin/Function0<kotlin/Boolean>, kotlin/Function1<com.eignex.klause.engine/SearchEvent, kotlin/Unit>?, kotlin/Function2<kotlin/String, com.eignex.klause.engine/SearchEvent, kotlin/Unit>?, kotlin/Function1<com.eignex.klause.portfolio/ArmFault, kotlin/Unit>? = ..., kotlin/Boolean = ..., kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Boolean>? = ...) // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.<init>|<init>(com.eignex.klause.solver.source.FiniteSolveShape;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.presolve.PresolveConfig;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?;kotlin.Int;kotlin.collections.List<kotlin.String>;kotlin.Long?;kotlin.Int;com.eignex.klause.lp.bounding.LpConfig;com.eignex.klause.lp.engine.LpZeroObjectivePricing;com.eignex.klause.backtrack.NodeBudget?;kotlin.Long?;kotlin.Boolean;kotlin.Long?;kotlin.Function0<kotlin.Boolean>;kotlin.Function1<com.eignex.klause.engine.SearchEvent,kotlin.Unit>?;kotlin.Function2<kotlin.String,com.eignex.klause.engine.SearchEvent,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.portfolio.ArmFault,kotlin.Unit>?;kotlin.Boolean;kotlin.Function1<com.eignex.klause.solution.Sample,kotlin.Boolean>?){}[0]
-
-    final val allSolutions // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.allSolutions|{}allSolutions[0]
-        final fun <get-allSolutions>(): kotlin/Boolean // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.allSolutions.<get-allSolutions>|<get-allSolutions>(){}[0]
-    final val cancellation // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.cancellation|{}cancellation[0]
-        final fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
-    final val cores // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.cores|{}cores[0]
-        final fun <get-cores>(): kotlin/Int // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.cores.<get-cores>|<get-cores>(){}[0]
-    final val deadlineExceeded // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.deadlineExceeded|{}deadlineExceeded[0]
-        final fun <get-deadlineExceeded>(): kotlin/Function0<kotlin/Boolean> // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.deadlineExceeded.<get-deadlineExceeded>|<get-deadlineExceeded>(){}[0]
-    final val defaultArms // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.defaultArms|{}defaultArms[0]
-        final fun <get-defaultArms>(): kotlin/Int // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.defaultArms.<get-defaultArms>|<get-defaultArms>(){}[0]
-    final val engine // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.engine|{}engine[0]
-        final fun <get-engine>(): com.eignex.klause.solver.plan/FiniteEngine // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.engine.<get-engine>|<get-engine>(){}[0]
-    final val engineParams // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.engineParams|{}engineParams[0]
-        final fun <get-engineParams>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.engineParams.<get-engineParams>|<get-engineParams>(){}[0]
-    final val executionOptions // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.executionOptions|{}executionOptions[0]
-        final fun <get-executionOptions>(): com.eignex.klause.solver.source/ExecutionOptions // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.executionOptions.<get-executionOptions>|<get-executionOptions>(){}[0]
-    final val explicitPresolveConfig // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.explicitPresolveConfig|{}explicitPresolveConfig[0]
-        final fun <get-explicitPresolveConfig>(): kotlin/Boolean // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.explicitPresolveConfig.<get-explicitPresolveConfig>|<get-explicitPresolveConfig>(){}[0]
-    final val lpConfig // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.lpConfig|{}lpConfig[0]
-        final fun <get-lpConfig>(): com.eignex.klause.lp.bounding/LpConfig // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.lpConfig.<get-lpConfig>|<get-lpConfig>(){}[0]
-    final val nodeBudget // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.nodeBudget|{}nodeBudget[0]
-        final fun <get-nodeBudget>(): com.eignex.klause.backtrack/NodeBudget? // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.nodeBudget.<get-nodeBudget>|<get-nodeBudget>(){}[0]
-    final val onEvent // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.onEvent|{}onEvent[0]
-        final fun <get-onEvent>(): kotlin/Function1<com.eignex.klause.engine/SearchEvent, kotlin/Unit>? // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.onEvent.<get-onEvent>|<get-onEvent>(){}[0]
-    final val onPortfolioEvent // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.onPortfolioEvent|{}onPortfolioEvent[0]
-        final fun <get-onPortfolioEvent>(): kotlin/Function2<kotlin/String, com.eignex.klause.engine/SearchEvent, kotlin/Unit>? // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.onPortfolioEvent.<get-onPortfolioEvent>|<get-onPortfolioEvent>(){}[0]
-    final val onPortfolioFault // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.onPortfolioFault|{}onPortfolioFault[0]
-        final fun <get-onPortfolioFault>(): kotlin/Function1<com.eignex.klause.portfolio/ArmFault, kotlin/Unit>? // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.onPortfolioFault.<get-onPortfolioFault>|<get-onPortfolioFault>(){}[0]
-    final val operation // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.operation|{}operation[0]
-        final fun <get-operation>(): com.eignex.klause.solver.plan/ExecutionOperation // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.operation.<get-operation>|<get-operation>(){}[0]
-    final val prepareOnly // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.prepareOnly|{}prepareOnly[0]
-        final fun <get-prepareOnly>(): kotlin/Boolean // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.prepareOnly.<get-prepareOnly>|<get-prepareOnly>(){}[0]
-    final val presolveBudget // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.presolveBudget|{}presolveBudget[0]
-        final fun <get-presolveBudget>(): com.eignex.klause.presolve/PresolveBudget? // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.presolveBudget.<get-presolveBudget>|<get-presolveBudget>(){}[0]
-    final val presolveCancellation // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.presolveCancellation|{}presolveCancellation[0]
-        final fun <get-presolveCancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.presolveCancellation.<get-presolveCancellation>|<get-presolveCancellation>(){}[0]
-    final val presolveConfig // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.presolveConfig|{}presolveConfig[0]
-        final fun <get-presolveConfig>(): com.eignex.klause.presolve/PresolveConfig // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.presolveConfig.<get-presolveConfig>|<get-presolveConfig>(){}[0]
-    final val randomSeed // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.randomSeed|{}randomSeed[0]
-        final fun <get-randomSeed>(): kotlin/Long? // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.randomSeed.<get-randomSeed>|<get-randomSeed>(){}[0]
-    final val shape // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.shape|{}shape[0]
-        final fun <get-shape>(): com.eignex.klause.solver.source/FiniteSolveShape // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.shape.<get-shape>|<get-shape>(){}[0]
-    final val solutionCap // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.solutionCap|{}solutionCap[0]
-        final fun <get-solutionCap>(): kotlin/Long? // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.solutionCap.<get-solutionCap>|<get-solutionCap>(){}[0]
-    final val solutionSetSensitive // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.solutionSetSensitive|{}solutionSetSensitive[0]
-        final fun <get-solutionSetSensitive>(): kotlin/Boolean // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.solutionSetSensitive.<get-solutionSetSensitive>|<get-solutionSetSensitive>(){}[0]
-    final val solveBudgetMillis // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.solveBudgetMillis|{}solveBudgetMillis[0]
-        final fun <get-solveBudgetMillis>(): kotlin/Long? // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.solveBudgetMillis.<get-solveBudgetMillis>|<get-solveBudgetMillis>(){}[0]
-    final val toleranceCheck // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.toleranceCheck|{}toleranceCheck[0]
-        final fun <get-toleranceCheck>(): kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Boolean>? // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.toleranceCheck.<get-toleranceCheck>|<get-toleranceCheck>(){}[0]
-    final val zeroObjectivePricing // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.zeroObjectivePricing|{}zeroObjectivePricing[0]
-        final fun <get-zeroObjectivePricing>(): com.eignex.klause.lp.engine/LpZeroObjectivePricing // com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest.zeroObjectivePricing.<get-zeroObjectivePricing>|<get-zeroObjectivePricing>(){}[0]
-}
-
-final class com.eignex.klause.solver.pipeline.finite/FiniteSolveResult { // com.eignex.klause.solver.pipeline.finite/FiniteSolveResult|null[0]
-    constructor <init>(com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation, kotlin.time/Duration, com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome) // com.eignex.klause.solver.pipeline.finite/FiniteSolveResult.<init>|<init>(com.eignex.klause.solver.pipeline.finite.FinitePipelinePreparation;kotlin.time.Duration;com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome){}[0]
-
-    final val completeSearchAdmitted // com.eignex.klause.solver.pipeline.finite/FiniteSolveResult.completeSearchAdmitted|{}completeSearchAdmitted[0]
-        final fun <get-completeSearchAdmitted>(): kotlin/Boolean? // com.eignex.klause.solver.pipeline.finite/FiniteSolveResult.completeSearchAdmitted.<get-completeSearchAdmitted>|<get-completeSearchAdmitted>(){}[0]
-    final val outcome // com.eignex.klause.solver.pipeline.finite/FiniteSolveResult.outcome|{}outcome[0]
-        final fun <get-outcome>(): com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome // com.eignex.klause.solver.pipeline.finite/FiniteSolveResult.outcome.<get-outcome>|<get-outcome>(){}[0]
-    final val preparation // com.eignex.klause.solver.pipeline.finite/FiniteSolveResult.preparation|{}preparation[0]
-        final fun <get-preparation>(): com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation // com.eignex.klause.solver.pipeline.finite/FiniteSolveResult.preparation.<get-preparation>|<get-preparation>(){}[0]
-    final val preparationElapsed // com.eignex.klause.solver.pipeline.finite/FiniteSolveResult.preparationElapsed|{}preparationElapsed[0]
-        final fun <get-preparationElapsed>(): kotlin.time/Duration // com.eignex.klause.solver.pipeline.finite/FiniteSolveResult.preparationElapsed.<get-preparationElapsed>|<get-preparationElapsed>(){}[0]
 }
 
 final class com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlan { // com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlan|null[0]
@@ -15602,11 +15602,11 @@ final class com.eignex.klause.solver.pipeline/LinearSourceOutcome { // com.eigne
 }
 
 final class com.eignex.klause.solver.pipeline/SourceExecutionCallbacks { // com.eignex.klause.solver.pipeline/SourceExecutionCallbacks|null[0]
-    constructor <init>(com.eignex.klause.solver.pipeline.finite/FiniteSolveCallbacks = ..., kotlin/Function1<com.eignex.klause.solver.open/SourceIncumbentPublication, kotlin/Unit>? = ..., kotlin/Function1<com.eignex.klause.solver.open/QuadraticIncumbentPublication, kotlin/Unit>? = ...) // com.eignex.klause.solver.pipeline/SourceExecutionCallbacks.<init>|<init>(com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks;kotlin.Function1<com.eignex.klause.solver.open.SourceIncumbentPublication,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.solver.open.QuadraticIncumbentPublication,kotlin.Unit>?){}[0]
-    constructor <init>(kotlin/Function1<com.eignex.klause.solver.validation/LinearSourceWitness, kotlin/Unit>, com.eignex.klause.solver.pipeline.finite/FiniteSolveCallbacks = ..., kotlin/Function1<com.eignex.klause.solver.open/SourceIncumbentPublication, kotlin/Unit>? = ..., kotlin/Function1<com.eignex.klause.solver.open/QuadraticIncumbentPublication, kotlin/Unit>? = ...) // com.eignex.klause.solver.pipeline/SourceExecutionCallbacks.<init>|<init>(kotlin.Function1<com.eignex.klause.solver.validation.LinearSourceWitness,kotlin.Unit>;com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks;kotlin.Function1<com.eignex.klause.solver.open.SourceIncumbentPublication,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.solver.open.QuadraticIncumbentPublication,kotlin.Unit>?){}[0]
+    constructor <init>(com.eignex.klause.solver.execution/FiniteSolveCallbacks = ..., kotlin/Function1<com.eignex.klause.solver.open/SourceIncumbentPublication, kotlin/Unit>? = ..., kotlin/Function1<com.eignex.klause.solver.open/QuadraticIncumbentPublication, kotlin/Unit>? = ...) // com.eignex.klause.solver.pipeline/SourceExecutionCallbacks.<init>|<init>(com.eignex.klause.solver.execution.FiniteSolveCallbacks;kotlin.Function1<com.eignex.klause.solver.open.SourceIncumbentPublication,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.solver.open.QuadraticIncumbentPublication,kotlin.Unit>?){}[0]
+    constructor <init>(kotlin/Function1<com.eignex.klause.solver.validation/LinearSourceWitness, kotlin/Unit>, com.eignex.klause.solver.execution/FiniteSolveCallbacks = ..., kotlin/Function1<com.eignex.klause.solver.open/SourceIncumbentPublication, kotlin/Unit>? = ..., kotlin/Function1<com.eignex.klause.solver.open/QuadraticIncumbentPublication, kotlin/Unit>? = ...) // com.eignex.klause.solver.pipeline/SourceExecutionCallbacks.<init>|<init>(kotlin.Function1<com.eignex.klause.solver.validation.LinearSourceWitness,kotlin.Unit>;com.eignex.klause.solver.execution.FiniteSolveCallbacks;kotlin.Function1<com.eignex.klause.solver.open.SourceIncumbentPublication,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.solver.open.QuadraticIncumbentPublication,kotlin.Unit>?){}[0]
 
     final val finite // com.eignex.klause.solver.pipeline/SourceExecutionCallbacks.finite|{}finite[0]
-        final fun <get-finite>(): com.eignex.klause.solver.pipeline.finite/FiniteSolveCallbacks // com.eignex.klause.solver.pipeline/SourceExecutionCallbacks.finite.<get-finite>|<get-finite>(){}[0]
+        final fun <get-finite>(): com.eignex.klause.solver.execution/FiniteSolveCallbacks // com.eignex.klause.solver.pipeline/SourceExecutionCallbacks.finite.<get-finite>|<get-finite>(){}[0]
     final val onLinearIncumbent // com.eignex.klause.solver.pipeline/SourceExecutionCallbacks.onLinearIncumbent|{}onLinearIncumbent[0]
         final fun <get-onLinearIncumbent>(): kotlin/Function1<com.eignex.klause.solver.open/SourceIncumbentPublication, kotlin/Unit>? // com.eignex.klause.solver.pipeline/SourceExecutionCallbacks.onLinearIncumbent.<get-onLinearIncumbent>|<get-onLinearIncumbent>(){}[0]
     final val onLinearSourceIncumbent // com.eignex.klause.solver.pipeline/SourceExecutionCallbacks.onLinearSourceIncumbent|{}onLinearSourceIncumbent[0]
@@ -15629,20 +15629,20 @@ final class com.eignex.klause.solver.pipeline/SourceExecutionPolicy { // com.eig
     final val zeroObjectivePricing // com.eignex.klause.solver.pipeline/SourceExecutionPolicy.zeroObjectivePricing|{}zeroObjectivePricing[0]
         final fun <get-zeroObjectivePricing>(): com.eignex.klause.lp.engine/LpZeroObjectivePricing? // com.eignex.klause.solver.pipeline/SourceExecutionPolicy.zeroObjectivePricing.<get-zeroObjectivePricing>|<get-zeroObjectivePricing>(){}[0]
 
-    final fun finiteRequest(com.eignex.klause.solver.source/FiniteSolveShape, com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.presolve/PresolveConfig = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget? = ..., kotlin/Int = ..., com.eignex.klause.solver.source/ExecutionOptions = ..., kotlin/Long? = ..., com.eignex.klause.backtrack/NodeBudget? = ..., kotlin/Long? = ..., kotlin/Boolean = ..., kotlin/Long? = ..., kotlin/Function0<kotlin/Boolean> = ..., kotlin/Function1<com.eignex.klause.engine/SearchEvent, kotlin/Unit>? = ..., kotlin/Function2<kotlin/String, com.eignex.klause.engine/SearchEvent, kotlin/Unit>? = ..., kotlin/Function1<com.eignex.klause.portfolio/ArmFault, kotlin/Unit>? = ..., kotlin/Boolean = ..., kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Boolean>? = ...): com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest // com.eignex.klause.solver.pipeline/SourceExecutionPolicy.finiteRequest|finiteRequest(com.eignex.klause.solver.source.FiniteSolveShape;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.presolve.PresolveConfig;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?;kotlin.Int;com.eignex.klause.solver.source.ExecutionOptions;kotlin.Long?;com.eignex.klause.backtrack.NodeBudget?;kotlin.Long?;kotlin.Boolean;kotlin.Long?;kotlin.Function0<kotlin.Boolean>;kotlin.Function1<com.eignex.klause.engine.SearchEvent,kotlin.Unit>?;kotlin.Function2<kotlin.String,com.eignex.klause.engine.SearchEvent,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.portfolio.ArmFault,kotlin.Unit>?;kotlin.Boolean;kotlin.Function1<com.eignex.klause.solution.Sample,kotlin.Boolean>?){}[0]
+    final fun finiteRequest(com.eignex.klause.solver.source/FiniteSolveShape, com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.presolve/PresolveConfig = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget? = ..., kotlin/Int = ..., com.eignex.klause.solver.source/ExecutionOptions = ..., kotlin/Long? = ..., com.eignex.klause.backtrack/NodeBudget? = ..., kotlin/Long? = ..., kotlin/Boolean = ..., kotlin/Long? = ..., kotlin/Function0<kotlin/Boolean> = ..., kotlin/Function1<com.eignex.klause.engine/SearchEvent, kotlin/Unit>? = ..., kotlin/Function2<kotlin/String, com.eignex.klause.engine/SearchEvent, kotlin/Unit>? = ..., kotlin/Function1<com.eignex.klause.portfolio/ArmFault, kotlin/Unit>? = ..., kotlin/Boolean = ..., kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Boolean>? = ...): com.eignex.klause.solver.execution/FiniteSolveRequest // com.eignex.klause.solver.pipeline/SourceExecutionPolicy.finiteRequest|finiteRequest(com.eignex.klause.solver.source.FiniteSolveShape;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.presolve.PresolveConfig;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?;kotlin.Int;com.eignex.klause.solver.source.ExecutionOptions;kotlin.Long?;com.eignex.klause.backtrack.NodeBudget?;kotlin.Long?;kotlin.Boolean;kotlin.Long?;kotlin.Function0<kotlin.Boolean>;kotlin.Function1<com.eignex.klause.engine.SearchEvent,kotlin.Unit>?;kotlin.Function2<kotlin.String,com.eignex.klause.engine.SearchEvent,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.portfolio.ArmFault,kotlin.Unit>?;kotlin.Boolean;kotlin.Function1<com.eignex.klause.solution.Sample,kotlin.Boolean>?){}[0]
 }
 
 final class com.eignex.klause.solver.pipeline/SourceExecutionRequest { // com.eignex.klause.solver.pipeline/SourceExecutionRequest|null[0]
     constructor <init>(com.eignex.klause.solver.source/PreparedSourceInvocation, com.eignex.klause.solver.open/NonlinearIntegerTheoryParams, kotlin/Int = ...) // com.eignex.klause.solver.pipeline/SourceExecutionRequest.<init>|<init>(com.eignex.klause.solver.source.PreparedSourceInvocation;com.eignex.klause.solver.open.NonlinearIntegerTheoryParams;kotlin.Int){}[0]
     constructor <init>(com.eignex.klause.solver.source/PreparedSourceInvocation, com.eignex.klause.solver.open/TranscendentalTheoryParams, kotlin/Int = ...) // com.eignex.klause.solver.pipeline/SourceExecutionRequest.<init>|<init>(com.eignex.klause.solver.source.PreparedSourceInvocation;com.eignex.klause.solver.open.TranscendentalTheoryParams;kotlin.Int){}[0]
-    constructor <init>(com.eignex.klause.solver.source/PreparedSourceInvocation, com.eignex.klause.solver.pipeline/SourceExecutionPolicy, com.eignex.klause.solver.source/ExecutionOptions = ..., kotlin/Function1<com.eignex.klause.solver.source/FiniteSolveShape, com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest>? = ..., kotlin/Int = ..., kotlin/Long? = ..., com.eignex.klause.backtrack/NodeBudget? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveConfig? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget? = ...) // com.eignex.klause.solver.pipeline/SourceExecutionRequest.<init>|<init>(com.eignex.klause.solver.source.PreparedSourceInvocation;com.eignex.klause.solver.pipeline.SourceExecutionPolicy;com.eignex.klause.solver.source.ExecutionOptions;kotlin.Function1<com.eignex.klause.solver.source.FiniteSolveShape,com.eignex.klause.solver.pipeline.finite.FiniteSolveRequest>?;kotlin.Int;kotlin.Long?;com.eignex.klause.backtrack.NodeBudget?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveConfig?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?){}[0]
-    constructor <init>(com.eignex.klause.solver.source/PreparedSourceInvocation, com.eignex.klause.solver.source/ExecutionOptions, kotlin/Function1<com.eignex.klause.solver.source/FiniteSolveShape, com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest>? = ..., kotlin/Int = ..., kotlin/Long? = ..., com.eignex.klause.backtrack/NodeBudget? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveConfig? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget? = ...) // com.eignex.klause.solver.pipeline/SourceExecutionRequest.<init>|<init>(com.eignex.klause.solver.source.PreparedSourceInvocation;com.eignex.klause.solver.source.ExecutionOptions;kotlin.Function1<com.eignex.klause.solver.source.FiniteSolveShape,com.eignex.klause.solver.pipeline.finite.FiniteSolveRequest>?;kotlin.Int;kotlin.Long?;com.eignex.klause.backtrack.NodeBudget?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveConfig?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?){}[0]
-    constructor <init>(com.eignex.klause.solver.source/PreparedSourceInvocation, kotlin/Function1<com.eignex.klause.solver.source/FiniteSolveShape, com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest>? = ..., com.eignex.klause.solver.open/TheoryParams = ..., com.eignex.klause.solver.open/PolynomialTheoryParams = ..., kotlin/Int = ..., com.eignex.klause.presolve/PresolveConfig? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget? = ...) // com.eignex.klause.solver.pipeline/SourceExecutionRequest.<init>|<init>(com.eignex.klause.solver.source.PreparedSourceInvocation;kotlin.Function1<com.eignex.klause.solver.source.FiniteSolveShape,com.eignex.klause.solver.pipeline.finite.FiniteSolveRequest>?;com.eignex.klause.solver.open.TheoryParams;com.eignex.klause.solver.open.PolynomialTheoryParams;kotlin.Int;com.eignex.klause.presolve.PresolveConfig?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?){}[0]
+    constructor <init>(com.eignex.klause.solver.source/PreparedSourceInvocation, com.eignex.klause.solver.pipeline/SourceExecutionPolicy, com.eignex.klause.solver.source/ExecutionOptions = ..., kotlin/Function1<com.eignex.klause.solver.source/FiniteSolveShape, com.eignex.klause.solver.execution/FiniteSolveRequest>? = ..., kotlin/Int = ..., kotlin/Long? = ..., com.eignex.klause.backtrack/NodeBudget? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveConfig? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget? = ...) // com.eignex.klause.solver.pipeline/SourceExecutionRequest.<init>|<init>(com.eignex.klause.solver.source.PreparedSourceInvocation;com.eignex.klause.solver.pipeline.SourceExecutionPolicy;com.eignex.klause.solver.source.ExecutionOptions;kotlin.Function1<com.eignex.klause.solver.source.FiniteSolveShape,com.eignex.klause.solver.execution.FiniteSolveRequest>?;kotlin.Int;kotlin.Long?;com.eignex.klause.backtrack.NodeBudget?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveConfig?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?){}[0]
+    constructor <init>(com.eignex.klause.solver.source/PreparedSourceInvocation, com.eignex.klause.solver.source/ExecutionOptions, kotlin/Function1<com.eignex.klause.solver.source/FiniteSolveShape, com.eignex.klause.solver.execution/FiniteSolveRequest>? = ..., kotlin/Int = ..., kotlin/Long? = ..., com.eignex.klause.backtrack/NodeBudget? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveConfig? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget? = ...) // com.eignex.klause.solver.pipeline/SourceExecutionRequest.<init>|<init>(com.eignex.klause.solver.source.PreparedSourceInvocation;com.eignex.klause.solver.source.ExecutionOptions;kotlin.Function1<com.eignex.klause.solver.source.FiniteSolveShape,com.eignex.klause.solver.execution.FiniteSolveRequest>?;kotlin.Int;kotlin.Long?;com.eignex.klause.backtrack.NodeBudget?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveConfig?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?){}[0]
+    constructor <init>(com.eignex.klause.solver.source/PreparedSourceInvocation, kotlin/Function1<com.eignex.klause.solver.source/FiniteSolveShape, com.eignex.klause.solver.execution/FiniteSolveRequest>? = ..., com.eignex.klause.solver.open/TheoryParams = ..., com.eignex.klause.solver.open/PolynomialTheoryParams = ..., kotlin/Int = ..., com.eignex.klause.presolve/PresolveConfig? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget? = ...) // com.eignex.klause.solver.pipeline/SourceExecutionRequest.<init>|<init>(com.eignex.klause.solver.source.PreparedSourceInvocation;kotlin.Function1<com.eignex.klause.solver.source.FiniteSolveShape,com.eignex.klause.solver.execution.FiniteSolveRequest>?;com.eignex.klause.solver.open.TheoryParams;com.eignex.klause.solver.open.PolynomialTheoryParams;kotlin.Int;com.eignex.klause.presolve.PresolveConfig?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?){}[0]
 
     final val cores // com.eignex.klause.solver.pipeline/SourceExecutionRequest.cores|{}cores[0]
         final fun <get-cores>(): kotlin/Int // com.eignex.klause.solver.pipeline/SourceExecutionRequest.cores.<get-cores>|<get-cores>(){}[0]
     final val finiteRequest // com.eignex.klause.solver.pipeline/SourceExecutionRequest.finiteRequest|{}finiteRequest[0]
-        final fun <get-finiteRequest>(): kotlin/Function1<com.eignex.klause.solver.source/FiniteSolveShape, com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest>? // com.eignex.klause.solver.pipeline/SourceExecutionRequest.finiteRequest.<get-finiteRequest>|<get-finiteRequest>(){}[0]
+        final fun <get-finiteRequest>(): kotlin/Function1<com.eignex.klause.solver.source/FiniteSolveShape, com.eignex.klause.solver.execution/FiniteSolveRequest>? // com.eignex.klause.solver.pipeline/SourceExecutionRequest.finiteRequest.<get-finiteRequest>|<get-finiteRequest>(){}[0]
     final val invocation // com.eignex.klause.solver.pipeline/SourceExecutionRequest.invocation|{}invocation[0]
         final fun <get-invocation>(): com.eignex.klause.solver.source/PreparedSourceInvocation // com.eignex.klause.solver.pipeline/SourceExecutionRequest.invocation.<get-invocation>|<get-invocation>(){}[0]
     final val nodeBudget // com.eignex.klause.solver.pipeline/SourceExecutionRequest.nodeBudget|{}nodeBudget[0]
@@ -19188,41 +19188,41 @@ sealed class com.eignex.klause.ir/LinearForm { // com.eignex.klause.ir/LinearFor
     }
 }
 
-sealed class com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome { // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome|null[0]
-    final class Completed : com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome { // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed|null[0]
-        constructor <init>(com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict, com.eignex.klause.stats/SolveStats, kotlin/Long, com.eignex.klause.solution/Sample?, kotlin/Long, kotlin.collections/List<com.eignex.util.numbers/BigFraction>? = ..., com.eignex.util.numbers/BigFraction? = ...) // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.<init>|<init>(com.eignex.klause.solver.pipeline.finite.FiniteSolveVerdict;com.eignex.klause.stats.SolveStats;kotlin.Long;com.eignex.klause.solution.Sample?;kotlin.Long;kotlin.collections.List<com.eignex.util.numbers.BigFraction>?;com.eignex.util.numbers.BigFraction?){}[0]
+sealed class com.eignex.klause.solver.execution/FiniteSolveOutcome { // com.eignex.klause.solver.execution/FiniteSolveOutcome|null[0]
+    final class Completed : com.eignex.klause.solver.execution/FiniteSolveOutcome { // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed|null[0]
+        constructor <init>(com.eignex.klause.solver.execution/FiniteSolveVerdict, com.eignex.klause.stats/SolveStats, kotlin/Long, com.eignex.klause.solution/Sample?, kotlin/Long, kotlin.collections/List<com.eignex.util.numbers/BigFraction>? = ..., com.eignex.util.numbers/BigFraction? = ...) // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.<init>|<init>(com.eignex.klause.solver.execution.FiniteSolveVerdict;com.eignex.klause.stats.SolveStats;kotlin.Long;com.eignex.klause.solution.Sample?;kotlin.Long;kotlin.collections.List<com.eignex.util.numbers.BigFraction>?;com.eignex.util.numbers.BigFraction?){}[0]
 
-        final val bestSample // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.bestSample|{}bestSample[0]
-            final fun <get-bestSample>(): com.eignex.klause.solution/Sample? // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.bestSample.<get-bestSample>|<get-bestSample>(){}[0]
-        final val elapsedMs // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.elapsedMs|{}elapsedMs[0]
-            final fun <get-elapsedMs>(): kotlin/Long // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.elapsedMs.<get-elapsedMs>|<get-elapsedMs>(){}[0]
-        final val gapBound // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.gapBound|{}gapBound[0]
-            final fun <get-gapBound>(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.gapBound.<get-gapBound>|<get-gapBound>(){}[0]
-        final val solutions // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.solutions|{}solutions[0]
-            final fun <get-solutions>(): kotlin/Long // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.solutions.<get-solutions>|<get-solutions>(){}[0]
-        final val stats // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.stats|{}stats[0]
-            final fun <get-stats>(): com.eignex.klause.stats/SolveStats // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.stats.<get-stats>|<get-stats>(){}[0]
-        final val terminationReason // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.terminationReason|{}terminationReason[0]
-            final fun <get-terminationReason>(): com.eignex.klause.result/TerminationReason? // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.terminationReason.<get-terminationReason>|<get-terminationReason>(){}[0]
-        final val unboundedDirection // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.unboundedDirection|{}unboundedDirection[0]
-            final fun <get-unboundedDirection>(): kotlin.collections/List<com.eignex.util.numbers/BigFraction>? // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.unboundedDirection.<get-unboundedDirection>|<get-unboundedDirection>(){}[0]
-        final val verdict // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.verdict|{}verdict[0]
-            final fun <get-verdict>(): com.eignex.klause.solver.pipeline.finite/FiniteSolveVerdict // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.Completed.verdict.<get-verdict>|<get-verdict>(){}[0]
+        final val bestSample // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.bestSample|{}bestSample[0]
+            final fun <get-bestSample>(): com.eignex.klause.solution/Sample? // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.bestSample.<get-bestSample>|<get-bestSample>(){}[0]
+        final val elapsedMs // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.elapsedMs|{}elapsedMs[0]
+            final fun <get-elapsedMs>(): kotlin/Long // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.elapsedMs.<get-elapsedMs>|<get-elapsedMs>(){}[0]
+        final val gapBound // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.gapBound|{}gapBound[0]
+            final fun <get-gapBound>(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.gapBound.<get-gapBound>|<get-gapBound>(){}[0]
+        final val solutions // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.solutions|{}solutions[0]
+            final fun <get-solutions>(): kotlin/Long // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.solutions.<get-solutions>|<get-solutions>(){}[0]
+        final val stats // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.stats|{}stats[0]
+            final fun <get-stats>(): com.eignex.klause.stats/SolveStats // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.stats.<get-stats>|<get-stats>(){}[0]
+        final val terminationReason // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.terminationReason|{}terminationReason[0]
+            final fun <get-terminationReason>(): com.eignex.klause.result/TerminationReason? // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.terminationReason.<get-terminationReason>|<get-terminationReason>(){}[0]
+        final val unboundedDirection // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.unboundedDirection|{}unboundedDirection[0]
+            final fun <get-unboundedDirection>(): kotlin.collections/List<com.eignex.util.numbers/BigFraction>? // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.unboundedDirection.<get-unboundedDirection>|<get-unboundedDirection>(){}[0]
+        final val verdict // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.verdict|{}verdict[0]
+            final fun <get-verdict>(): com.eignex.klause.solver.execution/FiniteSolveVerdict // com.eignex.klause.solver.execution/FiniteSolveOutcome.Completed.verdict.<get-verdict>|<get-verdict>(){}[0]
     }
 
-    final class DryRun : com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome { // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.DryRun|null[0]
-        constructor <init>(kotlin/String, kotlin.collections/List<kotlin/String>) // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.DryRun.<init>|<init>(kotlin.String;kotlin.collections.List<kotlin.String>){}[0]
+    final class DryRun : com.eignex.klause.solver.execution/FiniteSolveOutcome { // com.eignex.klause.solver.execution/FiniteSolveOutcome.DryRun|null[0]
+        constructor <init>(kotlin/String, kotlin.collections/List<kotlin/String>) // com.eignex.klause.solver.execution/FiniteSolveOutcome.DryRun.<init>|<init>(kotlin.String;kotlin.collections.List<kotlin.String>){}[0]
 
-        final val heading // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.DryRun.heading|{}heading[0]
-            final fun <get-heading>(): kotlin/String // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.DryRun.heading.<get-heading>|<get-heading>(){}[0]
-        final val lines // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.DryRun.lines|{}lines[0]
-            final fun <get-lines>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.DryRun.lines.<get-lines>|<get-lines>(){}[0]
+        final val heading // com.eignex.klause.solver.execution/FiniteSolveOutcome.DryRun.heading|{}heading[0]
+            final fun <get-heading>(): kotlin/String // com.eignex.klause.solver.execution/FiniteSolveOutcome.DryRun.heading.<get-heading>|<get-heading>(){}[0]
+        final val lines // com.eignex.klause.solver.execution/FiniteSolveOutcome.DryRun.lines|{}lines[0]
+            final fun <get-lines>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.solver.execution/FiniteSolveOutcome.DryRun.lines.<get-lines>|<get-lines>(){}[0]
     }
 
-    final object PreparedOnly : com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome { // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.PreparedOnly|null[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.PreparedOnly.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.PreparedOnly.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline.finite/FiniteSolveOutcome.PreparedOnly.toString|toString(){}[0]
+    final object PreparedOnly : com.eignex.klause.solver.execution/FiniteSolveOutcome { // com.eignex.klause.solver.execution/FiniteSolveOutcome.PreparedOnly|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.execution/FiniteSolveOutcome.PreparedOnly.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.execution/FiniteSolveOutcome.PreparedOnly.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.execution/FiniteSolveOutcome.PreparedOnly.toString|toString(){}[0]
     }
 }
 
@@ -19273,7 +19273,7 @@ sealed class com.eignex.klause.solver.pipeline/SourceExecutionResult : com.eigne
 
     final class Finite : com.eignex.klause.solver.pipeline/SourceExecutionResult { // com.eignex.klause.solver.pipeline/SourceExecutionResult.Finite|null[0]
         final val result // com.eignex.klause.solver.pipeline/SourceExecutionResult.Finite.result|{}result[0]
-            final fun <get-result>(): com.eignex.klause.solver.pipeline.finite/FiniteSolveResult // com.eignex.klause.solver.pipeline/SourceExecutionResult.Finite.result.<get-result>|<get-result>(){}[0]
+            final fun <get-result>(): com.eignex.klause.solver.execution/FiniteSolveResult // com.eignex.klause.solver.pipeline/SourceExecutionResult.Finite.result.<get-result>|<get-result>(){}[0]
     }
 
     final class Linear : com.eignex.klause.solver.pipeline/SourceExecutionResult { // com.eignex.klause.solver.pipeline/SourceExecutionResult.Linear|null[0]
@@ -19650,7 +19650,7 @@ final object com.eignex.klause.propagation/NoPropagator : com.eignex.klause.prop
 
 final object com.eignex.klause.solver.pipeline.finite/FinitePipeline { // com.eignex.klause.solver.pipeline.finite/FinitePipeline|null[0]
     final fun portfolioMix(com.eignex.klause.solver.plan/FiniteEngine): com.eignex.klause.portfolio/EngineMix // com.eignex.klause.solver.pipeline.finite/FinitePipeline.portfolioMix|portfolioMix(com.eignex.klause.solver.plan.FiniteEngine){}[0]
-    final fun prepare(com.eignex.klause.solver.pipeline.finite/FinitePipelineRequest): com.eignex.klause.solver.pipeline.finite/FinitePipelinePreparation // com.eignex.klause.solver.pipeline.finite/FinitePipeline.prepare|prepare(com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest){}[0]
+    final fun prepare(com.eignex.klause.solver.pipeline.finite/FinitePipelineRequest): com.eignex.klause.solver.execution/FinitePipelinePreparation // com.eignex.klause.solver.pipeline.finite/FinitePipeline.prepare|prepare(com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest){}[0]
 }
 
 final object com.eignex.klause.solver.pipeline.linear/OpenTheoryPipeline { // com.eignex.klause.solver.pipeline.linear/OpenTheoryPipeline|null[0]
@@ -19894,7 +19894,7 @@ final fun (com.eignex.klause.solver.open/OpenTheoryAssignment).com.eignex.klause
 final fun (com.eignex.klause.solver.pipeline.finite/FinitePipeline).com.eignex.klause.solver.pipeline.finite/planFixedBacktrack(com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlanRequest): com.eignex.klause.solver.pipeline.finite/FixedBacktrackPlan // com.eignex.klause.solver.pipeline.finite/planFixedBacktrack|planFixedBacktrack@com.eignex.klause.solver.pipeline.finite.FinitePipeline(com.eignex.klause.solver.pipeline.finite.FixedBacktrackPlanRequest){}[0]
 final fun (com.eignex.klause.solver.pipeline.finite/FinitePipeline).com.eignex.klause.solver.pipeline.finite/planPortfolio(com.eignex.klause.solver.pipeline.finite/PortfolioPlanRequest): com.eignex.klause.solver.pipeline.finite/PortfolioPlan // com.eignex.klause.solver.pipeline.finite/planPortfolio|planPortfolio@com.eignex.klause.solver.pipeline.finite.FinitePipeline(com.eignex.klause.solver.pipeline.finite.PortfolioPlanRequest){}[0]
 final fun (com.eignex.klause.solver.pipeline.finite/FinitePipeline).com.eignex.klause.solver.pipeline.finite/portfolioExecutor(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.portfolio/PortfolioScenario, com.eignex.klause.solver.objective/LinearObjective?, kotlin/Function2<kotlin/String, com.eignex.klause.engine/SearchEvent, kotlin/Unit>?, kotlin/Function1<com.eignex.klause.portfolio/ArmFault, kotlin/Unit>? = ...): com.eignex.klause.portfolio/PortfolioExecutor // com.eignex.klause.solver.pipeline.finite/portfolioExecutor|portfolioExecutor@com.eignex.klause.solver.pipeline.finite.FinitePipeline(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.portfolio.PortfolioScenario;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Function2<kotlin.String,com.eignex.klause.engine.SearchEvent,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.portfolio.ArmFault,kotlin.Unit>?){}[0]
-final fun (com.eignex.klause.solver.pipeline.finite/FinitePipeline).com.eignex.klause.solver.pipeline.finite/solve(com.eignex.klause.solver.pipeline.finite/FiniteSolveRequest, com.eignex.klause.solver.pipeline.finite/FiniteSolveCallbacks): com.eignex.klause.solver.pipeline.finite/FiniteSolveResult // com.eignex.klause.solver.pipeline.finite/solve|solve@com.eignex.klause.solver.pipeline.finite.FinitePipeline(com.eignex.klause.solver.pipeline.finite.FiniteSolveRequest;com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks){}[0]
+final fun (com.eignex.klause.solver.pipeline.finite/FinitePipeline).com.eignex.klause.solver.pipeline.finite/solve(com.eignex.klause.solver.execution/FiniteSolveRequest, com.eignex.klause.solver.execution/FiniteSolveCallbacks): com.eignex.klause.solver.execution/FiniteSolveResult // com.eignex.klause.solver.pipeline.finite/solve|solve@com.eignex.klause.solver.pipeline.finite.FinitePipeline(com.eignex.klause.solver.execution.FiniteSolveRequest;com.eignex.klause.solver.execution.FiniteSolveCallbacks){}[0]
 final fun (com.eignex.klause.solver.pipeline.linear/OpenTheoryPipeline).com.eignex.klause.solver.pipeline.integer/execute(com.eignex.klause.solver.open/NonlinearIntegerTheoryRequest, com.eignex.klause.solver.open/NonlinearIntegerTheoryParams = ..., com.eignex.klause.solver.plan/FiniteEngine = ...): com.eignex.klause.solver.open/PolynomialTheoryExecution // com.eignex.klause.solver.pipeline.integer/execute|execute@com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline(com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest;com.eignex.klause.solver.open.NonlinearIntegerTheoryParams;com.eignex.klause.solver.plan.FiniteEngine){}[0]
 final fun (com.eignex.klause.solver.pipeline.linear/OpenTheoryPipeline).com.eignex.klause.solver.pipeline.integer/execute(com.eignex.klause.solver.open/NonlinearIntegerTheoryRequest, com.eignex.klause.solver.open/NonlinearIntegerTheoryParams, com.eignex.klause.solver.plan/FiniteEngine, kotlin/Int): com.eignex.klause.solver.open/PolynomialTheoryExecution // com.eignex.klause.solver.pipeline.integer/execute|execute@com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline(com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest;com.eignex.klause.solver.open.NonlinearIntegerTheoryParams;com.eignex.klause.solver.plan.FiniteEngine;kotlin.Int){}[0]
 final fun (com.eignex.klause.solver.pipeline.linear/OpenTheoryPipeline).com.eignex.klause.solver.pipeline.integer/minimize(com.eignex.klause.solver.open/NonlinearIntegerTheoryRequest, com.eignex.klause.ir/QuadraticObjectiveSpec, com.eignex.klause.solver.open/NonlinearIntegerTheoryParams = ..., com.eignex.klause.solver.plan/FiniteEngine = ..., com.eignex.klause.ir/ObjectiveSense = ...): com.eignex.klause.solver.open/QuadraticOptimizationExecution // com.eignex.klause.solver.pipeline.integer/minimize|minimize@com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline(com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest;com.eignex.klause.ir.QuadraticObjectiveSpec;com.eignex.klause.solver.open.NonlinearIntegerTheoryParams;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.ir.ObjectiveSense){}[0]

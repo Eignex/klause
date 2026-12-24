@@ -23,12 +23,11 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.bakeOptimizationRoot
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.reusesBake
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.execution.FinitePipelinePreparation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.plan.IndependentLayout
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.finiteLinear
@@ -39,7 +38,6 @@ import com.eignex.klause.solver.plan.retainingLinearSource
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
-import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.time.Duration
@@ -106,28 +104,6 @@ class FinitePipelineRequest(
         require(componentPlan == null || componentPlan === this.componentPlan) {
             "finite request and plan must retain the same component ownership"
         }
-    }
-}
-
-/** The finite model handed from policy to a concrete search engine. */
-class FinitePipelinePreparation(
-    /** Prepared model, or the canonical model when presolve returned a terminal infeasibility. */
-    val problem: Problem,
-    /** Objective re-fitted to [problem], or null for satisfiability. */
-    val objective: LinearObjective?,
-    /** Lifts a prepared-model assignment to the source model. */
-    val reconstruct: (Sample) -> Sample,
-    /** Preparation statistics, retained even when every analysis is empty. */
-    val presolve: PresolveStats?,
-    /** Time spent baking the source problem before this preparation began. */
-    val constructionBakeElapsed: Duration = Duration.ZERO,
-) {
-    internal var sourceMapping: SourceMapping? = null
-    internal var executionPlan: PreparedSourcePlan? = null
-    internal var layout: IndependentLayout? = null
-
-    internal fun executableProblem(): BakedProblem = requireNotNull(problem as? BakedProblem) {
-        "a nonterminal finite preparation must produce a BakedProblem"
     }
 }
 

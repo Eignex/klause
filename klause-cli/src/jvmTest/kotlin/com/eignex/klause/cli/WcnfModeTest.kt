@@ -1,9 +1,9 @@
 package com.eignex.klause.cli
 import com.eignex.klause.formats.dimacs.Dimacs
+import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
