@@ -24,7 +24,9 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 // A `null` side is genuinely open (±∞).
-internal class OpenIntBounds(val lo: Long?, val hi: Long?)
+internal class OpenIntBounds(val lo: Long?, val hi: Long?) {
+    val openSides: Int get() = (if (lo == null) 1 else 0) + (if (hi == null) 1 else 0)
+}
 
 // `bounds` never carries a crossed pair: a crossing is reported through `refuted` and the pair left at the
 // singleton where the sides met, so every consumer still reads a valid domain.
@@ -85,25 +87,8 @@ internal fun tightenOpenIntBounds(
             if (cancellation() || solves >= OBBT_MAX_SIDE_SOLVES) break
             val cur = work[v]
             if (cur.lo != null && cur.hi != null) continue
-            var newHi = cur.hi
-            var newLo = cur.lo
-            for (maximize in booleanArrayOf(true, false)) {
-                if (if (maximize) cur.hi != null else cur.lo != null) continue
-                solves++
-                cancellation.charge(LP_CERTIFY_WORK_WEIGHT * certifyUnits(base))
-                val probe = probes.probe(col[v], maximize)
-                if (probe != null) {
-                    val (model, result) = probe
-                    val bound = model.probedVariableBound(
-                        result,
-                        maximize,
-                        observer,
-                        context,
-                    )
-                    if (maximize) newHi = bound else newLo = bound
-                }
-            }
-            work[v] = probedBounds(cur, newLo, newHi)
+            solves += cur.openSides
+            work[v] = probes.closeOpenSides(cur, base, col[v], cancellation, observer, context)
         }
     }
     return TightenedIntBounds(work)
@@ -126,29 +111,32 @@ private fun tightenByNeighborhoodProbes(
         if (cur.lo != null && cur.hi != null) continue
         val nb = base.columnNeighborhood(intArrayOf(col[v]), OBBT_NEIGHBORHOOD_ROWS, rowIndex)
         val p = nb.colOf(col[v])
-        var newHi = cur.hi
-        var newLo = cur.lo
-        LpProbeSolver(nb.model, cancellation, observer, context).use { probes ->
-            for (maximize in booleanArrayOf(true, false)) {
-                if (if (maximize) cur.hi != null else cur.lo != null) continue
-                solves++
-                cancellation.charge(LP_CERTIFY_WORK_WEIGHT * certifyUnits(nb.model))
-                val probe = probes.probe(p, maximize)
-                if (probe != null) {
-                    val (model, result) = probe
-                    val bound = model.probedVariableBound(
-                        result,
-                        maximize,
-                        observer,
-                        context,
-                    )
-                    if (maximize) newHi = bound else newLo = bound
-                }
-            }
+        solves += cur.openSides
+        work[v] = LpProbeSolver(nb.model, cancellation, observer, context).use { probes ->
+            probes.closeOpenSides(cur, nb.model, p, cancellation, observer, context)
         }
-        work[v] = probedBounds(cur, newLo, newHi)
     }
     return work
+}
+
+private fun LpProbeSolver.closeOpenSides(
+    cur: OpenIntBounds,
+    model: LpModel,
+    column: Int,
+    cancellation: ExecutionControl,
+    observer: LpCertificationObserver?,
+    context: LpSolveContext,
+): OpenIntBounds {
+    var newHi = cur.hi
+    var newLo = cur.lo
+    for (maximize in booleanArrayOf(true, false)) {
+        if (if (maximize) cur.hi != null else cur.lo != null) continue
+        cancellation.charge(LP_CERTIFY_WORK_WEIGHT * certifyUnits(model))
+        val (probed, result) = probe(column, maximize) ?: continue
+        val bound = probed.probedVariableBound(result, maximize, observer, context)
+        if (maximize) newHi = bound else newLo = bound
+    }
+    return probedBounds(cur, newLo, newHi)
 }
 
 private fun LpModel.probedVariableBound(
