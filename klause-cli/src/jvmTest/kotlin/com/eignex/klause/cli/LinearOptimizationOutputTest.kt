@@ -1,8 +1,9 @@
 package com.eignex.klause.cli
+import com.eignex.klause.cli.driver.linearStatement
+import com.eignex.klause.cli.driver.reportResult
 import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.Verdict
-import com.eignex.klause.cli.output.reportLinearOptimization
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceInequality
 import com.eignex.klause.evidence.SourceObjective
@@ -10,8 +11,11 @@ import com.eignex.klause.evidence.SourcePremise
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.solver.execution.SourceAnswer
+import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.optimizeLinear
 import com.eignex.util.numbers.BigFraction
@@ -25,12 +29,13 @@ import kotlin.test.assertSame
 @RunWith(Parameterized::class)
 class LinearOptimizationOutputTest(
     private val result: LinearOptimizationResult,
+    private val answer: SourceAnswer,
     private val expected: String,
     private val exhausted: Boolean,
 ) {
     companion object {
         @JvmStatic
-        @Parameterized.Parameters(name = "{1} budgetExhausted={2}")
+        @Parameterized.Parameters(name = "{2} budgetExhausted={3}")
         fun terminals(): List<Array<Any>> {
             val x = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
             val scope = SourceScope(SourceRevision("terminal-output", "exact-affine"),
@@ -48,8 +53,18 @@ class LinearOptimizationOutputTest(
                 }
                 val context = SourceProofContext(scope, setOf(x), premises, mapOf(x to BigFraction.ONE))
                 val result = OpenTheoryPipeline.optimizeLinear(context)
-                listOf(false, true).map { exhausted -> arrayOf(result, verdict.name, exhausted) }
+                val stated = answer(verdict, result)
+                listOf(false, true).map { exhausted -> arrayOf(result, stated, verdict.name, exhausted) }
             }
+        }
+
+        // The scope minimizes in source units, so the native point and value are what the source states.
+        private fun answer(verdict: Verdict, result: LinearOptimizationResult): SourceAnswer {
+            if (verdict == Verdict.UNSATISFIABLE) return SourceAnswer.Infeasible
+            val point = OpenTheoryAssignment.Sampled(assertNotNull(result.incumbent))
+            val value = SourceValue.Rational(assertNotNull(result.value))
+            return if (verdict == Verdict.OPTIMAL) SourceAnswer.Optimal(point, value)
+            else SourceAnswer.Unbounded(point, value)
         }
     }
 
@@ -62,8 +77,7 @@ class LinearOptimizationOutputTest(
             }
         }
 
-        reportLinearOptimization(result, { "point" }, output, ArithmeticPublication(output), false, 0L, true,
-            budgetExhausted = { exhausted })
+        reportResult(linearStatement(result, answer, { "point" }), output, ArithmeticPublication(output)) { exhausted }
 
         assertEquals(expected, output.verdict?.name)
         assertSame(result, retained)

@@ -2,8 +2,6 @@ package com.eignex.klause.cli.output
 
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.solver.open.toExactString
-import com.eignex.klause.solver.result.QuadraticIncumbent
-import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import kotlin.coroutines.cancellation.CancellationException
 
 internal class ArithmeticPublication(output: OutputProtocol) {
@@ -15,7 +13,8 @@ internal class ArithmeticPublication(output: OutputProtocol) {
     var solutions: Long = 0
         private set
 
-    fun published(acceptedVersion: Long?): Boolean = acceptedVersion != null && acceptedVersion == lastAcceptedVersion
+    var witnesses: Long = 0
+        private set
 
     fun publish(rendered: String, objective: SourceValue, acceptedVersion: Long? = null): Boolean =
         publish(objective, acceptedVersion) { rendered }
@@ -43,17 +42,10 @@ internal class ArithmeticPublication(output: OutputProtocol) {
         return true
     }
 
-    fun quadratic(
-        render: (() -> String)?,
-        result: QuadraticOptimizationResult,
-        acceptedVersion: Long? = null,
-        point: QuadraticIncumbent? = (result as? QuadraticOptimizationResult.WithIncumbent)?.incumbent,
-    ): Boolean {
-        if (render != null && point != null &&
-            !publish(SourceValue.Algebraic(point.value), acceptedVersion, render)
-        ) return false
-        output.onQuadraticResult(null, result)
-        return true
+    // Prints a point of a source without an objective, which no value tells apart from another.
+    fun publishWitness(rendered: String) {
+        output.onSolution(rendered, null)
+        witnesses++
     }
 }
 
