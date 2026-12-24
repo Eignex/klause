@@ -11,9 +11,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `variable integer division should keep euclidean signs`() {
-        val input = admitSmt("(declare-const n Int) (declare-const d Int) " +
-            "(assert (= n (- 7))) (assert (= d (- 3))) " +
-            "(assert (= (div n d) 3)) (assert (= (mod n d) 2))")
+        val input = admitAssertions("(= n (- 7))", "(= d (- 3))", "(= (div n d) 3)", "(= (mod n d) 2)", ints = "n d")
 
         val result = solve(input)
 
@@ -22,8 +20,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `zero integer division should preserve evaluated argument congruence`() {
-        val input = admitSmt("(declare-const x Int) (declare-const y Int) " +
-            "(assert (= x y)) (assert (distinct (div (+ x 1) 0) (div (+ 1 y) 0)))")
+        val input = admitAssertions("(= x y)", "(distinct (div (+ x 1) 0) (div (+ 1 y) 0))", ints = "x y")
 
         val result = solve(input)
 
@@ -41,8 +38,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `variable real division should preserve its exact rational value`() {
-        val input = admitSmt("(declare-const n Real) (declare-const d Real) " +
-            "(assert (= n 1.0)) (assert (= d 2.0)) (assert (= (/ n d) 0.5))")
+        val input = admitAssertions("(= n 1.0)", "(= d 2.0)", "(= (/ n d) 0.5)", reals = "n d")
 
         val result = solve(input)
 
@@ -51,8 +47,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `zero real division should preserve evaluated argument congruence`() {
-        val input = admitSmt("(declare-const x Real) (declare-const y Real) " +
-            "(assert (= x y)) (assert (distinct (/ (+ x 1.0) 0.0) (/ (+ 1.0 y) 0.0)))")
+        val input = admitAssertions("(= x y)", "(distinct (/ (+ x 1.0) 0.0) (/ (+ 1.0 y) 0.0))", reals = "x y")
 
         val result = solve(input)
 
@@ -61,8 +56,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `nonlinear floor should round negative arguments down`() {
-        val input = admitSmt("(declare-const x Real) (assert (= x 1.5)) " +
-            "(assert (= (to_int (- (* x x))) (- 3)))")
+        val input = admitAssertions("(= x 1.5)", "(= (to_int (- (* x x))) (- 3))", reals = "x")
 
         val result = solve(input)
 
@@ -80,8 +74,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `indexed divisibility should accept arbitrary width indices`() {
-        val input = admitSmt("(declare-const x Int) (assert (= x 18446744073709551618)) " +
-            "(assert ((_ divisible 18446744073709551618) x))")
+        val input = admitAssertions("(= x 18446744073709551618)", "((_ divisible 18446744073709551618) x)", ints = "x")
 
         val result = solve(input)
 
@@ -99,8 +92,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `symbolic integer powers should have exact integer witnesses`() {
-        val input = admitSmt("(declare-const b Int) (declare-const e Int) " +
-            "(assert (= b 2)) (assert (= e 3)) (assert (= (** b e) 8))")
+        val input = admitAssertions("(= b 2)", "(= e 3)", "(= (** b e) 8)", ints = "b e")
 
         val result = solve(input)
 
@@ -131,8 +123,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `fixed wide negative powers should preserve an open symbolic integer base`() {
-        val input = admitSmt("(declare-const b Int) (assert (< b (- 1))) " +
-            "(assert (= (** b (- 18446744073709551618)) 0))")
+        val input = admitAssertions("(< b (- 1))", "(= (** b (- 18446744073709551618)) 0)", ints = "b")
 
         val result = solve(input)
 
@@ -141,8 +132,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `fixed wide negative powers should refute a nonzero result for an open nonunit base`() {
-        val input = admitSmt("(declare-const b Int) (assert (< b (- 1))) " +
-            "(assert (distinct (** b (- 18446744073709551618)) 0))")
+        val input = admitAssertions("(< b (- 1))", "(distinct (** b (- 18446744073709551618)) 0)", ints = "b")
 
         val result = solve(input)
 
@@ -185,8 +175,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `floor checks should retain native algebraic authority`() {
-        val input = admitSmt("(declare-const x Real) " +
-            "(assert (= (* x x) 2.0)) (assert (> x 0.0)) (assert (= (to_int x) 1))")
+        val input = admitAssertions("(= (* x x) 2.0)", "(> x 0.0)", "(= (to_int x) 1)", reals = "x")
 
         val result = solve(input)
 
@@ -195,8 +184,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `source arithmetic rejection should withhold library satisfaction`() {
-        val original = admitSmt("(declare-const b Int) (declare-const e Int) " +
-            "(assert (= b 2)) (assert (= e 3)) (assert (= (** b 3) 8))")
+        val original = admitAssertions("(= b 2)", "(= e 3)", "(= (** b 3) 8)", ints = "b e")
         val input = original.copy(sourceChecks = original.sourceChecks +
             SmtArithmeticCheck(SmtArithmeticOperation.POWER, listOf("b", "e", "b")))
             .withSourceWitnessValidation()
@@ -307,8 +295,7 @@ class SmtArithmeticReductionTest {
     @Test
     fun `general division should retain independently refuted integer premises`() {
         for (term in listOf("(/ x x)", "(div (* x x) 2)")) {
-            val input = admitSmt("(declare-const x Int) (declare-const y Int) " +
-                "(assert (= (* 2 x) (+ (* 2 y) 1))) (assert (= $term 0))")
+            val input = admitAssertions("(= (* 2 x) (+ (* 2 y) 1))", "(= $term 0)", ints = "x y")
 
             val result = solve(input)
 
@@ -318,8 +305,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `zero real division should remain total in an absorbed Boolean branch`() {
-        val input = admitSmt("(declare-const b Bool) " +
-            "(assert (= b (or true (> (/ 1.0 0.0) 0.0)))) (assert b)")
+        val input = admitAssertions("(= b (or true (> (/ 1.0 0.0) 0.0)))", "b", bools = "b")
 
         val result = solve(input)
 

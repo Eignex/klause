@@ -320,10 +320,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `retained division queries preserve chosen total interpretations`() {
-        val parsed = admitSmt("""
-            (assert (= (div 3 0) 7))
-            (assert (= (mod 3 0) (- 2)))
-        """.trimIndent())
+        val parsed = admitAssertions("(= (div 3 0) 7)", "(= (mod 3 0) (- 2))")
         val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
         val model = parsed.reconstructSessionModel(assignment)
 

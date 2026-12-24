@@ -135,10 +135,7 @@ class SmtLibRealTest {
     @Test
     fun `wide integer bindings should retain exact coefficients in real comparisons`() {
         val coefficient = "100000000000000000000000000000000000000000000000001"
-        val source = admitSmt(
-            "(declare-const n Int) (declare-const x Real) (assert (= n 1)) " +
-                "(assert (let ((wide (* $coefficient n))) (= wide x)))",
-        )
+        val source = admitAssertions("(= n 1)", "(let ((wide (* $coefficient n))) (= wide x))", ints = "n", reals = "x")
 
         val point = source.satisfyingAssignment()
         assertEquals(BigFraction.of(parseBigInt(coefficient), BIG_ONE),
@@ -149,9 +146,8 @@ class SmtLibRealTest {
     @Test
     fun `wide reified strict comparisons should preserve an excluded boundary`() {
         val coefficient = "100000000000000000000000000000000000000000000000001"
-        val source = admitSmt(
-            "(declare-const x Real) (assert (= (* $coefficient x) 1)) " +
-                "(assert (or (< (* $coefficient x) 0) (> (* $coefficient x) 1)))",
+        val source = admitAssertions(
+            "(= (* $coefficient x) 1)", "(or (< (* $coefficient x) 0) (> (* $coefficient x) 1))", reals = "x",
         )
 
         assertIs<OpenTheoryResult.Unsat>(source.solveSource())
