@@ -676,24 +676,6 @@ fun parseFlatZinc(
     exactFloats: Boolean = false,
     settings: ProblemSettings = KlauseConfig.current.problemSettings(),
     semanticOverrides: SemanticOverrides = SemanticOverrides(),
-): FlatZincProgram = parseFlatZincWithMetadata(
-    source,
-    forLocalSearch,
-    unboundedIntLo,
-    unboundedIntHi,
-    exactFloats,
-    settings,
-    semanticOverrides,
-)
-
-internal fun parseFlatZincWithMetadata(
-    source: CharSource,
-    forLocalSearch: Boolean = false,
-    unboundedIntLo: Long? = null,
-    unboundedIntHi: Long? = null,
-    exactFloats: Boolean = false,
-    settings: ProblemSettings = KlauseConfig.current.problemSettings(),
-    semanticOverrides: SemanticOverrides = SemanticOverrides(),
 ): FlatZincProgram {
     val model = FlatZincParser(FlatZincLexer(CharReader(source))).parse()
     return FlatZincCompiler(
