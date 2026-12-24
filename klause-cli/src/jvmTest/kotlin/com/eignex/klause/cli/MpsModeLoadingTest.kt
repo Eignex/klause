@@ -4,8 +4,10 @@ import com.eignex.klause.cli.command.parseSolveOptions
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SourceRendering
+import com.eignex.klause.cli.mode.ModeSession
 import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.output.ArithmeticPublication
+import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.mps.Mps
@@ -20,9 +22,11 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.executionKind
+import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -33,15 +37,34 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MpsModeLoadingTest {
+    private fun toleranceContext(tolerance: SourceTolerance): RunContext =
+        RunContext(CliOptions(semanticOverrides = SemanticOverrides(feasibilityTolerance = tolerance)))
+
+    private fun ModeSession.loadLinear(file: File, context: RunContext = RunContext()): SourceRendering.LinearSource =
+        assertIs<SourceRendering.LinearSource>(load(file.absolutePath, context).rendering)
+
+    private val SourceRendering.LinearSource.originalSource: LinearSourceProblem
+        get() = assertIs<LinearSourceProblem>(invocation.source.originalSource)
+
+    private fun published(
+        pipeline: SourceRendering.LinearSource,
+        point: LinearSourceWitness?,
+        output: OutputProtocol,
+        verdict: Verdict,
+    ): String = captureStdout {
+        if (point != null) {
+            ArithmeticPublication(output).publish(
+                pipeline.render(point), SourceValue.Rational(checkNotNull(point.objective)),
+            )
+        }
+        output.onComplete(verdict)
+    }
+
     @Test
     fun `zero tolerance checking should use exact rational source coordinates when supplied`() {
         val input = sourceFile(".mps", "ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 0.1\nENDATA\n")
-        val context = RunContext(
-            CliOptions(semanticOverrides = SemanticOverrides(feasibilityTolerance = SourceTolerance())),
-        )
-        val loaded = MpsMode.newSession().load(input.absolutePath, context)
-        val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
-        val source = assertIs<LinearSourceProblem>(invocation.source.originalSource)
+        val pipeline = MpsMode.newSession().loadLinear(input, toleranceContext(SourceTolerance()))
+        val source = pipeline.originalSource
         val tenth = BigFraction.ofLong(10).reciprocal()
 
         assertNotNull(source.checkMpsWitness(listOf(tenth)))
@@ -57,19 +80,13 @@ class MpsModeLoadingTest {
         val context =
             RunContext(parseSolveOptions(arrayOf("--exact", "--unbounded-int-lo", "2", "--unbounded-int-hi", "3")))
         val session = MpsMode.newSession()
-        val loaded = session.load(input.absolutePath, context)
+        val pipeline = session.loadLinear(input, context)
         val output = session.output(context)
 
-        val pipeline = assertIs<SourceRendering.LinearSource>(loaded.rendering)
-        val source = assertIs<LinearSourceProblem>(pipeline.invocation.source.originalSource)
+        val source = pipeline.originalSource
         val point = assertNotNull(source.checkMpsWitness(listOf(BigFraction.ofLong(2))))
 
-        val text = captureStdout {
-            ArithmeticPublication(output).publish(
-                pipeline.render(point), SourceValue.Rational(checkNotNull(point.objective)),
-            )
-            output.onComplete(Verdict.OPTIMAL)
-        }
+        val text = published(pipeline, point, output, Verdict.OPTIMAL)
 
         assertTrue("s OPTIMUM FOUND" in text.lines(), text)
         assertTrue("o 2" in text.lines(), text)
@@ -88,12 +105,11 @@ class MpsModeLoadingTest {
         val context =
             RunContext(parseSolveOptions(arrayOf("--exact", "--unbounded-int-lo", "2", "--unbounded-int-hi", "open")))
         val session = MpsMode.newSession()
-        val loaded = session.load(input.absolutePath, context)
+        val pipeline = session.loadLinear(input, context)
 
         val text = captureStdout { session.output(context).onComplete(Verdict.UNSATISFIABLE) }
 
-        val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
-        assertEquals(SourceExecutionKind.REFUTED, SourceSetup.executionKind(invocation))
+        assertEquals(SourceExecutionKind.REFUTED, SourceSetup.executionKind(pipeline.invocation))
         assertTrue("s UNSATISFIABLE" in text.lines(), text)
         assertTrue("MPS source scope=effective declaration defaults" in text, text)
     }
@@ -105,20 +121,14 @@ class MpsModeLoadingTest {
             parseSolveOptions(arrayOf("--exact", "--unbounded-real-lo", "1/3", "--unbounded-real-hi", "1/3")),
         )
         val session = MpsMode.newSession()
-        val loaded = session.load(input.absolutePath, context)
+        val pipeline = session.loadLinear(input, context)
         val value = BigFraction.ofLong(3).reciprocal()
         val output = session.output(context)
 
-        val pipeline = assertIs<SourceRendering.LinearSource>(loaded.rendering)
-        val source = assertIs<LinearSourceProblem>(pipeline.invocation.source.originalSource)
+        val source = pipeline.originalSource
         val point = assertNotNull(source.checkMpsWitness(listOf(value)))
 
-        val text = captureStdout {
-            ArithmeticPublication(output).publish(
-                pipeline.render(point), SourceValue.Rational(checkNotNull(point.objective)),
-            )
-            output.onComplete(Verdict.SATISFIABLE)
-        }
+        val text = published(pipeline, point, output, Verdict.SATISFIABLE)
 
         assertTrue("o 1/3" in text.lines(), text)
         assertTrue("s SATISFIABLE" in text.lines(), text)
@@ -136,12 +146,8 @@ class MpsModeLoadingTest {
         )
 
         for ((policy, accepted) in policies) {
-            val context = RunContext(
-                CliOptions(semanticOverrides = SemanticOverrides(feasibilityTolerance = policy)),
-            )
-            val loaded = MpsMode.newSession().load(source.absolutePath, context)
-            val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
-            val original = assertIs<LinearSourceProblem>(invocation.source.originalSource)
+            val pipeline = MpsMode.newSession().loadLinear(source, toleranceContext(policy))
+            val original = pipeline.originalSource
             val point = BigFraction.ofLong(199) * BigFraction.ofLong(2).reciprocal()
 
             assertEquals(policy, original.semantics.effective.feasibilityTolerance)
@@ -156,9 +162,8 @@ class MpsModeLoadingTest {
 
         for ((args, accepted) in listOf(emptyArray<String>() to false,
             arrayOf("--source-relative-tolerance", "1e-7") to true)) {
-            val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(parseSolveOptions(args)))
-            val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
-            val original = assertIs<LinearSourceProblem>(invocation.source.originalSource)
+            val pipeline = MpsMode.newSession().loadLinear(source, RunContext(parseSolveOptions(args)))
+            val original = pipeline.originalSource
 
             assertEquals(accepted, original.checkMpsWitness(point) != null, args.joinToString(" "))
         }
@@ -171,28 +176,16 @@ class MpsModeLoadingTest {
             "ROWS\n N COST\n G R\nCOLUMNS\n X COST 0.1 R 0.1\n" +
                 "RHS\n RHS R 0.3 COST -0.05\nENDATA\n",
         )
-        val context = RunContext(
-            CliOptions(
-                semanticOverrides = SemanticOverrides(
-                    // Equilibration scales the row of 0.1 by 2^3, so 8/10 admits a source residual of 1/10.
-                    feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(bigIntOf(8), bigIntOf(10))),
-                ),
-            ),
-        )
+        // Equilibration scales the row of 0.1 by 2^3, so 8/10 admits a source residual of 1/10.
+        val context = toleranceContext(SourceTolerance(absolute = SemanticRational.of(bigIntOf(8), bigIntOf(10))))
         val session = MpsMode.newSession()
-        val loaded = session.load(source.absolutePath, context)
-        val pipeline = assertIs<SourceRendering.LinearSource>(loaded.rendering)
-        val original = assertIs<LinearSourceProblem>(pipeline.invocation.source.originalSource)
+        val pipeline = session.loadLinear(source, context)
+        val original = pipeline.originalSource
         val value = BigFraction.ofLong(5) * BigFraction.ofLong(2).reciprocal()
         val point = assertNotNull(original.checkMpsWitness(listOf(value)))
         val output = session.output(context)
 
-        val text = captureStdout {
-            ArithmeticPublication(output).publish(
-                pipeline.render(point), SourceValue.Rational(checkNotNull(point.objective)),
-            )
-            output.onComplete(Verdict.BEST_FOUND)
-        }
+        val text = published(pipeline, point, output, Verdict.BEST_FOUND)
 
         assertNull(original.checkMpsWitness(listOf(BigFraction.ofLong(3) * BigFraction.ofLong(2).reciprocal())))
         assertTrue("o 0.30000000000000004" in text.lines(), text)
@@ -210,9 +203,8 @@ class MpsModeLoadingTest {
         )
         val context = RunContext(options)
 
-        val loaded = MpsMode.newSession().load(source.absolutePath, context)
-        val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
-        val original = assertIs<LinearSourceProblem>(invocation.source.originalSource)
+        val pipeline = MpsMode.newSession().loadLinear(source, context)
+        val original = pipeline.originalSource
 
         assertEquals(SourceTolerance(), original.semantics.effective.feasibilityTolerance)
         assertEquals(policy, options.semanticOverrides.feasibilityTolerance)
@@ -234,17 +226,10 @@ class MpsModeLoadingTest {
     @Test
     fun `loaded MPS tolerance checks should retain the captured caller policy`() {
         val source = sourceFile(".mps", "ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 1\nENDATA\n")
-        val context = RunContext(
-            CliOptions(
-                semanticOverrides = SemanticOverrides(
-                    feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ONE),
-                ),
-            ),
-        )
-        val loaded = MpsMode.newSession().load(source.absolutePath, context)
+        val context = toleranceContext(SourceTolerance(absolute = SemanticRational.ONE))
+        val pipeline = MpsMode.newSession().loadLinear(source, context)
 
-        val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
-        val original = assertIs<LinearSourceProblem>(invocation.source.originalSource)
+        val original = pipeline.originalSource
 
         assertNotNull(original.checkMpsWitness(listOf(BigFraction.ofLong(2).reciprocal())))
     }
@@ -259,24 +244,14 @@ class MpsModeLoadingTest {
         val policies = listOf(SourceTolerance(absolute = SemanticRational.ONE) to true, SourceTolerance() to false)
         val value = BigFraction.ofLong(5L) * BigFraction.ofLong(2L).reciprocal()
         for ((policy, accepted) in policies) {
-            val context = RunContext(
-                CliOptions(semanticOverrides = SemanticOverrides(feasibilityTolerance = policy)),
-            )
+            val context = toleranceContext(policy)
             val session = MpsMode.newSession()
-            val loaded = session.load(source.absolutePath, context)
-            val pipeline = assertIs<SourceRendering.LinearSource>(loaded.rendering)
-            val original = assertIs<LinearSourceProblem>(pipeline.invocation.source.originalSource)
+            val pipeline = session.loadLinear(source, context)
+            val original = pipeline.originalSource
             val point = original.checkMpsWitness(listOf(BigFraction.ofLong(3), value))
             val output = session.output(context)
 
-            val text = captureStdout {
-                point?.let {
-                    ArithmeticPublication(output).publish(
-                        pipeline.render(it), SourceValue.Rational(checkNotNull(it.objective)),
-                    )
-                }
-                output.onComplete(Verdict.BEST_FOUND)
-            }
+            val text = published(pipeline, point, output, Verdict.BEST_FOUND)
             assertEquals(accepted, point != null)
 
             assertEquals(accepted, "s SATISFIABLE" in text.lines(), text)
@@ -300,12 +275,11 @@ class MpsModeLoadingTest {
                 "BOUNDS\n FX B I 1\n LI B X 0\nINDICATORS\n IF R I 1\nENDATA\n",
         )
         for (exact in listOf(false, true)) {
-            val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = exact)))
+            val pipeline = MpsMode.newSession().loadLinear(source, RunContext(CliOptions(exact = exact)))
 
-            val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
-            val original = assertIs<LinearSourceProblem>(invocation.source.originalSource)
+            val original = pipeline.originalSource
             assertNull(original.variables[1].upper)
-            assertEquals(2L, invocation.finiteShape().problem.intBounds.upper(1))
+            assertEquals(2L, pipeline.invocation.finiteShape().problem.intBounds.upper(1))
         }
     }
 
@@ -317,13 +291,12 @@ class MpsModeLoadingTest {
                 " I COST 1\n M1 'MARKER' 'INTEND'\nBOUNDS\n LI B I 0\n UI B I 2\nENDATA\n",
         )
         for (exact in listOf(false, true)) {
-            val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = exact)))
+            val pipeline = MpsMode.newSession().loadLinear(source, RunContext(CliOptions(exact = exact)))
 
-            val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
-            val original = assertNotNull(assertIs<LinearSourceProblem>(invocation.source.originalSource).objective)
+            val original = assertNotNull(pipeline.originalSource.objective)
             assertEquals(ObjectiveSense.MAXIMIZE, original.sense)
             assertEquals(SemanticRational.ONE, original.terms.single().coefficient)
-            assertEquals(-1L, assertNotNull(invocation.finiteShape().linearObjective).intCoefficients[0])
+            assertEquals(-1L, assertNotNull(pipeline.invocation.finiteShape().linearObjective).intCoefficients[0])
         }
     }
 
@@ -339,9 +312,8 @@ class MpsModeLoadingTest {
                     "RHS\n RHS DEF 2\nBOUNDS\n BV B X\n FR B Z\nENDATA\n",
             )
 
-            val loaded = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = exact)))
-            val pipeline = assertIs<SourceRendering.LinearSource>(loaded.rendering)
-            val original = assertIs<LinearSourceProblem>(pipeline.invocation.source.originalSource)
+            val pipeline = MpsMode.newSession().loadLinear(source, RunContext(CliOptions(exact = exact)))
+            val original = pipeline.originalSource
             val backing = pipeline.invocation.finiteShape().problem
             val point = assertNotNull(original.checkMpsWitness(
                 original.variables.map { if (it.integer) BigFraction.ONE else BigFraction.ofLong(5) },
@@ -370,9 +342,9 @@ class MpsModeLoadingTest {
         )
 
         for (exact in listOf(false, true)) {
-            val solvable = MpsMode.newSession().load(source.absolutePath, RunContext(CliOptions(exact = exact)))
+            val pipeline = MpsMode.newSession().loadLinear(source, RunContext(CliOptions(exact = exact)))
 
-            val invocation = assertIs<SourceRendering.LinearSource>(solvable.rendering).invocation
+            val invocation = pipeline.invocation
             assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(invocation))
             assertEquals(1, invocation.finiteShape().problem.numIntVars)
             assertEquals(exact, checkNotNull(invocation.source.semantics.effective.feasibilityTolerance).isExact)
@@ -402,11 +374,10 @@ class MpsModeLoadingTest {
                     " X COST 0.5 R 1\nBOUNDS\n LI B I 3\nENDATA\n",
             )
 
-            val solvable = MpsMode.newSession().load(mps.absolutePath, RunContext())
+            val pipeline = MpsMode.newSession().loadLinear(mps)
 
-            val invocation = assertIs<SourceRendering.LinearSource>(solvable.rendering).invocation
-            val original = assertIs<LinearSourceProblem>(invocation.source.originalSource)
-            assertEquals(SourceExecutionKind.LINEAR, SourceSetup.executionKind(invocation))
+            val original = pipeline.originalSource
+            assertEquals(SourceExecutionKind.LINEAR, SourceSetup.executionKind(pipeline.invocation))
             assertEquals(sense == "MAX", assertNotNull(original.objective).sense == ObjectiveSense.MAXIMIZE)
         }
     }
@@ -418,13 +389,12 @@ class MpsModeLoadingTest {
             "NAME T\nROWS\n N COST\nCOLUMNS\n X COST -1\n" +
                 "BOUNDS\n UP B X 0.1\nENDATA\n",
         )
-        val solvable = MpsMode.newSession().load(mps.absolutePath, RunContext())
-        val invocation = assertIs<SourceRendering.LinearSource>(solvable.rendering).invocation
-        val source = assertIs<LinearSourceProblem>(invocation.source.originalSource)
+        val pipeline = MpsMode.newSession().loadLinear(mps)
+        val source = pipeline.originalSource
 
         assertNotNull(source.checkMpsWitness(listOf(assertNotNull(BigFraction.ofDouble(0.1)))))
         assertNull(source.checkMpsWitness(listOf(assertNotNull(BigFraction.ofDouble(0.2)))))
-        assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(invocation))
+        assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(pipeline.invocation))
     }
 
     @Test
@@ -436,17 +406,12 @@ class MpsModeLoadingTest {
                 "BOUNDS\n LI B I 0\n LO B X 0.1\nENDATA\n",
         )
         val session = MpsMode.newSession()
-        val solvable = session.load(mps.absolutePath, RunContext())
-        val pipeline = assertIs<SourceRendering.LinearSource>(solvable.rendering)
-        val source = assertIs<LinearSourceProblem>(pipeline.invocation.source.originalSource)
+        val pipeline = session.loadLinear(mps)
+        val source = pipeline.originalSource
         val point = assertNotNull(source.checkMpsWitness(listOf(BigFraction.ZERO, BigFraction.ONE)))
-        val rendered = pipeline.render(point)
         val output = session.output(RunContext())
 
-        val text = captureStdout {
-            ArithmeticPublication(output).publish(rendered, SourceValue.Rational(checkNotNull(point.objective)))
-            output.onComplete(Verdict.BEST_FOUND)
-        }
+        val text = published(pipeline, point, output, Verdict.BEST_FOUND)
 
         assertTrue("o 1" in text.lines(), text)
         assertTrue("s SATISFIABLE" in text.lines(), text)
@@ -463,20 +428,12 @@ class MpsModeLoadingTest {
                 "BOUNDS\n LI B I 0\n LO B X 0.1\nENDATA\n",
         )
         val session = MpsMode.newSession()
-        val solvable = session.load(mps.absolutePath, RunContext())
-        val pipeline = assertIs<SourceRendering.LinearSource>(solvable.rendering)
-        val source = assertIs<LinearSourceProblem>(pipeline.invocation.source.originalSource)
+        val pipeline = session.loadLinear(mps)
+        val source = pipeline.originalSource
         val point = source.checkMpsWitness(listOf(BigFraction.ONE, BigFraction.ZERO))
         val output = session.output(RunContext())
 
-        val text = captureStdout {
-            point?.let {
-                ArithmeticPublication(output).publish(
-                    pipeline.render(it), SourceValue.Rational(checkNotNull(it.objective)),
-                )
-            }
-            output.onComplete(Verdict.BEST_FOUND)
-        }
+        val text = published(pipeline, point, output, Verdict.BEST_FOUND)
         assertNull(point)
 
         assertTrue("s UNKNOWN" in text.lines(), text)
@@ -494,18 +451,13 @@ class MpsModeLoadingTest {
             )
         }
         val session = MpsMode.newSession()
-        val original = assertIs<SourceRendering.LinearSource>(
-            session.load(files[0].absolutePath, RunContext()).rendering,
-        )
+        val pipeline = session.loadLinear(files[0])
         val output = session.output(RunContext())
-        val source = assertIs<LinearSourceProblem>(original.invocation.source.originalSource)
+        val source = pipeline.originalSource
         val point = assertNotNull(source.checkMpsWitness(listOf(BigFraction.ZERO, BigFraction.ONE)))
-        val rendered = original.render(point)
-        val next = assertIs<SourceRendering.LinearSource>(
-            session.load(files[1].absolutePath, RunContext()).rendering,
-        )
-        val later = assertIs<LinearSourceProblem>(next.invocation.source.originalSource)
-        next.render(assertNotNull(later.checkMpsWitness(point.values)))
+        val rendered = pipeline.render(point)
+        val next = session.loadLinear(files[1])
+        next.render(assertNotNull(next.originalSource.checkMpsWitness(point.values)))
 
         val text = captureStdout {
             output.onExactSolution(rendered, checkNotNull(point.objective))
