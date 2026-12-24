@@ -7,6 +7,8 @@ import com.eignex.klause.engine.Session
 import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
+import com.eignex.klause.meta.weighted.WeightedClauseSearch
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.SharedPropagationIndexes
 import com.eignex.klause.result.MinimizeResult
@@ -23,8 +25,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
-import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
-import com.eignex.klause.solver.pipeline.WeightedClauseSearch
 import com.eignex.klause.util.ExecutionControl
 
 /**

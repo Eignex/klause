@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalAtomicApi::class)
 
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.meta.weighted
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
