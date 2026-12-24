@@ -26,6 +26,7 @@ import com.eignex.klause.lp.bounding.sparseCertifiedPrune
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CertifiedLpBound
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
+import com.eignex.klause.lp.engine.DecoratedLpEngineFactory
 import com.eignex.klause.lp.engine.ExactLpWitness
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBuilder
@@ -33,12 +34,8 @@ import com.eignex.klause.lp.engine.LpCapture
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpNeighborhood
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpReplay
 import com.eignex.klause.lp.engine.LpReplayEvent
 import com.eignex.klause.lp.engine.LpReplaySettings
@@ -46,10 +43,10 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RetainedComponentLpSolverCapability
 import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.engine.SolverRequest
 import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.TableauCuts
@@ -104,103 +101,38 @@ private class DecliningPolicy : LpCertificationPolicy {
     fun observedSuccess(certifier: LpCertifier): Boolean = certifier to true in attempts
 }
 
-private class ConsumerRecordingFactory : LpEngineFactory {
+private class ConsumerRecordingFactory : DecoratedLpEngineFactory() {
     val calls = ArrayList<DeclineCall>()
     val cancellations = ArrayList<ExecutionControl>()
 
-    override fun newGeneralSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        workLimit: Long,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): LpSolver {
+    override fun generalSolver(request: SolverRequest, create: () -> LpSolver): LpSolver {
         calls += DeclineCall.GENERAL
-        cancellations += cancellation
-        val delegate = ProductionLpEngineFactory.newGeneralSolver(
-            model, cancellation, workLimit, pricing, feasibilityTolerance,
-        )
-        return RecordingSolver(delegate, calls)
+        cancellations += request.cancellation
+        return RecordingSolver(create(), calls)
     }
 
-    override fun newComponentSolver(
-        model: LpModel,
-        parts: List<LpNeighborhood>,
-        solvers: List<LpSolver>,
-        isolated: IntArray,
-        numericalDeductions: Boolean,
-        feasibilityTolerance: Double,
-    ): ComponentLpSolverCapability {
+    override fun componentSolver(create: () -> ComponentLpSolverCapability): ComponentLpSolverCapability {
         calls += DeclineCall.COMPONENT
-        val delegate = ProductionLpEngineFactory.newComponentSolver(
-            model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
-        )
-        return RecordingComponentSolver(delegate, calls)
+        return RecordingComponentSolver(create(), calls)
     }
 
-    override fun newRetainedComponentSolver(
-        model: LpModel,
-        parts: List<LpNeighborhood>,
-        solvers: List<LpSolver>,
-        isolated: IntArray,
-        numericalDeductions: Boolean,
-        feasibilityTolerance: Double,
+    override fun retainedComponentSolver(
+        create: () -> RetainedComponentLpSolverCapability,
     ): RetainedComponentLpSolverCapability {
         calls += DeclineCall.COMPONENT
-        return RecordingComponentSolver(
-            ProductionLpEngineFactory.newRetainedComponentSolver(
-                model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
-            ),
-            calls,
-        )
+        return RecordingComponentSolver(create(), calls)
     }
 
-    override fun newTableauSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): TableauCutSolver {
+    override fun tableauSolver(request: SolverRequest, create: () -> TableauCutSolver): TableauCutSolver {
         calls += DeclineCall.TABLEAU
-        cancellations += cancellation
-        val delegate = ProductionLpEngineFactory.newTableauSolver(
-            model,
-            cancellation,
-            iterationLimit,
-            workLimit,
-            trackDegeneracy,
-            pricing,
-            feasibilityTolerance,
-        )
-        return RecordingTableauSolver(delegate, calls)
+        cancellations += request.cancellation
+        return RecordingTableauSolver(create(), calls)
     }
 
-    override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): PersistentLpSolver {
+    override fun persistentSolver(request: SolverRequest, create: () -> PersistentLpSolver): PersistentLpSolver {
         calls += DeclineCall.PERSISTENT
-        cancellations += cancellation
-        val delegate = ProductionLpEngineFactory.newPersistentSolver(
-            model,
-            cancellation,
-            refactorUpdateLimit,
-            iterationLimit,
-            workLimit,
-            trackDegeneracy,
-            pricing,
-            feasibilityTolerance,
-        )
-        return RecordingPersistentSolver(delegate, calls)
+        cancellations += request.cancellation
+        return RecordingPersistentSolver(create(), calls)
     }
 }
 

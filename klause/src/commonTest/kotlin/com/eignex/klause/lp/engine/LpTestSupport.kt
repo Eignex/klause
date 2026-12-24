@@ -110,24 +110,110 @@ internal fun persistentEngineFactory(create: (PersistentSolverRequest) -> Persis
         )
     }
 
+// What one request for a solver asks for. A limit that the kind of solver does not take keeps its default.
+internal class SolverRequest(
+    val cancellation: ExecutionControl,
+    val workLimit: Long,
+    val pricing: LpPricingOptions,
+    val iterationLimit: Int = 0,
+    val refactorUpdateLimit: Int = 0,
+    val trackDegeneracy: Boolean = false,
+)
+
+// The engines of `others`, with one hook around the creation of each kind of solver. No solver exists before a hook
+// calls `create`.
+internal open class DecoratedLpEngineFactory(private val others: LpEngineFactory = ProductionLpEngineFactory) :
+    LpEngineFactory {
+    protected open fun generalSolver(request: SolverRequest, create: () -> LpSolver): LpSolver = create()
+
+    protected open fun componentSolver(create: () -> ComponentLpSolverCapability): ComponentLpSolverCapability =
+        create()
+
+    protected open fun retainedComponentSolver(
+        create: () -> RetainedComponentLpSolverCapability,
+    ): RetainedComponentLpSolverCapability = create()
+
+    protected open fun tableauSolver(request: SolverRequest, create: () -> TableauCutSolver): TableauCutSolver =
+        create()
+
+    protected open fun persistentSolver(
+        request: SolverRequest,
+        create: () -> PersistentLpSolver,
+    ): PersistentLpSolver = create()
+
+    final override fun newGeneralSolver(
+        model: LpModel,
+        cancellation: ExecutionControl,
+        workLimit: Long,
+        pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
+    ): LpSolver = generalSolver(SolverRequest(cancellation, workLimit, pricing)) {
+        others.newGeneralSolver(model, cancellation, workLimit, pricing, feasibilityTolerance)
+    }
+
+    final override fun newComponentSolver(
+        model: LpModel,
+        parts: List<LpNeighborhood>,
+        solvers: List<LpSolver>,
+        isolated: IntArray,
+        numericalDeductions: Boolean,
+        feasibilityTolerance: Double,
+    ): ComponentLpSolverCapability = componentSolver {
+        others.newComponentSolver(model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
+    }
+
+    final override fun newRetainedComponentSolver(
+        model: LpModel,
+        parts: List<LpNeighborhood>,
+        solvers: List<LpSolver>,
+        isolated: IntArray,
+        numericalDeductions: Boolean,
+        feasibilityTolerance: Double,
+    ): RetainedComponentLpSolverCapability = retainedComponentSolver {
+        others.newRetainedComponentSolver(model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
+    }
+
+    final override fun newTableauSolver(
+        model: LpModel,
+        cancellation: ExecutionControl,
+        iterationLimit: Int,
+        workLimit: Long,
+        trackDegeneracy: Boolean,
+        pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
+    ): TableauCutSolver = tableauSolver(
+        SolverRequest(cancellation, workLimit, pricing, iterationLimit, trackDegeneracy = trackDegeneracy),
+    ) {
+        others.newTableauSolver(
+            model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
+        )
+    }
+
+    final override fun newPersistentSolver(
+        model: LpModel,
+        cancellation: ExecutionControl,
+        refactorUpdateLimit: Int,
+        iterationLimit: Int,
+        workLimit: Long,
+        trackDegeneracy: Boolean,
+        pricing: LpPricingOptions,
+        feasibilityTolerance: Double,
+    ): PersistentLpSolver = persistentSolver(
+        SolverRequest(cancellation, workLimit, pricing, iterationLimit, refactorUpdateLimit, trackDegeneracy),
+    ) {
+        others.newPersistentSolver(
+            model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
+            feasibilityTolerance,
+        )
+    }
+}
+
 // The production engines, with `wrap` around every tableau solver they create. It receives the production solver
 // and the work limit of the request.
 internal fun tableauEngineFactory(wrap: (TableauCutSolver, Long) -> TableauCutSolver): LpEngineFactory =
-    object : LpEngineFactory by ProductionLpEngineFactory {
-        override fun newTableauSolver(
-            model: LpModel,
-            cancellation: ExecutionControl,
-            iterationLimit: Int,
-            workLimit: Long,
-            trackDegeneracy: Boolean,
-            pricing: LpPricingOptions,
-            feasibilityTolerance: Double,
-        ): TableauCutSolver = wrap(
-            ProductionLpEngineFactory.newTableauSolver(
-                model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
-            ),
-            workLimit,
-        )
+    object : DecoratedLpEngineFactory() {
+        override fun tableauSolver(request: SolverRequest, create: () -> TableauCutSolver): TableauCutSolver =
+            wrap(create(), request.workLimit)
     }
 
 // The engines of `others`, with `create` answering every request for a general solver. It receives the cancellation
