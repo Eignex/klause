@@ -583,6 +583,16 @@ class SearchRun internal constructor(
                 }
 
                 is ComponentResult.Conflict -> {
+                    if (session.consumeCancellationPollRequest() && session.cancelled()) {
+                        // Conflict analysis was cut by cancellation: retract and retry on the next slice so learning
+                        // is preserved instead of falling back chronologically.
+                        session.popTo(level)
+                        frame.next--
+                        pendingAdvance = true
+                        pendingCancellation = true
+                        retryingAssertion = true
+                        return Advance.Cancelled
+                    }
                     observer.onConflict(decision)
                     val outcome = if (session.hasNativeConflictResolver) {
                         LearnedOutcome.UNAPPLIED
