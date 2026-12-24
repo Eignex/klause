@@ -5,8 +5,6 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.sourceRow
 import com.eignex.klause.ir.sourceTerms
@@ -44,13 +42,11 @@ class LinearToleranceEnvelopeTest(private val upper: Boolean) {
             listOf(LinearSourceRow(sourceTerms(1 to 1L),
                 lower = SemanticRational.ONE.takeUnless { upper },
                 upper = SemanticRational.ONE.takeIf { upper }, indicator = LinearSourceIndicator(0, true))),
-            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve(),
+            semantics = mpsSemantics(tolerance),
         )
         val envelope = assertNotNull(source.absoluteToleranceEnvelope(ExecutionControl.Never))
         val boundary = BigFraction.ONE + if (upper) slack else slack.negated()
         val outside = boundary + if (upper) slack else slack.negated()
-        fun accepted(model: LinearSourceProblem, pin: BigFraction, value: BigFraction): Boolean =
-            checkLinearSourceWitness(model, listOf(pin, value), ExecutionControl.Never) is LinearSourceCheck.Accepted
 
         assertEquals(true, accepted(envelope, BigFraction.ONE, boundary))
         assertEquals(false, accepted(envelope, BigFraction.ONE, outside))
@@ -66,14 +62,11 @@ class LinearToleranceEnvelopeTest(private val upper: Boolean) {
     fun `an absolute envelope should preserve integral declaration acceptance and open sides`() {
         val source = LinearSourceProblem(listOf(LinearSourceVariable("x", true,
             lower = SemanticRational.ONE.takeUnless { upper }, upper = SemanticRational.ONE.takeIf { upper })),
-            emptyList(), semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve())
+            emptyList(), semantics = mpsSemantics(tolerance))
         val envelope = assertNotNull(source.absoluteToleranceEnvelope(ExecutionControl.Never))
 
         for (value in listOf(BigFraction.ZERO, BigFraction.ONE, BigFraction.ofLong(2), slack)) {
-            assertEquals(
-                checkLinearSourceWitness(source, listOf(value), ExecutionControl.Never) is LinearSourceCheck.Accepted,
-                checkLinearSourceWitness(envelope, listOf(value), ExecutionControl.Never) is LinearSourceCheck.Accepted,
-            )
+            assertEquals(accepted(source, value), accepted(envelope, value))
         }
         assertNull(if (upper) envelope.variables.single().lower else envelope.variables.single().upper)
     }
@@ -82,16 +75,17 @@ class LinearToleranceEnvelopeTest(private val upper: Boolean) {
     fun `an equality should retain both edges of its accepted band`() {
         val source = LinearSourceProblem(listOf(LinearSourceVariable("r", false)),
             listOf(sourceRow(0 to 1L, lower = 1L, upper = 1L)),
-            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve())
+            semantics = mpsSemantics(tolerance))
         val envelope = assertNotNull(source.absoluteToleranceEnvelope(ExecutionControl.Never))
         val edge = BigFraction.ONE + if (upper) slack else slack.negated()
         val outside = edge + if (upper) slack else slack.negated()
 
-        assertEquals(true, checkLinearSourceWitness(envelope, listOf(edge), ExecutionControl.Never)
-            is LinearSourceCheck.Accepted)
-        assertEquals(false, checkLinearSourceWitness(envelope, listOf(outside), ExecutionControl.Never)
-            is LinearSourceCheck.Accepted)
+        assertEquals(true, accepted(envelope, edge))
+        assertEquals(false, accepted(envelope, outside))
     }
+
+    private fun accepted(source: LinearSourceProblem, vararg values: BigFraction): Boolean =
+        checkLinearSourceWitness(source, values.toList(), ExecutionControl.Never) is LinearSourceCheck.Accepted
 
     private val largeCoefficient = BigFraction.ofLong(30_000_000_000L)
 
@@ -100,7 +94,7 @@ class LinearToleranceEnvelopeTest(private val upper: Boolean) {
         return LinearSourceProblem(listOf(LinearSourceVariable("x", false)),
             listOf(LinearSourceRow(sourceTerms(0 to 30_000_000_000L),
                 lower = side.takeUnless { upper }, upper = side.takeIf { upper })),
-            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve())
+            semantics = mpsSemantics(tolerance))
     }
 
     private fun widenedSide(source: LinearSourceProblem): BigFraction {
@@ -140,8 +134,8 @@ class LinearToleranceEnvelopeTest(private val upper: Boolean) {
 
     @Test
     fun `a relative tolerance should decline an absolute envelope`() {
-        val source = LinearSourceProblem(emptyList(), emptyList(), semantics = SourceSemantics(SourceFormat.MPS,
-            feasibilityTolerance = tolerance.copy(relative = SemanticRational.ONE)).resolve())
+        val source = LinearSourceProblem(emptyList(), emptyList(),
+            semantics = mpsSemantics(tolerance.copy(relative = SemanticRational.ONE)))
 
         assertFailsWith<IllegalArgumentException> { source.absoluteToleranceEnvelope(ExecutionControl.Never) }
     }
@@ -149,7 +143,7 @@ class LinearToleranceEnvelopeTest(private val upper: Boolean) {
     @Test
     fun `an interrupted envelope should publish no source`() {
         val source = LinearSourceProblem(listOf(LinearSourceVariable("x", false)), emptyList(),
-            semantics = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance).resolve())
+            semantics = mpsSemantics(tolerance))
         var polls = 0
 
         val envelope = source.absoluteToleranceEnvelope(ExecutionControl { ++polls >= 2 })
@@ -159,8 +153,7 @@ class LinearToleranceEnvelopeTest(private val upper: Boolean) {
 
     @Test
     fun `an exact source should retain its original authority`() {
-        val source = LinearSourceProblem(emptyList(), emptyList(), semantics = SourceSemantics(SourceFormat.MPS,
-            feasibilityTolerance = SourceTolerance()).resolve())
+        val source = LinearSourceProblem(emptyList(), emptyList(), semantics = mpsSemantics())
 
         assertSame(source, source.absoluteToleranceEnvelope(ExecutionControl.Never))
     }

@@ -11,8 +11,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
@@ -26,7 +24,6 @@ import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.linearWorkingPlan
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import org.junit.runner.RunWith
@@ -54,18 +51,15 @@ class PreparedLinearSourceTest(private val sense: ObjectiveSense) {
                 sourceVariable("r", false, 1L, 2L),
             ),
             emptyList(),
-            LinearSourceObjective(listOf(LinearSourceTerm(0, SemanticRational.of(BIG_ONE, bigIntOf(2))),
-                LinearSourceTerm(1, SemanticRational.ONE)), sense = sense),
-            SourceSemantics(SourceFormat.MPS,
-                feasibilityTolerance = SourceTolerance(SemanticRational.of(BIG_ONE, bigIntOf(8))),
-                optimalityTolerance = OptimalityTolerance(SemanticRational.of(BIG_ONE, bigIntOf(16)))).resolve(),
+            LinearSourceObjective(listOf(LinearSourceTerm(0, oneOver(2)), LinearSourceTerm(1, SemanticRational.ONE)),
+                sense = sense),
+            mpsSemantics(SourceTolerance(oneOver(8)), OptimalityTolerance(oneOver(16))),
         )
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
             ExecutionOperation.OPTIMIZE, FiniteEngine.BACKTRACK,
             maximize = sense == ObjectiveSense.MAXIMIZE, linearToleranceEnvelope = true))
 
-        val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-            ExecutionOptions(ExecutionOption.nodeLimit(128)), presolveConfig = PresolveConfig.NONE))
+        val result = invocation.solveUnpresolved(ExecutionOptions(ExecutionOption.nodeLimit(128)))
 
         val expected = if (sense == ObjectiveSense.MINIMIZE) 7L else 21L
         assertEquals(BigFraction.of(bigIntOf(expected), bigIntOf(8)), result.linearSource?.incumbent?.objective)
@@ -74,17 +68,13 @@ class PreparedLinearSourceTest(private val sense: ObjectiveSense) {
     @Test
     fun `a lowered fractional objective should close its source gap before integer branching`() {
         val sign = if (sense == ObjectiveSense.MINIMIZE) 1L else -1L
-        val policy = OptimalityTolerance(SemanticRational.of(BIG_ONE, bigIntOf(20)))
         val source = LinearSourceProblem(
             listOf(sourceVariable("x", true, 0L)),
-            listOf(LinearSourceRow(sourceTerms(0 to 1L),
-                lower = SemanticRational.of(BIG_ONE, bigIntOf(2)))),
+            listOf(LinearSourceRow(sourceTerms(0 to 1L), lower = oneOver(2))),
             LinearSourceObjective(listOf(LinearSourceTerm(0,
                 SemanticRational.of(bigIntOf(sign), bigIntOf(10)))),
                 constant = SemanticRational.of(bigIntOf(sign), bigIntOf(20)), sense = sense),
-            SourceSemantics(SourceFormat.MPS,
-                feasibilityTolerance = SourceTolerance(SemanticRational.of(BIG_ONE, bigIntOf(10_000_000))),
-                optimalityTolerance = policy).resolve(),
+            mpsSemantics(SourceTolerance(oneOver(10_000_000)), OptimalityTolerance(oneOver(20))),
         )
         val invocation = prepareSource(
             source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = sense == ObjectiveSense.MAXIMIZE,

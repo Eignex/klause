@@ -34,9 +34,7 @@ class LinearSourceExecutionModeTest(private val engine: FiniteEngine) {
         )
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, engine)
 
-        val result = SourceSetup.execute(SourceExecutionRequest(invocation, finiteRequest = { shape ->
-            finiteRequest(shape, engine, nodeBudget = NodeBudget(100))
-        }))
+        val result = invocation.solveFinite { finiteRequest(it, engine, nodeBudget = NodeBudget(100)) }
 
         val outcome = assertNotNull(result.linearSource)
         val point = assertNotNull(outcome.incumbent)
@@ -58,9 +56,7 @@ class LinearSourceExecutionModeTest(private val engine: FiniteEngine) {
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, engine)
         val budget = NodeBudget(32)
 
-        val result = SourceSetup.execute(SourceExecutionRequest(invocation, finiteRequest = { shape ->
-            finiteRequest(shape, engine, nodeBudget = budget)
-        }))
+        val result = invocation.solveFinite { finiteRequest(it, engine, nodeBudget = budget) }
 
         val finite = assertIs<SourceExecutionResult.Finite>(result)
         val outcome = assertIs<FiniteSolveOutcome.Completed>(finite.result.outcome)
