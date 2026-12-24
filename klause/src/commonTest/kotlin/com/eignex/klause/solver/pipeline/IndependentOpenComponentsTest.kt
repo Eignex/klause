@@ -337,4 +337,96 @@ class IndependentOpenComponentsTest {
         assertEquals(2, assertNotNull(presolve.components).blocks)
         assertNotEquals(presolve.modelSignature, assertNotNull(second.stats.presolve).modelSignature)
     }
+
+    @Test
+    fun `open block composition splits remaining timeout so an incomplete block leaves time for later blocks`() {
+        val source = Problem(
+            0,
+            2,
+            Array(2) { IntDomain(0, 1) },
+            listOf(
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 3),
+            ),
+            openIntHi = booleanArrayOf(true, true),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
+        val request = OpenTheoryRequest(source, objective)
+        val clock = TestTimeSource()
+        val params = TheoryParams(timeout = ExecutionControl.until(clock.markNow() + 10.seconds))
+        val layout = request.componentPlan.factorProjections.independentLayout(ExecutionControl.Never)
+        val blocks = assertNotNull(layout.selection.projectBlocks(layout.groups, ExecutionControl.Never))
+        val publication = SourcePublicationObserver(null)
+        val visited = ArrayList<Int>()
+
+        val execution = composeOpenBlocks(request, layout, params, blocks, null, publication) { index, controls ->
+            visited.add(index)
+            if (index == 0) {
+                while (!controls.timeout()) clock += 1.seconds
+                val witness = OpenTheoryAssignment.Sampled(Sample(BooleanArray(0), longArrayOf(4L)))
+                OpenTheoryExecution.Optimize(
+                    OpenTheoryOptimum.Bounded(
+                        witness,
+                        BigFraction.ofLong(4L),
+                        TerminationReason.Timeout,
+                        SolveStats.EMPTY,
+                    ),
+                )
+            } else {
+                val witness = OpenTheoryAssignment.Sampled(Sample(BooleanArray(0), longArrayOf(3L)))
+                OpenTheoryExecution.Optimize(
+                    OpenTheoryOptimum.Optimal(witness, BigFraction.ofLong(6L), SolveStats.EMPTY),
+                )
+            }
+        }
+
+        assertEquals(listOf(0, 1), visited)
+        val bounded = assertIs<OpenTheoryOptimum.Bounded>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
+        val sample = assertNotNull(bounded.incumbent).toSample(source)
+        assertEquals(4L, sample.intValue(0))
+        assertEquals(3L, sample.intValue(1))
+        assertEquals(BigFraction.ofLong(10L), bounded.value)
+        assertEquals(TerminationReason.Timeout, bounded.reason)
+    }
+
+    @Test
+    fun `open block composition rolls unused timeout from fast blocks forward to remaining blocks`() {
+        val source = Problem(
+            0,
+            2,
+            Array(2) { IntDomain(0, 1) },
+            listOf(
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 3),
+            ),
+            openIntHi = booleanArrayOf(true, true),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
+        val request = OpenTheoryRequest(source, objective)
+        val clock = TestTimeSource()
+        val params = TheoryParams(timeout = ExecutionControl.until(clock.markNow() + 10.seconds))
+        val layout = request.componentPlan.factorProjections.independentLayout(ExecutionControl.Never)
+        val blocks = assertNotNull(layout.selection.projectBlocks(layout.groups, ExecutionControl.Never))
+        val publication = SourcePublicationObserver(null)
+
+        val execution = composeOpenBlocks(request, layout, params, blocks, null, publication) { index, controls ->
+            if (index == 0) {
+                clock += 1.seconds
+                val witness = OpenTheoryAssignment.Sampled(Sample(BooleanArray(0), longArrayOf(2L)))
+                OpenTheoryExecution.Optimize(
+                    OpenTheoryOptimum.Optimal(witness, BigFraction.ofLong(2L), SolveStats.EMPTY),
+                )
+            } else {
+                clock += 8.seconds
+                assertTrue(!controls.timeout(), "second block should inherit all 9s remaining after fast block 0")
+                val witness = OpenTheoryAssignment.Sampled(Sample(BooleanArray(0), longArrayOf(3L)))
+                OpenTheoryExecution.Optimize(
+                    OpenTheoryOptimum.Optimal(witness, BigFraction.ofLong(6L), SolveStats.EMPTY),
+                )
+            }
+        }
+
+        val optimal = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
+        assertEquals(BigFraction.ofLong(8L), optimal.value)
+    }
 }

@@ -106,7 +106,8 @@ internal fun composeOpenBlocks(
     for (index in blocks.indices) {
         if (stop()) break
         val block = blocks[index]
-        val controls = shared.copy(nodeBudget = params.nodeBudget?.trackedChild())
+        val controls = shared.shortenDeadline(1.0 / (blocks.size - index))
+            .copy(nodeBudget = params.nodeBudget?.trackedChild())
         when (val result = solve(index, controls)) {
             is OpenTheoryExecution.Satisfy -> {
                 stats = stats.mergedWith(result.result.stats)
