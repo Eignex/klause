@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.realSource
@@ -17,14 +16,10 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
-import com.eignex.klause.propagation.PropagationProjectionProvider
-import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
@@ -38,6 +33,7 @@ import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -142,26 +138,8 @@ class PolynomialStrategyAdaptersTest {
 
     @Test
     fun `polynomial finite preparation should open the selected source deduction`() {
-        val clause = Clause(intArrayOf(0))
-        val source = realProblem(
-            clause,
-            Product.mixed(0, 0, 0),
-            numBoolVars = 1,
-            intDomains = arrayOf(IntDomain(1, 1)),
-            realLower = doubleArrayOf(1.0),
-            realUpper = doubleArrayOf(1.0),
-        )
         var opened = 0
-        val providers = FactorProjectionProviders(
-            propagation = PropagationProjectionProvider { factor ->
-                if (factor !== clause) {
-                    BuiltInPropagationProjectionProvider.select(factor)
-                } else {
-                    inertPropagation("The original clause is checked at complete points.") { opened++ }
-                }
-            },
-        )
-        val request = source.prepareExecutionPlan(providers).polynomialRequest()
+        val request = observedClauseRequest { opened++ }
 
         val result = OpenTheoryPipeline.execute(request, engine = FiniteEngine.BACKTRACK).result
 
@@ -171,21 +149,9 @@ class PolynomialStrategyAdaptersTest {
 
     @Test
     fun `shared finite objective should keep exact completion across optimization strategies`() {
-        val source = realProblem(
-            Product.mixed(0, 0, 0),
-            intDomains = arrayOf(IntDomain(0, 2)),
-            realLower = doubleArrayOf(1.0),
-            realUpper = doubleArrayOf(1.0),
-        )
-        val request = source.pipelineRequest()
+        val request = unitProduct(IntDomain(0, 2)).pipelineRequest()
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val params = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(
-                backtrack = BacktrackParams(randomSeed = 17),
-                localSearch = LocalSearchParams(randomSeed = 17, maxFlips = 30),
-                alnsIterations = 2,
-            ),
-        )
+        val params = seededParams(maxFlips = 30)
         val engines = listOf(FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS, FiniteEngine.MIXED)
 
         for (engine in engines) {
@@ -210,15 +176,8 @@ class PolynomialStrategyAdaptersTest {
         val shared = assertNotNull(SharedPolynomialModel.assemble(source, formula.formula))
 
         shared.service.invocation().use { invocation ->
-            assertIs<SolveResult.Unsat>(
-                NonlinearRealWorkerAdapter.Polynomial(
-                    shared,
-                    invocation,
-                    PolynomialStrategyParams(),
-                    EngineInvocation(source.prepareExecutionPlan(), ModelIdentity.of(source)),
-                    ExecutionControl.Never,
-                ).solve(FiniteEngine.BACKTRACK),
-            )
+            val binding = EngineInvocation(source.prepareExecutionPlan(), ModelIdentity.of(source))
+            assertIs<SolveResult.Unsat>(backtrack(shared, invocation, PolynomialStrategyParams(), binding))
         }
     }
 
@@ -236,13 +195,7 @@ class PolynomialStrategyAdaptersTest {
                     ModelIdentity.of(source),
                     sourceAssumptions = params.assumptions,
                 )
-                val result = NonlinearRealWorkerAdapter.Polynomial(
-                    shared,
-                    invocation,
-                    params,
-                    binding,
-                    ExecutionControl.Never,
-                ).solve(FiniteEngine.BACKTRACK)
+                val result = backtrack(shared, invocation, params, binding)
                 if (pin == 0L) assertIs<SolveResult.Unsat>(result) else assertIs<SolveResult.Sat>(result)
             }
         }
@@ -298,20 +251,8 @@ class PolynomialStrategyAdaptersTest {
 
     @Test
     fun `complete polynomial portfolio should keep cost improvements below floating precision`() {
-        val source = realProblem(
-            Product.mixed(0, 0, 0),
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            realLower = doubleArrayOf(1.0),
-            realUpper = doubleArrayOf(1.0),
-        )
-        val request = source.pipelineRequest()
-        val params = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(
-                backtrack = BacktrackParams(randomSeed = 17),
-                localSearch = LocalSearchParams(randomSeed = 17, maxFlips = 30),
-                alnsIterations = 2,
-            ),
-        )
+        val request = unitProduct(IntDomain(0, 2), IntDomain(0, 2)).pipelineRequest()
+        val params = seededParams(maxFlips = 30)
 
         for (offset in listOf(false, true)) {
             val objective = if (offset) {
@@ -331,20 +272,8 @@ class PolynomialStrategyAdaptersTest {
 
     @Test
     fun `parallel polynomial replicas should preserve original finite and algebraic coordinates`() {
-        val source = realProblem(
-            Product.mixed(0, 0, 0),
-            intDomains = arrayOf(IntDomain(0, 2)),
-            realLower = doubleArrayOf(1.0),
-            realUpper = doubleArrayOf(1.0),
-        )
-        val request = source.pipelineRequest()
-        val params = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(
-                backtrack = BacktrackParams(randomSeed = 17),
-                localSearch = LocalSearchParams(randomSeed = 17, maxFlips = 16),
-                alnsIterations = 2,
-            ),
-        )
+        val request = unitProduct(IntDomain(0, 2)).pipelineRequest()
+        val params = seededParams(maxFlips = 16)
 
         for (engine in listOf(
             FiniteEngine.MIXED,
@@ -374,10 +303,8 @@ class PolynomialStrategyAdaptersTest {
                 randomSeed = 0L,
                 valueSelector = IndomainMin,
             ))
-            val result = NonlinearRealWorkerAdapter.Polynomial(
-                shared, invocation, params,
-                EngineInvocation(request.preparedPlan, ModelIdentity.of(shared.source)), ExecutionControl.Never,
-            ).solve(FiniteEngine.BACKTRACK)
+            val binding = EngineInvocation(request.preparedPlan, ModelIdentity.of(shared.source))
+            val result = backtrack(shared, invocation, params, binding)
 
             assertTrue(assertIs<SolveResult.Sat>(result).assignment.boolValue(0))
         }
@@ -388,12 +315,7 @@ class PolynomialStrategyAdaptersTest {
         val pureReal = SmtLibPolynomial.parse(
             "(declare-const x Real) (assert (= (* x x) 2))",
         ).realSource().pipelineRequest()
-        val fixedDiscrete = realProblem(
-            Product.mixed(0, 0, 0),
-            intDomains = arrayOf(IntDomain(1, 1)),
-            realLower = doubleArrayOf(1.0),
-            realUpper = doubleArrayOf(1.0),
-        ).pipelineRequest()
+        val fixedDiscrete = unitProduct(IntDomain(1, 1)).pipelineRequest()
 
         for (request in listOf(pureReal, fixedDiscrete)) {
             val result = assertIs<OpenTheoryResult.Sat>(
@@ -404,4 +326,24 @@ class PolynomialStrategyAdaptersTest {
             assertEquals(1, result.stats.portfolio.arms.size)
         }
     }
+
+    // The real column is one and equals its product with the first integer column, which must therefore be one.
+    private fun unitProduct(vararg domains: IntDomain) = realProblem(
+        Product.mixed(0, 0, 0),
+        intDomains = arrayOf(*domains),
+        realLower = doubleArrayOf(1.0),
+        realUpper = doubleArrayOf(1.0),
+    )
+
+    private fun seededParams(maxFlips: Long) = PolynomialTheoryParams(
+        strategy = heuristicStrategy(maxFlips, alnsIterations = 2, backtrack = BacktrackParams(randomSeed = 17)),
+    )
+
+    private fun backtrack(
+        shared: SharedPolynomialModel,
+        invocation: PolynomialTheoryInvocation,
+        params: PolynomialStrategyParams,
+        binding: EngineInvocation,
+    ) = NonlinearRealWorkerAdapter.Polynomial(shared, invocation, params, binding, ExecutionControl.Never)
+        .solve(FiniteEngine.BACKTRACK)
 }

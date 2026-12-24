@@ -2,21 +2,13 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
-import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
-import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceIntId
-import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.defaultIrSemantics
-import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -49,8 +41,8 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
             realLower = doubleArrayOf(-3.0),
             realUpper = doubleArrayOf(3.0),
         )
-        val i = QuadraticVariable.Int(SourceIntId(0))
-        val x = QuadraticVariable.Real(SourceRealId(0))
+        val i = integerVariable()
+        val x = realVariable()
         val objective = QuadraticObjectiveSpec(
             listOf(
                 QuadraticObjectiveTerm(SemanticRational.ONE, x, x),
@@ -60,12 +52,7 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
             ),
             SemanticRational.ONE,
         )
-        val params = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 10000, randomSeed = 17),
-                alnsIterations = 2,
-            ),
-        )
+        val params = PolynomialTheoryParams(strategy = heuristicStrategy(maxFlips = 10000, alnsIterations = 2))
 
         val execution = OpenTheoryPipeline.minimize(source.pipelineRequest(), objective, params, engine)
 
@@ -95,20 +82,9 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
             realLower = doubleArrayOf(-1.0),
             realUpper = doubleArrayOf(1.0),
         )
-        val i = QuadraticVariable.Int(SourceIntId(0))
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(
-            listOf(
-                QuadraticObjectiveTerm(SemanticRational.ONE, i, i),
-                QuadraticObjectiveTerm(SemanticRational.ONE, x, x),
-            ),
-        )
+        val objective = squares(integerVariable(), realVariable())
         val params = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(
-                assumptions = Assumptions.None.withInt(0, 2),
-                localSearch = LocalSearchParams(maxFlips = 1, randomSeed = 17),
-                alnsIterations = 1,
-            ),
+            strategy = heuristicStrategy(1, alnsIterations = 1, assumptions = Assumptions.None.withInt(0, 2)),
         )
 
         val execution = OpenTheoryPipeline.minimize(source.pipelineRequest(), objective, params, engine)
@@ -125,20 +101,8 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
             AllDifferent(intArrayOf(0, 1), 0, 3),
             Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
         )
-        val first = QuadraticVariable.Int(SourceIntId(0))
-        val second = QuadraticVariable.Int(SourceIntId(1))
-        val objective = QuadraticObjectiveSpec(
-            listOf(
-                QuadraticObjectiveTerm(SemanticRational.ONE, first, first),
-                QuadraticObjectiveTerm(SemanticRational.ONE, second, second),
-            ),
-        )
-        val params = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 1000, randomSeed = 17),
-                alnsIterations = 2,
-            ),
-        )
+        val objective = squares(integerVariable(0), integerVariable(1))
+        val params = PolynomialTheoryParams(strategy = heuristicStrategy(maxFlips = 1000, alnsIterations = 2))
 
         val execution = OpenTheoryPipeline.minimize(source.pipelineRequest(), objective, params, engine)
 
@@ -156,12 +120,11 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
 
     @Test
     fun `source point equalities should seed checked quadratic neighborhood incumbents`() {
-        val parsed = SmtLibPolynomial.parse(
+        val source = irRealRequest(
             "(declare-const x Real) (declare-const y Real) (assert (and (= x 1) (= y 2))) (check-sat)",
         )
-        val source = parsed.realSource(defaultIrSemantics).pipelineRequest()
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val y = QuadraticVariable.Real(SourceRealId(1))
+        val x = realVariable(0)
+        val y = realVariable(1)
         val objective = QuadraticObjectiveSpec(
             listOf(
                 QuadraticObjectiveTerm(SemanticRational.ONE, x, x),
@@ -171,10 +134,7 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
         )
         val params = PolynomialTheoryParams(
             maximumWork = 100000,
-            strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 1, randomSeed = 17),
-                alnsIterations = 1,
-            ),
+            strategy = heuristicStrategy(maxFlips = 1, alnsIterations = 1),
         )
 
         val execution = OpenTheoryPipeline.minimize(source, objective, params, engine)
@@ -185,18 +145,13 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
 
     @Test
     fun `quadratic neighborhoods should keep conditional auxiliaries private after source capture`() {
-        val parsed = SmtLibPolynomial.parse(
+        val source = irRealRequest(
             "(declare-const b Bool) (declare-const x Real) (assert (= x (ite b 0 0))) (check-sat)",
         )
-        val source = parsed.realSource(defaultIrSemantics).pipelineRequest()
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, x, x)))
+        val objective = squares(realVariable())
         val params = PolynomialTheoryParams(
             maximumWork = 200000,
-            strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 20000, randomSeed = 17),
-                alnsIterations = 2,
-            ),
+            strategy = heuristicStrategy(maxFlips = 20000, alnsIterations = 2),
         )
 
         val execution = OpenTheoryPipeline.minimize(source, objective, params, engine)

@@ -7,11 +7,9 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.open.resolvedModel
@@ -58,11 +56,7 @@ class PolynomialStrategyAdaptersEngineTest(private val engine: FiniteEngine) {
         assertTrue(request.preparedPlan.capabilities.admission(engine).runnable)
 
         val params = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(
-                backtrack = BacktrackParams(randomSeed = 17),
-                localSearch = LocalSearchParams(randomSeed = 17, maxFlips = 100),
-                alnsIterations = 2,
-            ),
+            strategy = heuristicStrategy(100, alnsIterations = 2, backtrack = BacktrackParams(randomSeed = 17)),
         )
         val scope = PolynomialInvocationScope(shared.service, params)
         val result = PolynomialStrategyAdapters(
