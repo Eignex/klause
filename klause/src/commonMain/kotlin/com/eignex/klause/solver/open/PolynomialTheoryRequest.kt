@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solver.plan.IndependentLayout
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SharedPolynomialModel
@@ -25,6 +26,7 @@ class PolynomialTheoryRequest internal constructor(
     internal val sourcePreparation: PreparedSource? = null,
     internal val originalPlan: PreparedSourcePlan = preparedPlan,
     internal val gapTolerance: OptimalityTolerance? = preparedPlan.sourceSemantics?.effective?.optimalityTolerance,
+    internal val independentLayout: IndependentLayout? = null,
 ) {
     internal val sharedModel: SharedPolynomialModel?
         get() = preparedPlan.execution.polynomial?.completion

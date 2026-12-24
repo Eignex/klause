@@ -12,7 +12,6 @@ import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.pipeline.finite.SourceWitnessPublication
-import com.eignex.klause.solver.pipeline.integer.execute
 import com.eignex.klause.solver.pipeline.integer.minimize
 import com.eignex.klause.solver.pipeline.integer.optimizeNumerically
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
@@ -105,7 +104,7 @@ internal fun executeNativeSource(
             if (objective == null) {
                 SourceExecutionResult.Polynomial(
                     invocation,
-                    OpenTheoryPipeline.execute(
+                    executeNonlinearIntegerWithBlocks(
                         native.request, params, engine, request.cores, invocation.arithmetic,
                     ),
                 )
@@ -177,6 +176,7 @@ internal fun executePolynomialSource(
         invocation, polynomial, affine, quadratic, request.polynomial,
         request.presolveConfig, request.presolveCancellation, request.presolveBudget,
         request.cores, request.nodeBudget, callbacks.onLinearIncumbent, callbacks.onQuadraticIncumbent,
+        ::executePolynomialWithBlocks,
     )
     val result = when (execution) {
         is PolynomialRouteExecution.Refuted -> SourceExecutionResult.Refuted(invocation)
@@ -186,7 +186,13 @@ internal fun executePolynomialSource(
         is PolynomialRouteExecution.NumericalOptimization ->
             SourceExecutionResult.Linear(invocation, execution.execution)
     }
-    return result.also { it.preparationStats = execution.preparationStats }
+    return result.also {
+        it.preparationStats = if (it is SourceExecutionResult.Polynomial) {
+            it.result.result.stats.presolve ?: execution.preparationStats
+        } else {
+            execution.preparationStats
+        }
+    }
 }
 
 internal fun PreparedSourceInvocation.nativeDeadline(): ExecutionControl =
