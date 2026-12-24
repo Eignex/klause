@@ -22,7 +22,7 @@ class FlatZincIntConstraintsTest {
 
     @Test
     fun `equal pipe lengths should retain independent scaled cost slack`() {
-        val program = parseFlatZinc(
+        val result = solveFlatZinc(
             """
             var 12811..12811: length_a;
             var 12811..12811: length_b;
@@ -37,8 +37,6 @@ class FlatZincIntConstraintsTest {
             solve satisfy;
             """.trimIndent(),
         )
-
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Sat>(result)
     }
@@ -255,10 +253,7 @@ class FlatZincIntConstraintsTest {
 
             assertEquals(listOf(0, 1), factor.xs.toList())
             assertEquals(0, factor.result)
-            val sample = assertIs<SolveResult.Sat>(
-                BacktrackSolver(program.problem.bake())
-                    .solve(BacktrackParams(randomSeed = 0)),
-            ).assignment
+            val sample = assertIs<SolveResult.Sat>(program.solve()).assignment
             assertEquals(
                 sample.ints[0],
                 if (name == "int_max") {
@@ -289,10 +284,7 @@ class FlatZincIntConstraintsTest {
 
         assertEquals(1, program.problem.factors.filterIsInstance<ArrayMinMax>().size)
         assertEquals(1, program.problem.factors.filterIsInstance<Element>().single().indexOffset)
-        val sample = assertIs<SolveResult.Sat>(
-            BacktrackSolver(program.problem.bake())
-                .solve(BacktrackParams(randomSeed = 0)),
-        ).assignment
+        val sample = assertIs<SolveResult.Sat>(program.solve()).assignment
         assertEquals(2L, sample.ints[0])
         assertEquals(2L, sample.ints[3])
     }
@@ -382,7 +374,7 @@ class FlatZincIntConstraintsTest {
             """.trimIndent(),
         )
 
-        assertIs<SolveResult.Sat>(BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L)))
+        assertIs<SolveResult.Sat>(program.solve())
     }
 
     @Test
@@ -421,6 +413,6 @@ class FlatZincIntConstraintsTest {
             """.trimIndent(),
         )
 
-        assertIs<SolveResult.Unsat>(BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L)))
+        assertIs<SolveResult.Unsat>(program.solve())
     }
 }

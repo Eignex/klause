@@ -78,7 +78,7 @@ class FlatZincFloatSelectionTest {
                 exactFloats = true,
             )
 
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+        val result = program.solve()
 
         assertEquals(3L, assertIs<SolveResult.Sat>(result).assignment.intValue(program.intVarsByName.getValue("n")))
     }
@@ -96,7 +96,7 @@ class FlatZincFloatSelectionTest {
                 exactFloats = true,
             )
 
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+        val result = program.solve()
 
         val value = program.floatVarsByName.getValue("x")
         assertEquals(0.375, assertIs<SolveResult.Sat>(result).assignment.reals[value.varId])

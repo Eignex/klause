@@ -1,14 +1,11 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -104,9 +101,7 @@ class FlatZincBoolConstraintsTest {
             "empty member_int" to "var 1..3: x;\nconstraint member_int([], x);\nsolve satisfy;",
         )
         for ((label, source) in cases) {
-            val program = parseFlatZinc(source)
-
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            val result = solveFlatZinc(source)
 
             assertIs<SolveResult.Unsat>(result, label)
         }

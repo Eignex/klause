@@ -1,8 +1,5 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,7 +23,7 @@ class FlatZincSetConstraintsTest {
 
     @Test
     fun `set membership should reject an integer outside the signed integer universe`() {
-        val program = parseFlatZinc(
+        val result = solveFlatZinc(
             """
             var 4294967296..4294967296: x;
             var set of {0}: s = {0};
@@ -35,15 +32,13 @@ class FlatZincSetConstraintsTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
-
         assertIs<SolveResult.Unsat>(result)
     }
 
     @Test
     fun `wide integer constants should not alias set universe elements`() {
         for (set in listOf("s", "{0}")) {
-            val program = parseFlatZinc(
+            val result = solveFlatZinc(
                 """
                 var set of {0}: s = {0};
                 constraint set_in_reif(4294967296, $set, false);
@@ -51,15 +46,13 @@ class FlatZincSetConstraintsTest {
                 """.trimIndent(),
             )
 
-            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
-
             assertIs<SolveResult.Sat>(result)
         }
     }
 
     @Test
     fun `reified membership should preserve values when the integer domain crosses the signed integer boundary`() {
-        val program = parseFlatZinc(
+        val result = solveFlatZinc(
             """
             var -2147483649..-2147483647: x;
             var set of {-2147483648}: s = {-2147483648};
@@ -68,8 +61,6 @@ class FlatZincSetConstraintsTest {
             solve satisfy;
             """.trimIndent(),
         )
-
-        val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Sat>(result)
     }
@@ -81,8 +72,7 @@ class FlatZincSetConstraintsTest {
             constraint set_in(x, {1, 2, 3});
             solve satisfy;
         """.trimIndent()
-        val program = parseFlatZinc(src)
-        val r = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val r = solveFlatZinc(src)
         assertIs<SolveResult.Unsat>(r)
     }
 
@@ -96,7 +86,7 @@ class FlatZincSetConstraintsTest {
             solve satisfy;
         """.trimIndent()
         val program = parseFlatZinc(src)
-        val r = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val r = program.solve()
         val sat = assertIs<SolveResult.Sat>(r)
         val rId = program.boolVarsByName.getValue("r")
         assertTrue(sat.assignment.bools[rId])
@@ -115,7 +105,7 @@ class FlatZincSetConstraintsTest {
             solve satisfy;
         """.trimIndent()
         val program = parseFlatZinc(src)
-        val r = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 1L))
+        val r = program.solve(randomSeed = 1L)
         val sat = assertIs<SolveResult.Sat>(r)
         val layout = program.setVarsByName.getValue("s")
         val card = layout.indicatorBoolIds.count { sat.assignment.bools[it] }
@@ -131,7 +121,7 @@ class FlatZincSetConstraintsTest {
         for ((decl, isExpected) in cases) {
             val src = "$decl\nsolve satisfy;"
             val program = parseFlatZinc(src)
-            val r = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            val r = program.solve()
             val sat = assertIs<SolveResult.Sat>(r)
             val layout = program.setVarsByName.getValue("s")
             for ((i, e) in layout.elements.withIndex()) {
