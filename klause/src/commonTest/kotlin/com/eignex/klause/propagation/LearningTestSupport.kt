@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intColumns
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -20,12 +21,17 @@ internal fun atMostRow(variables: IntArray, coefficients: LongArray, bound: Long
         useLo = true, guard = guard))
 
 // `2x + y <= z` and `2x <= y` over x in 0..6, y in 0..12 and z in 0..24. Holding z at 7 or below makes x >= 2 a
-// conflict that only the combination of both rows explains.
-internal fun doublingProblem(numBoolVars: Int = 0) = Problem(numBoolVars, 3,
-    arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+// conflict that only the combination of both rows explains. [columns] and [factors] follow the ones above.
+internal fun doublingProblem(
+    numBoolVars: Int = 0,
+    z: IntDomain = IntDomain(0, 24),
+    columns: Array<IntDomain> = emptyArray(),
+    factors: List<Factor> = emptyList(),
+) = Problem(numBoolVars, 3 + columns.size, arrayOf(IntDomain(0, 6), IntDomain(0, 12), z, *columns),
+    listOf<Factor>(
         Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
         Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-    ))
+    ) + factors)
 
 // Branches [doublingProblem] into its conflict while [active] holds, and at column midpoints otherwise.
 internal fun doublingConflictBranching(active: () -> Boolean) = CpBranching { session, sourceIntId ->

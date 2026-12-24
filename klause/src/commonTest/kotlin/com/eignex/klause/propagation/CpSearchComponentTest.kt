@@ -90,8 +90,7 @@ class CpSearchComponentTest {
                 cp.propagationObserver = {
                     if (it.deductions.intMinKeys.isNotEmpty() || it.deductions.intMaxKeys.isNotEmpty()) observed = it
                 }
-                val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
-                assertIs<ComponentResult.Consistent>(shared.initialize())
+                val shared = startedSession(0, cp)
                 observed = null
                 assertIs<ComponentResult.Consistent>(shared.push(if (lower)
                     SearchDecision.IntAtLeast(mapping.first(), 3) else SearchDecision.IntAtMost(mapping.last(), 7)))
@@ -122,8 +121,7 @@ class CpSearchComponentTest {
         val cp = CpSearchComponent(native)
         var observed: PropagationResult.Implied? = null
         cp.propagationObserver = { if (it.intKeys.isNotEmpty()) observed = it }
-        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(1))
-        assertIs<ComponentResult.Consistent>(shared.initialize())
+        val shared = startedSession(1, cp)
         observed = null
         assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
         val result = assertNotNull(observed)
@@ -286,8 +284,7 @@ class CpSearchComponentTest {
         )
         val cp = CpSearchComponent(native, mapping)
         cp.rebase()
-        val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(1))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(1, cp)
 
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
 
@@ -317,9 +314,7 @@ class CpSearchComponentTest {
             intArrayOf(4, 7, 9, 12),
         )
         cp.rebase()
-        val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(2))
-        assertIs<ComponentResult.Consistent>(session.initialize())
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        val session = startedSession(2, cp, decisions = listOf(SearchDecision.Bool(Lit.make(0, true))))
         assertContentEquals(
             intArrayOf(Lit.make(0, false)),
             session.explainAtoms(session.intUpperBoundPremise(4))?.literals,
@@ -349,9 +344,7 @@ class CpSearchComponentTest {
             val conflicts = ArrayList<PropagationResult.Unsat>()
             cp.cascadeConflictObserver = conflicts::add
             cp.rebase()
-            val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(4))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            val session = startedSession(4, cp, decisions = listOf(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
             val resolution = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(session))
             session.popTo(resolution.conflict.decisionLevel)
@@ -516,8 +509,7 @@ class CpSearchComponentTest {
                 ),
             )
             cp.rebase()
-            val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(1, cp)
             val bound = if (value) SearchDecision.IntAtMost(0, 5L) else SearchDecision.IntAtLeast(0, 6L)
             assertIs<ComponentResult.Consistent>(session.push(bound))
             val boundLiteral = assertNotNull(session.atomLiteral(bound))
@@ -558,8 +550,7 @@ class CpSearchComponentTest {
         )
         val cp = CpSearchComponent(native, intArrayOf(4, 7))
         cp.rebase()
-        val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, cp)
         val bound = SearchDecision.IntAtMost(7, 3L)
         assertIs<ComponentResult.Consistent>(session.push(bound))
         val literal = assertNotNull(session.atomLiteral(bound))
@@ -590,8 +581,7 @@ class CpSearchComponentTest {
         )
         val cp = CpSearchComponent(native)
         cp.rebase()
-        val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(1))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(1, cp)
         val reserved = assertNotNull(SearchIntegerBound.of(SearchDecision.IntAtMost(0, 0L)))
         assertNotNull(session.registerAtom(reserved, reserved.complement()))
         val bound = SearchDecision.IntAtLeast(0, 5L)
@@ -621,9 +611,7 @@ class CpSearchComponentTest {
             val native = PropagationSession(Problem(1, 1, arrayOf(domain), emptyArray()))
             val cp = CpSearchComponent(native, intArrayOf(7))
             cp.rebase()
-            val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<ComponentResult.Consistent>(session.push(establishing))
+            val session = startedSession(1, cp, decisions = listOf(establishing))
             val equality = native.equalityLit(0, excluded, positive = true)
             val consequence = if (atLeast) {
                 native.boundGeLit(0, later, positive = true)
@@ -649,8 +637,7 @@ class CpSearchComponentTest {
                 PropagationSession(Problem(0, 1, arrayOf(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE)), emptyArray())),
             )
             cp.rebase()
-            val session = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, cp)
             val bound = if (upper) {
                 SearchDecision.IntAtMost(0, Long.MAX_VALUE)
             } else {
