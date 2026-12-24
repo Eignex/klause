@@ -15,8 +15,8 @@ import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveRequest
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveVerdict
 import com.eignex.klause.solver.pipeline.finite.SourceFiniteControls
-import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue

@@ -15,6 +15,7 @@ import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.minimize
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertIs

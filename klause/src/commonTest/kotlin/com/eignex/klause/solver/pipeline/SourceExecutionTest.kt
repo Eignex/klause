@@ -56,6 +56,8 @@ import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveVerdict
+import com.eignex.klause.solver.pipeline.finite.backtrackRequest
+import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.afterSourcePreparation
 import com.eignex.klause.solver.pipeline.polynomial.prepareSource
@@ -68,6 +70,8 @@ import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
+import com.eignex.klause.solver.source.freeIntegerSource
+import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.sourceObjective
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.theory.BuiltInEncoderProvider

@@ -30,6 +30,8 @@ import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.buildPortfolioScenario
+import com.eignex.klause.solver.source.freeIntegerSource
+import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.bigIntOf

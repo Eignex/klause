@@ -1,0 +1,132 @@
+@file:OptIn(ExperimentalAtomicApi::class)
+
+package com.eignex.klause.solver.pipeline.linear
+
+import com.eignex.klause.bnb.linear.linearValue
+import com.eignex.klause.evidence.SourceClaim
+import com.eignex.klause.evidence.SourceCondition
+import com.eignex.klause.evidence.SourceCoordinate
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.portfolio.PortfolioWorker
+import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.evidence.sourceProofContext
+import com.eignex.klause.solver.incumbent.EngineInvocation
+import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.linearAuthorityContext
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class OpenLinearPortfolioResultsTest {
+    @Test
+    fun `a captured real pin should keep its ordinary portfolio invocation`() {
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+        val third = BigFraction.ofLong(3).reciprocal()
+        val coordinate = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
+        val condition = SourceCondition(lower = mapOf(coordinate to third), upper = mapOf(coordinate to third))
+        val scope = SourceScope(
+            SourceRevision("conditioned-source", "klause-ir-exact-v1"),
+            condition,
+            SourceObjective("x", ObjectiveSense.MINIMIZE),
+        )
+        val context = assertNotNull(model.sourceProofContext(scope, objective))
+        val request = OpenTheoryRequest(model, objective).withLinearAuthority(context)
+
+        for ((engine, cores) in listOf(FiniteEngine.MIXED to 1, FiniteEngine.BACKTRACK to 4)) {
+            val result = request.optimize(TheoryParams(openWorkLimit = 100_000, maxFlips = 0), engine, cores)
+
+            val optimum = assertIs<OpenTheoryOptimum.Optimal>(result.result)
+            assertEquals(third, optimum.value)
+            assertEquals(scope, assertNotNull(optimum.linearResult).scope)
+            assertEquals(SourceValue.Rational(third), assertNotNull(result.acceptedIncumbent).value)
+            if (engine == FiniteEngine.BACKTRACK) {
+                assertEquals(cores, optimum.stats.portfolio.arms.size)
+                assertEquals(0.0, optimum.stats.ls.moves.sum)
+            }
+        }
+    }
+
+    @Test
+    fun `parallel strict limits should keep their typed direction and an interior receipt`() {
+        val model = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0, strict = true),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+
+        for (maximize in listOf(false, true)) {
+            for (cores in listOf(1, 2)) {
+                val request = OpenTheoryRequest(model, objective, maximize)
+                val params = TheoryParams(openWorkLimit = 1000, maxFlips = 0)
+                val result = request.optimize(params, FiniteEngine.MIXED, cores)
+
+                val bounded = assertIs<OpenTheoryOptimum.Bounded>(result.result)
+                val authority = assertNotNull(bounded.linearResult)
+                val limit = assertIs<SourceClaim.Limit>(assertNotNull(authority.terminal).claim)
+                assertEquals(SourceValue.Rational(if (maximize) BigFraction.ONE else BigFraction.ZERO), limit.value)
+                val receipt = assertNotNull(result.acceptedIncumbent)
+                val point = assertIs<SourceValue.Rational>(receipt.value).value
+                assertTrue(point > BigFraction.ZERO && point < BigFraction.ONE)
+                assertSame(receipt.sample, authority.incumbent)
+                assertEquals(point, authority.value)
+                assertEquals(if (maximize) point.negated() else point, bounded.value)
+            }
+        }
+    }
+
+    @Test
+    fun `a ray base should stay paired with its value while a better shared incumbent survives`() {
+        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
+        val request = OpenTheoryRequest(model, objective)
+        val context = assertNotNull(request.linearAuthorityContext(ExecutionControl.Never))
+        val identity = ModelIdentity.of(model, objective)
+        val binding = EngineInvocation(request.preparedPlan, identity, objective, scope = context.scope)
+        val values = OpenSourceObjective(objective, context = context)
+        val incumbents = values.incumbents()
+        val standing = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(2.0), listOf(BigFraction.ofLong(2)))
+        incumbents.exchange.offer(standing, assertNotNull(values.value(standing)))
+        val search = LinearPortfolioSearch(
+            RationalTheoryDescent(model, objective, TheoryParams(), context) {
+                incumbents.exchange.current()?.let { it.assignment to it.objective.execution }
+            },
+            binding,
+        )
+        val worker = PortfolioWorker.ofMinimize("linear", 0) { _, _, _, _ -> error("retained only") }
+            .bindSource(SourceWorkerBinding(binding))
+        val results = OpenLinearPortfolioResults(binding, context, values, incumbents, ExecutionControl.Never)
+        results.retain(worker, AtomicReference<LinearPortfolioSearch?>(search))
+
+        val scalar = search.use { assertNotNull(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) { _ -> }) }
+        assertNotNull(results.check(worker, search)).accepted()
+        val folded = assertIs<OpenTheoryOptimum.Unbounded>(results.fold(scalar))
+
+        val ray = assertIs<SourceClaim.Ray>(assertNotNull(folded.linearResult?.terminal).claim)
+        assertTrue(ray.sample.exactReals?.single() != standing.exactReals?.single())
+        assertEquals(context.linearValue(ray.sample, ExecutionControl.Never), folded.value)
+        assertEquals(ray.sample.exactReals?.single().toString(), folded.witness.realValue(0))
+        assertSame(standing, folded.linearResult.incumbent)
+        assertEquals(BigFraction.ofLong(-2), folded.linearResult.value)
+    }
+}

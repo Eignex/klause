@@ -40,6 +40,7 @@ import com.eignex.klause.solver.pipeline.finite.FinitePipelinePreparation
 import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveVerdict
+import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.pipeline.finite.leafToleranceModel
 import com.eignex.klause.solver.pipeline.finite.requestsFiniteNumericalCompanions
 import com.eignex.klause.solver.pipeline.finite.requestsNumericalJointRepair
@@ -53,6 +54,7 @@ import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.check
+import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.sourceLinearObjective
 import com.eignex.klause.solver.source.sourceObjective
 import com.eignex.klause.solver.validation.LinearSourceCheck

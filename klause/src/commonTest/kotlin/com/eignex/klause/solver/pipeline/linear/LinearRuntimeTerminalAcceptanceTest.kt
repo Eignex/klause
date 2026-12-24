@@ -1,0 +1,117 @@
+package com.eignex.klause.solver.pipeline.linear
+
+import com.eignex.klause.evidence.SourceObjective
+import com.eignex.klause.evidence.SourceRevision
+import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.evidence.sourceProofContext
+import com.eignex.klause.solver.incumbent.EngineInvocation
+import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.linearAuthorityContext
+import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.util.ExecutionControl
+import kotlin.test.Test
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+
+class LinearRuntimeTerminalAcceptanceTest {
+    private val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true))
+    private val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+    private val plan = model.prepareExecutionPlan(objective)
+    private val source = assertNotNull(
+        model.sourceProofContext(
+            SourceScope(
+                SourceRevision("runtime-source", "klause-ir-exact-v1"),
+                objective = SourceObjective("cost", ObjectiveSense.MINIMIZE),
+            ),
+            objective,
+        ),
+    )
+    private val expected = EngineInvocation(plan, ModelIdentity.of(model, objective), scope = source.scope)
+
+    @Test
+    fun `matching runtime and original source should accept a checked strict limit`() {
+        val result = OpenTheoryPipeline.optimizeLinear(source)
+
+        val checked = result.verifyRuntimeTerminal(expected, expected, source, ExecutionControl.Never)
+
+        assertIs<Verification.Accepted<Unit, Unit>>(checked)
+    }
+
+    @Test
+    fun `a different prepared invocation should not reuse a checked source terminal`() {
+        val produced = EngineInvocation(
+            model.prepareExecutionPlan(objective),
+            ModelIdentity.of(model, objective),
+            scope = source.scope,
+        )
+        val result = OpenTheoryPipeline.optimizeLinear(source)
+
+        val checked = result.verifyRuntimeTerminal(expected, produced, source, ExecutionControl.Never)
+
+        assertIs<Verification.Rejected>(checked)
+    }
+
+    @Test
+    fun `a distinct objective reference should not reuse a checked source terminal`() {
+        val other = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+        val produced = EngineInvocation(plan, ModelIdentity.of(model, other), other, scope = source.scope)
+        val result = OpenTheoryPipeline.optimizeLinear(source)
+
+        val checked = result.verifyRuntimeTerminal(expected, produced, source, ExecutionControl.Never)
+
+        assertIs<Verification.Rejected>(checked)
+    }
+
+    @Test
+    fun `a foreign model should not reuse matching public scope labels`() {
+        val other = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
+        val produced = EngineInvocation(plan, ModelIdentity.of(other, objective), scope = source.scope)
+        val result = OpenTheoryPipeline.optimizeLinear(source)
+
+        val checked = result.verifyRuntimeTerminal(expected, produced, source, ExecutionControl.Never)
+
+        assertIs<Verification.Rejected>(checked)
+    }
+
+    @Test
+    fun `missing runtime source capture should withhold terminal acceptance`() {
+        val uncaptured = EngineInvocation(plan, ModelIdentity.of(model, objective))
+        val result = OpenTheoryPipeline.optimizeLinear(source)
+
+        val checked = result.verifyRuntimeTerminal(uncaptured, uncaptured, source, ExecutionControl.Never)
+
+        assertIs<Verification.Indeterminate>(checked)
+    }
+
+    @Test
+    fun `matching runtime labels should not erase execution pins from a terminal witness`() {
+        val integerModel = Problem(
+            numBoolVars = 0,
+            intBounds = nonnegativeInteger(),
+            factors = emptyArray(),
+        )
+        val cost = LinearObjective(intCoefficients = longArrayOf(1))
+        val request = OpenTheoryRequest(integerModel, cost)
+        val original = assertNotNull(request.linearAuthorityContext(ExecutionControl.Never))
+        val runtime = EngineInvocation(
+            request.preparedPlan,
+            ModelIdentity.of(integerModel, cost),
+            executionAssumptions = Assumptions(ints = mapOf(0 to 1L)),
+            scope = original.scope,
+        )
+        val result = OpenTheoryPipeline.optimizeLinear(original)
+
+        val checked = result.verifyRuntimeTerminal(runtime, runtime, original, ExecutionControl.Never)
+
+        assertIs<Verification.Rejected>(checked)
+    }
+}
