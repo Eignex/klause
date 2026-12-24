@@ -25,11 +25,7 @@ import kotlin.test.assertNull
 
 class LocalSearchModelTest {
 
-    private fun openProblem(vararg factors: Linear): Problem = Problem(
-        0,
-        intBounds = openBounds(2),
-        factors = arrayOf(*factors),
-    )
+    private fun openProblem(vararg factors: Linear): Problem = intProblem(openBounds(2), *factors)
 
     @Test
     fun `a finite model refuted at the root should be reported unsatisfiable`() {

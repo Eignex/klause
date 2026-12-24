@@ -5,6 +5,7 @@ import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -80,16 +81,7 @@ class EngineInvocationTest {
 
     @Test
     fun `checkWitness should check wide integer source restrictions`() {
-        val original = Problem(
-            0,
-            IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(0),
-                Bits(1),
-                Bits(1),
-            ),
-            emptyArray(),
-        )
+        val original = intProblem(IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), Bits(1), Bits(1)))
         val wide = parseBigInt("9223372036854775808")
         val coordinate = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val exact = BigFraction.of(wide, BIG_ONE)

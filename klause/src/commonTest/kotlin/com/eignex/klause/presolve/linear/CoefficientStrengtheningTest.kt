@@ -139,10 +139,9 @@ class CoefficientStrengtheningTest {
         val factor = object : Factor by source {}
         for (open in listOf(false, true)) {
             val flags = if (open) Bits(2).also { bits -> repeat(2, bits::set) } else null
-            val model = Problem(
-                numBoolVars = 0,
-                intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(5, 5), flags, flags),
-                factors = arrayOf(factor),
+            val model = intProblem(
+                IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(5, 5), flags, flags),
+                factor,
             )
 
             val (matrix, result) = sweepStrengthen(model)
@@ -266,10 +265,9 @@ class CoefficientStrengtheningTest {
     @Test
     fun `a row the source bounds on both sides should be lifted without a finite projection`() {
         // Amax 10 and d 2 clamp both coefficients and the bound to 2, then GCD divides by 2.
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(1, 1), null, null),
-            factors = arrayOf(Linear(intArrayOf(7, 3), intArrayOf(0, 1), LinearOp.LE, 8)),
+        val problem = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(1, 1), null, null),
+            Linear(intArrayOf(7, 3), intArrayOf(0, 1), LinearOp.LE, 8),
         )
 
         val (matrix, result) = sweepStrengthen(problem)
@@ -284,13 +282,12 @@ class CoefficientStrengtheningTest {
     fun `a row mentioning an open column should not be lifted`() {
         for (openLower in listOf(false, true)) {
             val open = Bits(2).also { it.set(1) }
-            val problem = Problem(
-                numBoolVars = 0,
-                intBounds = IntBounds.fromModelBounds(
+            val problem = intProblem(
+                IntBounds.fromModelBounds(
                     longArrayOf(0, 0), longArrayOf(1, 1),
                     if (openLower) open else null, if (openLower) null else open,
                 ),
-                factors = arrayOf(Linear(intArrayOf(7, 3), intArrayOf(0, 1), LinearOp.LE, 8)),
+                Linear(intArrayOf(7, 3), intArrayOf(0, 1), LinearOp.LE, 8),
             )
 
             assertFalse(sweepStrengthen(problem).second.changed)
@@ -390,12 +387,9 @@ class CoefficientStrengtheningTest {
 
     @Test
     fun `an overflowing column width should decline lifting`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(Long.MIN_VALUE, 0), longArrayOf(Long.MAX_VALUE, 0), null, null,
-            ),
-            factors = arrayOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0)),
+        val problem = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(Long.MIN_VALUE, 0), longArrayOf(Long.MAX_VALUE, 0), null, null),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
         )
 
         val (_, result) = sweepStrengthen(problem)

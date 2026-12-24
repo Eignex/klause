@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -84,15 +85,8 @@ class BakedProblemTest {
 
     @Test
     fun `baking a column with an open side should be refused rather than boxed`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(0),
-                null,
-                Bits(1).also { it.set(0) },
-            ),
-            factors = emptyArray(),
+        val problem = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, Bits(1).also { it.set(0) }),
         )
 
         assertFailsWith<IllegalArgumentException> { problem.bake() }

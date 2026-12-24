@@ -3,7 +3,7 @@ import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -89,12 +89,9 @@ class RootPropagationTest {
 
     @Test
     fun `a model stating bounds alone should propagate over the range they close`() {
-        val p = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(10, 10), null, null),
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3L),
-            ),
+        val p = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(10, 10), null, null),
+            Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3L),
         )
 
         val r = implied(p.propagate())

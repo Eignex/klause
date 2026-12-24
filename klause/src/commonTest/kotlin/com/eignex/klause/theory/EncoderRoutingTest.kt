@@ -410,18 +410,10 @@ class EncoderRoutingTest {
     @Test
     fun `selected difference relations should compose beside an unencoded finite global`() {
         val open = Bits(3).also { it.set(2) }
-        val source = Problem(
-            0,
-            IntBounds.fromModelBounds(
-                longArrayOf(0, 0, 0),
-                longArrayOf(1, 1, 0),
-                null,
-                open,
-            ),
-            arrayOf<Factor>(
-                AllDifferent(intArrayOf(0, 1), 0, 2),
-                Linear(intArrayOf(1, -1), intArrayOf(2, 0), LinearOp.EQ, 1),
-            ),
+        val source = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0, 0, 0), longArrayOf(1, 1, 0), null, open),
+            AllDifferent(intArrayOf(0, 1), 0, 2),
+            Linear(intArrayOf(1, -1), intArrayOf(2, 0), LinearOp.EQ, 1),
         )
         val providers = FactorProjectionProviders(
             encoder = EncoderProvider { factor, target ->

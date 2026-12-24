@@ -220,13 +220,10 @@ class MatrixLinearPassesTest {
             packedOpenLo = null,
             packedOpenHi = null,
         )
-        val problem = Problem.of(
-            numBoolVars = 0,
-            intBounds = bounds,
-            factors = arrayOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 6),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 20),
-            ),
+        val problem = intProblem(
+            bounds,
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 6),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 20),
         )
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val result = SingletonInequalityProjection.projectOnMatrix(

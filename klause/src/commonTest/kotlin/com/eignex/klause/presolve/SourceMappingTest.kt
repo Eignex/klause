@@ -3,8 +3,8 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.DefinitionHint
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -13,6 +13,7 @@ import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.ValueSelection
 import com.eignex.klause.ir.VariableSelection
+import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
@@ -26,7 +27,6 @@ import com.eignex.klause.solver.plan.remapped
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -311,22 +311,7 @@ class SourceMappingTest {
 
     @Test
     fun `source mapping should reconstruct arbitrary precision coordinates without a finite projection`() {
-        val source = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                LongArray(2),
-                LongArray(2),
-                Bits(2).also {
-                    it.set(0)
-                    it.set(1)
-                },
-                Bits(2).also {
-                    it.set(0)
-                    it.set(1)
-                },
-            ),
-            factors = arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1)),
-        )
+        val source = intProblem(openBounds(2), Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1))
         val target = source.withFactors(emptyArray())
         val rebuild = SourceRebuilds(listOf(RebuildStep.AffineValue(0, 1, intArrayOf(1), longArrayOf(1), 1)))
         val mapping = SourceMapping(source, target, PresolvePass.ELIMINATE_AFFINE_SINGLETONS.guarantees, rebuild)

@@ -4,11 +4,13 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.Increasing
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.openBounds
 import com.eignex.klause.portfolio.hasFiniteIntegerRanges
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.collections.Bits
@@ -20,28 +22,10 @@ import kotlin.test.assertTrue
 class OpenPresolveResultTest {
     private fun openAbove(n: Int, vararg factors: Factor): Problem {
         val openHi = Bits(n).also { bits -> repeat(n) { bits.set(it) } }
-        return Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(LongArray(n), LongArray(n), null, openHi),
-            factors = arrayOf(*factors),
-        )
+        return intProblem(IntBounds.fromModelBounds(LongArray(n), LongArray(n), null, openHi), *factors)
     }
 
-    private fun fullyOpen(n: Int, vararg factors: Factor): Problem {
-        val all = Bits(n).also { bits -> repeat(n) { bits.set(it) } }
-        return Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                LongArray(n),
-                LongArray(n),
-                all,
-                Bits(n).also { b ->
-                    repeat(n) { b.set(it) }
-                },
-            ),
-            factors = arrayOf(*factors),
-        )
-    }
+    private fun fullyOpen(n: Int, vararg factors: Factor): Problem = intProblem(openBounds(n), *factors)
 
     @Test
     fun `bound tightening should close an open side a row implies`() {
@@ -234,15 +218,9 @@ class OpenPresolveResultTest {
 
     @Test
     fun `a round closing no open side should keep the narrowing of a closed column`() {
-        val spec = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0, 0),
-                longArrayOf(0, 9),
-                null,
-                Bits(2).also { it.set(0) },
-            ),
-            factors = arrayOf<Factor>(row(1 to 1L, op = LinearOp.LE, bound = 4L)),
+        val spec = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 9), null, Bits(2).also { it.set(0) }),
+            row(1 to 1L, op = LinearOp.LE, bound = 4L),
         )
 
         val result = assertIs<OpenPresolveResult.Tightened>(spec.closeOpenBounds())
@@ -266,15 +244,9 @@ class OpenPresolveResultTest {
 
     @Test
     fun `a contradictory row over fixed integers should refute open bound presolve`() {
-        val spec = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(5, 0),
-                longArrayOf(5, 0),
-                null,
-                Bits(2).also { it.set(1) },
-            ),
-            factors = arrayOf<Factor>(row(0 to 1L, op = LinearOp.LE, bound = 4L)),
+        val spec = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(5, 0), longArrayOf(5, 0), null, Bits(2).also { it.set(1) }),
+            row(0 to 1L, op = LinearOp.LE, bound = 4L),
         )
 
         assertIs<OpenPresolveResult.Refuted>(spec.closeOpenBounds())
