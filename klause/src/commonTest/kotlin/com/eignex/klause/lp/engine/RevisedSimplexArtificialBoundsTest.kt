@@ -54,6 +54,81 @@ class RevisedSimplexArtificialBoundsTest {
     }
 
     @Test
+    fun `boxed dual solve on a sparse chain should carry values and reduced costs to the exact optimum`() {
+        val links = 10
+        val padding = 64
+        val rows = links + padding
+        val columns = mutableListOf<List<Pair<Int, Long>>>()
+        val rhs = MutableList(rows) { 0L }
+        val costs = MutableList(links + 1 + rows) { 0L }
+        for (i in 0..links) {
+            val entries = mutableListOf<Pair<Int, Long>>()
+            if (i > 0) entries += (i - 1) to 1L
+            if (i < links) entries += i to 1L
+            if (i == 0) {
+                for (p in 0 until padding) entries += (links + p) to 1L
+            }
+            columns += entries
+            costs[i] = -1L
+        }
+        for (i in 0 until links) rhs[i] = 2L
+        for (p in 0 until padding) rhs[links + p] = 10L + p
+        val model = working(columns, rhs, List(links + 1 + rows) { nonnegative }, costs)
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            val result = assertNotNull(solver.solve())
+            val certified = certifyLpResult(model, solver, result)
+
+            assertEquals(1, solver.lastNumericalMetrics.artificialStarts)
+            assertEquals(0, solver.lastNumericalMetrics.artificialHandoffs)
+            assertTrue(result.pivots >= 5, "expected multiple boxed-dual pivots, got ${result.pivots}")
+            assertTrue(solver.lastMetrics.dualLeavingIndexedSelections > 0L)
+            assertTrue(
+                solver.lastMetrics.objectiveTransposeSolves < result.pivots.toLong(),
+                "expected carried reduced costs across ${result.pivots} pivots, got " +
+                    "${solver.lastMetrics.objectiveTransposeSolves} objective BTRANs",
+            )
+            assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
+            assertEquals(BigFraction.ofLong(-12L), certified.lowerBound)
+        }
+    }
+
+    @Test
+    fun `boxed dual bound flip across an artificial upper bound should certify the exact optimum`() {
+        val padding = 64
+        val rows = 3 + padding
+        val col0 = mutableListOf(0 to 1L, 2 to 1L)
+        for (p in 0 until padding) col0 += (3 + p) to 1L
+        val columns = listOf(
+            col0,
+            listOf(0 to 1L, 1 to 1L),
+            listOf(1 to 1L),
+        )
+        val rhs = MutableList(rows) { 0L }.apply {
+            this[0] = 10L
+            this[1] = 6L
+            this[2] = 8L
+            for (p in 0 until padding) this[3 + p] = 20L + p
+        }
+        val costs = MutableList(3 + rows) { 0L }.apply {
+            this[0] = -1L
+            this[1] = -2L
+            this[2] = -3L
+        }
+        val model = working(columns, rhs, List(3 + rows) { nonnegative }, costs)
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            val result = assertNotNull(solver.solve())
+            val certified = certifyLpResult(model, solver, result)
+
+            assertEquals(1, solver.lastNumericalMetrics.artificialStarts)
+            assertEquals(0, solver.lastNumericalMetrics.artificialHandoffs)
+            assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
+            assertEquals(BigFraction.ofLong(-26L), certified.lowerBound)
+        }
+    }
+
+    @Test
     fun `an artificial bound active at the boxed optimum should widen to the true optimum`() {
         // min −x₁ over x₁ − 10000x₂ ≤ 0, 2x₂ ≤ 1000: x₁ = 5e6 lies past the initial 1e6 box.
         val model = working(

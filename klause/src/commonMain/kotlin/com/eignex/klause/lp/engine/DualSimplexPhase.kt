@@ -86,8 +86,7 @@ internal class DualSimplexPhase(
         var useCached = cachedValues
         var valueUpdates = 0
         var valueDrift = 0.0
-        val carryValues = !artificialBounds.active
-        leavingPricing.begin(carryValues)
+        leavingPricing.begin(carryValues = true)
         reducedPricing.clear()
         val carryPricing = !zeroObjective && enforced == null && model.m > 1
         val beta = workspace.dualBeta
@@ -172,7 +171,10 @@ internal class DualSimplexPhase(
                         // The dual never moves a dual-degenerate nonbasic, so widening could not clear such a seat.
                         artificialBounds.releaseDegenerate(
                             model, numerical, costPerturbation, operations, tolerance,
-                        ) > 0 -> continue@iterations
+                        ) > 0 -> {
+                            reducedPricing.clear()
+                            continue@iterations
+                        }
 
                         artificialBounds.widenings < MAX_ARTIFICIAL_WIDENINGS -> {
                             // Widening moves only nonbasic seats, so the basis stays dual feasible.
@@ -222,7 +224,7 @@ internal class DualSimplexPhase(
                     if (control.workExhausted()) return stop(LpFloatTermination.WORK, false)
                 }
             }
-            if (!feasibilityOnly) reducedPricing.prepare(carryPricing && !artificialBounds.active)
+            if (!feasibilityOnly) reducedPricing.prepare(carryPricing)
             when (operations.refactorAtSafePoint()) {
                 null -> Unit
 
@@ -337,7 +339,7 @@ internal class DualSimplexPhase(
                 return DualPhaseResult.NUMERICAL_FAILURE
             }
             val leaving = basicVar[r]
-            val flipDelta = if (carryValues && choice.flipCount > 0) {
+            val flipDelta = if (choice.flipCount > 0) {
                 operations.flipDelta(elig, choice.flipCount)
             } else {
                 null
@@ -356,7 +358,7 @@ internal class DualSimplexPhase(
             if (pricingState.steepestEdge) {
                 val tau = if (spike.count > 1) operations.weightFtran(pivotRow) else null
                 if (pricingState.updateDse(spike, tau, r, trueWeight, pivotRowNorm)) {
-                    leavingPricing.begin(carryValues)
+                    leavingPricing.begin(carryValues = true)
                 }
             } else {
                 pricingState.updateDevex(spike, r)
@@ -369,13 +371,18 @@ internal class DualSimplexPhase(
             } else {
                 progress.dualStallPressure = maxOf(0, progress.dualStallPressure - DUAL_STALL_RELIEF)
             }
-            val canCarryValues = carryValues && (choice.flipCount == 0 || flipDelta != null)
-            val enteringSeat = if (canCarryValues) numerical.seat(status[q], q) else Double.NaN
+            val canCarryValues = choice.flipCount == 0 || flipDelta != null
+            val enteringSeat = if (canCarryValues) artificialBounds.seat(numerical, status[q], q) else Double.NaN
             val leavingSide = model.sideStatus(leaving, upper = !belowLower)
-            val nextDrift = if (enteringSeat.isFinite()) {
+            val leavingSeat = if (canCarryValues) {
+                artificialBounds.seat(numerical, leavingSide, leaving)
+            } else {
+                Double.NaN
+            }
+            val nextDrift = if (enteringSeat.isFinite() && leavingSeat.isFinite()) {
                 carryPivotValues(
                     beta, spike, flipDelta, expectedFlipRow, pivotRowEntry[q], r,
-                    numerical.seat(leavingSide, leaving), enteringSeat, valueDrift,
+                    leavingSeat, enteringSeat, valueDrift,
                 )
             } else {
                 Double.NaN
@@ -428,8 +435,10 @@ internal class DualSimplexPhase(
         for (f in 0 until flipCount) {
             val column = elig[f]
             val delta = when (status[column]) {
-                VarStatus.AT_LOWER -> numerical.lowerD(column) - numerical.upperD(column)
-                VarStatus.AT_UPPER -> numerical.upperD(column) - numerical.lowerD(column)
+                VarStatus.AT_LOWER ->
+                    artificialBounds.lowerAt(numerical, column) - artificialBounds.upperAt(numerical, column)
+                VarStatus.AT_UPPER ->
+                    artificialBounds.upperAt(numerical, column) - artificialBounds.lowerAt(numerical, column)
                 else -> return Double.NaN
             }
             total += delta * pivotRowEntry[column]

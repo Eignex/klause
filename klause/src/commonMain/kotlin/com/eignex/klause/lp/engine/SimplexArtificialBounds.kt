@@ -33,6 +33,12 @@ internal class SimplexArtificialBounds(
         return if (artificial.isNaN()) numerical.upperD(column) else artificial
     }
 
+    fun seat(numerical: LpScalingView, side: VarStatus, column: Int): Double = when (side) {
+        VarStatus.AT_UPPER -> upperAt(numerical, column)
+        VarStatus.AT_LOWER, VarStatus.FIXED -> lowerAt(numerical, column)
+        VarStatus.FREE, VarStatus.BASIC -> 0.0
+    }
+
     private fun isSeated(bounds: DoubleArray?, column: Int): Boolean = bounds != null && !bounds[column].isNaN()
 
     inline fun install(
