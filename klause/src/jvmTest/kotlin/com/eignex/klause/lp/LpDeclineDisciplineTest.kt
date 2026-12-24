@@ -11,12 +11,12 @@ import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.boundedLpEngineProblem
 import com.eignex.klause.lp.bounding.boundingEngine
 import com.eignex.klause.lp.bounding.redundantConstraints
 import com.eignex.klause.lp.bounding.rootLpBoundsNoBake
@@ -56,8 +56,6 @@ import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.realProblem
-import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -251,13 +249,6 @@ class LpDeclineDisciplineTest {
                 LpSolveContext(engineFactory = factory),
             ).use { engine -> engine.pruneNode(gatedSession, Double.POSITIVE_INFINITY, -1, true) }
         }
-
-        private fun gatedRealProblem(): Problem = realProblem(
-            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0),
-            numBoolVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
     }
 
     @Test
@@ -369,7 +360,7 @@ class LpDeclineDisciplineTest {
 
     @Test
     fun `node bound should not prune after decline`() {
-        val problem = triangleCover()
+        val problem = boundedLpEngineProblem()
         val harness = harness()
         val declining = engine(problem, triangleObjective, harness)
         val accepting = productionEngine(problem, triangleObjective)
@@ -387,7 +378,7 @@ class LpDeclineDisciplineTest {
 
     @Test
     fun `root relaxation bound should stay NaN after decline`() {
-        val problem = triangleCover()
+        val problem = boundedLpEngineProblem()
         val harness = harness()
         val root = engine(problem, triangleObjective, harness)
 
@@ -403,7 +394,7 @@ class LpDeclineDisciplineTest {
 
     @Test
     fun `sparse recovery should not prune after decline`() {
-        val problem = triangleCover()
+        val problem = boundedLpEngineProblem()
         val harness = harness()
         val recovery = engine(problem, triangleObjective, harness)
 
@@ -535,11 +526,4 @@ class LpDeclineDisciplineTest {
     private val unitObjective = LinearObjective(intCoefficients = longArrayOf(1L))
 
     private val triangleObjective = LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L))
-
-    private fun triangleCover(): Problem = intProblem(
-        Array(3) { IntDomain(0, 1) },
-        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-        Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-        Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-    )
 }

@@ -26,14 +26,9 @@ class CrashBasisTest {
             ExactLpObjective(List(3) { zero }),
         )
         val working = assertNotNull(LpExactState(model).toWorkingModel())
-        val view = LpScalingView.create(working, LpScalingOptions(enabled = false))
         val seats = arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.BASIC)
 
-        val attempt = forwardFeasibilityCrashBasis(
-            view, seats, DoubleArray(working.m, view::rhsD), 1e-6, ExecutionControl.Never, 10_000L,
-        ) { rhs, delta, structural ->
-            view.forEachInColumn(structural) { row, value -> rhs[row] += delta * value }
-        }
+        val attempt = forwardRepair(working, seats)
 
         assertContentEquals(intArrayOf(working.slackCol(0), 0), assertNotNull(attempt.basis).basicVars)
     }
@@ -54,14 +49,9 @@ class CrashBasisTest {
             ExactLpObjective(List(6) { exact(0L) }),
         )
         val working = assertNotNull(LpExactState(model).toWorkingModel())
-        val view = LpScalingView.create(working, LpScalingOptions(enabled = false))
         val seats = Array(working.numVars) { if (it < working.n) VarStatus.AT_LOWER else VarStatus.BASIC }
 
-        val basis = assertNotNull(forwardFeasibilityCrashBasis(
-            view, seats, DoubleArray(working.m, view::rhsD), 1e-6, ExecutionControl.Never, 10_000L,
-        ) { rhs, delta, structural ->
-            view.forEachInColumn(structural) { row, value -> rhs[row] += delta * value }
-        }.basis)
+        val basis = assertNotNull(forwardRepair(working, seats).basis)
         val witness = assertNotNull(verifyExactBasis(working, basis).witness)
 
         assertEquals(listOf(BigFraction.ofLong(1L), BigFraction.ofLong(2L)), witness.primal)
@@ -74,14 +64,9 @@ class CrashBasisTest {
         builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
         builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.LE, 0L)
         val model = builder.build(Sense.MINIMIZE)
-        val view = LpScalingView.create(model, LpScalingOptions(enabled = false))
         val seats = arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.BASIC)
 
-        val attempt = forwardFeasibilityCrashBasis(
-            view, seats, DoubleArray(model.m, view::rhsD), 1e-6, ExecutionControl.Never, 10_000L,
-        ) { rhs, delta, structural ->
-            view.forEachInColumn(structural) { row, value -> rhs[row] += delta * value }
-        }
+        val attempt = forwardRepair(model, seats)
 
         assertNull(attempt.basis)
     }
@@ -195,5 +180,14 @@ class CrashBasisTest {
         assertEquals(CrashBasisDecline.CANCELLED, cancelled.metrics.decline)
         assertNull(exhausted.basis)
         assertEquals(CrashBasisDecline.RESOURCE_LIMIT, exhausted.metrics.decline)
+    }
+}
+
+private fun forwardRepair(model: LpModel, seats: Array<VarStatus>): CrashBasisAttempt {
+    val view = LpScalingView.create(model, LpScalingOptions(enabled = false))
+    return forwardFeasibilityCrashBasis(
+        view, seats, DoubleArray(model.m, view::rhsD), 1e-6, ExecutionControl.Never, 10_000L,
+    ) { rhs, delta, structural ->
+        view.forEachInColumn(structural) { row, value -> rhs[row] += delta * value }
     }
 }

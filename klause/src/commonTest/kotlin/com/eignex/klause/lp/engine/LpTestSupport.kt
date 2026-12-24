@@ -27,12 +27,12 @@ internal fun solveLp(model: LpModel): LpSolution {
     return LpSolution(FloatLpStatus.OPTIMAL, r.objective, r.primal)
 }
 
-internal fun coverModel(): LpModel {
+internal fun coverModel(upper: Long = 10L): LpModel {
     val b = LpBuilder()
-    val x1 = b.addVar(0L, 10L, cost = 1L)
-    val x2 = b.addVar(0L, 10L, cost = 1L)
-    val x3 = b.addVar(0L, 10L, cost = 1L)
-    val x4 = b.addVar(0L, 10L, cost = 1L)
+    val x1 = b.addVar(0L, upper, cost = 1L)
+    val x2 = b.addVar(0L, upper, cost = 1L)
+    val x3 = b.addVar(0L, upper, cost = 1L)
+    val x4 = b.addVar(0L, upper, cost = 1L)
     b.addRow(intArrayOf(x1, x2), longArrayOf(1L, 1L), Relation.GE, 3L)
     b.addRow(intArrayOf(x2, x3), longArrayOf(1L, 1L), Relation.GE, 4L)
     b.addRow(intArrayOf(x3, x4), longArrayOf(1L, 1L), Relation.GE, 5L)
@@ -140,6 +140,15 @@ internal fun persistentEngineFactory(create: (PersistentSolverRequest) -> Persis
             ),
         )
     }
+
+// Persistent solvers that refuse to adopt a state while `rejects` holds.
+internal fun rejectingEngineFactory(rejects: () -> Boolean): LpEngineFactory = persistentEngineFactory { request ->
+    val delegate = request.production()
+    object : PersistentLpSolver by delegate {
+        override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
+            !rejects() && delegate.adopt(state, token)
+    }
+}
 
 // What one request for a solver asks for. A limit that the kind of solver does not take keeps its default.
 internal class SolverRequest(

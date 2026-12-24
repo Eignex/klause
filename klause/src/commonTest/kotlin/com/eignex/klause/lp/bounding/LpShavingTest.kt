@@ -8,7 +8,6 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.BacktrackWorkerConfig
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SharedObjectiveBound
@@ -76,14 +75,6 @@ class LpShavingTest {
 
         assertEquals(2.0, bounds.current())
     }
-
-    private fun triangleCover(): Problem = intProblem(
-        arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
-        Linear(intArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
-        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-        Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-        Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-    )
 
     @Test
     fun `objective shaving should preserve the optimum`() {

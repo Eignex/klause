@@ -22,20 +22,10 @@ import kotlin.test.assertTrue
 
 class ResumableMinimizeNodeSliceTest {
 
-    private fun problem(): Problem {
-        val n = 6
-        val vars = IntArray(n) { it }
-        return intProblem(
-            Array(n) { IntDomain(0, 3) },
-            Linear(LongArray(n) { 1L }, vars, LinearOp.GE, 11L),
-            Linear(LongArray(n) { if (it % 2 == 0) 2L else 1L }, vars, LinearOp.LE, 19L),
-            Linear(LongArray(n) { if (it % 3 == 0) 3L else 1L }, vars, LinearOp.LE, 20L),
-        )
-    }
-
     private fun objective() = LinearObjective(intCoefficients = LongArray(6) { (it % 4 + 1).toLong() })
 
-    private fun handle() = BacktrackSolver(problem().bake()).resumable(objective(), BacktrackParams(randomSeed = 0L))
+    private fun handle() =
+        BacktrackSolver(sixVariableCover().bake()).resumable(objective(), BacktrackParams(randomSeed = 0L))
 
     private fun fullSearchNodes(): Double = handle().use { search ->
         search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = -1L) { }
@@ -50,7 +40,7 @@ class ResumableMinimizeNodeSliceTest {
     @Test
     fun `a local pause stops before the next shared decision`() {
         val budget = NodeBudget(1_000L)
-        val search = BacktrackSolver(problem().bake()).resumable(
+        val search = BacktrackSolver(sixVariableCover().bake()).resumable(
             objective(), BacktrackParams(randomSeed = 0L, nodeBudget = budget),
         )
 
@@ -231,4 +221,15 @@ class ResumableMinimizeNodeSliceTest {
 
         assertIs<MinimizeResult.Infeasible>(verdict)
     }
+}
+
+internal fun sixVariableCover(): Problem {
+    val n = 6
+    val vars = IntArray(n) { it }
+    return intProblem(
+        Array(n) { IntDomain(0, 3) },
+        Linear(LongArray(n) { 1L }, vars, LinearOp.GE, 11L),
+        Linear(LongArray(n) { if (it % 2 == 0) 2L else 1L }, vars, LinearOp.LE, 19L),
+        Linear(LongArray(n) { if (it % 3 == 0) 3L else 1L }, vars, LinearOp.LE, 20L),
+    )
 }

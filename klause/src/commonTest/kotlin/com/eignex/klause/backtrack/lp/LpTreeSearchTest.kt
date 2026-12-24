@@ -13,6 +13,7 @@ import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.boundingEngine
+import com.eignex.klause.lp.bounding.triangleCover
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -106,13 +107,7 @@ class LpTreeSearchTest {
 
     @Test
     fun `the subsolver should dive to an optimal incumbent on a small problem`() {
-        val p = intProblem(
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
-            Linear(intArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-        )
+        val p = triangleCover()
         val obj = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
         val sink = SolveStatsSink(backend = "lbtree")
         val lp = boundingEngine(p, obj, sink)

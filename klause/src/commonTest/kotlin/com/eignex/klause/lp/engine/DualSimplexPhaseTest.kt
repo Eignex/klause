@@ -206,23 +206,14 @@ class DualSimplexPhaseTest {
 
     @Test
     fun `extended basis should compute exact appended row weights on warm start`() {
-        val baseModel = LpBuilder().apply {
-            val x = addVar(0L, 10L, cost = 1L)
-            val y = addVar(0L, 10L, cost = 2L)
-            addRow(intArrayOf(x, y), longArrayOf(2L, 1L), Relation.GE, 3L)
-            addRow(intArrayOf(x, y), longArrayOf(1L, 3L), Relation.GE, 4L)
-        }.build(Sense.MINIMIZE)
+        val baseModel = coupledRowsModel()
         val baseExact = assertNotNull(baseModel.authoritativeModel())
         val baseResult = solveUnscaled(baseModel)
         val baseWeights = assertNotNull(baseResult.basis.dualWeights)
 
-        val extendedModel = LpBuilder().apply {
-            val x = addVar(0L, 10L, cost = 1L)
-            val y = addVar(0L, 10L, cost = 2L)
-            addRow(intArrayOf(x, y), longArrayOf(2L, 1L), Relation.GE, 3L)
-            addRow(intArrayOf(x, y), longArrayOf(1L, 3L), Relation.GE, 4L)
-            addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 1L)
-        }.build(Sense.MINIMIZE)
+        val extendedModel = coupledRowsModel {
+            addRow(intArrayOf(0, 1), longArrayOf(1L, 1L), Relation.GE, 1L)
+        }
         val extendedExact = assertNotNull(extendedModel.authoritativeModel())
         val extendedBasis = assertNotNull(baseResult.basis.extended(baseExact, extendedExact))
         val carriedWeights = assertNotNull(extendedBasis.dualWeights)
@@ -249,21 +240,11 @@ class DualSimplexPhaseTest {
 
     @Test
     fun `primal warm start should discard carried dual steepest edge weights`() {
-        val initialModel = LpBuilder().apply {
-            val x = addVar(0L, 10L, cost = 1L)
-            val y = addVar(0L, 10L, cost = 2L)
-            addRow(intArrayOf(x, y), longArrayOf(2L, 1L), Relation.GE, 3L)
-            addRow(intArrayOf(x, y), longArrayOf(1L, 3L), Relation.GE, 4L)
-        }.build(Sense.MINIMIZE)
+        val initialModel = coupledRowsModel()
         val dualResult = solveUnscaled(initialModel)
         assertNotNull(dualResult.basis.dualWeights)
 
-        val retargetedModel = LpBuilder().apply {
-            val x = addVar(0L, 10L, cost = 10L)
-            val y = addVar(0L, 10L, cost = 1L)
-            addRow(intArrayOf(x, y), longArrayOf(2L, 1L), Relation.GE, 3L)
-            addRow(intArrayOf(x, y), longArrayOf(1L, 3L), Relation.GE, 4L)
-        }.build(Sense.MINIMIZE)
+        val retargetedModel = coupledRowsModel(xCost = 10L, yCost = 1L)
         val primalResult = RevisedSimplex(
             retargetedModel,
             scalingOptions = LpScalingOptions(enabled = false),
@@ -456,3 +437,12 @@ class DualSimplexPhaseTest {
     private fun solveUnscaled(model: LpModel): FloatLpResult =
         RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { assertNotNull(it.solve()) }
 }
+
+private fun coupledRowsModel(xCost: Long = 1L, yCost: Long = 2L, extend: LpBuilder.() -> Unit = {}): LpModel =
+    LpBuilder().apply {
+        val x = addVar(0L, 10L, cost = xCost)
+        val y = addVar(0L, 10L, cost = yCost)
+        addRow(intArrayOf(x, y), longArrayOf(2L, 1L), Relation.GE, 3L)
+        addRow(intArrayOf(x, y), longArrayOf(1L, 3L), Relation.GE, 4L)
+        extend()
+    }.build(Sense.MINIMIZE)

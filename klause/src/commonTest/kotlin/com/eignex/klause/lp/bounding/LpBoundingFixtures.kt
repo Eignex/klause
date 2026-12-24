@@ -1,5 +1,9 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.CpSearchComponent
@@ -33,3 +37,12 @@ internal fun LpEngine.initializedSearch(cp: CpSearchComponent): SearchSession {
     cpAdapter.attach(cp.session, feasibility = false)
     return SearchSession(listOf(cp, propagator)).apply { initialize() }
 }
+
+// Every pair of the three Booleans holds one, and the last variable counts them. The relaxation stops at 1.5.
+internal fun triangleCover(): Problem = intProblem(
+    arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
+    Linear(intArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
+    Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+    Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+    Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+)
