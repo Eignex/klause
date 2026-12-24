@@ -3,6 +3,7 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.quadratic.QuadraticControl
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.util.numbers.BigFraction
@@ -17,15 +18,7 @@ class ConvexPolynomialOptimumTest {
         val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (>= x 2)) (check-sat)")
         val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
 
-        val result = tryConvexPolynomialOptimum(
-            source.formula,
-            objective,
-            source.boolCount,
-            source.realCount,
-            emptyMap(),
-            PolynomialArithmetic(),
-            QuadraticControl(),
-        )
+        val result = source.convexOptimum(objective)
 
         assertEquals(BigFraction.ofLong(4), assertNotNull(result).certificate.bound.value)
         assertEquals(BigFraction.ofLong(2), result.assignment.realValue(0).rational)
@@ -36,15 +29,7 @@ class ConvexPolynomialOptimumTest {
         val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (> x 2)) (check-sat)")
         val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
 
-        val result = tryConvexPolynomialOptimum(
-            source.formula,
-            objective,
-            source.boolCount,
-            source.realCount,
-            emptyMap(),
-            PolynomialArithmetic(),
-            QuadraticControl(),
-        )
+        val result = source.convexOptimum(objective)
 
         assertNull(result)
     }
@@ -54,15 +39,7 @@ class ConvexPolynomialOptimumTest {
         val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (* x x) 2)) (check-sat)")
         val objective = PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 2)
 
-        val result = tryConvexPolynomialOptimum(
-            source.formula,
-            objective,
-            source.boolCount,
-            source.realCount,
-            emptyMap(),
-            PolynomialArithmetic(),
-            QuadraticControl(),
-        )
+        val result = source.convexOptimum(objective)
 
         assertNull(result)
     }
@@ -77,16 +54,13 @@ class ConvexPolynomialOptimumTest {
             ),
         )
 
-        val result = tryConvexPolynomialOptimum(
-            source.formula,
-            objective,
-            source.boolCount,
-            source.realCount,
-            emptyMap(),
-            PolynomialArithmetic(),
-            QuadraticControl(),
-        )
+        val result = source.convexOptimum(objective)
 
         assertNull(result)
     }
+
+    private fun SmtLibPolynomialProblem.convexOptimum(objective: PolynomialExpression): ConvexPolynomialOptimum? =
+        tryConvexPolynomialOptimum(
+            formula, objective, boolCount, realCount, emptyMap(), PolynomialArithmetic(), QuadraticControl(),
+        )
 }

@@ -41,8 +41,7 @@ class PolynomialBooleanDefinitionTest {
             )
             val arithmetic = PolynomialArithmetic()
             val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-            val reduction = PolynomialFormulaReduction.prepare(formula, source.realCount, arithmetic)
-                .asSequence().filterNotNull().single()
+            val reduction = formula.reduced(source.realCount, arithmetic)
             val condition = PolynomialCondition(lower = mapOf(0 to BigFraction.ONE),
                 upper = mapOf(0 to BigFraction.ofLong(2)))
 
@@ -87,9 +86,8 @@ class PolynomialBooleanDefinitionTest {
                     "(assert (and (= b (not (> x 0))) (= x $numeral)))",
             )
 
-            val result = source.solve(QfNraParams(maximumWork = 500_000))
+            val point = source.satisfyingAssignment(QfNraParams(maximumWork = 500_000))
 
-            val point = assertIs<QfNraResult.Satisfiable>(result).assignment
             assertEquals(BigFraction.ofLong(value), point.realValue(0).rational)
             assertEquals(truth, point.boolValue(0))
         }
@@ -131,8 +129,7 @@ class PolynomialBooleanDefinitionTest {
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val reduction = PolynomialFormulaReduction.prepare(formula, source.realCount, arithmetic)
-            .asSequence().filterNotNull().single()
+        val reduction = formula.reduced(source.realCount, arithmetic)
         val regions = reduction.formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
 
         assertFalse(reduction.inconsistent)

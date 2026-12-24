@@ -5,12 +5,33 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 
 // Solves the parsed formula over all of its declared Booleans and reals.
 internal fun SmtLibPolynomialProblem.solve(
     params: QfNraParams = QfNraParams(),
     condition: PolynomialCondition = PolynomialCondition(),
 ): QfNraResult = solveQfNra(formula, boolCount, realCount, params, condition)
+
+internal fun SmtLibPolynomialProblem.satisfyingAssignment(
+    params: QfNraParams = QfNraParams(),
+    condition: PolynomialCondition = PolynomialCondition(),
+): QfNraAssignment {
+    val result = solve(params, condition)
+    return assertIs<QfNraResult.Satisfiable>(result, result.toString()).assignment
+}
+
+internal fun SmtLibPolynomialProblem.conjunctiveAtoms(
+    arithmetic: PolynomialArithmetic = PolynomialArithmetic(),
+): List<PolynomialAtom> =
+    assertNotNull(PolynomialFormula.normalize(formula, arithmetic).conjunctiveAtoms(arithmetic, 128))
+
+internal fun PolynomialFormula.reduced(
+    realCount: Int,
+    arithmetic: PolynomialArithmetic,
+): PolynomialFormulaReduction =
+    PolynomialFormulaReduction.prepare(this, realCount, arithmetic).asSequence().filterNotNull().single()
 
 // A witness probe over a normalized formula, whose conjunctive atoms guide the proposal and whose seed is zero outside
 // the fixed coordinates.

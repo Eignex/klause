@@ -10,7 +10,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -153,9 +152,8 @@ class PolynomialQuadraticRefutationTest {
             "$declarations (assert (or (and (<= (+ (* x0 x0) (* x1 x1)) 1) (>= x0 2)) (= x0 0)))",
         )
 
-        val result = source.solve(QfNraParams(maximumWork = 100_000))
+        val witness = source.satisfyingAssignment(QfNraParams(maximumWork = 100_000))
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         assertEquals(BigFraction.ZERO, witness.realValue(0).rational)
     }
 }
