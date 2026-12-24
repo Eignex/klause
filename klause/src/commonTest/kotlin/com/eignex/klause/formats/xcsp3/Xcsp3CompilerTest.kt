@@ -40,8 +40,7 @@ class Xcsp3CompilerTest {
             "lt(x,$SIGNED_MIN)", "gt(x,$SIGNED_MAX)")) {
             val parsed = endpointDisjunction(comparison)
 
-            val witnesses = BruteForceSolver(parsed.problem.bake())
-                .enumerate(BruteForceParams(randomSeed = 0L)).map { it.ints.take(2) }.toSet()
+            val witnesses = parsed.problem.solutions(2)
 
             assertEquals(setOf(listOf(0L, 1L), listOf(1L, 1L)), witnesses, comparison)
         }
@@ -58,8 +57,7 @@ class Xcsp3CompilerTest {
         )) {
             val parsed = endpointDisjunction(comparison)
 
-            val witnesses = BruteForceSolver(parsed.problem.bake())
-                .enumerate(BruteForceParams(randomSeed = 0L)).map { it.ints.take(2) }.toSet()
+            val witnesses = parsed.problem.solutions(2)
 
             val expected = (0L..1L).flatMap { x ->
                 (0L..1L).filter { y -> alwaysTrue || y == 1L }.map { y -> listOf(x, y) }
@@ -73,8 +71,7 @@ class Xcsp3CompilerTest {
         val comparison = "ge(neg(x),neg($SIGNED_MIN))"
         val parsed = endpointDisjunction(comparison, "${Long.MIN_VALUE}..${Long.MIN_VALUE + 1}")
 
-        val witnesses = BruteForceSolver(parsed.problem.bake())
-            .enumerate(BruteForceParams(randomSeed = 0L)).map { it.ints.take(2) }.toSet()
+        val witnesses = parsed.problem.solutions(2)
 
         assertEquals(setOf(listOf(Long.MIN_VALUE, 0L), listOf(Long.MIN_VALUE, 1L),
             listOf(Long.MIN_VALUE + 1, 1L)), witnesses)
@@ -94,8 +91,7 @@ class Xcsp3CompilerTest {
                         </variables><constraints><intension>$expression</intension></constraints></instance>""",
                 )
 
-                val actual = BruteForceSolver(parsed.problem.bake()).enumerate(BruteForceParams(randomSeed = 0L))
-                    .map { it.ints.toList() }.toSet()
+                val actual = parsed.problem.solutions()
                 val expected = (-1L..1L).flatMap { x ->
                     (-1L..1L).filter { y -> kotlin.math.abs(x - y) != constant.toLong() }.map { y -> listOf(x, y) }
                 }.toSet()
@@ -197,9 +193,7 @@ class Xcsp3CompilerTest {
                     </constraints></instance>""",
             )
 
-            val actual = BruteForceSolver(parsed.problem.bake())
-                .enumerate(BruteForceParams(randomSeed = 0L))
-                .map { s -> (0 until 3).map { s.ints[it] } }.toSet()
+            val actual = parsed.problem.solutions(3)
 
             val expected = (0L..2L).flatMap { x ->
                 (0L..2L).map { y -> listOf(x, y, if (x in trueInputs) y else 0L) }
@@ -216,9 +210,7 @@ class Xcsp3CompilerTest {
                 </constraints></instance>""",
         )
 
-        val actual = BruteForceSolver(parsed.problem.bake())
-            .enumerate(BruteForceParams(randomSeed = 0L))
-            .map { s -> listOf(s.ints[0], s.ints[1]) }.toSet()
+        val actual = parsed.problem.solutions(2)
 
         assertEquals(setOf(listOf(0L, 0L), listOf(0L, 1L), listOf(1L, 1L)), actual)
     }
@@ -351,8 +343,7 @@ class Xcsp3CompilerTest {
                         .map { y -> listOf(x, y, 1L) }
                 }.toSet()
 
-                val actual = BruteForceSolver(parsed.problem.bake()).enumerate(BruteForceParams(randomSeed = 0L))
-                    .map { it.ints.toList() }.toSet()
+                val actual = parsed.problem.solutions()
 
                 assertEquals(expected, actual, expression)
             }
@@ -372,8 +363,7 @@ class Xcsp3CompilerTest {
                     </variables><constraints><intension>$expression</intension></constraints></instance>""",
             )
 
-            val actual = BruteForceSolver(parsed.problem.bake()).enumerate(BruteForceParams(randomSeed = 0L))
-                .map { it.ints.take(2) }.toSet()
+            val actual = parsed.problem.solutions(2)
 
             assertEquals(expected, actual, expression)
         }
@@ -648,11 +638,7 @@ class Xcsp3CompilerTest {
 
         assertFalse(network.isDefinedInt(1))
         assertEquals(products[0].b, products[1].a)
-        assertEquals(
-            setOf(listOf(2L, 0L)),
-            BruteForceSolver(problem.bake()).enumerate(BruteForceParams(randomSeed = 0L))
-                .map { it.ints.take(2) }.toSet(),
-        )
+        assertEquals(setOf(listOf(2L, 0L)), problem.solutions(2))
     }
 
     @Test
@@ -674,8 +660,7 @@ class Xcsp3CompilerTest {
             assertFalse(problem.factors.any { it is Product && it.result == 1 })
             assertEquals(
                 expected.mapIndexed { choice, duration -> listOf(choice.toLong(), duration) }.toSet(),
-                BruteForceSolver(problem.bake()).enumerate(BruteForceParams(randomSeed = 0L))
-                    .map { it.ints.take(2) }.toSet(),
+                problem.solutions(2),
             )
         }
     }
@@ -712,11 +697,7 @@ class Xcsp3CompilerTest {
             fun r(x: Long, y: Long) = if (extreme == "min") minOf(x + 1, minOf(y, 1)) else maxOf(x + 1, maxOf(y, 1))
             val expected = (0L..1L).flatMap { x -> (0L..1L).map { y -> listOf(x, y, r(x, y), r(x, y)) } }.toSet()
 
-            assertEquals(
-                expected,
-                BruteForceSolver(problem.bake()).enumerate(BruteForceParams(randomSeed = 0L))
-                    .map { it.ints.take(4) }.toSet(),
-            )
+            assertEquals(expected, problem.solutions(4))
             sweep.sweep(state.assignment, state.rootDomains)
             state.recompute()
             for (x in 0L..1L) {
