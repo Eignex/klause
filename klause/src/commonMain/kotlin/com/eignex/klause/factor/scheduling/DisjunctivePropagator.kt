@@ -15,7 +15,6 @@ import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.lazyReason
-import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -97,10 +96,7 @@ internal class DisjunctivePropagator(
         )
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
-        View(state, atTrail, atLevel).run {
-            explainPayload(payload)
-            literals()
-        }
+        View(state, atTrail, atLevel).apply { explainPayload(payload) }.literals()
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         state.propagatorFailures.remove(this)
@@ -126,10 +122,7 @@ internal class DisjunctivePropagator(
 
         state.undoLogging -> state.lazyReason(if (reasonPrefix < 0) payload else intArrayOf(reasonPrefix) + payload)
 
-        else -> now(state).run {
-            explainPayload(payload)
-            literals()
-        }
+        else -> now(state).apply { explainPayload(payload) }.literals()
     }
 
     private fun View.explainPayload(payload: IntArray) {
@@ -305,10 +298,7 @@ internal class DisjunctivePropagator(
     }
 
     private fun fail(state: PropagationState, build: View.() -> Unit): Boolean {
-        state.propagatorFailures[this] = now(state).run {
-            build()
-            literals()
-        }
+        state.propagatorFailures[this] = now(state).apply(build).literals()
         return false
     }
 
@@ -422,11 +412,10 @@ internal class DisjunctivePropagator(
             val reason = if (state.currentLevel == 0) {
                 null
             } else {
-                now(state).run {
+                now(state).apply {
                     precedes(by, i)
                     startGe(by, newMinI - dur(by))
-                    literals()
-                }
+                }.literals()
             }
             if (newMinI > di.max || !state.tightenIntMin(vi, newMinI, reason)) {
                 return failWith(state, i) {
@@ -652,40 +641,24 @@ internal class DisjunctivePropagator(
         }
 
         // The tasks of `set` from the earliest-completion threshold that maximizes their earliest completion.
-        private fun ectSubset(set: IntArrayList, reversed: Boolean): Pair<Long, IntArrayList> {
-            val order = argsortBy(set.size) { a, b -> eft(set[b], reversed).compareTo(eft(set[a], reversed)) }
-            val sorted = IntArray(set.size) { set[order[it]] }
-            var energy = 0L
-            var best = Long.MIN_VALUE
-            var bestEst = 0L
-            for (x in sorted) {
-                energy += dur(x)
-                val ect = eft(x, reversed) + energy
-                if (ect > best) {
-                    best = ect
-                    bestEst = eft(x, reversed)
-                }
-            }
-            val subset = IntArrayList()
-            for (x in sorted) if (eft(x, reversed) >= bestEst) subset.add(x)
-            return bestEst to subset
-        }
+        private fun ectSubset(set: IntArray, reversed: Boolean): Pair<Long, IntArray> =
+            maxEnvelopeSubset(set, cap = 1L, est = { eft(it, reversed) }, energy = { dur(it) })
 
-        private fun theta(reversed: Boolean, tau: Long, except: Int): IntArrayList {
+        private fun theta(reversed: Boolean, tau: Long, except: Int): IntArray {
             val out = IntArrayList()
             for (k in 0 until n) {
                 if (k == except || !present(k) || dur(k) <= 0L) continue
                 if (lct(k, reversed) <= tau) out.add(k)
             }
-            return out
+            return out.toIntArray()
         }
 
         // The tasks completing by `tau` cannot all fit after their own earliest start: an overload.
         fun overloadedBy(reversed: Boolean, tau: Long) {
             val (e, subset) = ectSubset(theta(reversed, tau, -1), reversed)
-            for (k in 0 until subset.size) {
-                estAtLeast(subset[k], e, reversed)
-                lctAtMost(subset[k], tau, reversed)
+            for (x in subset) {
+                estAtLeast(x, e, reversed)
+                lctAtMost(x, tau, reversed)
             }
         }
 
@@ -693,30 +666,23 @@ internal class DisjunctivePropagator(
         // it follows each of its members; its bound is the earliest completion of the members that set it.
         fun edgeReason(reversed: Boolean, cand: Int, tau: Long) {
             val theta = theta(reversed, tau, cand)
-            val withCand = IntArrayList()
-            for (k in 0 until theta.size) withCand.add(theta[k])
-            withCand.add(cand)
-            val (e1, overflow) = ectSubset(withCand, reversed)
-            for (k in 0 until overflow.size) {
-                val x = overflow[k]
+            val (e1, overflow) = ectSubset(theta + cand, reversed)
+            for (x in overflow) {
                 estAtLeast(x, e1, reversed)
                 if (x != cand) lctAtMost(x, tau, reversed)
             }
             val (e2, before) = ectSubset(theta, reversed)
-            for (k in 0 until before.size) {
-                estAtLeast(before[k], e2, reversed)
-                lctAtMost(before[k], tau, reversed)
+            for (x in before) {
+                estAtLeast(x, e2, reversed)
+                lctAtMost(x, tau, reversed)
             }
         }
 
         // Unknown task `cand`, completing by `tau`, would overload the present tasks completing by `tau`: the
         // overloaded set's windows and minimum durations, and the presence of its members other than `cand`.
         fun excludedBy(cand: Int, tau: Long) {
-            val withCand = theta(reversed = false, tau, except = cand)
-            withCand.add(cand)
-            val (e, overload) = ectSubset(withCand, reversed = false)
-            for (k in 0 until overload.size) {
-                val x = overload[k]
+            val (e, overload) = ectSubset(theta(reversed = false, tau, except = cand) + cand, reversed = false)
+            for (x in overload) {
                 if (x == cand) lastsAtLeast(x) else task(x)
                 startGe(x, e)
                 startLe(x, tau - dur(x))
@@ -728,13 +694,13 @@ internal class DisjunctivePropagator(
         // present members, never the shared literal.
         fun guardExcludedBy(member: Int, tau: Long) {
             val guard = presents[member]
-            val set = theta(reversed = false, tau, except = -1)
+            val members = IntArrayList()
             for (k in 0 until n) {
-                if (presents[k] == guard && dur(k) > 0L && lct(k, reversed = false) <= tau) set.add(k)
+                if (presents[k] == guard && dur(k) > 0L && lct(k, reversed = false) <= tau) members.add(k)
             }
-            val (e, overload) = ectSubset(set, reversed = false)
-            for (k in 0 until overload.size) {
-                val x = overload[k]
+            val present = theta(reversed = false, tau, except = -1)
+            val (e, overload) = ectSubset(present + members.toIntArray(), reversed = false)
+            for (x in overload) {
                 if (presents[x] == guard) lastsAtLeast(x) else task(x)
                 startGe(x, e)
                 startLe(x, tau - dur(x))
@@ -747,11 +713,5 @@ internal class DisjunctivePropagator(
         const val EDGE = 1
         const val EXCLUSION = 2
         const val GUARD = 3
-
-        fun packed(kind: Int, a: Int, b: Int, value: Long) =
-            intArrayOf(kind, a, b, (value ushr 32).toInt(), value.toInt())
-
-        fun unpack(payload: IntArray, at: Int): Long =
-            (payload[at].toLong() shl 32) or (payload[at + 1].toLong() and 0xFFFFFFFFL)
     }
 }
