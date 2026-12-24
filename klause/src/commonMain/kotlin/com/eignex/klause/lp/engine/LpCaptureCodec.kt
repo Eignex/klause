@@ -100,19 +100,17 @@ internal class CaptureWriter(
         bools(value.rowStrict)
         int(value.rowPremises.size)
         value.rowPremises.forEach { premise ->
-            bool(premise != null)
-            if (premise != null) {
-                ints(premise.vars)
-                bools(premise.isUpper)
-                longs(premise.thresholds)
-                ints(premise.boolLits)
+            nullable(premise) {
+                ints(it.vars)
+                bools(it.isUpper)
+                longs(it.thresholds)
+                ints(it.boolLits)
             }
         }
         longs(value.flippedRhs)
         bools(value.colContinuous)
         int(value.numericAuthority.wireCode)
-        bool(value.doubleView != null)
-        value.doubleView?.let {
+        nullable(value.doubleView) {
             ints(it.colPtr)
             ints(it.rowIdx)
             longs(it.colValBits)
@@ -129,12 +127,14 @@ internal class CaptureWriter(
         }
     }
 
-    fun basis(value: LpCapturedBasis?) {
+    inline fun <T : Any> nullable(value: T?, write: (T) -> Unit) {
         bool(value != null)
-        if (value != null) {
-            ints(value.basicVars)
-            ints(value.statuses)
-        }
+        if (value != null) write(value)
+    }
+
+    fun basis(value: LpCapturedBasis?) = nullable(value) {
+        ints(it.basicVars)
+        ints(it.statuses)
     }
 
     fun event(value: LpReplayEvent) {
@@ -148,7 +148,7 @@ internal class CaptureWriter(
             is LpReplayEvent.Rebind -> {
                 longs(value.lo)
                 longs(value.hi)
-                nullableInt(value.cancellationPollLimit)
+                nullable(value.cancellationPollLimit) { int(it) }
             }
 
             is LpReplayEvent.ResolveBounds -> Unit
@@ -176,9 +176,9 @@ internal class CaptureWriter(
 
             is LpReplayEvent.ObjectiveSwap -> {
                 longs(value.cost)
-                nullableLongs(value.doubleCostBits)
+                nullable(value.doubleCostBits) { longs(it) }
                 long(value.objConstant)
-                nullableLong(value.doubleObjConstantBits)
+                nullable(value.doubleObjConstantBits) { long(it) }
             }
 
             is LpReplayEvent.Epoch -> {
@@ -188,21 +188,6 @@ internal class CaptureWriter(
                 long(value.objectiveRevision)
             }
         }
-    }
-
-    private fun nullableLong(value: Long?) {
-        bool(value != null)
-        if (value != null) long(value)
-    }
-
-    private fun nullableInt(value: Int?) {
-        bool(value != null)
-        if (value != null) int(value)
-    }
-
-    private fun nullableLongs(value: LongArray?) {
-        bool(value != null)
-        if (value != null) longs(value)
     }
 
     private fun byte(value: Int) {
@@ -541,18 +526,15 @@ private fun CaptureReader.exactNumber(): ExactLpNumber = if (bool()) {
     ExactLpNumber.of(fraction())
 }
 
-private fun CaptureWriter.exactPremises(premises: ExactLpPremises?) {
-    bool(premises != null)
-    if (premises != null) {
-        val bounds = premises.boundEntries()
-        int(bounds.size)
-        bounds.forEach {
-            int(it.variable)
-            bool(it.upper)
-            exactNumber(it.threshold)
-        }
-        ints(premises.literalEntries().toIntArray())
+private fun CaptureWriter.exactPremises(premises: ExactLpPremises?) = nullable(premises) { cited ->
+    val bounds = cited.boundEntries()
+    int(bounds.size)
+    bounds.forEach {
+        int(it.variable)
+        bool(it.upper)
+        exactNumber(it.threshold)
     }
+    ints(cited.literalEntries().toIntArray())
 }
 
 private fun CaptureReader.exactPremises(): ExactLpPremises? = if (bool()) {
@@ -562,13 +544,10 @@ private fun CaptureReader.exactPremises(): ExactLpPremises? = if (bool()) {
     null
 }
 
-private fun CaptureWriter.exactSide(side: ExactLpSide?) {
-    bool(side != null)
-    if (side != null) {
-        exactNumber(side.number)
-        bool(side.strict)
-        exactPremises(side.premises)
-    }
+private fun CaptureWriter.exactSide(side: ExactLpSide?) = nullable(side) {
+    exactNumber(it.number)
+    bool(it.strict)
+    exactPremises(it.premises)
 }
 
 private fun CaptureReader.exactSide(): ExactLpSide? = if (bool()) {
@@ -643,14 +622,7 @@ internal fun CaptureWriter.exactModel(model: ExactLpModel) {
     int(model.m)
     repeat(model.m) { exactNumber(model.rhs(it)) }
     int(model.numVars)
-    repeat(model.numVars) {
-        val column = model.column(it)
-        exactSide(column.bounds.lower)
-        exactSide(column.bounds.upper)
-        exactNumber(column.origin)
-        bool(column.integral)
-        int(column.tag)
-    }
+    repeat(model.numVars) { exactColumn(model.column(it)) }
     repeat(model.m) {
         val row = model.row(it)
         bool(row.global)
@@ -665,20 +637,15 @@ private fun CaptureReader.exactModel(): ExactLpModel {
         List(collectionCount()) { ExactLpEntry(int(), exactNumber()) }
     }
     val rhs = List(collectionCount()) { exactNumber() }
-    val columns = List(collectionCount()) {
-        ExactLpColumn(ExactLpBounds(exactSide(), exactSide()), exactNumber(), bool(), int())
-    }
+    val columns = List(collectionCount()) { exactColumn() }
     val rows = List(rhs.size) { ExactLpRow(bool(), bool(), exactPremises()) }
     return ExactLpModel(matrix, rhs, columns, rows, exactObjectivePayload())
 }
 
-private fun CaptureWriter.exactBasis(basis: Basis?) {
-    bool(basis != null)
-    if (basis != null) {
-        ints(basis.basicVars)
-        ints(IntArray(basis.status.size) { exactStatusCode(basis.status[it]) })
-        bool(basis.captureEligible)
-    }
+private fun CaptureWriter.exactBasis(basis: Basis?) = nullable(basis) { warm ->
+    ints(warm.basicVars)
+    ints(IntArray(warm.status.size) { capturedStatusWireCode(warm.status[it]) })
+    bool(warm.captureEligible)
 }
 
 private fun CaptureReader.exactBasis(): Basis? = if (bool()) {
@@ -687,14 +654,6 @@ private fun CaptureReader.exactBasis(): Basis? = if (bool()) {
     Basis(headings, statuses, bool())
 } else {
     null
-}
-
-private fun exactStatusCode(status: VarStatus): Int = when (status) {
-    VarStatus.BASIC -> 1
-    VarStatus.AT_LOWER -> 2
-    VarStatus.AT_UPPER -> 3
-    VarStatus.FIXED -> 4
-    VarStatus.FREE -> 5
 }
 
 private fun exactStatusFromCode(code: Int): VarStatus = when (code) {
