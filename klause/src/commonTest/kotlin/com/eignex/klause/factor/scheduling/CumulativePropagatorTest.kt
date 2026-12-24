@@ -500,6 +500,48 @@ class CumulativePropagatorTest {
     }
 
     @Test
+    fun `overlapping demands that sum past the long range should conflict`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1),
+            durations = longArrayOf(1, 1),
+            resources = longArrayOf(1L shl 62, 1L shl 62),
+            capacity = Long.MAX_VALUE,
+        )
+        val problem = intProblem(factor, IntDomain(0, 0), IntDomain(0, 0))
+
+        assertIs<PropagationResult.Unsat>(problem.propagate())
+    }
+
+    @Test
+    fun `tasks that overlap while running past the long range should conflict`() {
+        for (start in longArrayOf(Long.MAX_VALUE - 1, Long.MAX_VALUE)) {
+            val factor = Cumulative(
+                starts = intArrayOf(0, 1),
+                durations = longArrayOf(5, 5),
+                resources = longArrayOf(2, 2),
+                capacity = 3,
+            )
+            val problem = intProblem(factor, IntDomain(start, start), IntDomain(start, start))
+
+            assertIs<PropagationResult.Unsat>(problem.propagate(), "start $start")
+        }
+    }
+
+    @Test
+    fun `an overload at the lowest starts should conflict`() {
+        val first = Long.MIN_VALUE + 1
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1),
+            durations = longArrayOf(9, 9),
+            resources = longArrayOf(2, 2),
+            capacity = 3,
+        )
+        val problem = intProblem(factor, IntDomain(first, first + 4), IntDomain(first, first + 4))
+
+        assertIs<PropagationResult.Unsat>(problem.propagate())
+    }
+
+    @Test
     fun `edge finding should retain original task ids across zero demand gaps`() {
         val factor = Cumulative(
             starts = intArrayOf(0, 1, 2, 3),

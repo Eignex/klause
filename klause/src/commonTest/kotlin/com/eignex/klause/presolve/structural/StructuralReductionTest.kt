@@ -250,6 +250,23 @@ class StructuralReductionTest {
         assertEquals(listOf(0, 1, 2), disj.starts.toList())
     }
 
+    @Test
+    fun `demands that sum past the long range should become a disjunctive`() {
+        val problem = intProblem(
+            Cumulative(
+                starts = intArrayOf(0, 1),
+                durations = longArrayOf(2, 2),
+                resources = longArrayOf(1L shl 62, 1L shl 62),
+                capacity = Long.MAX_VALUE,
+            ),
+            IntDomain(0, 10), IntDomain(0, 10),
+        )
+
+        val out = reduced(problem)
+
+        assertTrue(out.factors.filterIsInstance<Cumulative>().single().unary)
+    }
+
     private fun coeffOf(linear: Linear, v: Int): Long = checkNotNull(
         linear.integerConstants,
     ).coeffs[linear.vars.indexOf(v)]
