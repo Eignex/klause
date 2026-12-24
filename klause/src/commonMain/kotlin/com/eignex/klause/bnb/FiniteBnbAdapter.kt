@@ -185,7 +185,7 @@ internal class FiniteBnbAdapter(
 
     override fun syncToNode(node: BnbNode, stop: ExecutionControl): BnbPropagationOutcome {
         if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
-        if (driver.hasPendingFloat(node) && cpSyncedPath.lastOrNull() === node) {
+        if (driver.hasPendingFloat(node) && cpTrail.path.lastOrNull() === node) {
             return BnbPropagationOutcome.Consistent()
         }
         if (node.depth > 0) leftRoot = true

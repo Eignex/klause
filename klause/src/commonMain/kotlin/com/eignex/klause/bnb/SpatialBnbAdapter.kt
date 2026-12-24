@@ -233,7 +233,9 @@ internal class SpatialBnbAdapter(
     @Suppress("ReturnCount")
     override fun syncToNode(node: BnbNode, stop: ExecutionControl): BnbPropagationOutcome {
         if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
-        if (numericalMode && driver.hasPendingFloat(node) && (session == null || cpSyncedPath.lastOrNull() === node)) {
+        if (numericalMode && driver.hasPendingFloat(node) &&
+            (cpTrail == null || cpTrail.path.lastOrNull() === node)
+        ) {
             return BnbPropagationOutcome.Consistent()
         }
 
