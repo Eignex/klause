@@ -23,6 +23,8 @@ import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.result.withIncumbent
+import com.eignex.klause.solver.result.withStats
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.stats.SolveStats
@@ -107,14 +109,7 @@ internal fun PolynomialTheoryRequest.publishSource(
         val reason = params.sourceVerificationReason(verification)
         return QuadraticOptimizationResult.Unknown(withPoint.publicationBound(), reason, result.sense, stats)
     }
-    return when (result) {
-        is QuadraticOptimizationResult.Optimal -> result.copy(incumbent = requireNotNull(point), stats = stats)
-        is QuadraticOptimizationResult.UnattainedLimit -> result.copy(incumbent = requireNotNull(point), stats = stats)
-        is QuadraticOptimizationResult.Unbounded -> result.copy(incumbent = requireNotNull(point), stats = stats)
-        is QuadraticOptimizationResult.BestFound -> result.copy(incumbent = requireNotNull(point), stats = stats)
-        is QuadraticOptimizationResult.Infeasible -> result.copy(stats = stats)
-        is QuadraticOptimizationResult.Unknown -> result.copy(stats = stats)
-    }
+    return (point?.let(result::withIncumbent) ?: result).withStats(stats)
 }
 
 internal class ReconstructedPolynomialIncumbent(

@@ -47,6 +47,8 @@ import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.result.withIncumbent
+import com.eignex.klause.solver.result.withStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
@@ -104,11 +106,7 @@ internal class QuadraticPortfolioInvocation(
         val factories = admission.portfolioArms(engine).map { strategy ->
             PortfolioArmFactory(plan, strategy.arm, strategy.family) { slot ->
                 val scope = native.worker(slot.index, params.maximumWork?.let(slot::nativeAllowance))
-                create(strategy, slot, scope) {
-                    incumbents.exchange.current()?.let {
-                        QuadraticIncumbent(it.assignment, it.objective.source)
-                    }
-                }
+                create(strategy, slot, scope, ::acceptedIncumbent)
             }
         }
         val invocation = PortfolioInvocation(plan, factories,
@@ -143,8 +141,8 @@ internal class QuadraticPortfolioInvocation(
                         QuadraticIncumbent(accepted.assignment, accepted.objective.source)))
                 })
         }
-        terminal?.let { return it.withAcceptedValue().withPortfolioStats(scalar.stats) }
-        val best = incumbents.exchange.current()?.let { QuadraticIncumbent(it.assignment, it.objective.source) }
+        terminal?.let { return it.withAcceptedValue().withStats(scalar.stats) }
+        val best = acceptedIncumbent()
         val reason = if (params.timeout()) TerminationReason.Timeout else if (params.cancellation()) {
             TerminationReason.Cancelled
         } else TerminationReason.BudgetExhausted
@@ -152,19 +150,14 @@ internal class QuadraticPortfolioInvocation(
         else QuadraticOptimizationResult.BestFound(best, sharedBound, reason, sense, scalar.stats)
     }
 
+    private fun acceptedIncumbent(): QuadraticIncumbent? =
+        incumbents.exchange.current()?.let { QuadraticIncumbent(it.assignment, it.objective.source) }
+
     private fun QuadraticOptimizationResult.withAcceptedValue(): QuadraticOptimizationResult {
-        val accepted = incumbents.exchange.current() ?: return this
-        fun retain(point: QuadraticIncumbent): QuadraticIncumbent =
-            if (point.sample === accepted.assignment) {
-                QuadraticIncumbent(point.sample, accepted.objective.source)
-            } else point
-        return when (this) {
-            is QuadraticOptimizationResult.Optimal -> copy(incumbent = attainingIncumbent ?: retain(incumbent))
-            is QuadraticOptimizationResult.UnattainedLimit -> copy(incumbent = retain(incumbent))
-            is QuadraticOptimizationResult.Unbounded -> copy(incumbent = retain(incumbent))
-            is QuadraticOptimizationResult.BestFound -> copy(incumbent = retain(incumbent))
-            is QuadraticOptimizationResult.Infeasible, is QuadraticOptimizationResult.Unknown -> this
-        }
+        val accepted = acceptedIncumbent() ?: return this
+        if (this !is QuadraticOptimizationResult.WithIncumbent) return this
+        val attaining = attainingIncumbent.takeIf { this is QuadraticOptimizationResult.Optimal }
+        return withIncumbent(attaining ?: if (incumbent.sample === accepted.sample) accepted else incumbent)
     }
 
     private fun check(
@@ -197,12 +190,11 @@ internal class QuadraticPortfolioInvocation(
                     result.incumbent.value, result.bound.value, sense, terminalArithmetic)) {
                 return Verification.Rejected("quadratic incumbent does not satisfy the declared gap")
             }
-            incumbents.exchange.current()?.let { accepted ->
-                if (!gapTolerance.closesDeclaredGap(
-                        accepted.objective.source, result.bound.value, sense, terminalArithmetic)) {
+            acceptedIncumbent()?.let { accepted ->
+                if (!gapTolerance.closesDeclaredGap(accepted.value, result.bound.value, sense, terminalArithmetic)) {
                     return Verification.Indeterminate("the accepted quadratic incumbent no longer closes the gap")
                 }
-                attainingIncumbent = QuadraticIncumbent(accepted.assignment, accepted.objective.source)
+                attainingIncumbent = accepted
             }
             return bound(result.bound.value, result.bound.strict)
         }
@@ -213,10 +205,8 @@ internal class QuadraticPortfolioInvocation(
         ) return Verification.Rejected("quadratic optimum does not attain its bound")
         val checked = bound(result.bound.value, false)
         if (checked is Verification.Accepted) {
-            incumbents.exchange.current()?.let { accepted ->
-                if (terminalArithmetic.compare(accepted.objective.source, result.bound.value) == 0) {
-                    attainingIncumbent = QuadraticIncumbent(accepted.assignment, accepted.objective.source)
-                }
+            acceptedIncumbent()?.let { accepted ->
+                if (terminalArithmetic.compare(accepted.value, result.bound.value) == 0) attainingIncumbent = accepted
             }
         }
         return checked
@@ -261,10 +251,7 @@ internal class QuadraticPortfolioInvocation(
         val checked = bound(candidate.value, candidate.strict)
         if (checked !is Verification.Accepted) return checked
         val prior = sharedBound
-        val improves = prior == null || terminalArithmetic.compare(candidate.value, prior.value).let {
-            if (sense == ObjectiveSense.MINIMIZE) it > 0 else it < 0
-        }
-        if (improves) sharedBound = candidate
+        if (prior == null || beyond(candidate.value, prior.value)) sharedBound = candidate
         return null
     }
 
@@ -322,13 +309,3 @@ internal class QuadraticPortfolioInvocation(
         return Verification.Accepted(Candidate(Unit, Unit))
     }
 }
-
-internal fun QuadraticOptimizationResult.withPortfolioStats(stats: SolveStats): QuadraticOptimizationResult =
-    when (this) {
-        is QuadraticOptimizationResult.Optimal -> copy(stats = stats)
-        is QuadraticOptimizationResult.UnattainedLimit -> copy(stats = stats)
-        is QuadraticOptimizationResult.Unbounded -> copy(stats = stats)
-        is QuadraticOptimizationResult.Infeasible -> copy(stats = stats)
-        is QuadraticOptimizationResult.BestFound -> copy(stats = stats)
-        is QuadraticOptimizationResult.Unknown -> copy(stats = stats)
-    }

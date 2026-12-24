@@ -9,6 +9,7 @@ import com.eignex.klause.solver.incumbent.QuadraticWitnessPublication
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.result.withIncumbent
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 
@@ -81,13 +82,6 @@ internal fun QuadraticOptimizationExecution.withNearestReals(): QuadraticOptimiz
         else -> accepted.copy(incumbent = accepted.incumbent.withNearestReals())
     }
     if (narrowed === incumbent && publication?.incumbent === accepted?.incumbent) return this
-    val narrowedResult = when (val result = result) {
-        is QuadraticOptimizationResult.Optimal -> result.copy(incumbent = checkNotNull(narrowed))
-        is QuadraticOptimizationResult.UnattainedLimit -> result.copy(incumbent = checkNotNull(narrowed))
-        is QuadraticOptimizationResult.Unbounded -> result.copy(incumbent = checkNotNull(narrowed))
-        is QuadraticOptimizationResult.BestFound -> result.copy(incumbent = checkNotNull(narrowed))
-        is QuadraticOptimizationResult.Infeasible -> result
-        is QuadraticOptimizationResult.Unknown -> result
-    }
+    val narrowedResult = narrowed?.let(result::withIncumbent) ?: result
     return copy(result = narrowedResult).also { it.retainPublication(publication) }
 }
