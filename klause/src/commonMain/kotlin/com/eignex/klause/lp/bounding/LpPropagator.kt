@@ -49,6 +49,7 @@ import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
@@ -612,27 +613,16 @@ internal class LpPropagator(
         return preparation
     }
 
-    @Suppress("TooGenericExceptionCaught") // Reporting preserves an action's primary failure.
     private inline fun <T> withPreparationReport(
         current: LpScopedSolver,
         updateLast: Boolean = false,
         action: () -> T,
-    ): T {
-        var failure: Throwable? = null
-        try {
-            return action()
-        } catch (primary: Throwable) {
-            failure = primary
-            throw primary
-        } finally {
-            failure.suppressing {
-                if (updateLast) {
-                    lastMetrics = takePreparationMetrics(current)
-                    onPreparation?.invoke(lastMetrics)
-                } else onPreparation?.invoke(takePreparationMetrics(current))
-            }
-        }
-    }
+    ): T = runFinally({
+        if (updateLast) {
+            lastMetrics = takePreparationMetrics(current)
+            onPreparation?.invoke(lastMetrics)
+        } else onPreparation?.invoke(takePreparationMetrics(current))
+    }, action)
 
     override fun initialize(context: SearchContext): ComponentResult {
         if (proofContext != null && proofContext !== context) return ComponentResult.Indeterminate

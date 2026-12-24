@@ -1,20 +1,6 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.saturatedAdd
-
-@Suppress("TooGenericExceptionCaught") // Partial preparation still reports work when the child fails.
-internal inline fun <T> withLpPreparationReport(report: () -> Unit, action: () -> T): T {
-    var failure: Throwable? = null
-    try {
-        return action()
-    } catch (primary: Throwable) {
-        failure = primary
-        throw primary
-    } finally {
-        failure.suppressing(report)
-    }
-}
 
 internal data class LpScopedMetrics(
     val editAttempts: Long,

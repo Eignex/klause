@@ -16,6 +16,7 @@ import com.eignex.klause.simplex.basis.SymbolicLu
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.linalg.SparseMatrix
@@ -622,32 +623,26 @@ internal class RevisedSimplex(
     internal fun probeBasisBuild(): BasisBuildWork? =
         basisLifecycle.current?.basisWork?.build
 
-    @Suppress("TooGenericExceptionCaught")
     override fun close() {
         initialFactorCopy = null
         pendingProbeValues = false
         val pending = activeSolve
         activeSolve = null
-        var cleanup: Throwable? = null
-        try {
+        runFinally({
+            artificialBounds.clear()
+            costPerturbation.clear()
+            continuationAvailable = false
+            stoppedContinuationBasis = null
+            exactBasisCache.clear()
+            clearSolveOutcome()
+            val failure = basisLifecycle.retire()
+            basicValueCache.invalidate()
+            solvedExactState = null
+            failure?.let { throw it }
+        }) {
             // An advancing operation unwinds through its own failure path.
             if (pending?.isAdvancing != true) pending?.close()
-        } catch (failure: Throwable) {
-            cleanup = failure
         }
-        artificialBounds.clear()
-        costPerturbation.clear()
-        continuationAvailable = false
-        stoppedContinuationBasis = null
-        exactBasisCache.clear()
-        clearSolveOutcome()
-        val failure = basisLifecycle.retire()
-        basicValueCache.invalidate()
-        solvedExactState = null
-        if (failure != null) {
-            if (cleanup == null) cleanup = failure else if (cleanup !== failure) cleanup.addSuppressed(failure)
-        }
-        cleanup?.let { throw it }
     }
 
     private var repairStop: BasisRepairStop? = null
@@ -2555,10 +2550,7 @@ internal class RevisedSimplex(
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalGain>? {
-        fun decline(reason: LpProbeDecline): List<LpDirectionalGain>? {
-            observe(LpProbeMetrics(0L, 0L, 0, reason))
-            return null
-        }
+        fun decline(reason: LpProbeDecline): Nothing? = declinedProbe(reason, observe)
         val state = model.exactState ?: return decline(LpProbeDecline.OWNER)
         val basis = optimalBasis ?: return decline(LpProbeDecline.NO_OPTIMUM)
         val point = optimalPrimal ?: return decline(LpProbeDecline.NO_OPTIMUM)
@@ -2634,10 +2626,7 @@ internal class RevisedSimplex(
         token: ExecutionControl,
         observe: (LpProbeMetrics) -> Unit,
     ): List<LpDirectionalValues>? {
-        fun decline(reason: LpProbeDecline): List<LpDirectionalValues>? {
-            observe(LpProbeMetrics(0L, 0L, 0, reason))
-            return null
-        }
+        fun decline(reason: LpProbeDecline): Nothing? = declinedProbe(reason, observe)
         val pointModel = source.model
         val pointBasis = source.basis
         val state = model.exactState ?: return decline(LpProbeDecline.OWNER)
@@ -2666,10 +2655,7 @@ internal class RevisedSimplex(
         token: ExecutionControl, directions: LpProbeDirections, retainDeductions: Boolean,
         observe: (LpProbeMetrics) -> Unit,
     ): LpNumericalDirectionalBounds? {
-        fun decline(reason: LpProbeDecline): LpNumericalDirectionalBounds? {
-            observe(LpProbeMetrics(0L, 0L, 0, reason))
-            return null
-        }
+        fun decline(reason: LpProbeDecline): Nothing? = declinedProbe(reason, observe)
         val basis = optimalBasis ?: return decline(LpProbeDecline.NO_OPTIMUM)
         if (token()) return decline(LpProbeDecline.CANCELLED)
         val state = model.exactState ?: return decline(LpProbeDecline.OWNER)

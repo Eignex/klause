@@ -5,7 +5,7 @@ import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.suppressing
+import com.eignex.klause.util.runFinally
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
@@ -363,7 +363,6 @@ private fun CertifiedSolve.certifyAuthoritative(
 
 // Observer failures cannot replace an exception from the numerical operation.
 // Certifies only the supplied solve and its current basis; source solves import authority before allocation.
-@Suppress("TooGenericExceptionCaught")
 internal fun certifyLpResult(
     model: LpModel,
     solver: LpSolver,
@@ -388,8 +387,7 @@ internal fun certifyLpResult(
     val observation = observer as? LpClaimObservation ?: observer?.let { LpClaimObservation(claim, it) }
     val pairing = observer?.let { LpRejectionPairing() }
     var completed = false
-    var failure: Throwable? = null
-    try {
+    return runFinally({ pairing?.report(requireNotNull(observer), completed) }) {
         val effectiveLimits = reconstructionLimits ?: ReconstructionLimits().sizedFor(
             model,
             work = solveCertificationWork(0L, 0L, cancellation),
@@ -401,13 +399,7 @@ internal fun certifyLpResult(
         )
         completed = true
         if (observer !is LpClaimObservation) observation?.finish(certified, certified.certificationReused)
-        return certified
-    } catch (primary: Throwable) {
-        failure = primary
-        throw primary
-    } finally {
-        val primary = failure
-        primary.suppressing { pairing?.report(requireNotNull(observer), completed) }
+        certified
     }
 }
 

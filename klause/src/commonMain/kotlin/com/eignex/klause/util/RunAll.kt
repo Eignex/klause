@@ -14,6 +14,20 @@ internal inline fun <T> Iterable<T>.runAll(action: (T) -> Unit) {
     failure?.let { throw it }
 }
 
+// Runs `action`, then `last` however `action` ends. A failure of `last` is suppressed into that of `action`.
+@Suppress("TooGenericExceptionCaught")
+internal inline fun <T> runFinally(last: () -> Unit, action: () -> T): T {
+    var failure: Throwable? = null
+    try {
+        return action()
+    } catch (primary: Throwable) {
+        failure = primary
+        throw primary
+    } finally {
+        failure.suppressing(last)
+    }
+}
+
 // Runs `cleanup` while this failure, if any, is on its way out. The failure stays primary; a throwable cannot suppress
 // itself.
 @Suppress("TooGenericExceptionCaught")
