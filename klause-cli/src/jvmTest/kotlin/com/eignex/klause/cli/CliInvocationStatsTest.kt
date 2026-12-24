@@ -14,6 +14,8 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.source.SourceAttachment
@@ -177,13 +179,15 @@ class CliInvocationStatsTest {
         assertEquals(PreparedPlanDecline.RESOURCE, route.preparedPlan.decline)
 
         val pairs = cliInvocationStats(context, solvable.rendering).pairs(SolveStats.EMPTY).toMap()
-        val execution = assertIs<SourceExecutionResult.Declined>(
+        val execution = assertIs<SourceExecutionResult.Linear>(
             SourceSetup.execute(SourceExecutionRequest(invocation)),
         )
+        val satisfy = assertIs<OpenTheoryExecution.Satisfy>(execution.result)
+        val outcome = assertIs<OpenTheoryResult.Unknown>(satisfy.result)
 
         assertEquals("cancelled", pairs["frontendRoutingOutcome"])
         assertEquals("declined", pairs["solvePipeline"])
         assertNull(pairs["declaredTheoryRoute"])
-        assertEquals(TerminationReason.Cancelled, execution.reason)
+        assertEquals(TerminationReason.Cancelled, outcome.reason)
     }
 }
