@@ -137,6 +137,16 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         )
     }
 
+    // A restart consumes one unit of the move allowance, as an applied move does.
+    suspend fun SequenceScope<MinimizeResult?>.restartWalk() {
+        val anchor = restartAnchor()
+        restartAndRepair(state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor))
+        checkInitialCompletion = bestSample == null && completesStarts
+        restartCount++
+        flipsSinceRestart = 0
+        totalFlips++
+    }
+
     while (totalFlips < maxFlips) {
         progress.observeResidual()
         while (checkpoint?.shouldPause(totalFlips) == true) {
@@ -156,14 +166,8 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 break
             }
             if (cancelled) break
-            // Shrink the next poll window toward LS_CANCEL_CHECK_TARGET_MS, so expensive move sources cannot overrun
-            // the deadline by more than that.
             val nowMs = sink.elapsedMs()
-            val gapMs = maxOf(nowMs - lastCheckMs, 1L)
-            cancelCountdown = (
-                LS_CANCEL_CHECK_INTERVAL.toLong() *
-                    LS_CANCEL_CHECK_TARGET_MS / gapMs
-                ).coerceIn(1L, LS_CANCEL_CHECK_INTERVAL.toLong()).toInt()
+            cancelCountdown = cancelCheckWindow(nowMs - lastCheckMs)
             lastCheckMs = nowMs
         } else if ((cancelCountdown and (LS_CANCEL_CLOCK_STRIDE - 1)) == 0) {
             // The window is tuned on the previous window's cost, so steps that turn expensive would grind out a
@@ -291,14 +295,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                         continue
                     }
                     if (unboundedEmpty) break
-                    val anchor = restartAnchor()
-                    restartAndRepair(
-                        state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor),
-                    )
-                    checkInitialCompletion = bestSample == null && completesStarts
-                    restartCount++
-                    flipsSinceRestart = 0
-                    totalFlips++
+                    restartWalk()
                     continue
                 }
                 val solution = decided.sample
@@ -349,15 +346,8 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                         continue
                     }
                     restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
-                    val anchor = restartAnchor()
-                    restartAndRepair(
-                        state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor),
-                    )
-                    checkInitialCompletion = bestSample == null && completesStarts
+                    restartWalk()
                     stallCount++
-                    restartCount++
-                    flipsSinceRestart = 0
-                    totalFlips++
                     continue
                 }
 
@@ -403,26 +393,14 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     feasibleMisses = 0
                     completionMisses = 0
                     restarts.onLocalOptimum(state, state.assignment.snapshot(), obj)
-                    val anchor = restartAnchor()
-                    restartAndRepair(
-                        state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor),
-                    )
-                    checkInitialCompletion = bestSample == null && completesStarts
+                    restartWalk()
                     stallCount++
-                    restartCount++
-                    flipsSinceRestart = 0
-                    totalFlips++
                     continue
                 }
             }
         }
         if (restarts.shouldRestart(flipsSinceRestart)) {
-            val anchor = restartAnchor()
-            restartAndRepair(state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor))
-            checkInitialCompletion = bestSample == null && completesStarts
-            restartCount++
-            flipsSinceRestart = 0
-            totalFlips++
+            restartWalk()
             continue
         }
         val activeStrategy = if (unified) descentStrategy else strategy
@@ -441,12 +419,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 sink.ls.recordWork(moves = totalFlips, restarts = restartCount, stalls = stallCount)
                 continue
             }
-            val anchor = restartAnchor()
-            restartAndRepair(state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor))
-            checkInitialCompletion = bestSample == null && completesStarts
-            restartCount++
-            flipsSinceRestart = 0
-            totalFlips++
+            restartWalk()
             continue
         }
         applyMoveSteps(state, move, params, checkpoint, timing) {
@@ -487,6 +460,12 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         },
     )
 }
+
+// Moves until the next cancellation poll, given what the last window took. It shrinks toward LS_CANCEL_CHECK_TARGET_MS,
+// so expensive move sources cannot overrun the deadline by more than that.
+internal fun cancelCheckWindow(lastWindowMs: Long): Int =
+    (LS_CANCEL_CHECK_INTERVAL * LS_CANCEL_CHECK_TARGET_MS / maxOf(lastWindowMs, 1L))
+        .coerceIn(1L, LS_CANCEL_CHECK_INTERVAL.toLong()).toInt()
 
 // BoolFlip self-inverts; IntSet recovers the old value from the baseline snapshot.
 private fun revertMove(state: LocalSearchState, move: Move, baselineSnap: Sample) {

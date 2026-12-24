@@ -40,9 +40,7 @@ class ArgminJump(
     override fun generate(state: LocalSearchState, sink: MoveSink) {
         if (state.violated.isEmpty()) return
         val candidates = state.jumpSink
-        candidates.setAssumptions(state.assumptions)
-        candidates.setInvariants(state.invariants)
-        candidates.setOwners(state.seeding.ownerInt)
+        candidates.setRestrictions(state)
         val nBool = state.problem.numBoolVars
         val nInt = state.problem.numIntVars
         val visited = IntHashSet()

@@ -127,36 +127,21 @@ class IteratedLocalSearchRestart(
     private fun inheritedReals(state: LocalSearchState): Int =
         if (state.scoredGuide == null) 0 else state.problem.numRealVars
 
-    private fun pickReal(state: LocalSearchState, a: Sample, b: Sample, i: Int): Double {
-        val (first, second) = if (state.rng.nextDouble() < 0.5) a to b else b to a
-        return when {
-            i < first.numRealVars -> first.approximateRealValue(i)
-            i < second.numRealVars -> second.approximateRealValue(i)
-            else -> state.startingReal(i)
-        }
-    }
+    private fun pickReal(state: LocalSearchState, a: Sample, b: Sample, i: Int): Double =
+        pickParent(a, b, state.rng) { i < it.numRealVars }?.approximateRealValue(i) ?: state.startingReal(i)
+
+    private fun pickBool(a: Sample, b: Sample, i: Int, rng: Random): Boolean =
+        pickParent(a, b, rng) { i < it.numBoolVars }?.boolValue(i) ?: false
+
+    private fun pickLong(a: Sample, b: Sample, i: Int, rng: Random): Long =
+        pickParent(a, b, rng) { i < it.numIntVars }?.intValue(i) ?: 0L
 
     // Incumbents captured at different arities can differ in length, so a short parent falls back to the other.
-    private fun pickBool(a: Sample, b: Sample, i: Int, rng: Random): Boolean {
+    private inline fun pickParent(a: Sample, b: Sample, rng: Random, covers: (Sample) -> Boolean): Sample? {
         val preferA = rng.nextDouble() < 0.5
-        return when {
-            preferA && i < a.numBoolVars -> a.boolValue(i)
-            !preferA && i < b.numBoolVars -> b.boolValue(i)
-            i < a.numBoolVars -> a.boolValue(i)
-            i < b.numBoolVars -> b.boolValue(i)
-            else -> false
-        }
-    }
-
-    private fun pickLong(a: Sample, b: Sample, i: Int, rng: Random): Long {
-        val preferA = rng.nextDouble() < 0.5
-        return when {
-            preferA && i < a.numIntVars -> a.intValue(i)
-            !preferA && i < b.numIntVars -> b.intValue(i)
-            i < a.numIntVars -> a.intValue(i)
-            i < b.numIntVars -> b.intValue(i)
-            else -> 0L
-        }
+        val first = if (preferA) a else b
+        if (covers(first)) return first
+        return (if (preferA) b else a).takeIf(covers)
     }
 
     private fun applyChild(state: LocalSearchState, child: Sample) {
