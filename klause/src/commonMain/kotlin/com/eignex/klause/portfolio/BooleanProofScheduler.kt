@@ -35,24 +35,9 @@ internal class BooleanProofScheduler(
     context: BooleanProofContext,
     splitVariables: List<Int>,
     parameters: List<BacktrackParams>,
-    private val satisfactionQueries: Boolean,
-    private val solvers: List<BacktrackSolver>?,
+    private val satisfactionQueries: Boolean = false,
+    private val solvers: List<BacktrackSolver>? = null,
 ) : AutoCloseable {
-    constructor(
-        problem: BakedProblem,
-        context: BooleanProofContext,
-        splitVariables: List<Int>,
-        parameters: List<BacktrackParams>,
-        satisfactionQueries: Boolean,
-    ) : this(problem, context, splitVariables, parameters, satisfactionQueries, null)
-
-    constructor(
-        problem: BakedProblem,
-        context: BooleanProofContext,
-        splitVariables: List<Int>,
-        parameters: List<BacktrackParams>,
-    ) : this(problem, context, splitVariables, parameters, false, null)
-
     private class Worker {
         var search: RepairSearch? = null
         var lease: BooleanTaskLease? = null

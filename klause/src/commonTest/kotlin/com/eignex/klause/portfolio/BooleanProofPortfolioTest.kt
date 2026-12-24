@@ -361,7 +361,7 @@ class BooleanProofPortfolioTest {
 
                 assertTrue(result is SolveResult.Sat)
                 assertTrue(result.assignment.boolValue(0))
-                assertEquals(4, portfolio.lastBooleanProofTasks, portfolio.lastBooleanProofDecline)
+                assertEquals(4, portfolio.lastBooleanProof.tasks, portfolio.lastBooleanProof.decline)
             }
         }
     }
@@ -374,8 +374,8 @@ class BooleanProofPortfolioTest {
             val result = portfolio.solve(ExecutionControl.Never)
 
             assertTrue(result is SolveResult.Unsat)
-            assertEquals(4, portfolio.lastBooleanProofTasks, portfolio.lastBooleanProofDecline)
-            assertEquals(4, portfolio.lastBooleanProofCompleted)
+            assertEquals(4, portfolio.lastBooleanProof.tasks, portfolio.lastBooleanProof.decline)
+            assertEquals(4, portfolio.lastBooleanProof.nativeRefutations)
         }
     }
 
