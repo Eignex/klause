@@ -10,6 +10,7 @@ import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.transcendental.execute
 import com.eignex.klause.solver.plan.FiniteEngine
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized

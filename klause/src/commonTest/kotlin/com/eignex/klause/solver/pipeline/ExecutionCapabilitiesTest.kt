@@ -22,6 +22,8 @@ import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.polynomial.execute
+import com.eignex.klause.solver.pipeline.polynomial.optimize
 import com.eignex.klause.solver.plan.ExecutionClaimAuthority
 import com.eignex.klause.solver.plan.ExecutionDeclineCause
 import com.eignex.klause.solver.plan.ExecutionOperation

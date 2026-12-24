@@ -17,6 +17,8 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
+import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
+import com.eignex.klause.solver.pipeline.transcendental.TranscendentalWorkerAdapter
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.prepareTranscendentalExecutionPlan
 import com.eignex.klause.util.ExecutionControl

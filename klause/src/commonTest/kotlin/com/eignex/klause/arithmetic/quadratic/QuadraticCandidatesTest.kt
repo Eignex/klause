@@ -2,7 +2,7 @@ package com.eignex.klause.arithmetic.quadratic
 
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.solver.open.PolynomialTheoryParams
-import com.eignex.klause.solver.pipeline.QuadraticNativeScope
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction

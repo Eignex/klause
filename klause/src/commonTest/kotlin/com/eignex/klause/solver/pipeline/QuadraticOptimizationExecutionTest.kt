@@ -27,6 +27,10 @@ import com.eignex.klause.solver.open.QuadraticIncumbentPublication
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.polynomial.NonlinearRealWorkerAdapter
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticPortfolioSearch
+import com.eignex.klause.solver.pipeline.polynomial.minimize
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticOptimizationResult

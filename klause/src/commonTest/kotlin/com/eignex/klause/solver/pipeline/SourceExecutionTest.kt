@@ -56,6 +56,11 @@ import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveVerdict
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
+import com.eignex.klause.solver.pipeline.polynomial.afterSourcePreparation
+import com.eignex.klause.solver.pipeline.polynomial.prepareSource
+import com.eignex.klause.solver.pipeline.polynomial.reconstructSource
+import com.eignex.klause.solver.pipeline.polynomial.sourceVerificationReason
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult

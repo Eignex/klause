@@ -5,6 +5,8 @@ import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticBranchResult
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticTraversalCursor
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor

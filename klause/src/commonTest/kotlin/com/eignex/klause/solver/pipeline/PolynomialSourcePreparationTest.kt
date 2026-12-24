@@ -13,6 +13,12 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.QuadraticIncumbentPublication
 import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
+import com.eignex.klause.solver.pipeline.polynomial.ReconstructedPolynomialIncumbent
+import com.eignex.klause.solver.pipeline.polynomial.afterSourcePreparation
+import com.eignex.klause.solver.pipeline.polynomial.prepareSource
+import com.eignex.klause.solver.pipeline.polynomial.publishSource
+import com.eignex.klause.solver.pipeline.polynomial.reconstructSource
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
