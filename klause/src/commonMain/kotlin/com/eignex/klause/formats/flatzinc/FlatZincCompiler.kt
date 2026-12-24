@@ -431,10 +431,8 @@ internal class FlatZincCompiler(
                 val inSet = members.binarySearchInt(elements[i]) >= 0
                 factors.add(Clause(intArrayOf(Lit.make(indicatorIds[i], inSet))))
             }
-            for (m in members) {
-                if (elements.binarySearchInt(m) < 0) {
-                    failHere("set var `$name` initializer element $m outside declared universe")
-                }
+            if (members.any { elements.binarySearchInt(it) < 0 }) {
+                postFalseFactor()
             }
         }
     }

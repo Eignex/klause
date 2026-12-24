@@ -110,7 +110,7 @@ private fun FlatZincCompiler.emitSetInLiteral(elem: FznExpr, values: IntArray, r
             val r = resolveBoolLit(rExpr)
             factors.add(Clause(intArrayOf(if (isMember) r else Lit.negate(r))))
         } else {
-            if (!isMember) failHere("set_in: element $v outside literal set ${values.contentToString()}")
+            if (!isMember) postFalseFactor()
         }
         return
     }
@@ -177,7 +177,7 @@ private fun FlatZincCompiler.emitSetInConst(xConst: Long, layout: SetVarLayout, 
             val r = resolveBoolLit(rExpr)
             factors.add(Clause(intArrayOf(Lit.negate(r))))
         } else {
-            failHere("set_in: element $xConst outside set `${layout.name}`'s universe")
+            postFalseFactor()
         }
         return
     }

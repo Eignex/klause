@@ -153,4 +153,19 @@ class FlatZincSetConstraintsTest {
             assertFailsWith<FlatZincParseException> { parseFlatZinc(src) }
         }
     }
+
+    @Test
+    fun `infeasible constant set constraints and initializers should compile to unsat`() {
+        val cases = listOf(
+            "constraint set_in(5, {1, 2}); solve satisfy;",
+            "var set of 1..2: s; constraint set_in(5, s); solve satisfy;",
+            "var set of 1..2: s; constraint set_partition_into([s], {3}); solve satisfy;",
+            "var set of 1..2: s = {3}; solve satisfy;",
+        )
+        for (src in cases) {
+            val program = parseFlatZinc(src)
+            val result = BacktrackSolver(program.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+            assertIs<SolveResult.Unsat>(result, src)
+        }
+    }
 }
