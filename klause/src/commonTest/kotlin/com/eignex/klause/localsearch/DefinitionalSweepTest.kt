@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Factor
@@ -185,14 +186,10 @@ class DefinitionalSweepTest {
 
     @Test
     fun `nested element results should follow their selected inputs`() {
-        val problem = Problem(
-            0,
-            4,
+        val problem = intProblem(
             Array(4) { IntDomain(0, 1) },
-            arrayOf<Factor>(
-                Element(0, 3, longArrayOf(2, 2), arrIsVars = true, indexOffset = 0),
-                Element(0, 2, longArrayOf(1, 1), arrIsVars = true, indexOffset = 0),
-            ),
+            Element(0, 3, longArrayOf(2, 2), arrIsVars = true, indexOffset = 0),
+            Element(0, 2, longArrayOf(1, 1), arrIsVars = true, indexOffset = 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(5))
         state.assignment.setInt(0, 0)
@@ -216,14 +213,10 @@ class DefinitionalSweepTest {
 
     @Test
     fun `nested element result repairs should reach an admissible source cell`() {
-        val problem = Problem(
-            0,
-            4,
+        val problem = intProblem(
             Array(4) { IntDomain(0, 1) },
-            arrayOf<Factor>(
-                Element(0, 3, longArrayOf(2, 2), arrIsVars = true, indexOffset = 0),
-                Element(0, 2, longArrayOf(1, 1), arrIsVars = true, indexOffset = 0),
-            ),
+            Element(0, 3, longArrayOf(2, 2), arrIsVars = true, indexOffset = 0),
+            Element(0, 2, longArrayOf(1, 1), arrIsVars = true, indexOffset = 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(5))
         state.assignment.setInt(0, 0)
@@ -249,14 +242,11 @@ class DefinitionalSweepTest {
 
     @Test
     fun `binary element results should retain their selection orientation under predicates`() {
-        val problem = Problem(
-            1,
-            2,
+        val problem = intProblem(
             Array(2) { IntDomain(0, 1) },
-            arrayOf<Factor>(
-                Element(0, 1, longArrayOf(0, 1), arrIsVars = false, indexOffset = 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-            ),
+            Element(0, 1, longArrayOf(0, 1), arrIsVars = false, indexOffset = 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+            numBoolVars = 1,
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(5))
         state.assignment.setInt(0, 0)
@@ -306,11 +296,9 @@ class DefinitionalSweepTest {
     @Test
     fun `element output domains should preserve incompatible selection violations`() {
         for (index in listOf(-1L, 0L, 1L)) {
-            val problem = Problem(
-                0,
-                2,
-                arrayOf(IntDomain(-1, 1), IntDomain(0, 0)),
-                arrayOf<Factor>(Element(0, 1, longArrayOf(1), arrIsVars = false, indexOffset = 0)),
+            val problem = intProblem(
+                Element(0, 1, longArrayOf(1), arrIsVars = false, indexOffset = 0),
+                IntDomain(-1, 1), IntDomain(0, 0),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(5))
             state.assignment.setInt(0, index)

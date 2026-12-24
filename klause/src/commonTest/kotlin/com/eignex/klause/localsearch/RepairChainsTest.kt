@@ -1,10 +1,11 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.BoolFoldDefinition
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -26,14 +27,10 @@ class RepairChainsTest {
     @Test
     fun `interrupted cumulative repair chains should restore the committed search state`() {
         val far = 1L shl 21
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             Array(2) { IntDomain(0, far) },
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-                Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-            ),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+            Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.assignment.setInt(1, 1L)
@@ -58,17 +55,13 @@ class RepairChainsTest {
 
     @Test
     fun `clause repair ranking should include maintained Boolean consequences`() {
-        val problem = Problem(
+        val problem = boolProblem(
             5,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(4, true))),
-                Clause(intArrayOf(Lit.make(2, false), Lit.make(3, true))),
-            ),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(3, true))),
         )
         val sweep = assertNotNull(
             DefinitionalSweep.infer(
@@ -93,15 +86,11 @@ class RepairChainsTest {
 
     @Test
     fun `chain repair scoring should match clause deltas after real moves`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-            ),
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
         ).bake()
         for (mask in 0 until 8) {
             val state = LocalSearchState(problem, Random(mask))
@@ -123,14 +112,10 @@ class RepairChainsTest {
 
     @Test
     fun `successive repair chains should restore activity and factor degrees`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 6), IntDomain(0, 6)),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 4),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 6),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 6), IntDomain(0, 6)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 4),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 6),
         )
         val state = LocalSearchState(problem.bake(), Random(3))
         state.assignAndRecompute(0, 6)
@@ -157,14 +142,10 @@ class RepairChainsTest {
         assertContentEquals(conf, state.intConfChange)
     }
 
-    private fun chainProblem(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 2,
-        intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-        factors = arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 2),
-        ),
+    private fun chainProblem(): Problem = intProblem(
+        arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
+        Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 2),
     )
 
     private fun stateAt(

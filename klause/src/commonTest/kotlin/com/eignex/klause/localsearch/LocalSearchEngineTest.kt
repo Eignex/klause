@@ -1,12 +1,14 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -103,15 +105,11 @@ class LocalSearchEngineTest {
 
     @Test
     fun `native objective descent should replace support around maintained unit definitions`() {
-        val problem = Problem(
+        val problem = boolProblem(
             4,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
         )
         val strategy = SourceDrivenStrategy(
             sources = listOf(ConfiguredSource(ObjectiveSeed())),
@@ -209,18 +207,14 @@ class LocalSearchEngineTest {
         observed: MutableList<Long>,
         restartPolicy: RestartPolicy = FixedCadenceRestart(),
     ): LocalSearchEngine {
-        val problem = Problem(
+        val problem = boolProblem(
             2,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, true))),
-            ),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, true))),
         )
         val strategy = SourceDrivenStrategy(
             sources = emptyList(),
@@ -290,14 +284,11 @@ class LocalSearchEngineTest {
 
     @Test
     fun `initial preparation pauses should preserve seeded walks and charge only committed instructions`() {
-        val problem = Problem(
-            65,
-            65,
+        val problem = intProblem(
             Array(65) { IntDomain(0, 9) },
-            arrayOf<Factor>(
-                Product(0, 1, 2),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
-            ),
+            Product(0, 1, 2),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
+            numBoolVars = 65,
         )
         for (seeded in listOf(false, true)) {
             val traces = listOf(0, 8, 32).map { stopAt ->
@@ -347,11 +338,10 @@ class LocalSearchEngineTest {
 
     @Test
     fun `closing suspended initialization should leave warm state private and permit reopening`() {
-        val problem = Problem(
-            1,
-            513,
+        val problem = intProblem(
             Array(513) { IntDomain(0, 9) },
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
+            numBoolVars = 1,
         )
         val params = LocalSearchParams(maxFlips = 1L, randomSeed = 3L)
         for (stopAt in listOf(1, 10, 20, 30, 40, 60, 70)) {
@@ -481,12 +471,7 @@ class LocalSearchEngineTest {
 
     @Test
     fun `optimization should complete initial greedy repair after a cancelled slice`() {
-        val problem = Problem(
-            32,
-            0,
-            emptyArray(),
-            Array<Factor>(32) { Clause(intArrayOf(Lit.make(it, true))) },
-        )
+        val problem = boolProblem(32, *Array<Factor>(32) { Clause(intArrayOf(Lit.make(it, true))) })
         val search = LocalSearchEngine(LocalSearchModel.open(problem))
         val found = mutableListOf<Sample>()
         var polls = 0
@@ -514,11 +499,9 @@ class LocalSearchEngineTest {
         assertTrue(localSearchSupports(LocalSearchModel.of(model.bake())))
     }
 
-    private fun wideSchedule(): Problem = Problem(
-        0,
-        2,
-        Array(2) { IntDomain(0, 1L shl 40) },
-        arrayOf<Factor>(Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), capacity = 1)),
+    private fun wideSchedule(): Problem = intProblem(
+        Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), capacity = 1),
+        *Array(2) { IntDomain(0, 1L shl 40) },
     )
 
     @Test
@@ -531,12 +514,7 @@ class LocalSearchEngineTest {
 
     @Test
     fun `a resumed local search should retain its bound lifetime cancellation scope`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 3)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10), IntDomain(0, 3))
         val search = LocalSearchEngine(LocalSearchModel.open(problem), greedyRepairOnRestart = false)
         var cancelled = false
         val params = LocalSearchParams(

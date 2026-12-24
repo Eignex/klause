@@ -1,7 +1,7 @@
 package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -18,11 +18,9 @@ import kotlin.test.assertTrue
 
 class PairSwapTest {
 
-    private fun problem(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 4,
-        intDomains = Array(4) { IntDomain(0, 5) },
-        factors = arrayOf<Factor>(Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.LE, 99)),
+    private fun problem(): Problem = intProblem(
+        Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.LE, 99),
+        *Array(4) { IntDomain(0, 5) },
     )
 
     private fun prepared(seed: Long): LocalSearchState {

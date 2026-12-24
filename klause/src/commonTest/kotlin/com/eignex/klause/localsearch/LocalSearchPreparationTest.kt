@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.objective.objectiveBoundOverlay
@@ -166,14 +167,10 @@ class LocalSearchPreparationTest {
 
     @Test
     fun `objective ratchet should append its occurrence without changing the source index`() {
-        val source = Problem(
+        val source = boolProblem(
             3,
-            0,
-            emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
-            ),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
         ).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(0, 1, 0))
         val (overlay) = assertNotNull(objectiveBoundOverlay(source, objective))

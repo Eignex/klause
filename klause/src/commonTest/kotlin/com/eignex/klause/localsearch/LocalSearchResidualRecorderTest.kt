@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -120,14 +121,11 @@ class LocalSearchResidualRecorderTest {
 
     @Test
     fun `a residual snapshot should keep the degrees from its observed assignment`() {
-        val problem = Problem(
-            1,
-            1,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 3)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
-                Clause(intArrayOf(Lit.make(0, true))),
-            ),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
+            Clause(intArrayOf(Lit.make(0, true))),
+            numBoolVars = 1,
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.recompute()
@@ -160,14 +158,10 @@ class LocalSearchResidualRecorderTest {
 
     @Test
     fun `representative factors should keep the largest degree of each kind`() {
-        val problem = Problem(
-            0,
-            1,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 3)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
-            ),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.assignAndRecompute(0)
@@ -185,14 +179,11 @@ class LocalSearchResidualRecorderTest {
     @Test
     fun `representative coordinates should be bounded and report omissions`() {
         for (integers in listOf(false, true)) {
-            val problem = Problem(
-                17,
-                17,
+            val problem = intProblem(
                 Array(17) { IntDomain(0, 3) },
-                arrayOf<Factor>(
-                    Linear.reified(Lit.make(16, true), IntArray(17) { 1 }, IntArray(17) { it }, LinearOp.GE, 1),
-                    Clause(IntArray(17) { Lit.make(it, true) }),
-                ),
+                Linear.reified(Lit.make(16, true), IntArray(17) { 1 }, IntArray(17) { it }, LinearOp.GE, 1),
+                Clause(IntArray(17) { Lit.make(it, true) }),
+                numBoolVars = 17,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             repeat(17) {

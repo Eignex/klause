@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -15,11 +16,9 @@ import kotlin.test.assertTrue
 
 class SatisfiedStructuredTest {
 
-    private fun electedProblem(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 3,
-        intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
-        factors = arrayOf<Factor>(AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3)),
+    private fun electedProblem(): Problem = intProblem(
+        AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3),
+        IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
     )
 
     private fun seedPermutation(state: LocalSearchState) {
@@ -29,13 +28,10 @@ class SatisfiedStructuredTest {
     @Test
     fun `structural scope should reach an owned global among satisfied arithmetic rows`() {
         val global = electedProblem()
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             global.finiteIntDomains(),
-            global.factors + Array<Factor>(256) {
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)
-            },
+            *global.factors,
+            *Array<Factor>(256) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2) },
         )
         val state = freshState(problem, 7L)
         seedPermutation(state)
