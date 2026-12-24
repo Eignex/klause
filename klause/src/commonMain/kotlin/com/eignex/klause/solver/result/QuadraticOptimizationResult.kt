@@ -197,3 +197,22 @@ sealed interface QuadraticOptimizationResult {
         override val evidence: SourceResultEvidence? = null,
     ) : QuadraticOptimizationResult
 }
+
+internal fun QuadraticOptimizationResult.withStats(stats: SolveStats): QuadraticOptimizationResult = when (this) {
+    is QuadraticOptimizationResult.Optimal -> copy(stats = stats)
+    is QuadraticOptimizationResult.UnattainedLimit -> copy(stats = stats)
+    is QuadraticOptimizationResult.Unbounded -> copy(stats = stats)
+    is QuadraticOptimizationResult.Infeasible -> copy(stats = stats)
+    is QuadraticOptimizationResult.BestFound -> copy(stats = stats)
+    is QuadraticOptimizationResult.Unknown -> copy(stats = stats)
+}
+
+// A result without an incumbent stays as it is.
+internal fun QuadraticOptimizationResult.withIncumbent(point: QuadraticIncumbent): QuadraticOptimizationResult =
+    when (this) {
+        is QuadraticOptimizationResult.Optimal -> copy(incumbent = point)
+        is QuadraticOptimizationResult.UnattainedLimit -> copy(incumbent = point)
+        is QuadraticOptimizationResult.Unbounded -> copy(incumbent = point)
+        is QuadraticOptimizationResult.BestFound -> copy(incumbent = point)
+        is QuadraticOptimizationResult.Infeasible, is QuadraticOptimizationResult.Unknown -> this
+    }
