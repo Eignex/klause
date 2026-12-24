@@ -837,6 +837,49 @@ class SharedClausePoolTest {
         }
     }
 
+    @Test
+    fun `equal payload array contents should stay within linear publication and reclamation budgets`() {
+        val count = 256
+        val distinct = List(count) { i ->
+            SharedClause(intArrayOf(i * 2, i * 2 + 3), longArrayOf(i.toLong(), 0L, 1L, 0L), lbd = (i % 4) + 1)
+        }
+        val sharedBoolContent = List(count) { i ->
+            SharedClause(intArrayOf(0, 2), longArrayOf(i.toLong(), 0L, 1L, 0L), lbd = (i % 4) + 1)
+        }
+        val sharedAtomContent = List(count) { i ->
+            SharedClause(intArrayOf(i * 2, i * 2 + 3), longArrayOf(0L, 0L, 1L, 0L), lbd = (i % 4) + 1)
+        }
+
+        fun minimumBudget(predicate: (Long) -> Boolean): Long {
+            var lo = 0L
+            var hi = 262_144L
+            assertTrue(predicate(hi))
+            while (lo < hi) {
+                val mid = lo + (hi - lo) / 2L
+                if (predicate(mid)) hi = mid else lo = mid + 1L
+            }
+            return lo
+        }
+
+        val publishBudget = minimumBudget { budget ->
+            SharedClausePool(cap = 512).publish(distinct, origin = 1, maxWork = budget) == count
+        } * 2L
+        val reclaimBudget = minimumBudget { budget ->
+            val pool = SharedClausePool(cap = 512)
+            pool.publish(distinct, origin = 1)
+            pool.reclaim(maxWork = budget).status == SharedClausePool.ReclamationStatus.RECLAIMED
+        } * 2L
+
+        for (clustered in listOf(sharedBoolContent, sharedAtomContent)) {
+            val pool = SharedClausePool(cap = 512)
+            assertEquals(count, pool.publish(clustered, origin = 1, maxWork = publishBudget))
+            assertEquals(
+                SharedClausePool.ReclamationStatus.RECLAIMED,
+                pool.reclaim(maxWork = reclaimBudget).status,
+            )
+        }
+    }
+
     private class PortfolioExchangeFixture(problem: Problem, pool: SharedClausePool) {
         val session = PropagationSession(problem)
         val exchange = PoolClauseExchange(pool)

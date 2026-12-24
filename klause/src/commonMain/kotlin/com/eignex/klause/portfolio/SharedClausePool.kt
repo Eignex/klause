@@ -17,6 +17,7 @@ import com.eignex.util.collections.storage.hashTableCapacity
 import com.eignex.util.collections.storage.primitiveCapacityBytes
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.hash.fibonacciHash
+import com.eignex.util.runtime.identityHash
 
 // Append-only, de-duplicated pool of learned nogoods shared across the backtrack arms of one problem. Across
 // segments it is also the memory that survives a backtrack arm's handle being rebuilt, so even a single lane
@@ -312,10 +313,11 @@ internal class SharedClausePool(
             }
         }
 
-        private fun ownerSlot(owner: Any, hash: Int, budget: Budget, reserved: Int = -1): Int {
-            var index = fibonacciHash(hash) and (ownerCapacity - 1)
+        private fun ownerSlot(owner: Any, budget: Budget, reserved: Int = -1): Int {
+            // Fixed charge keeps work independent of identity hashes and probe chains.
+            budget.step()
+            var index = fibonacciHash(identityHash(owner)) and (ownerCapacity - 1)
             while (true) {
-                budget.step()
                 if (index != reserved && (owners[index] == null || owners[index] === owner)) return index
                 index = (index + 1) and (ownerCapacity - 1)
             }
@@ -324,14 +326,10 @@ internal class SharedClausePool(
         fun additionalPayload(clause: SharedClause, budget: Budget): Long {
             if (size == 0) return clause.payloadBytes
             var bytes = 0L
-            if (clause.boolLits.isNotEmpty() &&
-                owners[ownerSlot(clause.boolLits, clause.boolLits.contentHashCode(), budget)] == null
-            ) {
+            if (clause.boolLits.isNotEmpty() && owners[ownerSlot(clause.boolLits, budget)] == null) {
                 bytes += clause.boolLits.size.toLong() * Int.SIZE_BYTES
             }
-            if (!booleanOnly && clause.atomQuads.isNotEmpty() &&
-                owners[ownerSlot(clause.atomQuads, clause.atomQuads.contentHashCode().inv(), budget)] == null
-            ) {
+            if (!booleanOnly && clause.atomQuads.isNotEmpty() && owners[ownerSlot(clause.atomQuads, budget)] == null) {
                 bytes += clause.atomQuads.size.toLong() * Long.SIZE_BYTES
             }
             clause.pb?.let { bytes += it.payloadBytes }
@@ -346,12 +344,10 @@ internal class SharedClausePool(
             limit: Long = Long.MAX_VALUE,
         ): Boolean {
             val key = keySlot(clause.key, budget)
-            val boolOwner = if (clause.boolLits.isEmpty()) -1
-            else ownerSlot(clause.boolLits, clause.boolLits.contentHashCode(), budget)
+            val boolOwner = if (clause.boolLits.isEmpty()) -1 else ownerSlot(clause.boolLits, budget)
             val atomOwner = if (booleanOnly || clause.atomQuads.isEmpty()) -1 else
                 ownerSlot(
                     clause.atomQuads,
-                    clause.atomQuads.contentHashCode().inv(),
                     budget,
                     if (boolOwner >= 0 && owners[boolOwner] == null) boolOwner else -1,
                 )
