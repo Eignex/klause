@@ -768,7 +768,16 @@ class MpsTest {
 
     // Reads the records that `rows` states after a margin as the nonlinear rows over one variable `E`.
     private fun parseNonlinearRows(rows: String): MpsModel = Mps.parse(
-        "NAME NONLINEAR\nROWS\n N COST\nCOLUMNS\n    E COST 1\nNLCONS\n${rows.trimMargin()}\nENDATA",
+        """
+        |NAME NONLINEAR
+        |ROWS
+        | N COST
+        |COLUMNS
+        |    E COST 1
+        |NLCONS
+        $rows
+        |ENDATA
+        """.trimMargin(),
     )
 }
 
