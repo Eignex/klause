@@ -481,9 +481,9 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `congruence pruning enforces aliased equalities and handles large distinct groups`() {
+    fun `distinct argument groups allow distinct function values`() {
         val count = 12
-        val satScript = buildString {
+        val script = buildString {
             appendLine("(declare-fun f (Int) Int)")
             for (i in 0 until count) {
                 appendLine("(declare-const c$i Int)")
@@ -495,7 +495,17 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             for (i in 0 until count) append("c$i ")
             appendLine("))")
         }
-        val unsatScript = """
+
+        val parsed = admitSmt(script)
+        val sat = assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
+        val model = parsed.reconstructModel(sat.assignment)
+        val fValue = assertIs<SmtValue.Function>(model.values.single { it.first.name == "f" }.second)
+        assertEquals(count, fValue.entries.size)
+    }
+
+    @Test
+    fun `equality chain enforces congruence on function results`() {
+        val script = """
             (declare-fun f (Int) Int)
             (declare-const x Int)
             (declare-const y Int)
@@ -505,13 +515,9 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             (assert (distinct (f x) (f z)))
         """.trimIndent()
 
-        val satParsed = admitSmt(satScript)
-        val sat = assertIs<OpenTheoryResult.Sat>(satParsed.solveSource())
-        val model = satParsed.reconstructModel(sat.assignment)
-        val fValue = assertIs<SmtValue.Function>(model.values.single { it.first.name == "f" }.second)
-        assertEquals(count, fValue.entries.size)
-        val unsatParsed = admitSmt(unsatScript)
-        assertIs<OpenTheoryResult.Unsat>(unsatParsed.solveSource())
+        val parsed = admitSmt(script)
+
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
     }
 
     @Test
