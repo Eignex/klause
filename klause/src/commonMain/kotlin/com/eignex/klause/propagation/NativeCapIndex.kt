@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 
 internal data class NativeCapConfiguration(val tiered: Boolean, val glue: Int, val mid: Int)
@@ -71,8 +70,6 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
     val retiredHandlesPending: Boolean get() = revision != observedRevision
     val cancelling: Boolean get() = aborting
     val recordsUses: Boolean get() = readyForAdmissions && tiered && !captureSuppressed
-    val primitiveBytes: Long get() = SCALAR_BYTES + 48L + pool.pages * 36L
-    val modeledBytes: Long get() = primitiveBytes + (REFERENCES + 9L + pool.pages * 2L) * Long.SIZE_BYTES
     val resetWork: Long get() = 65L
 
     fun ownsClassification(index: Int): Boolean = callback && pending == index
@@ -448,16 +445,6 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
         return advance(Int.MAX_VALUE, NativeCapConfiguration(tiered, glue, mid), budget, policy)
     }
 
-    fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.owned(this, SCALAR_BYTES, protected)
-        sample.ownedReferences(this, REFERENCES, protected)
-        pool.sharingMemory(sample, protected)
-        dirty.sharingMemory(sample, protected)
-        aging.sharingMemory(sample, protected)
-        retries.sharingMemory(sample, protected)
-        processed.sharingMemory(sample, protected)
-    }
-
     private fun begin(cleanupOnly: Boolean, budget: ReclamationPreparation) {
         budget.visit(8L)
         budget.visit(0L)
@@ -638,8 +625,6 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
     companion object {
         const val CREATION_WORK = 101L
         const val CREATION_BYTES = 323L
-        private const val SCALAR_BYTES = 107L
-        private const val REFERENCES = 12L
         private fun requiredSlots(rows: Int): Long = rows.toLong() * 5L + 64L
     }
 }

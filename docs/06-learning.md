@@ -203,9 +203,8 @@ every row that serves as a trail reason, and compacted at the root. The SAT-styl
 other tree-search workers have none and never clean.
 
 Whatever the policy says, a clause that currently serves as the reason for something on
-the trail has to stay, since a later conflict may need to walk through it. The optional
-memory limit on learned facts respects this as well. It is a target that cleaning works
-towards, and it can be exceeded when too much is still in use.
+the trail has to stay, since a later conflict may need to walk through it. When
+such clauses alone exceed the limit, the store stays above it until the search backs up.
 
 Learning itself also has a budget. Combining rows with large coefficients can cost more
 than the search it saves, so each conflict has an allowance of work for it. When that runs

@@ -117,20 +117,16 @@ class ClauseDbTest {
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))), nativeSat = false)
         val row = atMostRow(intArrayOf(0), longArrayOf(1), 10)
         repeat(3) { session.addLearnedIntegerRow(row, 9) }
-        val before = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
 
         repeat(16) {
             val work = session.work
             session.maintainCapWindow(0, 64L, 128L, { false }) { false }
             assertTrue(session.work - work <= 64L)
         }
-        val after = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
 
         assertEquals(0, session.activeLearnedClauseCount)
         assertEquals(3L, session.learnedLifecycle()["learningIntegerRetired"])
-        assertEquals(0L, after["learnedIntegerRowCacheCapacityBytes"])
-        assertEquals(0L, after["learnedIntegerRowIndexBytes"])
-        assertTrue(after.getValue("ownedPrimitiveBytes") < before.getValue("ownedPrimitiveBytes"))
+        assertEquals(0, session.explanationState.learned.integerRows.orEmpty().size)
     }
 
     @Test

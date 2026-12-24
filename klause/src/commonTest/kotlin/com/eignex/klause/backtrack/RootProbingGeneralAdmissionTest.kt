@@ -30,7 +30,6 @@ class RootProbingGeneralAdmissionTest {
 
             pass.run(session, params, stats)
             assertEquals(2L, stats.inprocessProbes)
-            pass.releaseRetainedBuffers()
             pass.run(session, params, stats)
 
             assertEquals(if (!native && gate) 2L else 4L, stats.inprocessProbes)
@@ -68,27 +67,24 @@ class RootProbingGeneralAdmissionTest {
 
     @Test
     fun `an empty General neighborhood should retain its productive opposite through an unfunded slice`() {
-        for (releaseBuffers in listOf(false, true)) {
-            val session = generalSession()
-            val pass = RootProbingPass()
-            val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
-                rootProbeGeneralGate = true)
-            val stats = SearchStatsSink()
-            pass.run(session, params, stats)
-            session.addLearnedClause(Clause(intArrayOf(2, 4, 6)), 3)
-            pass.run(session, params, stats)
-            assertNull(session.boolValue(1))
-            assertEquals(2L, stats.inprocessProbes)
+        val session = generalSession()
+        val pass = RootProbingPass()
+        val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
+            rootProbeGeneralGate = true)
+        val stats = SearchStatsSink()
+        pass.run(session, params, stats)
+        session.addLearnedClause(Clause(intArrayOf(2, 4, 6)), 3)
+        pass.run(session, params, stats)
+        assertNull(session.boolValue(1))
+        assertEquals(2L, stats.inprocessProbes)
 
-            pass.run(session, params, stats, containingWork = 1L)
-            if (releaseBuffers) pass.releaseRetainedBuffers()
-            pass.run(session, params, stats)
+        pass.run(session, params, stats, containingWork = 1L)
+        pass.run(session, params, stats)
 
-            assertEquals(false, session.boolValue(1))
-            assertEquals(3L, stats.inprocessProbes)
-            assertEquals(0, session.decisionLevel)
-            assertTrue(session.learnedLifecycle().getValue("learningClauseConsumed") > 0L)
-        }
+        assertEquals(false, session.boolValue(1))
+        assertEquals(3L, stats.inprocessProbes)
+        assertEquals(0, session.decisionLevel)
+        assertTrue(session.learnedLifecycle().getValue("learningClauseConsumed") > 0L)
     }
 
     @Test
@@ -200,7 +196,7 @@ class RootProbingGeneralAdmissionTest {
     }
 
     @Test
-    fun `General admission should publish a retained implication after optional buffer release`() {
+    fun `General admission should publish a retained implication`() {
         val source = boolProblem(3, PseudoBoolean(longArrayOf(1, 1, 1), intArrayOf(0, 2, 4), PbOp.LE, 1))
         val session = PropagationSession(source.bake(), nativeSat = false)
         val pass = RootProbingPass()
@@ -210,7 +206,6 @@ class RootProbingGeneralAdmissionTest {
         assertTrue(pass.hasContinuation(session), stats.snapshot().learning.toString())
         assertEquals(0, session.learnedClauseCount)
 
-        pass.releaseRetainedBuffers()
         pass.continueAtRoot(session, params.copy(rootProbeGeneralGate = true), stats, containingWork = 1024L)
 
         assertFalse(pass.hasContinuation(session))

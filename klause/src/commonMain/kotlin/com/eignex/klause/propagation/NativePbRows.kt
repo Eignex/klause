@@ -4,7 +4,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -13,7 +12,6 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
@@ -51,14 +49,10 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
     private val boolTruth = checkNotNull(state.assignments.nativeTruth)
     private val reasons = state.booleanReasons
 
-    private var peerImports = 0
-    private var consumedPeerImports = 0
     private var bindingFloor = -1
     private var lastConflictExcess = 0L
 
     val count: Int get() = rows.size
-    val peerImportCount: Int get() = peerImports
-    val consumedPeerImportCount: Int get() = consumedPeerImports
 
     fun overCap(cap: Int): Boolean = activePostings > postingCap(cap) || activeCount > cap
 
@@ -159,7 +153,6 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
     private fun registerRow(rowId: Int, row: Row, bcpHead: Int): Int {
         state.checkBindingCurrent()
         rows.add(row)
-        if (row.origin >= 0) peerImports++
         state.admittedPbRows++
         state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Admitted)
         state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Asserted)
@@ -332,7 +325,6 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         if (!row.consumed) {
             row.consumed = true
             state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Consumed)
-            if (row.origin >= 0) consumedPeerImports++
         }
         if (!row.used) {
             state.nativeEngine?.importUses?.note(row.origin)
@@ -480,10 +472,6 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
     private fun retireRow(row: Row) {
         if (row.retired) return
         retirePostings(row, row.literals)
-        if (row.origin >= 0) {
-            peerImports--
-            if (row.consumed) consumedPeerImports--
-        }
         row.literals = emptyIntArray()
         row.compactWeights = null
         row.exactWeights = null
@@ -504,32 +492,8 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         compactRows(remap, survivors)
     }
 
-    fun sharingMemory(sample: SharingMemoryObservation) {
-        ownColumns(sample, protected = true)
-        for (list in watches) {
-            if (list == null) continue
-            sample.step()
-            sample.ownedArray(list, true)
-        }
-        for (row in rows) {
-            sample.step()
-            val protected = row.permanent || row.reasonRefCount > 0
-            sample.owned(row, ROW_BYTES, protected)
-            if (row.retired) continue
-            sample.ownedArray(row.literals, protected)
-            row.compactWeights?.let { sample.ownedArray(it, protected) }
-            row.exactWeights?.let { ws ->
-                sample.ownedReferences(ws, ws.size.toLong(), protected)
-                for (w in ws) sample.owned(w, 32L + (w.magnitudeBitLength().toLong() + 7) / 8, protected)
-            }
-            row.exactLimit?.let { sample.owned(it, 32L + (it.magnitudeBitLength().toLong() + 7) / 8, protected) }
-            row.exactDegree?.let { sample.owned(it, 32L + (it.magnitudeBitLength().toLong() + 7) / 8, protected) }
-        }
-    }
-
     internal companion object {
         const val NATIVE_PB_FACTOR_BASE = -10
-        private const val ROW_BYTES = 96L
 
         fun isNativePbFactor(fid: Int): Boolean = fid <= NATIVE_PB_FACTOR_BASE
         fun rowIdOfFactor(fid: Int): Int = NATIVE_PB_FACTOR_BASE - fid

@@ -331,21 +331,16 @@ class ExecutionOption<T> private constructor(
             "Maximum retained learned clauses before clause-database reduction.", "per-arm",
         )
 
-        /** The `learned-memory-bytes` execution setting. */
-        val learnedMemoryBytes: ExecutionOption<Long> = long(
-            "learned-memory-bytes", CAT_BACKTRACK, "Soft modeled-byte limit for the learned clause store.", "unlimited",
-        )
-
         /** The `learned-memory-work` execution setting. */
         val learnedMemoryWork: ExecutionOption<Long> = long(
             "learned-memory-work", CAT_BACKTRACK,
-            "Visit allowance per learned-store memory reclamation attempt.", "65536",
+            "Visit allowance per learned-store cleanup attempt.", "65536",
         )
 
         /** The `learned-memory-scratch-bytes` execution setting. */
         val learnedMemoryScratchBytes: ExecutionOption<Long> = long(
             "learned-memory-scratch-bytes", CAT_BACKTRACK,
-            "Scratch byte budget per learned-store memory reclamation attempt.", "1048576",
+            "Scratch byte budget per learned-store cleanup attempt.", "1048576",
         )
 
         /** The `lbd-glue` execution setting. */
@@ -731,12 +726,6 @@ class ExecutionOption<T> private constructor(
             "Enable automatic bounded root defaults in curated satisfaction pools.", "true",
         )
 
-        /** Optional modeled byte limit per shared learned-clause pool. */
-        val sharingMemoryBytes: ExecutionOption<Long> = long(
-            "sharing-memory-bytes", CAT_PORTFOLIO,
-            "Optional modeled byte cap per shared learned-clause pool.", "unlimited",
-        )
-
         /** Allow the curated bounded core worker before the first incumbent. Default false. */
         val coreEarly: ExecutionOption<Boolean> = bool(
             "core-early", CAT_PORTFOLIO,
@@ -814,7 +803,7 @@ class ExecutionOption<T> private constructor(
                 openLinearIncremental,
                 maxDecisions, luby, adaptiveRestart, emaRestart,
                 phaseSaving, targetPhasing, solutionPhasing, rephaseInterval, maxLearned,
-                learnedMemoryBytes, learnedMemoryWork, learnedMemoryScratchBytes,
+                learnedMemoryWork, learnedMemoryScratchBytes,
                 lbdGlue, tieredDb, midLbd, vivification, vivifyBatch,
                 subsumption, subsumeBatch, inprocessingCadence, rootSimplification, rootSimplifyBatch,
                 rootProbeBatch, rootProbeImplications, rootProbeBinaryGate, rootProbeGeneralGate, rootProbeWork,
@@ -833,7 +822,7 @@ class ExecutionOption<T> private constructor(
                 scoring, acceptance, restart, strategy, localSearchArm, objectiveGuidance,
                 lambda, arms, localSearchArms, backtrackArms, clauseShareLbd,
                 clauseShareLen, sliceWork, sliceMaxWork, sliceGrowth, portfolioWork, reproducible, coreEarly,
-                rootMaintenance, sharingMemoryBytes,
+                rootMaintenance,
                 coreRefinement, companionActiveMillis,
                 portfolioProgress,
                 phaseRetention, portfolioProofShare,

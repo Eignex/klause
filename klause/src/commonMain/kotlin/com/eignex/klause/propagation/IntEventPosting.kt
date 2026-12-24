@@ -19,7 +19,6 @@ internal class IntEventPosting {
     val size: Int get() = factors.size
     val capacity: Int get() = factors.borrowBackingArray().size
     val advisorCapacity: Int get() = advisors?.size ?: 0
-    val termArray: IntArray? get() = terms
 
     fun factor(index: Int): Int = factors[index]
 

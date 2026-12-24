@@ -25,26 +25,6 @@ import kotlin.test.assertTrue
 
 class PropagationSessionTest {
     @Test
-    fun `native pure Boolean sessions should retain less journal capacity than mixed sessions`() {
-        val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
-        val pureProjection = PropagationProblem(Problem(2, 0, emptyArray(), listOf(clause)))
-        val mixedProjection = PropagationProblem(Problem(2, 1, arrayOf(IntDomain(0, 1)), listOf(clause)))
-        val ordinary = PropagationSession(pureProjection, nativeSat = true)
-        val repair = PropagationSession(pureProjection, nativeSat = true, rebindable = true)
-        val mixed = PropagationSession(mixedProjection, nativeSat = false)
-        val pins = Assumptions(bools = mapOf(0 to true, 1 to false))
-        ordinary.reseedFrom(pins)
-        repair.reseedFrom(pins, reportImplied = false)
-        mixed.reseedFrom(pins)
-
-        val ordinaryBytes = checkNotNull(ordinary.sharingMemory().completeValues).getValue("reasonJournalCapacityBytes")
-        val repairBytes = checkNotNull(repair.sharingMemory().completeValues).getValue("reasonJournalCapacityBytes")
-        val mixedBytes = checkNotNull(mixed.sharingMemory().completeValues).getValue("reasonJournalCapacityBytes")
-        assertEquals(repairBytes, ordinaryBytes)
-        assertTrue(ordinaryBytes < mixedBytes)
-    }
-
-    @Test
     fun `a factorless point should incur no watch index preparation`() {
         val empty = PropagationProblem(Problem(0, 0, emptyArray(), emptyArray()))
         val reference = PropagationSession.forPointCheck(empty, Assumptions.None, ExecutionControl.Never)

@@ -7,14 +7,6 @@ import kotlin.test.assertTrue
 
 class NativeBaseWatchPositionsTest {
     @Test
-    fun `positions should reserve less than two integers per binary clause`() {
-        val row = Clause(intArrayOf(0, 2))
-        val positions = NativeBaseWatchPositions(Array(100) { row })
-
-        assertTrue(positions.primitiveBytes < 100L * 2L * Int.SIZE_BYTES)
-    }
-
-    @Test
     fun `positions should preserve wide indices across mask words`() {
         val short = Clause(intArrayOf(0, 2))
         val long = Clause(IntArray(260) { 2 * it })

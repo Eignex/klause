@@ -1,7 +1,5 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.klause.util.SharingMemoryObservation
-
 internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
     class Row(val index: Int, var literals: IntArray?, val lbd: Int) {
         var usedEpoch = -1L
@@ -10,8 +8,6 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
         var attached = false
         var retired = false
         var permanent = false
-        var previous: Row? = null
-        var next: Row? = null
         var permanentNext: Row? = null
         var signaturePrevious: Row? = null
         var signatureNext: Row? = null
@@ -42,16 +38,12 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
     private val ranks = LearnedIndex<Row>()
     private val signatures = LearnedIndex<SignatureBucket>()
     private val watches = LearnedIndex<Posting>()
-    private var first: Row? = null
-    private var last: Row? = null
     private var firstPermanent: Row? = null
     private var lastPermanent: Row? = null
     private var firstUnit: Row? = null
     private var lastUnit: Row? = null
     private var nextIndex = 0
     private var objects = 0
-    private var watchNodes = 0
-    private var payloadLiterals = 0L
     private var retiring: Row? = null
     private var retirementPhase = 0
     var size = 0
@@ -59,20 +51,14 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
     var unitCount = 0
         private set
     var useEpoch = 0L
-    var ownershipRevision = 0L
-        private set
     var watchVisits = 0L
         private set
     val lastIndex: Int get() = nextIndex - 1
     val ownedRows: Int get() = objects
     val hasPermanent: Boolean get() = firstPermanent != null
-    val hasRetirement: Boolean get() = retiring != null
     val readWork: Long get() = maxOf(rows.readWork, ranks.readWork)
     val scratchBytes: Long get() = maxOf(maxOf(rows.scratchBytes, ranks.scratchBytes),
         maxOf(signatures.scratchBytes, watches.scratchBytes)) + 64L
-    val ownedBytes: Long get() = payloadLiterals * Int.SIZE_BYTES + objects * 130L + watchNodes * 32L +
-        signatures.size * 20L + watches.size * 24L + rows.ownedBytes + ranks.ownedBytes +
-        signatures.ownedBytes + watches.ownedBytes + 72L
 
     operator fun get(index: Int): Row {
         charge(rows.readWork)
@@ -123,17 +109,11 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
         bucket.last?.signatureNext = row
         if (bucket.first == null) bucket.first = row
         bucket.last = row
-        row.previous = last
-        last?.next = row
-        if (first == null) first = row
-        last = row
         rows.put(row.index.toLong(), row)
         ranks.put(row.rank, row)
         if (permanent) linkPermanent(row)
         size++
         objects++
-        payloadLiterals += literals.size
-        ownershipRevision++
         return row to true
     }
 
@@ -143,7 +123,6 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
         lastPermanent?.permanentNext = row
         if (firstPermanent == null) firstPermanent = row
         lastPermanent = row
-        ownershipRevision++
     }
 
     fun beginUseWindow(): Long = useEpoch++
@@ -155,7 +134,6 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
         retiring = row
         retirementPhase = 0
         size--
-        ownershipRevision++
     }
 
     // Retires a row learned under a binding that has ended, a unit included; nothing may still cite it as a reason.
@@ -207,22 +185,13 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
                 }
                 else -> {
                     budget.pay(32L, scratchBytes)
-                    payloadLiterals -= checkNotNull(row.literals).size
                     row.literals = null
-                    row.previous?.next = row.next
-                    row.next?.previous = row.previous
-                    if (first === row) first = row.next
-                    if (last === row) last = row.previous
-                    row.previous = null
-                    row.next = null
                     objects--
                     retiring = null
-                    ownershipRevision++
                     return
                 }
             }
             retirementPhase++
-            ownershipRevision++
         }
     }
 
@@ -246,7 +215,6 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
         posting.size--
         watch.previous = null
         watch.next = null
-        watchNodes--
     }
 
     private fun addWatch(row: Row, literal: Int): Watch {
@@ -258,8 +226,6 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
         if (posting.first == null) posting.first = watch
         posting.last = watch
         posting.size++
-        watchNodes++
-        ownershipRevision++
         return watch
     }
 
@@ -451,58 +417,5 @@ internal class SharedLearnedStore(private val charge: (Long) -> Unit) {
         mixed = mixed xor (mixed ushr 13)
         mixed *= -1028477387
         return mixed xor (mixed ushr 16)
-    }
-
-    fun memory(sample: SharingMemoryObservation, protected: (Row) -> Boolean): Boolean {
-        var anyProtected = false
-        var row = first
-        while (row != null) {
-            sample.step()
-            val retained = protected(row)
-            anyProtected = anyProtected || retained
-            sample.owned(row, 26L, retained)
-            sample.ownedReferences(row, 13L, retained)
-            row.literals?.let { sample.ownedArray(it, retained) }
-            row.firstWatch?.let { sample.ownedReferences(it, 4L, retained) }
-            row.secondWatch?.let { sample.ownedReferences(it, 4L, retained) }
-            row = row.next
-        }
-        rows.memory(sample, protected)
-        ranks.memory(sample, protected)
-        signatures.memory(sample) { bucket ->
-            var retained = false
-            var entry = bucket.first
-            while (entry != null) {
-                sample.step()
-                retained = protected(entry) || retained
-                entry = entry.signatureNext
-            }
-            sample.owned(bucket, 4L, retained)
-            sample.ownedReferences(bucket, 2L, retained)
-            retained
-        }
-        watches.memory(sample) { posting ->
-            var retained = false
-            var entry = posting.first
-            while (entry != null) {
-                sample.step()
-                retained = protected(entry.row) || retained
-                entry = entry.next
-            }
-            sample.owned(posting, 8L, retained)
-            sample.ownedReferences(posting, 2L, retained)
-            retained
-        }
-        sample.ownedReferences(this, 9L, anyProtected)
-        sample.record(mapOf(
-            "sharedLearnedObjects" to size.toLong(),
-            "sharedLearnedRetiredObjects" to (objects - size).toLong(),
-            "sharedLearnedPayloadBytes" to payloadLiterals * Int.SIZE_BYTES,
-            "sharedLearnedIndexCapacityBytes" to (ownedBytes - payloadLiterals * Int.SIZE_BYTES),
-            "sharedLearnedReferenceSlots" to (objects * 13L + watchNodes * 4L +
-                signatures.size * 2L + watches.size * 2L +
-                (rows.size + ranks.size + signatures.size + watches.size) * 3L + 13L),
-        ))
-        return anyProtected
     }
 }

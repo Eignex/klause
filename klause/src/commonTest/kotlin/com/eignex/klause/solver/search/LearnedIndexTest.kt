@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.klause.util.SharingMemoryObservation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -22,19 +21,5 @@ class LearnedIndexTest {
         val retained = ArrayList<Long>()
         index.forEach { key, _ -> retained.add(key) }
         assertEquals(listOf(-4L, 0L, 2L, 6L, 10L), retained)
-    }
-
-    @Test
-    fun `deleting all entries should release index primitive and reference owners`() {
-        val index = LearnedIndex<String>()
-        repeat(64) { index.put(it.toLong(), it.toString()) }
-
-        repeat(64) { index.remove(it.toLong()) }
-
-        val sample = SharingMemoryObservation(100_000L, 1024, { false }, {})
-        val values = requireNotNull(sample.snapshot { index.memory(sample) { false } }.completeValues)
-        assertEquals(0L, values.getValue("ownedPrimitiveBytes"))
-        assertEquals(1L, values.getValue("ownedReferenceSlots"))
-        assertEquals(8L, index.ownedBytes)
     }
 }

@@ -3,7 +3,6 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.stats.SearchStatsSink
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 
@@ -13,11 +12,6 @@ internal class Subsumption : InprocessingPass {
     override val spending = InprocessingSpending(InprocessingKind.Subsumption)
     private var cursor = 0
     private var pending: SubsumptionSlice? = null
-
-    override fun retainedMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.step()
-        pending?.retainedMemory(sample, protected)
-    }
 
     override fun reset() {
         cursor = 0
@@ -81,23 +75,6 @@ private class SubsumptionSlice(session: PropagationSession, start: Int, batch: I
 
     init {
         session.chargeInprocessingWork(3L * size)
-    }
-
-    fun retainedMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.ownedArray(ids, protected)
-        sample.ownedReferences(literals, literals.size.toLong(), protected)
-        sample.ownedArray(signatures, protected)
-        for (row in literals) {
-            sample.step()
-            if (row != null) sample.ownedArray(row, protected)
-        }
-        sample.ownedReferences(occurrences, 2L * occurrences.size, protected)
-        for (list in occurrences.values) {
-            sample.step()
-            sample.ownedArray(list, protected)
-        }
-        strengthened?.let { sample.ownedArray(it, protected) }
-        derived.retainedMemory(sample, protected)
     }
 
     fun advance(session: PropagationSession, budget: InprocessingBudget): Boolean {

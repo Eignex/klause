@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 
 // The index drifts across snapshot / restore on purpose: the invariant is "watch is on a non-false literal",
@@ -82,9 +81,6 @@ internal class BoolWatcherIndex(
     fun prepareStagedRemap(budget: ReclamationPreparation) {
         if (staged) checkNotNull(rootPostings).prepareRemap(budget, compactionLiterals)
     }
-
-    fun observeStagedMemory(sample: SharingMemoryObservation, protected: (Int) -> Boolean): Long =
-        if (staged) checkNotNull(rootPostings).observeMemory(sample, protected) else 0L
 
     fun removeAtSwap(literal: Int, position: Int) {
         if (rootPostings == null) {

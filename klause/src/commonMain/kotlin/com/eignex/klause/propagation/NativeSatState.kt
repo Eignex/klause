@@ -6,11 +6,9 @@ import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.OriginCounts
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.storage.borrowBackingArray
-import com.eignex.util.collections.storage.primitiveCapacityBytes
 
 // Two-watched-literal BCP (Moskewicz et al., "Chaff: engineering an efficient SAT solver", DAC 2001,
 // https://doi.org/10.1145/378239.379017) for pure-Boolean problems. A trail-pointer literal sweep
@@ -41,9 +39,6 @@ internal class NativeSatState(
     // Learned handles remain stable while each payload can release independently of other rows.
     private val learnedPayloads = NativeLearnedPayloads(state)
     private var learnedCount = 0
-    private var peerImports = 0
-    private var consumedPeerImports = 0
-    private var consumed = 0
     private var permanentCount = 0
     private var retiredCount = 0
     private val capCandidates = IntArrayList(1)
@@ -517,85 +512,8 @@ internal class NativeSatState(
             capCandidates.add(i)
         }
         state.work += 2L
-        if (origin >= 0) peerImports++
         learnedCount++
         return baseCount + i
-    }
-
-    internal fun sharingMemory(sample: SharingMemoryObservation, protected: SharingMemoryObservation.Seen<Int>) {
-        repeat(3) { sample.step() }
-        for (i in recheckHead until rechecks.size) {
-            sample.step()
-            val index = rechecks[i] - baseCount
-            if (metadata[index, NativeLearnedMetadata.STAGES] and 1 == 0) sample.retain(protected, index)
-        }
-        val protectedRows = protected.size > 0 || permanentCount > 0
-        objectiveCutoff?.sharingMemory(sample)
-        pbRows?.sharingMemory(sample)
-        capRanking.sharingMemory(sample, protectedRows)
-        defaultCapIndex?.sharingMemory(sample, protectedRows)
-        sample.ownedReferences(this, 1L, protectedRows)
-        state.learned.capRanking.sharingMemory(sample, protectedRows)
-        val columns = listOf(learnedUnits, rechecks, capCandidates,
-            state.learned.capCandidates)
-        var metadataBytes = 56L + capRanking.primitiveBytes + state.learned.capRanking.primitiveBytes +
-            learnedPayloads.primitiveBytes + metadata.primitiveBytes + (defaultCapIndex?.primitiveBytes ?: 0L)
-        metadata.sharingMemory(sample, protectedRows) { index ->
-            metadata[index, NativeLearnedMetadata.PERMANENT] == 1 || sample.contains(protected, index)
-        }
-        sample.owned(state.learned, 44L, protectedRows)
-        state.learned.initializedStore?.let { rows ->
-            metadataBytes += rows.primitiveBytes
-            rows.sharingMemory(sample, protectedRows) { false }
-        }
-        for (column in columns) {
-            sample.step()
-            metadataBytes += sample.ownedArray(column, protectedRows)
-        }
-        learnedPayloads.sharingMemory(sample, protectedRows, permanentCount == learnedCount) { index ->
-            metadata[index, NativeLearnedMetadata.PERMANENT] == 1 || sample.contains(protected, index)
-        }
-        watchPos.sharingMemory(sample)
-        sample.ownedPool(this, 33L, (if (protectedRows) 12L else 0L) +
-            (if (watchCleanupEpoch >= 0) 17L else 0L) +
-            (if (metadata.hasRetiredRows) 4L else 0L))
-        val watchBytes = watches.sharingMemory(sample) { entry ->
-            val handle = entry.toInt()
-            handle < baseCount || permanentCount == learnedCount ||
-                metadata[handle - baseCount, NativeLearnedMetadata.PERMANENT] == 1 ||
-                sample.contains(protected, handle - baseCount)
-        }
-        sample.record(mapOf(
-            "learnedObjects" to learnedCount.toLong(),
-            "learnedRetiredSlots" to retiredCount.toLong(),
-            "learnedPayloadBytes" to learnedPayloads.capacityBytes,
-            "learnedArenaCapacityBytes" to learnedPayloads.capacityBytes,
-            "learnedPayloadReferenceCapacity" to learnedPayloads.referenceCapacity,
-            "learnedPayloadDirectoryCapacity" to learnedPayloads.directoryCapacity,
-            "learnedMetadataCapacityBytes" to metadataBytes,
-            "learnedCleanupCursorCapacityBytes" to 21L,
-            "learnedCapIndexStateBytes" to capRanking.modeledBytes + state.learned.capRanking.modeledBytes +
-                Long.SIZE_BYTES + (defaultCapIndex?.modeledBytes ?: 0L),
-            "sessionWatchCapacityBytes" to watchBytes + watchPos.primitiveBytes,
-            "rootRetiredSourceCapacityBytes" to (retiredRootSources?.primitiveCapacityBytes ?: 0L),
-            "pendingAttachments" to (rechecks.size - recheckHead).toLong(),
-            "importUseCapacityBytes" to importUses.allocatedBytes,
-            "retainedPeerImports" to (peerImports + (pbRows?.peerImportCount ?: 0)).toLong(),
-            "retainedConsumedPeerImports" to (consumedPeerImports + (pbRows?.consumedPeerImportCount ?: 0)).toLong(),
-            "retainedConsumed" to consumed.toLong(),
-            "learnedPayloadCacheReferenceCapacity" to learnedPayloads.cacheReferenceCapacity,
-        ))
-        retiredRootSources?.let { sample.owned(it, it.primitiveCapacityBytes, true) }
-        sample.owned(importUses, importUses.allocatedBytes)
-    }
-
-    internal fun baseWatchMemory(sample: SharingMemoryObservation): Long {
-        check(sourceOnly)
-        sample.ownedPool(this, 33L, 33L)
-        watchPos.sharingMemory(sample)
-        boolTruth.sharingMemory(sample)
-        retiredRootSources?.let { sample.owned(it, it.primitiveCapacityBytes, true) }
-        return watches.sharingMemory(sample) { true } + watchPos.primitiveBytes
     }
 
     val count: Int get() = learnedCount
@@ -1010,8 +928,6 @@ internal class NativeSatState(
         if (metadata[i, NativeLearnedMetadata.STAGES] and 1 == 0) {
             metadata[i, NativeLearnedMetadata.STAGES] = metadata[i, NativeLearnedMetadata.STAGES] or 1
             state.work += 3L
-            consumed++
-            if (metadata[i, NativeLearnedMetadata.ORIGIN] >= 0) consumedPeerImports++
             if (metadata[i, NativeLearnedMetadata.ORIGIN] == RETAINED_QUERY_ORIGIN) {
                 state.learned.retainedQueryUses++
             }
@@ -1131,9 +1047,6 @@ internal class NativeSatState(
 
         // A survivor's destination precedes its source, so moving references cannot overwrite unread rows.
         permanentCount = 0
-        peerImports = 0
-        consumedPeerImports = 0
-        consumed = 0
         retiredCount = 0
         state.work += metadata.resetRetirements()
         retiredMetadataCount = 0
@@ -1153,12 +1066,6 @@ internal class NativeSatState(
                 state.work += 8L
                 metadata[target, NativeLearnedMetadata.STAGES] =
                     metadata[target, NativeLearnedMetadata.STAGES] and (CAP_KEEP or CAP_CLASSIFIED).inv()
-            }
-            val peer = metadata[target, NativeLearnedMetadata.ORIGIN] >= 0
-            if (peer) peerImports++
-            if (metadata[target, NativeLearnedMetadata.STAGES] and 1 != 0) {
-                consumed++
-                if (peer) consumedPeerImports++
             }
             if (metadata[target, NativeLearnedMetadata.PERMANENT] == 1) permanentCount++
             if (retiredOf(target)) {

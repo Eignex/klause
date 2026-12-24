@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.util.SharingMemoryObservation
 
 // Each literal borrows its original source range. Mutations use private replacement pages and overflow.
 internal class NativeWatchLists(private val seed: NativeWatchSeed) {
@@ -12,7 +11,6 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     private val sizes = PagedPropagationInts(literalCount)
     private val replacementPageCount = ((seed.postingCount + REPLACEMENT_MASK) ushr REPLACEMENT_SHIFT).toInt()
     private val replacements = arrayOfNulls<LongArray>(replacementPageCount)
-    private var replacementValues = 0L
 
     private fun replacementPageSize(page: Int): Int =
         minOf(REPLACEMENT_SIZE.toLong(), seed.postingCount - (page.toLong() shl REPLACEMENT_SHIFT)).toInt()
@@ -66,10 +64,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val index = offset ushr REPLACEMENT_SHIFT
         val page = replacements[index] ?: run {
             if (seed.posting(lit, offset) == entry) return
-            LongArray(replacementPageSize(index)).also {
-                replacements[index] = it
-                replacementValues += it.size
-            }
+            LongArray(replacementPageSize(index)).also { replacements[index] = it }
         }
         // Valid packed watches have a nonnegative blocker and leave the high bit free.
         page[offset and REPLACEMENT_MASK] = entry or Long.MIN_VALUE
@@ -517,114 +512,6 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
                 sizePageBytes = 0L
             }
         }
-    }
-
-    fun sharingMemory(sample: SharingMemoryObservation, protected: (Long) -> Boolean): Long {
-        seed.sharingMemory(sample)
-        val replacementBytes = replacementValues * Long.SIZE_BYTES
-        sample.ownedReferences(replacements, replacements.size.toLong(), true)
-        for (page in replacements) {
-            sample.step()
-            if (page != null) sample.ownedArray(page, true)
-        }
-        sizes.observeDirectory(sample)
-        var bytes = seed.primitiveBytes + sizes.primitiveBytes + replacementBytes
-        if (smallTails != null) sample.ownedReferences(smallTails, smallTails.size.toLong(), true)
-        else sample.ownedReferences(tailPages, tailPages.size.toLong(), true)
-        val directory = contiguous
-        var postings = 0L
-        var protectedPage = false
-        var protectedSizes = false
-        var protectedContiguousPage = false
-        var protectedContiguousDirectory = false
-        for (lit in 0 until literalCount) {
-            sample.step()
-            val size = size(lit)
-            postings += size
-            val tail = tail(lit)
-            val holder = directory?.get(lit ushr TAIL_SHIFT)
-            val slot = lit and TAIL_MASK
-            val flat = holder?.entries?.get(slot)
-            var flatProtected = false
-            if (flat != null) {
-                for (index in 0 until size) {
-                    sample.step()
-                    if (protected(flat[index])) {
-                        flatProtected = true
-                        break
-                    }
-                }
-                bytes += sample.ownedArray(flat, flatProtected)
-            }
-            val retained = if (tail == null) false else {
-                bytes += tail.observedBytes
-                val prefixRequired = if (flat != null) flatProtected else prefixProtected(lit, tail, sample, protected)
-                tail.sharingMemory(sample, prefixRequired, protected)
-            }
-            protectedPage = protectedPage || retained
-            protectedSizes = protectedSizes || (sizes[lit] != 0 && (capacity(lit) != 0 || retained))
-            if (holder != null && !protectedContiguousPage) {
-                protectedContiguousPage = flatProtected ||
-                    (holder.states[slot] == RESTORED_LIST &&
-                        (retained || sourcePrefixProtected(lit, size, sample, protected)))
-            }
-            if (sizes.endsPage(lit)) {
-                sizes.observePage(lit, sample, protectedSizes)
-                protectedSizes = false
-            }
-            if (slot != TAIL_MASK && lit != literalCount - 1) continue
-            if (holder != null) {
-                sample.owned(holder, Int.SIZE_BYTES.toLong(), protectedContiguousPage)
-                sample.ownedReferences(holder, 2L, protectedContiguousPage)
-                sample.owned(holder.states, holder.states.size.toLong(), protectedContiguousPage)
-                sample.ownedReferences(holder.entries, holder.entries.size.toLong(), protectedContiguousPage)
-                bytes += holder.states.size + Int.SIZE_BYTES
-                protectedContiguousDirectory = protectedContiguousDirectory || protectedContiguousPage
-                protectedContiguousPage = false
-            }
-            if (smallTails == null) {
-                val page = tailPages[lit ushr TAIL_SHIFT]
-                if (page != null) {
-                    sample.owned(page, Int.SIZE_BYTES.toLong(), protectedPage)
-                    sample.ownedReferences(page, 1L, protectedPage)
-                    sample.ownedReferences(page.entries, page.entries.size.toLong(), protectedPage)
-                    bytes += Int.SIZE_BYTES
-                }
-                protectedPage = false
-            }
-        }
-        if (directory != null) sample.ownedReferences(directory, directory.size.toLong(), protectedContiguousDirectory)
-        sample.record(mapOf("sessionWatchEntries" to postings, "sessionContiguousPostingBytes" to contiguousBytes))
-        return bytes
-    }
-
-    private fun sourcePrefixProtected(
-        lit: Int,
-        size: Int,
-        sample: SharingMemoryObservation,
-        protected: (Long) -> Boolean,
-    ): Boolean {
-        val base = seed.start(lit)
-        for (index in 0 until minOf(size, capacity(lit))) {
-            sample.step()
-            if (protected(initialAt(lit, base + index))) return true
-        }
-        return false
-    }
-
-    private fun prefixProtected(
-        lit: Int,
-        tail: NativeWatchEntries,
-        sample: SharingMemoryObservation,
-        protected: (Long) -> Boolean,
-    ): Boolean {
-        if (tail.learnedPrefixSize == 0) return false
-        for (index in 0 until minOf(size(lit), capacity(lit))) {
-            sample.step()
-            val entry = initialAt(lit, seed.start(lit) + index)
-            if (isLearned(entry) && protected(entry)) return true
-        }
-        return false
     }
 
     private companion object {

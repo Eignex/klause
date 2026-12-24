@@ -64,11 +64,11 @@ class LearnedStoreScheduleTest {
     fun `a store below its cap should retire idle rows once a conflict interval has passed`() {
         for (nativeSat in listOf(false, true)) {
             val session = idleStore(nativeSat)
-            val maintenance = LearnedMemoryMaintenance()
+            val schedule = LearnedStoreSchedule()
             val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 100, tieredLearnedDb = true)
-            maintenance.run(session, params, null, null, 0L)
+            schedule.run(session, params, false, 0L)
 
-            maintenance.run(session, params, null, null, 1_000_000L)
+            schedule.run(session, params, false, 1_000_000L)
 
             assertTrue(session.activeLearnedClauseCount in 1 until IDLE_ROWS, "nativeSat=$nativeSat")
         }
@@ -80,11 +80,11 @@ class LearnedStoreScheduleTest {
             val session = idleStore(nativeSat)
             session.pinBool(0, true)
             session.beginBindingScope(session.decisionLevel)
-            val maintenance = LearnedMemoryMaintenance()
+            val schedule = LearnedStoreSchedule()
             val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 100, tieredLearnedDb = true)
-            maintenance.run(session, params, null, null, 0L)
+            schedule.run(session, params, false, 0L)
 
-            maintenance.run(session, params, null, null, 1_000_000L)
+            schedule.run(session, params, false, 1_000_000L)
 
             assertEquals(IDLE_ROWS, session.activeLearnedClauseCount, "nativeSat=$nativeSat")
         }
@@ -98,12 +98,12 @@ class LearnedStoreScheduleTest {
             session.withholdsExports = withholds
             session.exportGlueClauses(Int.MAX_VALUE, Int.MAX_VALUE)
             addIdleRows(session, half until IDLE_ROWS)
-            val maintenance = LearnedMemoryMaintenance()
+            val schedule = LearnedStoreSchedule()
             val params = BacktrackParams(randomSeed = 0L, maxLearnedClauses = 100, tieredLearnedDb = true,
                 clauseExchange = onSearchStart {})
-            maintenance.run(session, params, null, null, 0L)
+            schedule.run(session, params, false, 0L)
 
-            maintenance.run(session, params, null, null, 1_000_000L)
+            schedule.run(session, params, false, 1_000_000L)
 
             assertTrue(session.activeLearnedClauseCount in kept, "withholds=$withholds")
         }
@@ -120,7 +120,7 @@ class LearnedStoreScheduleTest {
         session.addLearnedClause(Clause(reason), 9)
         session.pinBool(0, true)
 
-        LearnedMemoryMaintenance().run(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 2), null, null, 0L)
+        LearnedStoreSchedule().run(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 2), false, 0L)
 
         assertEquals(2, session.activeLearnedClauseCount)
         assertTrue(session.isLearnedClause(8))
@@ -140,7 +140,7 @@ class LearnedStoreScheduleTest {
             session.addLearnedClause(Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true), Lit.make(4, true))), 9)
         }
 
-        LearnedMemoryMaintenance().run(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 2), null, null, 0L)
+        LearnedStoreSchedule().run(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 2), false, 0L)
 
         assertEquals(6, session.activeLearnedClauseCount)
     }

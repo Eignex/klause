@@ -18,9 +18,5 @@ internal const val DEFAULT_EQUILIBRATION_PASSES: Int = 4
 internal const val NO_SCALING_MIN_MAGNITUDE: Double = 0.2
 internal const val NO_SCALING_MAX_MAGNITUDE: Double = 5.0
 
-// Sharing memory observation: the default work and scratch entries of one sample.
-internal const val SHARING_MEMORY_DEFAULT_WORK: Long = 32_768L
-internal const val SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES: Int = 4_096
-
 // Dense storage: the coefficient slots of a dense univariate polynomial.
 internal const val DENSE_COEFFICIENT_SLOTS: Int = 65_536

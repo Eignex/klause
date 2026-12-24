@@ -11,7 +11,6 @@ import com.eignex.klause.factor.arithmetic.internals.propagateLinearInterval
 import com.eignex.klause.factor.arithmetic.internals.wideSideReason
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -24,7 +23,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
@@ -197,18 +195,6 @@ internal class ObjectiveCutoffPropagator(
     /** End the residual of [bindResidual]: the whole row runs again. */
     fun restoreFullRow() {
         residual = null
-    }
-
-    // Everything the row and a live residual retain, beside the arrays every learned row reports.
-    fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.owned(this, ROW_FIELD_BYTES, protected)
-        sample.ownedArray(weights, protected)
-        sample.ownedArray(coefficients, protected)
-        sample.ownedArray(boolSlot, protected)
-        sample.ownedArray(intSlot, protected)
-        bound?.let { sample.owned(it, 32L + (it.magnitudeBitLength().toLong() + 7) / 8, protected) }
-        row.sharingMemory(sample, protected)
-        residual?.sharingMemory(sample, protected)
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
@@ -515,9 +501,6 @@ internal class ObjectiveCutoffPropagator(
 
         // Every integer term's least-activity bound, as it stood, with no term excluded and no lifting.
         val MIN_SIDE_PAYLOAD = intArrayOf(-1, 1, 0, 0, 0, 0)
-
-        // Object header and the reference and scalar fields beside the arrays it owns.
-        const val ROW_FIELD_BYTES = 96L
     }
 }
 
@@ -584,34 +567,6 @@ private class CutoffRowTerms(
         }
     }
 
-    // The term arrays, the slot maps a residual shares with its row, the exact operands and the delegate.
-    fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.owned(this, VIEW_FIELD_BYTES, protected)
-        sample.ownedArray(terms.vars, protected)
-        sample.ownedArray(terms.weights, protected)
-        sample.ownedArray(terms.byWeight, protected)
-        sample.ownedArray(intVars, protected)
-        sample.ownedArray(coefficients, protected)
-        boolTerm?.let { sample.ownedArray(it, protected) }
-        intTerm?.let { sample.ownedArray(it, protected) }
-        boolSlot?.let { sample.ownedArray(it, protected) }
-        intSlot?.let { sample.ownedArray(it, protected) }
-        exact(sample, fixedActivity, protected)
-        exact(sample, bound, protected)
-        wide?.let { exacts(sample, it, protected) }
-        intActivity?.sharingMemory(sample, protected)
-        linear?.let { delegate ->
-            sample.owned(delegate, VIEW_FIELD_BYTES, protected)
-            sample.ownedArray(delegate.boolVars, protected)
-            sample.ownedArray(delegate.intVars, protected)
-            sample.ownedArray(delegate.vars, protected)
-            sample.ownedArray(delegate.initialIntEventWatches, protected)
-            if (!delegate.isWide) sample.ownedArray(delegate.coeffs, protected)
-            delegate.wideCoeffsOrNull?.let { exacts(sample, it, protected) }
-            exact(sample, delegate.exactBound, protected)
-        }
-    }
-
     fun boolTermOf(k: Int): Int = boolTerm?.get(k) ?: k
 
     fun intTermOf(j: Int): Int = intTerm?.get(j) ?: j
@@ -635,16 +590,7 @@ private class CutoffIntActivity private constructor(
 ) : MinimumRowActivity(state, coeffs, vars, seen, initialMinimum, widths[0], initialSynced) {
     val fixedPrefix = RevInt(state, 0)
 
-    override fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.owned(this, ACTIVITY_FIELD_BYTES, protected)
-        super.sharingMemory(sample, protected)
-        sample.ownedArray(byWidth, protected)
-        sample.ownedArray(widths, protected)
-    }
-
     companion object {
-        private const val ACTIVITY_FIELD_BYTES = 80L
-
         fun createOrNull(
             state: PropagationState,
             coeffs: LongArray,
@@ -682,15 +628,4 @@ private class CutoffIntActivity private constructor(
             return CutoffIntActivity(state, coeffs, vars, seen, sumMin, initialSynced, order, widths)
         }
     }
-}
-
-// Object header and reference fields of a row view or its delegate, beside the arrays it owns.
-private const val VIEW_FIELD_BYTES = 64L
-
-private fun exact(sample: SharingMemoryObservation, value: BigInt, protected: Boolean) =
-    sample.owned(value, 32L + (value.magnitudeBitLength().toLong() + 7) / 8, protected)
-
-private fun exacts(sample: SharingMemoryObservation, values: Array<BigInt>, protected: Boolean) {
-    sample.ownedReferences(values, values.size.toLong(), protected)
-    for (value in values) exact(sample, value, protected)
 }

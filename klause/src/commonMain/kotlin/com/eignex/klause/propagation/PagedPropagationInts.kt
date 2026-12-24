@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.util.ContiguousColumnPromotion
-import com.eignex.klause.util.SharingMemoryObservation
 
 // Untouched pages read as the column default. The last page fits the actual variable or literal range.
 internal class PagedPropagationInts(
@@ -66,10 +65,6 @@ internal class PagedPropagationInts(
         pageValues = 0L
     }
 
-    fun observeContiguous(sample: SharingMemoryObservation) {
-        dense?.let { sample.ownedArray(it, true) }
-    }
-
     fun forEachStoredPage(visit: () -> Unit, action: (Int, IntArray) -> Unit) {
         val array = dense
         if (array != null) {
@@ -84,7 +79,6 @@ internal class PagedPropagationInts(
 
     private val storedValues: Long get() = dense?.size?.toLong() ?: pageValues
     val scanWork: Long get() = storedValues + pages.size
-    val primitiveBytes: Long get() = (storedValues + live.size) * Int.SIZE_BYTES
 
     fun endsPage(index: Int): Boolean = index == size - 1 || (dense == null && index and PAGE_MASK == PAGE_MASK)
 
@@ -93,28 +87,6 @@ internal class PagedPropagationInts(
 
     fun unallocatedPageBytes(index: Int): Long =
         if (dense != null || pages[index ushr PAGE_SHIFT] != null) 0L else pageCapacityBytes(index)
-
-    fun observePage(index: Int, sample: SharingMemoryObservation, protected: Boolean) {
-        val array = dense
-        if (array != null) {
-            sample.ownedArray(array, true)
-            return
-        }
-        val page = pages[index ushr PAGE_SHIFT] ?: return
-        sample.ownedArray(page, protected)
-    }
-
-    fun observeDirectory(sample: SharingMemoryObservation) {
-        sample.ownedArray(live, true)
-        sample.ownedReferences(pages, pages.size.toLong(), true)
-    }
-
-    fun sharingMemory(sample: SharingMemoryObservation) {
-        observeDirectory(sample)
-        forEachStoredPage(sample::step) { _, page ->
-            sample.ownedArray(page, true)
-        }
-    }
 
     private companion object {
         const val PAGE_SHIFT = 8

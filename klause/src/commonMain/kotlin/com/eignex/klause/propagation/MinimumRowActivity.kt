@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
@@ -91,14 +90,6 @@ internal open class MinimumRowActivity(
         priorTerm.truncateTo(last)
         priorBound.truncateTo(last)
         priorMinimum.truncateTo(last)
-    }
-
-    open fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.owned(this, 2L * Long.SIZE_BYTES + 1L, protected)
-        sample.ownedArray(seen, protected)
-        sample.ownedArray(priorTerm, protected)
-        sample.ownedArray(priorBound, protected)
-        sample.ownedArray(priorMinimum, protected)
     }
 
     companion object {

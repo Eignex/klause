@@ -2,7 +2,6 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -201,19 +200,6 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
         undoOldValue.truncateTo(target)
     }
 
-    // Returns the bytes of the columns owned here, which leave out the rows, their postings and reference arrays.
-    protected fun ownColumns(sample: SharingMemoryObservation, protected: Boolean): Long {
-        sample.owned(this, OBJECT_BYTES, protected)
-        sample.ownedReferences(rows, rows.size.toLong(), protected)
-        sample.ownedReferences(watches, watches.size.toLong(), protected)
-        sample.owned(watchHasRetired, watchHasRetired.size.toLong(), protected)
-        var bytes = OBJECT_BYTES + watchHasRetired.size.toLong()
-        for (column in listOf(unsyncedBaseRows, pendingChecks, activeIds, undoRowId, undoFrameStart)) {
-            bytes += sample.ownedArray(column, protected)
-        }
-        return bytes + sample.ownedArray(undoOldValue, protected)
-    }
-
     protected fun stopRequested(cancellation: ExecutionControl, count: Int, floor: Int): Boolean {
         if (cancellation === ExecutionControl.Never || count < floor) return false
         val due = cancellation.stopPolling?.due(1) ?: ((count and NATIVE_CANCEL_POLL_MASK) == 0)
@@ -398,7 +384,6 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
 
     internal companion object {
         private const val RETIRED_UNDO = Int.MIN_VALUE
-        private const val OBJECT_BYTES = 128L
 
         private fun packPosting(rowId: Int, termIndex: Int): Long =
             (termIndex.toLong() shl 32) or (rowId.toLong() and 0xFFFFFFFFL)

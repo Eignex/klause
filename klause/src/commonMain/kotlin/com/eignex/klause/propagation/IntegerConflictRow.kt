@@ -3,7 +3,6 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.numbers.BIG_ONE
@@ -20,7 +19,6 @@ import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.floorDiv
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.gcdMagnitude
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
@@ -76,15 +74,6 @@ internal class IntegerConflictRow private constructor(
     val guard: Int = Lit.NONE,
 ) {
     val directionHash: Int = 31 * variables.contentHashCode() + coefficients.contentHashCode()
-
-    fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.owned(this, 2L * Int.SIZE_BYTES, protected)
-        sample.ownedReferences(coefficients, coefficients.size.toLong(), protected)
-        for (value in coefficients) {
-            sample.owned(value, 32L + (value.magnitudeBitLength().toLong() + 7) / 8, protected)
-        }
-        sample.owned(bound, 32L + (bound.magnitudeBitLength().toLong() + 7) / 8, protected)
-    }
 
     // Signed-word coefficients whose magnitudes sum within a word, with a word bound, or null.
     fun compactCoefficients(): LongArray? {

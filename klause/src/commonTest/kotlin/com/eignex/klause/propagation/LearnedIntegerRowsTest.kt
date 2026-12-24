@@ -39,8 +39,7 @@ class LearnedIntegerRowsTest {
         cache.trim()
 
         assertEquals(7L, budget.work)
-        assertEquals(1, cache.capacity)
-        assertEquals(1155L, cache.referenceCapacity)
+        assertEquals(0L, cache.trimmingWork)
         assertSame(rows[0], cache[0])
         assertEquals(0, rows[0].retentionSlot)
     }
@@ -58,7 +57,7 @@ class LearnedIntegerRowsTest {
         budget.visit(0L)
         cache.trim()
 
-        assertEquals(10_001, cache.capacity)
+        assertEquals(0L, cache.trimmingWork)
         assertEquals(10_001, cache.size)
         assertTrue(budget.work <= 32_768L)
         assertSame(rows[10_000], cache[10_000])

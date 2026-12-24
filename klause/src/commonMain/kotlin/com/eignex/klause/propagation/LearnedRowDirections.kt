@@ -10,14 +10,11 @@ package com.eignex.klause.propagation
 internal class LearnedRowDirections {
     private var heads: Array<Array<LearnedIntegerPropagator?>?> = emptyArray()
     private var tails: Array<Array<LearnedIntegerPropagator?>?> = emptyArray()
-    private var pages = 0
     private var level = 0
     private var split = 0
     var size = 0
         private set
     private val buckets: Int get() = (1 shl level) + split
-
-    val referenceCapacity: Long get() = 2L * heads.size + 2L * pages * PAGE_SIZE
 
     // Visits the rows whose direction hash is [hash] until [visit] holds; returns whether it did. [step] runs for each
     // other representative passed in the bucket, so the caller charges the whole walk.
@@ -89,7 +86,6 @@ internal class LearnedRowDirections {
     fun clear() {
         heads = emptyArray()
         tails = emptyArray()
-        pages = 0
         level = 0
         split = 0
         size = 0
@@ -146,7 +142,6 @@ internal class LearnedRowDirections {
             val page = source ushr PAGE_SHIFT
             heads[page] = null
             tails[page] = null
-            pages--
         }
     }
 
@@ -162,7 +157,6 @@ internal class LearnedRowDirections {
         if (heads[page] == null) {
             heads[page] = arrayOfNulls(PAGE_SIZE)
             tails[page] = arrayOfNulls(PAGE_SIZE)
-            pages++
             work++
         }
         return work

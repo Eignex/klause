@@ -1,10 +1,8 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.SharingMemoryObservation
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 
 class NativeLearnedMetadataTest {
     @Test
@@ -22,11 +20,9 @@ class NativeLearnedMetadataTest {
     fun `releasing an empty page should preserve other learned rows`() {
         val metadata = NativeLearnedMetadata()
         repeat(32) { metadata.add(it + 1, it == 16, it, it.toLong() + 1L) }
-        val before = metadata.primitiveBytes
 
         repeat(16) { metadata.release(it) }
 
-        assertTrue(metadata.primitiveBytes < before)
         assertEquals(32, metadata.size)
         assertEquals(4, metadata[0, NativeLearnedMetadata.STAGES])
         assertEquals(17, metadata[16, NativeLearnedMetadata.LBD])
@@ -68,46 +64,12 @@ class NativeLearnedMetadataTest {
     }
 
     @Test
-    fun `a protected row should protect its whole metadata allocation`() {
-        val metadata = NativeLearnedMetadata()
-        repeat(32) { metadata.add(9, false, it, it.toLong()) }
-        val sample = SharingMemoryObservation(10_000L, 4096, { false }, {})
-
-        val observed = assertNotNull(sample.snapshot {
-            metadata.sharingMemory(sample, true) { it == 0 }
-        }.completeValues)
-
-        assertEquals(metadata.primitiveBytes, observed.getValue("ownedPrimitiveBytes"))
-        assertTrue(observed.getValue("protectedPrimitiveBytes") > 16L)
-        assertTrue(observed.getValue("protectedPrimitiveBytes") < observed.getValue("ownedPrimitiveBytes"))
-    }
-
-    @Test
-    fun `capacity growth should keep each observed allocation identity immutable`() {
-        val metadata = NativeLearnedMetadata()
-        val sample = SharingMemoryObservation(10_000L, 4096, { false }, {})
-        assertNotNull(sample.snapshot { metadata.sharingMemory(sample, false) { false } }.completeValues)
-        repeat(32) { metadata.add(9, false, it, it.toLong()) }
-        val before = assertNotNull(sample.snapshot {
-            metadata.sharingMemory(sample, false) { false }
-        }.completeValues)
-
-        val protected = assertNotNull(sample.snapshot {
-            metadata.sharingMemory(sample, true) { true }
-        }.completeValues)
-
-        assertEquals(before.getValue("ownedPrimitiveBytes"), protected.getValue("ownedPrimitiveBytes"))
-        assertEquals(metadata.primitiveBytes, protected.getValue("protectedPrimitiveBytes"))
-    }
-
-    @Test
     fun `an unused startup reservation should release before any row is admitted`() {
         val metadata = NativeLearnedMetadata()
-        val before = metadata.primitiveBytes
 
         metadata.releaseEmptyReservation()
 
-        assertTrue(metadata.primitiveBytes < before)
+        assertFalse(metadata.hasEmptyReservation)
         assertEquals(0, metadata.size)
         metadata.add(2, true, 4, 9L)
         assertEquals(2, metadata[0, NativeLearnedMetadata.LBD])

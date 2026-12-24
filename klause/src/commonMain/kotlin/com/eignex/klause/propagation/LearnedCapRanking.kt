@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 
 internal interface LearnedCapPolicy {
@@ -44,8 +43,6 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
     val continuationCursor: Long get() = (read.toLong() shl 32) or (cleanupRead.toLong() and 0xFFFFFFFFL)
     val continuationHeap: Long get() = (heapSize.toLong() shl 32) or (write.toLong() and 0xFFFFFFFFL)
     val continuationOperation: Long get() = (stage.ordinal.toLong() shl 32) or (sift.toLong() and 0xFFFFFFFFL)
-    val modeledBytes: Long get() = 100L
-    val primitiveBytes: Long get() = 68L
 
     fun reset() {
         read = 0
@@ -72,11 +69,6 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
 
     fun completedIndexedPass() {
         passes++
-    }
-
-    fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.owned(this, 68L, protected)
-        sample.ownedReferences(this, 4L, protected)
     }
 
     // `retiredPerMille` asks a pass that starts here to retire that share of its idle rows, the rows `keep` declines,

@@ -2,9 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.storage.borrowBackingArray
 
 // Source-order postings contain only the clause handle. The first pair supplies the original blocker.
 internal class NativeWatchSeed private constructor(
@@ -38,14 +36,6 @@ internal class NativeWatchSeed private constructor(
         val handle = handles[offset]
         val row = (factors[handle] as Clause).literals
         return packNativeWatch(handle, row[if (row[0] == literal) 1 else 0])
-    }
-
-    val primitiveBytes: Long get() =
-        (starts.size.toLong() + units.borrowBackingArray().size) * Int.SIZE_BYTES + handles.primitiveBytes
-
-    fun sharingMemory(sample: SharingMemoryObservation) {
-        sample.owned(this, primitiveBytes, protected = true, shared = shared)
-        handles.sharingMemory(sample)
     }
 
     private class Builder(val factors: Array<out Factor>, val literalCount: Int, val shared: Boolean) {
@@ -147,9 +137,6 @@ internal class NativePostingHandles private constructor(
 
     val pageCount: Int get() = pages.size
 
-    // A compact page starts on a word boundary. Only the last page can need padding.
-    val primitiveBytes: Long get() = if (compact) (3L * count + 3L) and -4L else Int.SIZE_BYTES * count
-
     fun pageSize(page: Int): Int = pageSize(count, page)
 
     fun writeFresh(offset: Int, handle: Int) {
@@ -175,10 +162,6 @@ internal class NativePostingHandles private constructor(
         val shift = (byte and 3) shl 3
         val head = page[word] ushr shift
         return (if (shift > 8) head or (page[word + 1] shl (32 - shift)) else head) and 0xffffff
-    }
-
-    fun sharingMemory(sample: SharingMemoryObservation) {
-        sample.ownedReferences(pages, pageCount.toLong(), true)
     }
 
     companion object {

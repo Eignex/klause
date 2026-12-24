@@ -117,30 +117,6 @@ internal class MutableIntObjectIndex<V : Any> {
         walk(root, visit, action)
     }
 
-    fun protectedCapacity(visit: (Long) -> Unit, protected: (Int, V) -> Boolean): Pair<Long, Long> {
-        var bytes = 0L
-        var references = 0L
-        fun covered(node: Node<V>?): Boolean {
-            if (node == null) return false
-            visit(1L)
-            val retained = when (node) {
-                is Leaf -> protected(node.key, node.value)
-                is Branch -> {
-                    val zero = covered(node.zero)
-                    val one = covered(node.one)
-                    zero || one
-                }
-            }
-            if (retained) {
-                bytes += if (node is Leaf) 4L else 8L
-                references += 3L
-            }
-            return retained
-        }
-        covered(root)
-        return bytes to references
-    }
-
     private inline fun lookupValue(key: Int, visit: (Long) -> Unit): V? =
         closest(key, visit)?.takeIf { it.key == key }?.value
 

@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.util.SharingMemoryStatus
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -18,7 +17,6 @@ internal fun nativeMetadataContinuationScenario(permanentCount: Int) {
         repeat(64) { session.addLearnedClause(Clause(intArrayOf(4, 6)), 9) }
         repeat(8) { session.maintainCapWindow(0, 32_768L, 4096L, { false }) { false } }
         assertEquals(64L, session.learnedLifecycle().getValue("learnedMetadataPendingRows"))
-        val before = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
         val stopAt = session.work + 1L
 
         session.compactLearnedClauses(40L, 256L, { session.work >= stopAt }) { _, _ -> true }
@@ -30,11 +28,7 @@ internal fun nativeMetadataContinuationScenario(permanentCount: Int) {
             assertEquals((62L - released * 2L).coerceAtLeast(0L),
                 session.learnedLifecycle().getValue("learnedMetadataPendingRows"))
         }
-        val after = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
 
-        assertTrue(after.getValue("learnedMetadataCapacityBytes") <
-
-            before.getValue("learnedMetadataCapacityBytes"))
         assertEquals(permanentCount + batch + 2, session.activeLearnedClauseCount)
         assertEquals(generation, session.learnedRetirementGeneration)
         assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
@@ -43,5 +37,5 @@ internal fun nativeMetadataContinuationScenario(permanentCount: Int) {
     session.popLast()
     assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
     session.releaseRetainedState()
-    assertEquals(SharingMemoryStatus.STALE, session.sharingMemory().status)
+    assertEquals(0, session.learnedClauseCount)
 }

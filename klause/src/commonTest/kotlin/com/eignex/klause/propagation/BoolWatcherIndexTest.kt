@@ -9,28 +9,11 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.util.SharingMemoryObservation
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class BoolWatcherIndexTest {
-    @Test
-    fun `staged Boolean watches retain less primitive capacity than eager watches`() {
-        val problem = Problem(256, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2))))
-        val projection = PropagationProblem(problem)
-        val eager = PropagationState(projection.problem, Assumptions.None)
-        val staged = PropagationState.preparation(projection, pbLearning = false).asSequence().filterNotNull().last()
-        fun capacity(state: PropagationState): Long {
-            val observation = SharingMemoryObservation(65_536L, 4_096, { false }, {})
-            val snapshot = observation.snapshot { state.sharingMemory(observation) }
-            return assertNotNull(snapshot.completeValues).getValue("sessionWatchCapacityBytes")
-        }
-
-        assertTrue(capacity(staged) < capacity(eager))
-    }
-
     @Test
     fun `staged compaction keeps remapped postings aligned with blockers`() {
         val problem = Problem(4, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2))))

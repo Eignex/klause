@@ -1,49 +1,21 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES
-import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_WORK
-import com.eignex.klause.util.SharingMemoryObservation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class SearchTrailTest {
     @Test
-    fun `copied root reasons should fit the default memory observation grant`() {
-        val session = SearchSession(emptyList())
-        repeat(384) { variable ->
-            session.imply(variable * 2, SearchExplanation(intArrayOf(variable * 2)))
-        }
-        val sample = SharingMemoryObservation(SHARING_MEMORY_DEFAULT_WORK,
-            SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES, { false }, {})
-
-        val memory = sample.snapshot { session.retainedLearningMemory(sample) }
-
-        val values = requireNotNull(memory.completeValues)
-        assertEquals(384L * Int.SIZE_BYTES, values.getValue("sharedReasonPayloadBytes"))
-        assertTrue(memory.work <= SHARING_MEMORY_DEFAULT_WORK)
-    }
-
-    @Test
-    fun `root reseeding should release obsolete copied reason payload and index capacity`() {
+    fun `root reseeding should discard copied reasons`() {
         val session = SearchSession(emptyList())
         repeat(24) { variable ->
             session.imply(variable * 2, SearchExplanation(intArrayOf(variable * 2)))
         }
-        val beforeSample = SharingMemoryObservation(100_000L, 1024, { false }, {})
-        val before = requireNotNull(beforeSample.snapshot {
-            session.retainedLearningMemory(beforeSample)
-        }.completeValues)
 
         session.resetRootFacts()
 
-        val afterSample = SharingMemoryObservation(100_000L, 1024, { false }, {})
-        val after = requireNotNull(afterSample.snapshot { session.retainedLearningMemory(afterSample) }.completeValues)
-        assertEquals(0L, after.getValue("sharedReasonPayloadBytes"))
-        assertTrue(after.getValue("sharedReasonIndexCapacityBytes") < before.getValue("sharedReasonIndexCapacityBytes"))
-        assertNull(session.reasonFor(0))
+        repeat(24) { assertNull(session.reasonFor(it)) }
     }
 
     @Test

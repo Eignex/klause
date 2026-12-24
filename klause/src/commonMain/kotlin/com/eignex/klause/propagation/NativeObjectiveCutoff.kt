@@ -2,7 +2,6 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -202,20 +201,9 @@ internal class NativeObjectiveCutoff(
         return out.toIntArray()
     }
 
-    fun sharingMemory(sample: SharingMemoryObservation) {
-        sample.owned(this, OBJECT_BYTES, true)
-        sample.ownedArray(terms.vars, true)
-        sample.ownedArray(terms.weights, true)
-        sample.ownedArray(terms.byWeight, true)
-    }
-
     private fun stopRequested(cancellation: ExecutionControl, count: Int): Boolean {
         if (cancellation === ExecutionControl.Never) return false
         val due = cancellation.stopPolling?.due(1) ?: ((count and NATIVE_CUTOFF_CANCEL_POLL_MASK) == 0)
         return due && cancellation()
-    }
-
-    private companion object {
-        const val OBJECT_BYTES = 96L
     }
 }

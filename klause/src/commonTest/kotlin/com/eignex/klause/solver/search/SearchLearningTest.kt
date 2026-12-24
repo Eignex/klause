@@ -1,9 +1,6 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryObservation
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -54,28 +51,6 @@ class SearchLearningTest {
     }
 
     @Test
-    fun `small grants should resume physical release without unrelated ownership changes`() {
-        val session = SearchSession(emptyList(), learnedDb = SearchLearnedDbParams(glueLbd = 0,
-            softLimitBytes = 0L, reclamationWork = 512L))
-        repeat(8) { session.learn(SearchExplanation(intArrayOf(it * 4, it * 4 + 2))) }
-        assertIs<ComponentResult.Consistent>(session.propagate())
-        val first = requireNotNull(session.reclaimLearningMemory())
-        var result = first
-
-        repeat(128) { result = requireNotNull(session.reclaimLearningMemory()) }
-
-        assertEquals(SharedLearningReclamationStatus.Deferred, first.status)
-        assertEquals(SharedLearningReclamationStatus.ProtectedFloor, result.status)
-        assertEquals(0, session.learnedClauseCount)
-        assertTrue(requireNotNull(result.afterBytes) < requireNotNull(first.beforeBytes))
-        val sample = SharingMemoryObservation(100_000L, 1024, { false }, {})
-        val values = requireNotNull(sample.snapshot { session.retainedLearningMemory(sample) }.completeValues)
-        assertEquals(result.afterBytes,
-            values.getValue("ownedPrimitiveBytes") + values.getValue("ownedReferenceSlots") * 8L)
-        assertEquals(0L, values.getValue("sharedLearnedRetiredObjects"))
-    }
-
-    @Test
     fun `a retired clause should be relearnable before its old payload release finishes`() {
         val session = SearchSession(emptyList(), learnedDb = SearchLearnedDbParams(maxClauses = 0,
             glueLbd = 0, reclamationWork = 512L))
@@ -92,7 +67,7 @@ class SearchLearningTest {
     }
 
     @Test
-    fun `cancellation after retirement should retain owners until resumed physical release`() {
+    fun `cancellation after one retirement should leave the rest to later restarts`() {
         val learning = SearchLearning(SearchLearnedDbParams(maxClauses = 0, glueLbd = 0,
             reclamationWork = 512L))
         val host = SearchSession(emptyList())
@@ -100,171 +75,57 @@ class SearchLearningTest {
         learning.propagate(host, IntArrayList())
 
         learning.onRestart({ learning.size < 8 })
-        val partial = SharingMemoryObservation(100_000L, 1024, { false }, {})
-        val partialValues = requireNotNull(partial.snapshot { learning.retainedMemory(partial) }.completeValues)
+        val partial = learning.size
         repeat(128) { learning.onRestart() }
-        val complete = SharingMemoryObservation(100_000L, 1024, { false }, {})
-        val completeValues = requireNotNull(complete.snapshot { learning.retainedMemory(complete) }.completeValues)
 
-        assertEquals(1L, partialValues.getValue("sharedLearnedRetiredObjects"))
-        assertEquals(0L, completeValues.getValue("sharedLearnedRetiredObjects"))
-        assertEquals(0L, completeValues.getValue("sharedLearnedPayloadBytes"))
-        assertTrue(completeValues.getValue("sharedLearnedIndexCapacityBytes") <
-            partialValues.getValue("sharedLearnedIndexCapacityBytes"))
+        assertEquals(7, partial)
+        assertEquals(0, learning.size)
+        assertEquals(0L, restartWork(learning))
     }
 
     @Test
-    fun `protected shared clauses should protect their stage and queue allocations`() {
-        val session = SearchSession(emptyList(), learnedDb = SearchLearnedDbParams(glueLbd = 0))
-        session.learn(SearchExplanation(intArrayOf(0)))
-        session.learn(SearchExplanation(intArrayOf(1, 2)))
-        session.propagate()
-        val sample = SharingMemoryObservation(100_000L, 1024, { false }, {})
+    fun `a count reduction should keep a pending assertion under any cleanup allowance`() {
+        listOf(0L to 1_048_576L, 65_536L to 0L, 65_536L to 1_048_576L).forEach { (work, scratch) ->
+            val learning = SearchLearning(SearchLearnedDbParams(
+                maxClauses = 0, glueLbd = 0, reclamationWork = work, reclamationScratchBytes = scratch,
+            ))
+            learning.learn(intArrayOf(0, 2), SearchSession(emptyList()))
 
-        val values = requireNotNull(sample.snapshot { session.retainedLearningMemory(sample) }.completeValues)
+            learning.onRestart()
 
-        assertEquals(values.getValue("ownedPrimitiveBytes"), values.getValue("protectedPrimitiveBytes"))
-        assertEquals(values.getValue("ownedReferenceSlots"), values.getValue("protectedReferenceSlots"))
-    }
-
-    @Test
-    fun `one work resumed slices should progress after cancelled optional reclamation`() {
-        var limited = false
-        var spent = 0L
-        val cancellation = ExecutionControl(Cancellation { limited && spent >= 1L }, WorkMeter { spent += it })
-        val session = initializedSession(cancellation = cancellation,
-            learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
-        session.learn(SearchExplanation(intArrayOf(1)))
-        val run = session.openRun(1, lifecycle = pauseOnCancellation)
-        limited = true
-        var event: SearchRunEvent = SearchRunEvent.Paused
-
-        repeat(4) {
-            if (event is SearchRunEvent.Paused) {
-                spent = 0L
-                event = run.next()
-            }
+            assertEquals(1, learning.size)
         }
-
-        assertIs<SearchRunEvent.Satisfied>(event)
-        assertEquals(false, session.boolValue(0))
     }
 
     @Test
-    fun `unchanged shared ownership should reuse its completed reclamation attempt`() {
-        var charged = 0L
-        val cancellation = ExecutionControl(accounting = WorkMeter { charged += it })
-        val session = SearchSession(emptyList(), cancellation = cancellation,
-            learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
-        val first = session.reclaimLearningMemory()
-        val initialWork = charged
-
-        repeat(5) { assertEquals(first, session.reclaimLearningMemory()) }
-
-        assertTrue(initialWork > 0L)
-        assertEquals(initialWork, charged)
-        session.learn(SearchExplanation(intArrayOf(0)))
-        session.reclaimLearningMemory()
-        assertTrue(charged > initialWork)
-        val learnedWork = charged
-        session.imply(2, SearchExplanation(intArrayOf(2)))
-        session.reclaimLearningMemory()
-        assertTrue(charged > learnedWork)
-    }
-
-    @Test
-    fun `soft memory reclamation should release shared payload and capacity without a restart`() {
-        val session = SearchSession(emptyList(), learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
-        repeat(12) { session.learn(SearchExplanation(intArrayOf(it * 4, it * 4 + 2))) }
+    fun `a count reduction should keep the clause behind a root assertion`() {
+        val session = SearchSession(emptyList(), learnedDb = SearchLearnedDbParams(maxClauses = 0, glueLbd = 0))
+        session.learn(SearchExplanation(intArrayOf(0, 2)))
+        session.learn(SearchExplanation(intArrayOf(1)))
         assertIs<ComponentResult.Consistent>(session.propagate())
 
-        val result = requireNotNull(session.reclaimLearningMemory())
+        repeat(2) { assertIs<ComponentResult.Consistent>(session.restart()) }
 
-        assertEquals(SharedLearningReclamationStatus.ProtectedFloor, result.status)
-        assertEquals(0, session.learnedClauseCount)
-        assertTrue(requireNotNull(result.afterBytes) < requireNotNull(result.beforeBytes))
-        assertEquals(0L, session.learnedClauseStats().restarts)
-        assertEquals(12L, session.learnedClauseStats().dropped)
-        val sample = SharingMemoryObservation(100_000L, 1024, { false }, {})
-        val values = requireNotNull(sample.snapshot { session.retainedLearningMemory(sample) }.completeValues)
-        assertEquals(result.afterBytes,
-            values.getValue("ownedPrimitiveBytes") + values.getValue("ownedReferenceSlots") * 8L)
-    }
-
-    @Test
-    fun `tiny reclamation allowances should defer without losing a pending assertion`() {
-        listOf(0L to 1_048_576L, 65_536L to 0L).forEach { (work, scratch) ->
-            val session = SearchSession(emptyList(), learnedDb = SearchLearnedDbParams(
-                glueLbd = 0, softLimitBytes = 0L, reclamationWork = work, reclamationScratchBytes = scratch,
-            ))
-            session.learn(SearchExplanation(intArrayOf(0)))
-
-            val result = requireNotNull(session.reclaimLearningMemory())
-            assertIs<ComponentResult.Consistent>(session.propagate())
-
-            assertEquals(SharedLearningReclamationStatus.Deferred, result.status)
-            assertEquals(true, session.boolValue(0))
-        }
-    }
-
-    @Test
-    fun `soft reclamation should protect pending attachments through suspension and resume`() {
-        val session = initializedSession(learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
-        val run = session.openRun(2)
-        run.pauseBeforeDecision = { true }
-        assertIs<SearchRunEvent.Paused>(run.next())
-        session.learn(SearchExplanation(intArrayOf(0, 2)))
-        session.learn(SearchExplanation(intArrayOf(1)))
-
-        session.reclaimLearningMemory()
-        run.pauseBeforeDecision = { false }
-        assertIs<SearchRunEvent.Satisfied>(run.next())
-
-        assertEquals(false, session.boolValue(0))
+        assertEquals(2, session.learnedClauseCount)
         assertEquals(true, session.boolValue(1))
+        assertEquals(setOf(0, 2), requireNotNull(session.reasonFor(1)).literals.toSet())
     }
 
     @Test
-    fun `soft reclamation should preserve a live reason and allow its sibling undo`() {
-        val session = SearchSession(emptyList(), learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
-        session.learn(SearchExplanation(intArrayOf(0, 2)))
-        session.push(SearchDecision.Bool(1))
-        val reason = requireNotNull(session.reasonFor(1))
+    fun `a cancelled count reduction should retire nothing`() {
+        val learning = SearchLearning(SearchLearnedDbParams(maxClauses = 0, glueLbd = 0))
+        val host = SearchSession(emptyList())
+        repeat(3) { learning.learn(intArrayOf(it * 4, it * 4 + 2), host) }
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
 
-        val retained = requireNotNull(session.reclaimLearningMemory())
-        session.popTo(0)
-        val retired = requireNotNull(session.reclaimLearningMemory())
-        session.push(SearchDecision.Bool(3))
+        learning.onRestart({ true })
 
-        assertTrue(requireNotNull(retained.protectedBytes) >= reason.literals.size.toLong() * Int.SIZE_BYTES)
-        assertTrue(requireNotNull(retired.afterBytes) < requireNotNull(retired.beforeBytes))
-        assertEquals(0, session.learnedClauseCount)
-        assertEquals(setOf(0, 2), reason.literals.toSet())
-        assertEquals(null, session.boolValue(0))
+        assertEquals(3, learning.size)
+        assertEquals(0L, learning.snapshot().dropped)
     }
 
     @Test
-    fun `cancelled reclamation preparation should publish no replacement generation`() {
-        var cancelAfter = Int.MAX_VALUE
-        var polls = 0
-        val session = SearchSession(emptyList(), cancellation = ExecutionControl { ++polls > cancelAfter },
-            learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
-        repeat(3) { session.learn(SearchExplanation(intArrayOf(it * 4, it * 4 + 2))) }
-        polls = 0
-        cancelAfter = 75
-
-        val result = requireNotNull(session.reclaimLearningMemory())
-
-        assertEquals(SharedLearningReclamationStatus.Cancelled, result.status)
-        assertEquals(3, session.learnedClauseCount)
-        assertEquals(null, session.learnedLifecycle()["learningClauseRetired"])
-        cancelAfter = Int.MAX_VALUE
-        session.push(SearchDecision.Bool(1))
-        assertEquals(true, session.boolValue(1))
-    }
-
-    @Test
-    fun `release should drop shared payload and copied reasons while preserving lifecycle counts`() {
+    fun `release should drop shared clauses and copied reasons while preserving lifecycle counts`() {
         val session = SearchSession(emptyList())
         session.learn(SearchExplanation(intArrayOf(0, 2)))
         session.push(SearchDecision.Bool(1))
@@ -277,10 +138,6 @@ class SearchLearningTest {
         assertEquals(null, session.reasonFor(1))
         assertEquals(lifecycle, session.learnedLifecycle())
         assertEquals(watchVisits, session.learnedClauseStats().watchVisits)
-        val sample = SharingMemoryObservation(100_000L, 1024, { false }, {})
-        val values = requireNotNull(sample.snapshot { session.retainedLearningMemory(sample) }.completeValues)
-        assertEquals(0L, values.getValue("sharedLearnedPayloadBytes"))
-        assertEquals(0L, values.getValue("sharedReasonPayloadBytes"))
     }
 
     @Test
@@ -486,11 +343,8 @@ class SearchLearningTest {
 
         repeat(40) { session.restart() }
         session.push(SearchDecision.Bool(0))
-        val sample = SharingMemoryObservation(100_000L, 1024, { false }, {})
-        val values = requireNotNull(sample.snapshot { session.retainedLearningMemory(sample) }.completeValues)
 
         assertEquals(0, session.learnedClauseCount)
-        assertEquals(0L, values.getValue("sharedLearnedRetiredObjects"))
         assertEquals(null, session.boolValue(1))
         assertEquals(setOf(0, 2), reason.literals.toSet())
         assertEquals(1001L, session.learnedLifecycle()["learningClauseRetired"])
@@ -512,7 +366,7 @@ class SearchLearningTest {
     }
 
     @Test
-    fun `growth past the count cap should physically release the excess within the production grant`() {
+    fun `growth past the count cap should release the excess within the production grant`() {
         val cap = 4000
         val excess = 500
         val params = SearchLearnedDbParams(maxClauses = cap, glueLbd = 0)
@@ -526,19 +380,16 @@ class SearchLearningTest {
             learning.onRestart({ false }) { charged++ }
             assertTrue(charged <= params.reclamationWork)
         }
-        val released = observedMemory(learning)
 
         assertEquals(cap, learning.size)
         assertEquals(excess.toLong(), learning.snapshot().dropped)
-        assertEquals(0L, released.getValue("sharedLearnedRetiredObjects"))
-        assertEquals(cap * 2L * Int.SIZE_BYTES, released.getValue("sharedLearnedPayloadBytes"))
+        assertEquals(0L, restartWork(learning))
     }
 
     @Test
-    fun `clauses appended during unfinished release should return the store to its empty footprint`() {
+    fun `clauses appended during unfinished release should be released by later restarts`() {
         val learning = SearchLearning(SearchLearnedDbParams(maxClauses = 0, glueLbd = 0))
         val host = SearchSession(emptyList())
-        val empty = observedMemory(learning)
 
         repeat(4) { round ->
             repeat(250) { learning.learn(intArrayOf((round * 250 + it) * 4, (round * 250 + it) * 4 + 2), host) }
@@ -547,71 +398,16 @@ class SearchLearningTest {
         }
         val growing = learning.size
         repeat(200) { learning.onRestart() }
-        val released = observedMemory(learning)
 
         assertTrue(growing > 0)
         assertEquals(0, learning.size)
-        assertEquals(empty.getValue("ownedPrimitiveBytes"), released.getValue("ownedPrimitiveBytes"))
-        assertEquals(empty.getValue("ownedReferenceSlots"), released.getValue("ownedReferenceSlots"))
+        assertEquals(0L, restartWork(learning))
     }
 
-    @Test
-    fun `growing soft reclamation should retain only the live reason owner`() {
-        val session = SearchSession(emptyList(), learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
-        repeat(1000) { session.learn(SearchExplanation(intArrayOf(it * 4 + 8, it * 4 + 10))) }
-        session.learn(SearchExplanation(intArrayOf(0, 2)))
-        assertIs<ComponentResult.Consistent>(session.propagate())
-        session.push(SearchDecision.Bool(1))
-        assertEquals(true, session.boolValue(1))
-
-        var result = requireNotNull(session.reclaimLearningMemory())
-        repeat(200) { result = requireNotNull(session.reclaimLearningMemory()) }
-        val sample = SharingMemoryObservation(100_000L, 1024, { false }, {})
-        val retained = requireNotNull(sample.snapshot { session.retainedLearningMemory(sample) }.completeValues)
-
-        assertEquals(SharedLearningReclamationStatus.ProtectedFloor, result.status)
-        assertEquals(1L, retained.getValue("sharedLearnedObjects"))
-        assertEquals(0L, retained.getValue("sharedLearnedRetiredObjects"))
-        assertEquals(setOf(0, 2), requireNotNull(session.reasonFor(1)).literals.toSet())
-        assertEquals(true, session.boolValue(1))
-    }
-
-    @Test
-    fun `growing soft reclamation should protect a root reason through suspended peer delivery`() {
-        var blocked = true
-        var publications = 0
-        val peer = onAssertion { decision, _ ->
-            if (decision == SearchDecision.Bool(2)) {
-                if (blocked) return@onAssertion ComponentResult.Indeterminate
-                publications++
-            }
-            ComponentResult.Consistent
-        }
-        val session = SearchSession(listOf(peer), learnedDb = SearchLearnedDbParams(glueLbd = 0, softLimitBytes = 0L))
-        assertIs<ComponentResult.Consistent>(session.initialize())
-        repeat(1000) { session.learn(SearchExplanation(intArrayOf(it * 4 + 8, it * 4 + 10))) }
-        assertIs<ComponentResult.Consistent>(session.propagate())
-        session.learn(SearchExplanation(intArrayOf(0, 2)))
-        session.learn(SearchExplanation(intArrayOf(1)))
-
-        repeat(200) { session.reclaimLearningMemory() }
-        val retained = session.learnedClauseCount
-        assertIs<ComponentResult.Indeterminate>(session.propagate())
-        val protected = requireNotNull(session.reclaimLearningMemory())
-        assertEquals(2, session.learnedClauseCount)
-        blocked = false
-        assertIs<ComponentResult.Consistent>(session.propagate())
-
-        assertEquals(2, retained)
-        assertEquals(SharedLearningReclamationStatus.ProtectedFloor, protected.status)
-        assertEquals(1, publications)
-        assertEquals(false, session.boolValue(0))
-        assertEquals(true, session.boolValue(1))
-        assertEquals(setOf(0, 2), requireNotNull(session.reasonFor(1)).literals.toSet())
-    }
-
-    private fun observedMemory(learning: SearchLearning): Map<String, Long> {
-        val sample = SharingMemoryObservation(10_000_000L, 1_000_000, { false }, {})
-        return requireNotNull(sample.snapshot { learning.retainedMemory(sample) }.completeValues)
+    // Work one restart charges: none once every retired clause is released and the store is within its cap.
+    private fun restartWork(learning: SearchLearning): Long {
+        var charged = 0L
+        learning.onRestart({ false }) { charged++ }
+        return charged
     }
 }

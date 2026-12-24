@@ -115,15 +115,4 @@ class MutableIntObjectIndexTest {
         assertEquals("63", index[63])
         assertEquals(64, index.size)
     }
-
-    @Test
-    fun `protected capacity should include shared branches once`() {
-        val index = MutableIntObjectIndex<String>()
-        for (key in listOf(0, 1, Int.MAX_VALUE)) index.put(key, key.toString())
-
-        val protected = index.protectedCapacity({}) { key, _ -> key < 2 }
-
-        assertEquals(24L, protected.first)
-        assertEquals(12L, protected.second)
-    }
 }

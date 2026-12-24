@@ -128,11 +128,9 @@ data class BacktrackParams(
      * `null` (default) disables forgetting.
      */
     val maxLearnedClauses: Int? = null,
-    /** Optional modeled retained-byte soft limit; reclamation also runs without restarts. */
-    val learnedMemoryBytes: Long? = null,
-    /** Preparation and atomic publication allowance for one retained-memory attempt. */
+    /** Work allowance of one learned-clause cleanup attempt. */
     val learnedMemoryWork: Long = 65_536L,
-    /** Maximum modeled scratch bytes for retained-memory preparation and publication. */
+    /** Maximum modeled scratch bytes of one learned-clause cleanup attempt. */
     val learnedMemoryScratchBytes: Long = 1_048_576L,
     /** Glue threshold for [maxLearnedClauses]: clauses with LBD ≤ this are always retained. */
     val lbdGlueThreshold: Int = 2,
@@ -370,7 +368,6 @@ data class BacktrackParams(
 ) : SolverParams {
     init {
         require(arithmeticLearningWork >= 0L && arithmeticLearningAllocationBytes >= 0L)
-        require(learnedMemoryBytes == null || learnedMemoryBytes >= 0L)
         require(learnedMemoryWork >= 0L && learnedMemoryScratchBytes >= 0L)
         require(rootSimplifyBatch > 0) { "root simplification batch must be positive" }
         require(rootProbeBatch >= 0) { "root probe batch must be nonnegative" }

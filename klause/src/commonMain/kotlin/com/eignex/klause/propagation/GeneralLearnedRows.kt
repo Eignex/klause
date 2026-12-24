@@ -1,18 +1,13 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.SharingMemoryObservation
-
 internal class GeneralLearnedRows(state: PropagationState? = null) : AbstractList<LearnedPropagator>() {
     private val rows = LearnedPolicyRows(columns = 6, retiredFlag = 8, objectColumns = true)
     init {
         state?.let { it.preparationIndexWork += rows.preparationWork }
     }
     override val size: Int get() = rows.size
-    val primitiveBytes: Long get() = rows.primitiveBytes
-    val referenceCapacity: Long get() = rows.referenceCapacity + 1L
     val hasEmptyReservation: Boolean get() = rows.hasEmptyReservation
     val hasRetiredRows: Boolean get() = rows.hasRetiredRows
-    val retiredHeadIndex: Int get() = rows.retiredHeadIndex
     val admissionWork: Long get() = rows.admissionWork
 
     private fun checkIndex(index: Int) {
@@ -43,18 +38,12 @@ internal class GeneralLearnedRows(state: PropagationState? = null) : AbstractLis
     fun releaseEmptyReservation() = rows.releaseEmptyReservation()
     fun release(index: Int) = rows.release(index)
     fun enqueueRetired(index: Int) = rows.enqueueRetired(index)
-    fun retiredValue(column: Int): Int = rows.retiredValue(column)
     fun releaseRetired() = rows.releaseRetired()
     fun resetRetirements(): Long = rows.resetRetirements()
     fun sweepDirectory(budget: ReclamationPreparation) = rows.sweepDirectory(budget)
     fun move(source: Int, target: Int): Long = rows.move(source, target)
     fun truncateTo(count: Int): Long = rows.truncateTo(count)
     fun prepareRemap(budget: ReclamationPreparation) = rows.prepareRemap(budget)
-
-    fun sharingMemory(sample: SharingMemoryObservation, protectedRows: Boolean, protected: (Int) -> Boolean) {
-        sample.ownedReferences(this, 1L, protectedRows)
-        rows.sharingMemory(sample, protectedRows, protected)
-    }
 
     companion object {
         const val LBD = 0

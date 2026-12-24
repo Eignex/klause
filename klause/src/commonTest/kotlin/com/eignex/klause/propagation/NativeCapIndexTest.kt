@@ -30,7 +30,7 @@ class NativeCapIndexTest {
 
         assertEquals(rows.survivors(), rows.candidates.toIntArray().sorted())
         rows.finish(0)
-        assertEquals(NativeCapIndex.CREATION_BYTES, rows.index.modeledBytes)
+        assertFalse(rows.index.hasIndexedRows)
         assertFalse(rows.index.hasPending)
     }
 
@@ -324,7 +324,7 @@ class NativeCapIndexTest {
         rows.finish(0)
 
         assertTrue(rows.survivors().isEmpty())
-        assertEquals(NativeCapIndex.CREATION_BYTES, rows.index.modeledBytes)
+        assertFalse(rows.index.hasIndexedRows)
     }
 
     @Test
@@ -342,7 +342,7 @@ class NativeCapIndexTest {
 
         assertTrue(rows.survivors().isEmpty())
         assertEquals(1, rows.calls[0])
-        assertEquals(NativeCapIndex.CREATION_BYTES, rows.index.modeledBytes)
+        assertFalse(rows.index.hasIndexedRows)
     }
 
     @Test
@@ -377,7 +377,7 @@ class NativeCapIndexTest {
 
         assertTrue(rows.candidates.size == 0)
         assertTrue(rows.calls.all { it == 0 })
-        assertEquals(NativeCapIndex.CREATION_BYTES, rows.index.modeledBytes)
+        assertFalse(rows.index.hasIndexedRows)
     }
 
     @Test

@@ -1,14 +1,9 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
-import com.eignex.util.collections.storage.forEachValueSlot
-import com.eignex.util.collections.storage.primitiveCapacityBytes
-import com.eignex.util.collections.storage.referenceCapacity
-import com.eignex.util.collections.storage.valueStorageIdentity
 
 internal class SearchTrail {
     private val decisions = ArrayList<SearchDecision>()
@@ -25,8 +20,6 @@ internal class SearchTrail {
     private var intFactEntries = 0
     val pendingAssertions = SearchAssertionQueue()
     val boolTrail = IntArrayList()
-    internal var ownershipRevision: Long = 0L
-        private set
     private val trailStartAtLevel = IntArrayList().apply { add(0) }
     private val premiseIdentity = Any()
     private var premiseSerial = 0L
@@ -95,37 +88,9 @@ internal class SearchTrail {
         return if (packed < 0L) 0 else packed.toInt() ushr 1
     }
 
-    internal fun reasonMemory(sample: SharingMemoryObservation) {
-        val arrays = sample.seenIdentities<IntArray>()
-        var payload = 0L
-        boolReasons.forEachValueSlot { value ->
-            sample.step()
-            if (value == null) return@forEachValueSlot
-            val literals = value.literals
-            if (sample.retain(arrays, literals)) payload += literals.size.toLong() * Int.SIZE_BYTES
-            sample.ownedArray(literals, protected = true)
-        }
-        sample.record(mapOf(
-            "sharedReasonPayloadBytes" to payload,
-            "sharedReasonIndexCapacityBytes" to boolReasons.primitiveCapacityBytes,
-            "sharedReasonReferenceSlots" to boolReasons.referenceCapacity.toLong(),
-        ))
-        sample.owned(boolReasons, boolReasons.primitiveCapacityBytes, protected = true)
-        sample.ownedReferences(
-            boolReasons.valueStorageIdentity, boolReasons.referenceCapacity.toLong(), protected = true,
-        )
-        sample.ownedReferences(pendingAssertions, pendingAssertions.capacity.toLong(), protected = true)
-        for (assertion in pendingAssertions) {
-            sample.step()
-            sample.owned(assertion, Int.SIZE_BYTES.toLong(), protected = true)
-            sample.ownedReferences(assertion, 2L, protected = true)
-        }
-    }
-
     fun reasonFor(variable: Int): SearchExplanation? = boolReasons[variable]
 
     internal fun releaseLearning() {
-        ownershipRevision++
         boolReasons = MutableIntObjectMap()
         pendingAssertions.clear()
     }
@@ -140,7 +105,6 @@ internal class SearchTrail {
 
     fun retainReason(variable: Int, reason: SearchExplanation) {
         boolReasons.put(variable, reason)
-        ownershipRevision++
     }
 
     fun retainPublisher(variable: Int, publisher: SearchComponent) {
@@ -171,7 +135,6 @@ internal class SearchTrail {
     }
 
     fun assignBool(variable: Int, value: Int, source: SearchComponent?, atoms: SearchAtomRegistry?) {
-        ownershipRevision++
         // Pack trail ordinal, decision level, and truth so citations and conflict resolution avoid extra maps.
         val packed = (boolTrail.size.toLong() shl 32) or (decisionLevel.toLong() shl 1) or value.toLong()
         putPackedAssignment(variable, packed)
@@ -185,7 +148,6 @@ internal class SearchTrail {
     fun retractTo(level: Int, listener: SearchUnassignListener?) {
         require(level in 0..decisionLevel) { "invalid search decision level $level" }
         if (level == decisionLevel) return
-        ownershipRevision++
         val targetTrailSize = trailStartAtLevel[level + 1]
         for (position in boolTrail.size - 1 downTo targetTrailSize) {
             val variable = boolTrail[position] ushr 1
@@ -211,7 +173,6 @@ internal class SearchTrail {
     }
 
     fun resetRoot() {
-        ownershipRevision++
         for (position in 0 until boolTrail.size) {
             val variable = boolTrail[position] ushr 1
             clearPackedAssignment(variable)
@@ -375,14 +336,11 @@ internal data class PendingSearchAssertion(val decision: SearchDecision, val sou
     var nextComponent: Int = 0
 }
 
-internal class SearchAssertionQueue : Iterable<PendingSearchAssertion> {
+internal class SearchAssertionQueue {
     private var data: Array<PendingSearchAssertion?> = arrayOfNulls(8)
     private var head = 0
     var size: Int = 0
         private set
-    internal var ownershipRevision: Long = 0L
-        private set
-    val capacity: Int get() = data.size
     fun isEmpty(): Boolean = size == 0
     fun isNotEmpty(): Boolean = size > 0
     fun addLast(assertion: PendingSearchAssertion) {
@@ -393,7 +351,6 @@ internal class SearchAssertionQueue : Iterable<PendingSearchAssertion> {
             head = 0
         }
         data[(head + size++) % data.size] = assertion
-        ownershipRevision++
     }
     fun removeFirst(): PendingSearchAssertion {
         check(size > 0)
@@ -401,7 +358,6 @@ internal class SearchAssertionQueue : Iterable<PendingSearchAssertion> {
         data[head] = null
         head = (head + 1) % data.size
         size--
-        ownershipRevision++
         return assertion
     }
     fun first(): PendingSearchAssertion {
@@ -409,17 +365,8 @@ internal class SearchAssertionQueue : Iterable<PendingSearchAssertion> {
         return checkNotNull(data[head])
     }
     fun clear() {
-        ownershipRevision++
         data = arrayOfNulls(8)
         size = 0
         head = 0
-    }
-    override fun iterator(): Iterator<PendingSearchAssertion> = object : Iterator<PendingSearchAssertion> {
-        private var position = 0
-        override fun hasNext(): Boolean = position < size
-        override fun next(): PendingSearchAssertion {
-            if (!hasNext()) throw NoSuchElementException()
-            return checkNotNull(data[(head + position++) % data.size])
-        }
     }
 }

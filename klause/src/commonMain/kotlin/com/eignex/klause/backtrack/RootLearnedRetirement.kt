@@ -3,7 +3,6 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.propagation.LearnedRetirementHandle
 import com.eignex.klause.propagation.LearnedRetirementStatus
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.util.SharingMemoryObservation
 
 internal class RootLearnedRetirement {
     private var captured: LearnedRetirementHandle? = null
@@ -38,13 +37,6 @@ internal class RootLearnedRetirement {
         parkAfterSlice = false
     }
 
-    fun retainedMemory(sample: SharingMemoryObservation, owner: Any) {
-        val protected = captured != null || protectedAnchor != null
-        sample.ownedReferences(owner, 1L, protected)
-        sample.owned(this, 12L, protected)
-        sample.ownedReferences(this, 2L, protected)
-    }
-
     fun capture(
         session: PropagationSession,
         index: Int,
@@ -54,11 +46,11 @@ internal class RootLearnedRetirement {
     ): LearnedRetirementStatus {
         check(captured == null)
         if (budget.stopped() || budget.remaining < RETIREMENT_CAPTURE_WORK) return LearnedRetirementStatus.Deferred
-        val retained = minOf(params.learnedMemoryScratchBytes, params.learnedMemoryBytes ?: Long.MAX_VALUE)
+        val retained = (params.learnedMemoryScratchBytes - CALLER_BYTES).coerceAtLeast(0L)
         val before = session.work
         val result = session.queueLearnedRetirement(index, generation,
             budget.remaining - RETIREMENT_CAPTURE_WORK, params.learnedMemoryScratchBytes,
-            (retained - CALLER_BYTES).coerceAtLeast(0L), { budget.stopped() })
+            retained, { budget.stopped() })
         if (result.status == LearnedRetirementStatus.Captured) {
             budget.charge(RETIREMENT_CAPTURE_WORK.toInt())
             captured = checkNotNull(result.handle)
@@ -71,7 +63,7 @@ internal class RootLearnedRetirement {
         } else if (result.status == LearnedRetirementStatus.Deferred &&
             (result.minimumWork + RETIREMENT_CAPTURE_WORK > budget.limit ||
                 result.minimumScratchBytes > params.learnedMemoryScratchBytes ||
-                result.minimumRetainedBytes > (retained - CALLER_BYTES).coerceAtLeast(0L))) {
+                result.minimumRetainedBytes > retained)) {
             budget.note("RetirementUnfundableCapture")
         }
         budget.note("RetirementCaptureWork", session.work - before)

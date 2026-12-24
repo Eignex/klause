@@ -1,7 +1,5 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.klause.util.SharingMemoryObservation
-
 internal class LearnedIndex<V : Any> {
     private class Node<V>(val key: Long, var value: V, var left: Node<V>? = null,
         var right: Node<V>? = null, var height: Int = 1)
@@ -11,7 +9,6 @@ internal class LearnedIndex<V : Any> {
     val readWork: Long get() = (height(root) + 1).toLong()
     val mutationWork: Long get() = 16L * (height(root) + 2L) + 16L
     val scratchBytes: Long get() = 48L * (height(root) + 1L)
-    val ownedBytes: Long get() = size * 36L + 8L
 
     operator fun get(key: Long): V? {
         var node = root
@@ -53,22 +50,6 @@ internal class LearnedIndex<V : Any> {
             visit(node.right)
         }
         visit(root)
-    }
-
-    fun memory(sample: SharingMemoryObservation, protected: (V) -> Boolean): Boolean {
-        fun visit(node: Node<V>?): Boolean {
-            if (node == null) return false
-            sample.step()
-            val left = visit(node.left)
-            val right = visit(node.right)
-            val retained = protected(node.value) || left || right
-            sample.owned(node, 12L, retained)
-            sample.ownedReferences(node, 3L, retained)
-            return retained
-        }
-        val retained = visit(root)
-        sample.ownedReferences(this, 1L, retained)
-        return retained
     }
 
     private fun insert(node: Node<V>?, key: Long, value: V): Node<V> {
@@ -150,31 +131,16 @@ internal class LearnedIndex<V : Any> {
 }
 
 internal class SharedReclamationBudget(
-    val allowance: Long,
+    private val allowance: Long,
     private val scratchAllowance: Long,
     private val cancelled: () -> Boolean,
     private val charge: () -> Unit,
 ) {
-    var work = 0L
-        private set
-    var scratch = 0L
-        private set
-    var blockedWork = 0L
-        private set
-    var blockedScratch = false
-        private set
+    private var work = 0L
 
     fun pay(amount: Long, scratchBytes: Long = 64L) {
         poll()
-        if (scratchBytes > scratchAllowance) {
-            blockedScratch = true
-            throw Stopped(false)
-        }
-        scratch = maxOf(scratch, scratchBytes)
-        if (amount > allowance - work) {
-            blockedWork = amount
-            throw Stopped(false)
-        }
+        if (scratchBytes > scratchAllowance || amount > allowance - work) throw Stopped()
         var remaining = amount
         while (remaining-- > 0L) {
             poll()
@@ -185,9 +151,8 @@ internal class SharedReclamationBudget(
     }
 
     private fun poll() {
-        if (cancelled()) throw Stopped(true)
+        if (cancelled()) throw Stopped()
     }
 
-    val canResume: Boolean get() = !blockedScratch && blockedWork <= allowance
-    class Stopped(val cancelled: Boolean) : RuntimeException()
+    class Stopped : RuntimeException()
 }

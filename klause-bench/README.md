@@ -756,14 +756,11 @@ Point checks do not certify native lower bounds, optimality or infeasibility.
 
 ## Clause sharing accounting
 
-The single-lane work schedule also samples retained clause-sharing memory. CLI arm
-records distinguish logical payload, primitive arena/metadata/seen capacity, reference
-slots, transient drains, import work and sampling work. Pool samples name one shared
-owner; worker samples include native/general learned stores, atom registries and
-historical reasons. Individual sampled peaks are not process RSS or concurrent totals.
+CLI arm records of the single-lane work schedule count imported, exported and duplicate
+clauses, conflict uses of peer clauses, transient drains and import work.
 
 The lifecycle regressions cover repeated pool compaction with a slow consumer,
-retained-session assumption reseeding, fresh-session backing release, suspension,
+retained-session assumption reseeding, fresh-session restart, suspension,
 protected reasons through native/general compaction, and actual satisfaction and
 optimization workers consuming peer imports. They preserve the existing use-based
 reward drain. Sizing, retention age and targeted delivery are separate experiments.

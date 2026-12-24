@@ -4,7 +4,6 @@ import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 
 // Counter-based trailed-slack propagation for general-lane learned compact pseudo-Boolean rows.
@@ -350,37 +349,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         lastConflictFactor = -1
     }
 
-    fun sharingMemory(sample: SharingMemoryObservation, protected: SharingMemoryObservation.Seen<Int>): Long {
-        val base = state.baseFactorCount
-        var anyProtected = false
-        for (entry in rows) {
-            sample.step()
-            val idx = entry.factorId - base
-            val isProt = !entry.retired && idx >= 0 && sample.contains(protected, idx)
-            if (isProt) anyProtected = true
-            sample.owned(entry, ENTRY_BYTES, isProt)
-        }
-        var bytes = ownColumns(sample, anyProtected) + sample.ownedArray(slotByLearned, anyProtected)
-        for (list in watches) {
-            if (list == null) continue
-            sample.step()
-            var listProt = false
-            for (k in 0 until list.size) {
-                val entry = rows[list[k].toInt()]
-                val idx = entry.factorId - base
-                if (!entry.retired && idx >= 0 && sample.contains(protected, idx)) {
-                    listProt = true
-                    break
-                }
-            }
-            bytes += sample.ownedArray(list, listProt)
-        }
-        return bytes
-    }
-
     internal companion object {
-        private const val ENTRY_BYTES = 72L
-
         fun explainRow(
             state: PropagationState,
             prop: WatchedPseudoBooleanPropagator,

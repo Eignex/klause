@@ -146,7 +146,6 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
     val solutionPhasing = p[ExecutionOption.solutionPhasing]
     val rephaseInterval = p[ExecutionOption.rephaseInterval]
     val maxLearned = p[ExecutionOption.maxLearned]
-    val learnedMemoryBytes = p[ExecutionOption.learnedMemoryBytes]
     val learnedMemoryWork = p[ExecutionOption.learnedMemoryWork]
     val learnedMemoryScratchBytes = p[ExecutionOption.learnedMemoryScratchBytes]
     val lbdGlue = p[ExecutionOption.lbdGlue]
@@ -198,7 +197,7 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
     val scalars = listOf(
         maxDecisions, luby, adaptiveRestart, emaRestart, phaseSaving, targetPhasing,
         solutionPhasing, rephaseInterval, maxLearned, lbdGlue, tieredDb, midLbd, vivification, vivifyBatch,
-        learnedMemoryBytes, learnedMemoryWork, learnedMemoryScratchBytes,
+        learnedMemoryWork, learnedMemoryScratchBytes,
         subsumption, subsumeBatch, inprocessingCadence, rootSimplification, rootSimplifyBatch, rootProbeBatch, rootProbeWork,
         rootProbeImplications, rootProbeBinaryGate, rootProbeGeneralGate,
         inprocessingWork, inprocessingRootWork, inprocessingProbeWork, inprocessingSubsumeWork,
@@ -224,7 +223,6 @@ internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean
         solutionPhasing?.let { out = out.copy(solutionPhasing = it) }
         rephaseInterval?.let { out = out.copy(rephaseInterval = it) }
         maxLearned?.let { out = out.copy(maxLearnedClauses = it) }
-        learnedMemoryBytes?.let { out = out.copy(learnedMemoryBytes = it) }
         learnedMemoryWork?.let { out = out.copy(learnedMemoryWork = it) }
         learnedMemoryScratchBytes?.let { out = out.copy(learnedMemoryScratchBytes = it) }
         lbdGlue?.let { out = out.copy(lbdGlueThreshold = it) }
@@ -594,9 +592,6 @@ internal fun buildPortfolioScenario(
     val diagnosticWorkLimit = p[ExecutionOption.portfolioWork]
     val reproducible = p[ExecutionOption.reproducible] ?: false
     val rootMaintenance = p[ExecutionOption.rootMaintenance] ?: true
-    val sharingMemoryBytes = p[ExecutionOption.sharingMemoryBytes]
-    if (sharingMemoryBytes != null &&
-        sharingMemoryBytes < 0L) pipelineConfigError("sharing memory bytes must be nonnegative")
     val earlyCoreAdmission = p[ExecutionOption.coreEarly] ?: false
     val companionActiveMillis = p[ExecutionOption.companionActiveMillis] ?: 4_000L
     val portfolioProgress = p[ExecutionOption.portfolioProgress] ?: false
@@ -663,7 +658,6 @@ internal fun buildPortfolioScenario(
         maxSliceWork = effectiveMaxSliceWork,
         sliceGrowth = sliceGrowth ?: 1.5,
         diagnosticWorkLimit = diagnosticWorkLimit,
-        sharingMemoryBytes = sharingMemoryBytes,
         earlyCoreAdmission = earlyCoreAdmission,
         coreRefinement = coreRefinement,
         companionActiveMillis = companionActiveMillis,

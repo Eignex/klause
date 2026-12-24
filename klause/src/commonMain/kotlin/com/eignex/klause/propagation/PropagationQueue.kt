@@ -1,11 +1,9 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.storage.primitiveCapacityBytes
 
 internal class PropagationQueue private constructor(
     private val entries: IntArrayDeque,
@@ -20,11 +18,8 @@ internal class PropagationQueue private constructor(
 
     val pending: Boolean get() = rootInitialPending || entries.isNotEmpty()
     val size: Int get() = entries.size
-    val capacityBytes: Long get() = entries.primitiveCapacityBytes
 
     private var appendedStamps = emptyIntArray()
-    val stampCapacityBytes: Long
-        get() = (stamps.size.toLong() + appendedStamps.size) * Int.SIZE_BYTES
     private var generation: Int = 0
     var schedule: PropagationSchedule? = null
 
@@ -109,11 +104,6 @@ internal class PropagationQueue private constructor(
 
     fun remap(remap: IntArray, refBase: Int) {
         entries.remapFactors(remap, refBase)
-    }
-
-    fun observeMemory(sample: SharingMemoryObservation) {
-        sample.owned(entries, capacityBytes, true)
-        schedule?.let { sample.owned(it, it.capacityBytes, true) }
     }
 
     companion object {

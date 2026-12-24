@@ -7,7 +7,6 @@ import com.eignex.klause.propagation.PropagationSession
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class RootLearnedRetirementTest {
@@ -32,12 +31,9 @@ class RootLearnedRetirementTest {
     }
 
     @Test
-    fun `protected continuation should wait through observer work`() = onEachStore(intArrayOf(1)) {
+    fun `a protected retirement should wait in the session queue`() = onEachStore(intArrayOf(1)) {
         captureAndPublish(0)
         repeat(2) { runSlice() }
-        assertFalse(retirement.hasContinuation(session))
-
-        assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
 
         assertFalse(retirement.hasContinuation(session))
         assertTrue(session.hasLearnedRetirementContinuation)
