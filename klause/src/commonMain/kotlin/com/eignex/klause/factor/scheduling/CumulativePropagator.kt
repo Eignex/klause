@@ -64,10 +64,7 @@ internal class CumulativePropagator(
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
         if (payload[0] == HighDemandUnarySubset.REASON_TAG) {
             requireNotNull(unarySubset).explain(state, factorId, payload, atTrail, atLevel)
-        } else View(state, atTrail, atLevel).run {
-            explainPayload(payload)
-            literals()
-        }
+        } else View(state, atTrail, atLevel).apply { explainPayload(payload) }.literals()
 
     private fun View.explainPayload(p: IntArray) {
         when (p[0]) {
@@ -90,17 +87,11 @@ internal class CumulativePropagator(
 
         state.undoLogging -> state.lazyReason(payload)
 
-        else -> now(state).run {
-            explainPayload(payload)
-            literals()
-        }
+        else -> now(state).apply { explainPayload(payload) }.literals()
     }
 
     private fun fail(state: PropagationState, build: View.() -> Unit): Boolean {
-        state.propagatorFailures[this] = now(state).run {
-            build()
-            literals()
-        }
+        state.propagatorFailures[this] = now(state).apply(build).literals()
         return false
     }
 
@@ -611,25 +602,8 @@ internal class CumulativePropagator(
             startLe(k, tau - durMin(k))
         }
 
-        // The est-suffix of `set` that maximizes `C·est + energy`, as its threshold and members.
-        private fun envelopeSubset(set: IntArray, cap: Long): Pair<Long, IntArray> {
-            val order = argsortBy(set.size) { a, b -> est(set[b]).compareTo(est(set[a])) }
-            val sorted = IntArray(set.size) { set[order[it]] }
-            var energy = 0L
-            var best = Long.MIN_VALUE
-            var bestEst = 0L
-            for (x in sorted) {
-                energy += energy(x)
-                val env = cap * est(x) + energy
-                if (env > best) {
-                    best = env
-                    bestEst = est(x)
-                }
-            }
-            val subset = IntArrayList()
-            for (x in sorted) if (est(x) >= bestEst) subset.add(x)
-            return bestEst to subset.toIntArray()
-        }
+        private fun envelopeSubset(set: IntArray, cap: Long): Pair<Long, IntArray> =
+            maxEnvelopeSubset(set, cap, est = { est(it) }, energy = { energy(it) })
 
         // The tasks completing by `tau` carry more energy than the capacity can place after their threshold.
         fun thetaOverload(tau: Long) {
@@ -735,16 +709,5 @@ internal class CumulativePropagator(
         const val DURATION = 1
         const val CAPACITY = 2
         const val OVERLOAD = 3
-
-        fun packed(kind: Int, a: Int, b: Int, value: Long) =
-            intArrayOf(kind, a, b, (value ushr 32).toInt(), value.toInt())
-
-        fun packed(kind: Int, a: Int, value: Long) = intArrayOf(kind, a, (value ushr 32).toInt(), value.toInt())
-
-        fun packed(kind: Int, a: Int, b: Int, x: Long, y: Long) =
-            intArrayOf(kind, a, b, (x ushr 32).toInt(), x.toInt(), (y ushr 32).toInt(), y.toInt())
-
-        fun unpack(payload: IntArray, at: Int): Long =
-            (payload[at].toLong() shl 32) or (payload[at + 1].toLong() and 0xFFFFFFFFL)
     }
 }
