@@ -933,7 +933,7 @@ private class CpSatisfactionTraversalPolicy(
             maintenanceParams = params.copy(onEvent = queryParams.onEvent)
             brancher.resetForQuery(querySink, queryParams.onEvent, queryParams.branchObserver)
         }
-        inprocessing?.reset()
+        inprocessing?.reset(sink?.search)
         learnedMemory.reset()
     }
 

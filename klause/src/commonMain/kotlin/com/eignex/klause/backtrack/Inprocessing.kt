@@ -60,7 +60,7 @@ internal interface InprocessingPass {
 internal class Inprocessing(
     private val passes: List<InprocessingPass>,
     private val cadence: Int,
-    private val stats: SearchStatsSink? = null,
+    private var stats: SearchStatsSink? = null,
 ) {
     init {
         require(cadence >= 1) { "inprocessing cadence must be >= 1, got $cadence" }
@@ -269,7 +269,8 @@ internal class Inprocessing(
         if (amount > 0L) stats?.noteInprocessing("inprocessDebtAdded", amount)
     }
 
-    fun reset() {
+    fun reset(stats: SearchStatsSink? = this.stats) {
+        this.stats = stats
         restartsUntilRun = cadence
         nextPass = 0
         lastWork = 0L
