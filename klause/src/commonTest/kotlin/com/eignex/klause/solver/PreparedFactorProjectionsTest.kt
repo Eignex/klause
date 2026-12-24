@@ -64,6 +64,9 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PreparedFactorProjectionsTest {
+    private fun searchState(source: Problem, projections: PreparedFactorProjections) =
+        LocalSearchState(LocalSearchModel.open(source), Random(1), projection = LocalSearchProblem(source, projections))
+
     @Test
     fun `large clause selections should reuse uniform descriptors and exact scoring`() {
         val clauses = Array<Factor>(300) { Clause(intArrayOf(Lit.make(it, true))) }
@@ -235,16 +238,8 @@ class PreparedFactorProjectionsTest {
                 }
             },
         ).prepare(source)
-        val first = LocalSearchState(
-            LocalSearchModel.open(source),
-            Random(1),
-            projection = LocalSearchProblem(source, selected),
-        )
-        val sibling = LocalSearchState(
-            LocalSearchModel.open(source),
-            Random(1),
-            projection = LocalSearchProblem(source, selected),
-        )
+        val first = searchState(source, selected)
+        val sibling = searchState(source, selected)
         first.assignment.setBool(0, false)
         first.recompute()
         sibling.assignment.setBool(0, true)
@@ -269,11 +264,7 @@ class PreparedFactorProjectionsTest {
         assertSame(selected, selected.forProblem(source))
         assertFailsWith<IllegalArgumentException> { LocalSearchProblem(rewritten, selected) }
         val replaced = selected.forProblem(rewritten)
-        val state = LocalSearchState(
-            LocalSearchModel.open(rewritten),
-            Random(1),
-            projection = LocalSearchProblem(rewritten, replaced),
-        )
+        val state = searchState(rewritten, replaced)
         state.assignment.setBool(0, false)
         state.recompute()
 
@@ -607,11 +598,7 @@ class PreparedFactorProjectionsTest {
             },
         ).prepare(source)
         val view = intProblem(factor.remap(VarRemap(intArrayOf(), intArrayOf(-1, -1, 0))), IntDomain(0, 2))
-        val state = LocalSearchState(
-            LocalSearchModel.open(view),
-            Random(1),
-            projection = LocalSearchProblem(view, selected.projected(view, intArrayOf(0))),
-        )
+        val state = searchState(view, selected.projected(view, intArrayOf(0)))
         state.assignment.setInt(0, 2)
 
         state.recompute()
