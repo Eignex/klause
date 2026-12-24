@@ -33,6 +33,7 @@ import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.integer.execute
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.joinIndependentWitnesses
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.pipeline.polynomial.preparationStats
 import com.eignex.klause.solver.pipeline.polynomial.reconstructSource
@@ -133,8 +134,8 @@ internal fun executeNonlinearIntegerWithBlocks(
         val layout = projection.projections.independentLayout(ExecutionControl { stop() })
         layoutStats = layout.stats
         if (layout.groups.size > 1 &&
-            params.maximumCandidates != 0L &&
-            params.maximumMoves != 0L &&
+            (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS || params.maximumCandidates != 0L) &&
+            (engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.FIXED || params.maximumMoves != 0L) &&
             params.polynomial.maximumWork != 0L &&
             params.polynomial.strategy.supportsBlockDecomposition
         ) {
@@ -197,16 +198,23 @@ private fun solvePolynomialBlocks(
         cancellation = params.cancellation or engineStop,
         maximumWork = params.maximumWork,
         nodeBudget = params.strategy.backtrack.nodeBudget ?: params.strategy.localSearch.nodeBudget,
-        maximumCandidates = params.backtrackDecisionCap(),
-        maximumMoves = params.localSearchMoveCap(),
+        maximumCandidates = params.activeBacktrackCap(engine),
+        maximumMoves = params.activeLocalSearchCap(engine),
+        usesBacktrack = engine.usesBacktrack(),
+        usesLocalSearch = engine.usesLocalSearch(),
     )
     return PolynomialBlockRunner(
         model = model,
         blocks = blocks,
         budget = budget,
         solveBlock = { block, share -> solvePolynomialBlock(block, params, share, engine, cores) },
-        assembleWitness = { witness, verification ->
-            assemblePolynomialWitness(request, model, witness, params, verification)
+        assembleWitness = { witness, workLeft ->
+            val scope = QuadraticNativeScope(
+                params.copy(maximumWork = workLeft, cancellation = budget.cancellation),
+                concurrent = false,
+            )
+            val published = assemblePolynomialWitness(request, model, witness, params, scope.polynomial)
+            published to scope.polynomialStats
         },
         finalizeStats = { raw, outcomes ->
             val withPrep = request.preparationStats(raw)
@@ -248,15 +256,25 @@ private fun solveNonlinearIntegerBlocks(
         maximumWork = polynomial.maximumWork,
         nodeBudget = params.nodeBudget ?: polynomial.strategy.backtrack.nodeBudget
             ?: polynomial.strategy.localSearch.nodeBudget,
-        maximumCandidates = minOf(params.maximumCandidates, polynomial.backtrackDecisionCap()),
-        maximumMoves = minOf(params.maximumMoves, polynomial.localSearchMoveCap()),
+        maximumCandidates = if (engine.usesBacktrack()) {
+            minOf(params.maximumCandidates, polynomial.activeBacktrackCap(engine))
+        } else {
+            Long.MAX_VALUE
+        },
+        maximumMoves = if (engine.usesLocalSearch()) {
+            minOf(params.maximumMoves, polynomial.activeLocalSearchCap(engine))
+        } else {
+            Long.MAX_VALUE
+        },
+        usesBacktrack = engine.usesBacktrack(),
+        usesLocalSearch = engine.usesLocalSearch(),
     )
     return PolynomialBlockRunner(
         model = model,
         blocks = blocks,
         budget = budget,
         solveBlock = { block, share -> solveNonlinearIntegerBlock(block, params, share, engine, cores) },
-        assembleWitness = { witness, _ -> assembleNonlinearIntegerWitness(model, witness) },
+        assembleWitness = { witness, _ -> assembleNonlinearIntegerWitness(model, witness) to PolynomialTheoryStats() },
         finalizeStats = { raw, outcomes ->
             raw.copy(
                 presolve = (raw.presolve ?: PresolveStats()).copy(
@@ -300,6 +318,8 @@ private class BlockBudget(
     val nodeBudget: NodeBudget?,
     val maximumCandidates: Long = Long.MAX_VALUE,
     val maximumMoves: Long = Long.MAX_VALUE,
+    val usesBacktrack: Boolean = true,
+    val usesLocalSearch: Boolean = true,
 )
 
 private class BlockBudgetShare(
@@ -316,7 +336,7 @@ private class PolynomialBlockRunner(
     private val blocks: List<IndependentSourceProjection>,
     private val budget: BlockBudget,
     private val solveBlock: (IndependentSourceProjection, BlockBudgetShare) -> PolynomialTheoryExecution,
-    private val assembleWitness: (SourceCoordinateWitness, ExecutionControl) -> OpenTheoryAssignment?,
+    private val assembleWitness: (SourceCoordinateWitness, Long?) -> Pair<OpenTheoryAssignment?, PolynomialTheoryStats>,
     private val finalizeStats: (SolveStats, List<String>) -> SolveStats,
 ) {
     private val started = TimeSource.Monotonic.markNow()
@@ -361,7 +381,9 @@ private class PolynomialBlockRunner(
             val joined = joinIndependentWitnesses(model, pairs, ExecutionControl { budget.stop() })
                 as? SourceCoordinateWitness
             if (joined != null && !budget.stop()) {
-                val published = assembleWitness(joined, budget.stop)
+                val (published, verifyStats) = assembleWitness(joined, remainingWork)
+                polyStats = mergePolynomialStats(polyStats, verifyStats)
+                remainingWork = remainingWork?.let { (it - verifyStats.workSpent).coerceAtLeast(0L) }
                 if (published != null && !budget.stop()) {
                     return PolynomialTheoryExecution(OpenTheoryResult.Sat(published, report(blocks.size)), polyStats)
                 }
@@ -446,14 +468,18 @@ private class PolynomialBlockRunner(
         else -> maxOf(1L, remaining / count)
     }
 
-    private fun budgetExhausted(): Boolean =
-        budget.stop() ||
+    private fun budgetExhausted(): Boolean {
+        val backtrackSpent = !budget.usesBacktrack ||
+            (budget.maximumCandidates < Long.MAX_VALUE && remainingCandidates <= 0L)
+        val localSearchSpent = !budget.usesLocalSearch ||
+            (budget.maximumMoves < Long.MAX_VALUE && remainingMoves <= 0L)
+        val strategyExhausted = (budget.usesBacktrack || budget.usesLocalSearch) &&
+            backtrackSpent && localSearchSpent
+        return budget.stop() ||
             remainingWork?.let { it <= 0L } == true ||
             budget.nodeBudget?.allowance?.exhausted() == true ||
-            (budget.maximumCandidates < Long.MAX_VALUE && remainingCandidates <= 0L &&
-                (budget.maximumMoves == Long.MAX_VALUE || remainingMoves <= 0L)) ||
-            (budget.maximumMoves < Long.MAX_VALUE && remainingMoves <= 0L &&
-                budget.maximumCandidates == Long.MAX_VALUE)
+            strategyExhausted
+    }
 
     private fun report(outcomeCount: Int): SolveStats {
         val elapsed = started.elapsedNow().inWholeMilliseconds
@@ -681,11 +707,25 @@ private fun PolynomialTheoryParams.forBlock(share: BlockBudgetShare): Polynomial
     ),
 )
 
-private fun PolynomialTheoryParams.backtrackDecisionCap(): Long =
-    minOf(strategy.backtrack.maxDecisions, strategy.backtrack.maxInstructions ?: Long.MAX_VALUE)
+private fun FiniteEngine.usesBacktrack(): Boolean =
+    this == FiniteEngine.BACKTRACK || this == FiniteEngine.FIXED || this == FiniteEngine.MIXED
 
-private fun PolynomialTheoryParams.localSearchMoveCap(): Long =
-    minOf(strategy.localSearch.maxFlips, strategy.localSearch.maxInstructions ?: Long.MAX_VALUE)
+private fun FiniteEngine.usesLocalSearch(): Boolean =
+    this == FiniteEngine.LOCAL_SEARCH || this == FiniteEngine.ALNS || this == FiniteEngine.MIXED
+
+private fun PolynomialTheoryParams.activeBacktrackCap(engine: FiniteEngine): Long =
+    if (engine.usesBacktrack()) {
+        minOf(strategy.backtrack.maxDecisions, strategy.backtrack.maxInstructions ?: Long.MAX_VALUE)
+    } else {
+        Long.MAX_VALUE
+    }
+
+private fun PolynomialTheoryParams.activeLocalSearchCap(engine: FiniteEngine): Long =
+    if (engine.usesLocalSearch()) {
+        minOf(strategy.localSearch.maxFlips, strategy.localSearch.maxInstructions ?: Long.MAX_VALUE)
+    } else {
+        Long.MAX_VALUE
+    }
 
 private fun engineCancellation(params: PolynomialTheoryParams, engine: FiniteEngine): ExecutionControl = when (engine) {
     FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> params.strategy.backtrack.cancellation
@@ -698,14 +738,18 @@ private fun blockTheoryParams(
     share: BlockBudgetShare,
     engine: FiniteEngine,
 ): TheoryParams = TheoryParams(
-    maxDecisions = minOf(params.backtrackDecisionCap(), share.maximumCandidates),
+    maxDecisions = minOf(params.activeBacktrackCap(engine), share.maximumCandidates),
     timeout = share.timeout,
     cancellation = share.cancellation or engineCancellation(params, engine),
     nodeBudget = share.nodeBudget,
     alnsIterations = params.strategy.alnsIterations,
     randomSeed = params.strategy.backtrack.randomSeed ?: params.strategy.localSearch.randomSeed ?: 0L,
-    maxFlips = minOf(params.localSearchMoveCap(), share.maximumMoves),
-    maxInstructions = params.strategy.localSearch.maxInstructions?.let { minOf(it, share.maximumMoves) },
+    maxFlips = minOf(params.activeLocalSearchCap(engine), share.maximumMoves),
+    maxInstructions = if (engine.usesLocalSearch()) {
+        params.strategy.localSearch.maxInstructions?.let { minOf(it, share.maximumMoves) }
+    } else {
+        null
+    },
 )
 
 private fun blockIncompleteReason(
