@@ -2,10 +2,8 @@ package com.eignex.klause.solver.plan
 
 import com.eignex.klause.ir.TranscendentalProblem
 
-private val transcendentalOptimizationUnavailable = ComponentStrategySupport(
-    ProcedureCompleteness.UNAVAILABLE, emptySet(),
-    listOf(ExecutionDecline(ExecutionDeclineCause.OBJECTIVE, "transcendental")),
-)
+private val transcendentalOptimizationUnavailable =
+    unavailableStrategy(ExecutionDecline(ExecutionDeclineCause.OBJECTIVE, "transcendental"))
 
 internal fun transcendentalExecutionContract(): ComponentExecutionContract = ComponentExecutionContract(
     ComponentStrategySupport(ProcedureCompleteness.WITNESS_SEARCH,
