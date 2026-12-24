@@ -12,6 +12,9 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderDecline

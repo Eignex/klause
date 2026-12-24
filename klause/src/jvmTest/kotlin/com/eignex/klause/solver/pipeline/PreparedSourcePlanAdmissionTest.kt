@@ -15,6 +15,11 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.plan.ExecutionClaimAuthority
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.collections.Bits

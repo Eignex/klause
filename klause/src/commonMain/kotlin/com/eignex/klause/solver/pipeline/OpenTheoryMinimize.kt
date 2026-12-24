@@ -20,6 +20,10 @@ import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
+import com.eignex.klause.solver.plan.ComponentPlan
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.backendName
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.EncoderDecline

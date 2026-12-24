@@ -9,12 +9,12 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.pipelineRequest
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.validation.decimalValue
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.AlgebraicReal

@@ -8,6 +8,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction

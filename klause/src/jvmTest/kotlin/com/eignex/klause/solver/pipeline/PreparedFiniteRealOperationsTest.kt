@@ -19,6 +19,10 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.util.numbers.BigFraction
 import org.junit.BeforeClass
 import org.junit.runner.RunWith

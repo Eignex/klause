@@ -17,6 +17,9 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.remapped
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test

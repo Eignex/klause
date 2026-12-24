@@ -13,6 +13,7 @@ import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.ir.*
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.theory.*
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

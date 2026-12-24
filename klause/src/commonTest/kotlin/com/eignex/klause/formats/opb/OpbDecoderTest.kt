@@ -8,7 +8,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
-import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.FiniteSolveVerdict
@@ -19,6 +18,7 @@ import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.pipeline.sourceObjective
+import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf

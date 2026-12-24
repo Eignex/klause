@@ -2,6 +2,8 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.NonlinearIntegerProblem
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 
 /** A source-preserving nonlinear integer satisfaction request, including mixed real constraints. */
 class NonlinearIntegerTheoryRequest internal constructor(

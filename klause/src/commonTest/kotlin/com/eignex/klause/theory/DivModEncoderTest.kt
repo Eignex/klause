@@ -19,14 +19,14 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.pipeline.ExactNeighborhoodCondition
 import com.eignex.klause.solver.pipeline.ExactNeighborhoodResult
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.TheoryParams
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.polynomialRequest
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl

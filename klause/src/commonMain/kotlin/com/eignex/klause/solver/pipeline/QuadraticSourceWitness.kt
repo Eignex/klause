@@ -12,6 +12,9 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.plan.PreparedExecution
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.polynomial
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor

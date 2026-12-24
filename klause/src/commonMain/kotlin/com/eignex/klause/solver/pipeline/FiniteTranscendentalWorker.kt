@@ -23,6 +23,8 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.SharedTranscendentalModel
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.transcendental.TranscendentalCheckResult

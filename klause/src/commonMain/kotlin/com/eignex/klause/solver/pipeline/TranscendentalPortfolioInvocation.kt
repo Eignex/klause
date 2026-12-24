@@ -8,6 +8,11 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedExecution
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.arm
+import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkCreditPool

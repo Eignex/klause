@@ -4,7 +4,7 @@ import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.pipeline.PreparedSourcePlan
+import com.eignex.klause.solver.plan.PreparedSourcePlan
 
 internal class SourceWorkerBinding(
     val model: ModelIdentity,

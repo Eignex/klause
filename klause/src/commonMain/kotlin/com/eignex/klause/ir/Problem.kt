@@ -12,7 +12,7 @@ import com.eignex.util.collections.Bits
  *
  * An integer variable declares the values it may take — a range, possibly with an explicit value set
  * inside it ([declaredIntDomains]). Which engine owns the column is not part of the model:
- * [com.eignex.klause.solver.pipeline.ComponentPlan] selects that once per solve, and the finite,
+ * [com.eignex.klause.solver.plan.ComponentPlan] selects that once per solve, and the finite,
  * root-propagated domains a finite engine branches on live on [com.eignex.klause.propagation.BakedProblem].
  * Factors mention Boolean, integer, and real variables in any mix.
  *

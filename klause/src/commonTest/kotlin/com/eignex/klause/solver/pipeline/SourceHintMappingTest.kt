@@ -15,6 +15,10 @@ import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.presolve.TransformationGuarantees
 import com.eignex.klause.presolve.retainedCoordinates
+import com.eignex.klause.solver.plan.AffineReconstruction
+import com.eignex.klause.solver.plan.affineReconstructions
+import com.eignex.klause.solver.plan.reconstructed
+import com.eignex.klause.solver.plan.remapped
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

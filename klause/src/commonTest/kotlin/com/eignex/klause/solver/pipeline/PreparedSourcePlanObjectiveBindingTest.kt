@@ -17,6 +17,16 @@ import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.ExecutionClaimAuthority
+import com.eignex.klause.solver.plan.ExecutionDeclineCause
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedExecutionKind
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.plan.prepareTranscendentalExecutionPlan
 import com.eignex.klause.theory.wrappedEncoders
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test

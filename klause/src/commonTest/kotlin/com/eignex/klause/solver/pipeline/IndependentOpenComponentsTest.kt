@@ -17,6 +17,11 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.plan.independentLayout
+import com.eignex.klause.solver.plan.projectBlocks
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats

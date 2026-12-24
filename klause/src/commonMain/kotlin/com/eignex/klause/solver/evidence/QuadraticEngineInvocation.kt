@@ -11,7 +11,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
-import com.eignex.klause.solver.pipeline.PreparedSourcePlan
+import com.eignex.klause.solver.plan.PreparedSourcePlan
 
 internal class QuadraticEngineInvocation(
     val source: QuadraticEngineSource,

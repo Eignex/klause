@@ -6,6 +6,10 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.util.numbers.bigIntOf

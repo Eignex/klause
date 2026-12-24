@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.plan
 
 // Component coordinates and ownership lists can span the whole source. Keep runs implicit and
 // store other selections in primitive arrays, including when a descriptor exposes them as a List.

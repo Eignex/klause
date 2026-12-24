@@ -2,7 +2,7 @@ package com.eignex.klause.cli.config
 
 import com.eignex.klause.cli.usageError
 import com.eignex.klause.config.propertyKnob
-import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.util.process.processProperty
 
 // CLI-only `klause.*` env/property knobs that set defaults a flag then overrides. Each key derives from its

@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent

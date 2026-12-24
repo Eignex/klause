@@ -25,7 +25,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.search.BooleanProofContext
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test

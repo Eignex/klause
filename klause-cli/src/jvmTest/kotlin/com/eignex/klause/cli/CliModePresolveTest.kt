@@ -10,8 +10,8 @@ import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.presolve.PresolveBudget
-import com.eignex.klause.solver.pipeline.ProblemPipeline
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
+import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.util.ExecutionControl
 import java.io.File
 import kotlin.test.Test

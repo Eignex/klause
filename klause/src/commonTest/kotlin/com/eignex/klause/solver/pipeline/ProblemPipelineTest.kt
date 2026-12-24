@@ -18,6 +18,12 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.IntVariableOwner
+import com.eignex.klause.solver.plan.PreparedExecutionKind
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.test.Test

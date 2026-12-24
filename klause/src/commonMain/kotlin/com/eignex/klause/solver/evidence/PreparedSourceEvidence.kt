@@ -6,7 +6,7 @@ import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.pipeline.PreparedSourcePlan
+import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.util.ExecutionControl
 
 /** Bind optional capture to a prepared plan's original exact IR and explicit invocation pins. */

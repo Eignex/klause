@@ -16,6 +16,8 @@ import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.plan.FactorOwner
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncodedTheoryFactor
 import com.eignex.klause.theory.Encoder

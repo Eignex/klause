@@ -19,6 +19,11 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.ComponentPlan
+import com.eignex.klause.solver.plan.FactorOwner
+import com.eignex.klause.solver.plan.FactorPolynomialProjection
+import com.eignex.klause.solver.plan.IntVariableOwner
+import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.solver.validation.readsRealSlack

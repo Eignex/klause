@@ -14,6 +14,12 @@ import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.independentLayout
+import com.eignex.klause.solver.plan.linearWorkingPlan
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop

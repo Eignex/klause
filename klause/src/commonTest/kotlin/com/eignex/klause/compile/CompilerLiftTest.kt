@@ -46,10 +46,10 @@ import com.eignex.klause.schema.rem
 import com.eignex.klause.schema.times
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.prepareSource
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.random.Random

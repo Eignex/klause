@@ -6,6 +6,8 @@ import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 

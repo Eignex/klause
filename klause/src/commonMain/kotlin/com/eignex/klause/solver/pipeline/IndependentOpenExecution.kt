@@ -3,6 +3,8 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.IndependentSourceProjection
+import com.eignex.klause.solver.plan.componentSource
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.includingStop
 import kotlin.time.TimeSource

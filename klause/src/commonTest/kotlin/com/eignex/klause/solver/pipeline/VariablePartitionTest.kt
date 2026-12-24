@@ -11,6 +11,7 @@ import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.solver.plan.variablePartition
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

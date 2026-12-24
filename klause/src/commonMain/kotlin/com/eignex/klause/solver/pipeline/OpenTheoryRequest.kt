@@ -10,6 +10,12 @@ import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.ComponentPlan
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.plan.preparedWithComponents
+import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.validation.CheckedLogisticSourceRay
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats

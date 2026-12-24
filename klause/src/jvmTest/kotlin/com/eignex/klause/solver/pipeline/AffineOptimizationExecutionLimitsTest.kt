@@ -13,6 +13,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction

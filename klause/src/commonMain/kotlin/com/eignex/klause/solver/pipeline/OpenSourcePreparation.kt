@@ -10,6 +10,9 @@ import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.ComponentPlan
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.buildComponentPlan
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.theory.EncoderDecline

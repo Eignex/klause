@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.plan
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.NonlinearIntegerProblem

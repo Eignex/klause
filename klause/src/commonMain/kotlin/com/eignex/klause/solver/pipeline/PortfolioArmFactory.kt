@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.util.suppressing
 
 internal class PortfolioArmFactory(

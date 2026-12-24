@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.AffinePivotOrder
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveEmphasis
+import com.eignex.klause.solver.plan.FiniteEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

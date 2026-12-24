@@ -13,6 +13,9 @@ import com.eignex.klause.presolve.TransformationGuarantees
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.SourceDefinitionReferences
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.util.arrays.emptyIntArray

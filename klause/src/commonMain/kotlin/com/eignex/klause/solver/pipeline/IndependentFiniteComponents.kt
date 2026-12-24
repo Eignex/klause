@@ -16,6 +16,16 @@ import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.floorDouble
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.GroupCoordinates
+import com.eignex.klause.solver.plan.IndependentLayout
+import com.eignex.klause.solver.plan.IndependentSourceProjection
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.extractGroupLayout
+import com.eignex.klause.solver.plan.objective
+import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.plan.projectGroup
+import com.eignex.klause.solver.plan.projectGroups
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.capturedRealAcceptance

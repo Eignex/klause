@@ -5,6 +5,7 @@ import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.plan.FiniteEngine
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test

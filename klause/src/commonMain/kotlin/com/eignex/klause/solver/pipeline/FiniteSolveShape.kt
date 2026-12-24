@@ -4,6 +4,10 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.plan.ComponentPlan
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.plan.preparedWithComponents
 
 /** Source-independent finite model data consumed by the solver pipeline. */
 class FiniteSolveShape(
