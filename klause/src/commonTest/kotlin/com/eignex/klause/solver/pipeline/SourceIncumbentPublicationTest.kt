@@ -27,6 +27,16 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SourceIncumbentPublicationTest {
+    private fun optimize(
+        request: OpenTheoryRequest,
+        params: TheoryParams,
+        engine: FiniteEngine = FiniteEngine.BACKTRACK,
+        cores: Int = 1,
+        onAccepted: ((SourceIncumbentPublication) -> Unit)? = null,
+    ) = assertIs<OpenTheoryExecution.Optimize>(
+        OpenTheoryPipeline.execute(request, params, engine, cores, onAccepted),
+    )
+
     @Test
     fun `source receipts should keep exact decimal coefficients and constants across engines`() {
         val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
@@ -45,15 +55,7 @@ class SourceIncumbentPublicationTest {
 
         for (engine in FiniteEngine.entries) {
             val observed = mutableListOf<SourceIncumbentPublication>()
-            val result = assertIs<OpenTheoryExecution.Optimize>(
-                OpenTheoryPipeline.execute(
-                    request,
-                    params,
-                    engine,
-                    1,
-                    observed::add,
-                ),
-            )
+            val result = optimize(request, params, engine, onAccepted = observed::add)
 
             val receipt = assertNotNull(result.acceptedIncumbent, "$engine: ${result.result}")
             assertSame(observed.last(), receipt)
@@ -97,15 +99,7 @@ class SourceIncumbentPublicationTest {
         val request = OpenTheoryRequest(model, LinearObjective(realCoefficients = doubleArrayOf(1.0)))
         val observed = mutableListOf<SourceIncumbentPublication>()
 
-        val result = assertIs<OpenTheoryExecution.Optimize>(
-            OpenTheoryPipeline.execute(
-                request,
-                TheoryParams(openWorkLimit = 1000),
-                FiniteEngine.BACKTRACK,
-                1,
-                observed::add,
-            ),
-        )
+        val result = optimize(request, TheoryParams(openWorkLimit = 1000), onAccepted = observed::add)
 
         val receipt = assertNotNull(result.acceptedIncumbent)
         assertSame(observed.last(), receipt)
@@ -126,15 +120,7 @@ class SourceIncumbentPublicationTest {
         val request = OpenTheoryRequest(model, LinearObjective(realCoefficients = doubleArrayOf(1.0)), maximize = true)
         val observed = mutableListOf<SourceIncumbentPublication>()
 
-        val result = assertIs<OpenTheoryExecution.Optimize>(
-            OpenTheoryPipeline.execute(
-                request,
-                TheoryParams(openWorkLimit = 1000, maxFlips = 0),
-                FiniteEngine.BACKTRACK,
-                1,
-                observed::add,
-            ),
-        )
+        val result = optimize(request, TheoryParams(openWorkLimit = 1000, maxFlips = 0), onAccepted = observed::add)
 
         assertEquals(listOf(1L, 2L), observed.map { it.version })
         val values = observed.map { assertIs<SourceValue.Rational>(it.value).value }
@@ -153,15 +139,7 @@ class SourceIncumbentPublicationTest {
         val thrown = assertFailsWith<CancellationException> {
             OpenTheoryPipeline.execute(request, params, FiniteEngine.MIXED, 2) { throw failure }
         }
-        val later = assertIs<OpenTheoryExecution.Optimize>(
-            OpenTheoryPipeline.execute(
-                request,
-                params,
-                FiniteEngine.MIXED,
-                2,
-                null,
-            ),
-        )
+        val later = optimize(request, params, FiniteEngine.MIXED, cores = 2)
 
         assertSame(failure, thrown)
         assertEquals(1L, assertNotNull(later.acceptedIncumbent).version)

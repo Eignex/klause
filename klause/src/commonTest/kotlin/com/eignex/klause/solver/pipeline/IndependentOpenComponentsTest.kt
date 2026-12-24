@@ -57,6 +57,48 @@ class IndependentOpenComponentsTest {
         Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.GE, 1),
     ), openIntLo = booleanArrayOf(false, false, true), openIntHi = booleanArrayOf(true, false, true))
 
+    // Two integer columns, each declared from zero upwards without an upper bound.
+    private fun openPair(vararg rows: Linear) = Problem(
+        0, 2, Array(2) { IntDomain(0, 1) }, rows.asList(), openIntHi = booleanArrayOf(true, true),
+    )
+
+    private fun openPairAbove(first: Int, second: Int) = openPair(
+        Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, first),
+        Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, second),
+    )
+
+    private fun searchWithoutTheory(
+        source: Problem,
+        params: TheoryParams = TheoryParams(),
+        engine: FiniteEngine = FiniteEngine.BACKTRACK,
+    ): OpenTheoryResult = assertIs<OpenTheoryExecution.Satisfy>(
+        OpenTheoryPipeline.searchWithoutTheory(source, params, objective = null, engine = engine),
+    ).result
+
+    // Composes the independent blocks of a request, each answered by [solve].
+    private fun composeBlocks(
+        request: OpenTheoryRequest,
+        params: TheoryParams,
+        solve: (Int, TheoryParams) -> OpenTheoryExecution,
+    ): OpenTheoryExecution {
+        val layout = request.componentPlan.factorProjections.independentLayout(ExecutionControl.Never)
+        val blocks = assertNotNull(layout.selection.projectBlocks(layout.groups, ExecutionControl.Never))
+        return composeOpenBlocks(request, layout, params, blocks, null, SourcePublicationObserver(null), solve)
+    }
+
+    private fun blockPoint(value: Long) =
+        OpenTheoryAssignment.Sampled(Sample(BooleanArray(0), longArrayOf(value)))
+
+    private fun optimalBlock(point: Long, value: Long) = OpenTheoryExecution.Optimize(
+        OpenTheoryOptimum.Optimal(blockPoint(point), BigFraction.ofLong(value), SolveStats.EMPTY),
+    )
+
+    private fun timedOutBlock(point: Long, value: Long) = OpenTheoryExecution.Optimize(
+        OpenTheoryOptimum.Bounded(
+            blockPoint(point), BigFraction.ofLong(value), TerminationReason.Timeout, SolveStats.EMPTY,
+        ),
+    )
+
     @Test
     fun `strict independent rows retain proof of the unattained infimum`() {
         val source = Problem(0, 0, emptyArray(), Array(2) { id ->
@@ -75,10 +117,10 @@ class IndependentOpenComponentsTest {
 
     @Test
     fun `a later contradiction overrides an improving ray without publishing its base`() {
-        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(
+        val source = openPair(
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
             Linear(intArrayOf(2), intArrayOf(1), LinearOp.EQ, 1),
-        ), openIntHi = booleanArrayOf(true, true))
+        )
         val request = OpenTheoryRequest(source, LinearObjective(intCoefficients = longArrayOf(-1, 1)))
 
         val execution = OpenTheoryPipeline.execute(request, TheoryParams()) { error("partial result") }
@@ -88,10 +130,10 @@ class IndependentOpenComponentsTest {
 
     @Test
     fun `an open maximum combines independent optima in original coordinates`() {
-        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(
+        val source = openPair(
             Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 4),
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7),
-        ), openIntHi = booleanArrayOf(true, true))
+        )
         val objective = LinearObjective(intCoefficients = longArrayOf(2, 1), constant = 5)
         val request = OpenTheoryRequest(source, objective, maximize = true)
         val published = ArrayList<SourceIncumbentPublication>()
@@ -127,10 +169,7 @@ class IndependentOpenComponentsTest {
             Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.LE, 0),
         ), openIntHi = booleanArrayOf(true, false, true))
 
-        val result = OpenTheoryPipeline.searchWithoutTheory(source, TheoryParams(), objective = null,
-            engine = FiniteEngine.BACKTRACK)
-
-        val unknown = assertIs<OpenTheoryResult.Unknown>(assertIs<OpenTheoryExecution.Satisfy>(result).result)
+        val unknown = assertIs<OpenTheoryResult.Unknown>(searchWithoutTheory(source))
         assertEquals(TerminationReason.Unsupported, unknown.reason)
     }
 
@@ -141,10 +180,7 @@ class IndependentOpenComponentsTest {
             Linear(longArrayOf(1), intArrayOf(2), LinearOp.EQ, 1_000_000_000_000),
         ), openIntHi = booleanArrayOf(true, false, true))
 
-        val result = OpenTheoryPipeline.searchWithoutTheory(source, TheoryParams(maxFlips = 100, randomSeed = 3),
-            objective = null, engine = FiniteEngine.MIXED)
-
-        val verdict = assertIs<OpenTheoryExecution.Satisfy>(result).result
+        val verdict = searchWithoutTheory(source, TheoryParams(maxFlips = 100, randomSeed = 3), FiniteEngine.MIXED)
         val point = assertIs<OpenTheoryResult.Sat>(verdict, (verdict as? OpenTheoryResult.Unknown)?.reason.toString())
             .assignment
         assertEquals("1000000000000", point.intValue(2))
@@ -160,10 +196,7 @@ class IndependentOpenComponentsTest {
             Linear(intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
         ), openIntHi = booleanArrayOf(true, false, false))
 
-        val result = OpenTheoryPipeline.searchWithoutTheory(source, TheoryParams(), objective = null,
-            engine = FiniteEngine.BACKTRACK)
-
-        assertIs<OpenTheoryResult.Unsat>(assertIs<OpenTheoryExecution.Satisfy>(result).result)
+        assertIs<OpenTheoryResult.Unsat>(searchWithoutTheory(source))
     }
 
     @Test
@@ -218,38 +251,27 @@ class IndependentOpenComponentsTest {
     fun `a stopped independent check should withhold refutation`() {
         val source = independentContradiction()
 
-        val result = OpenTheoryPipeline.searchWithoutTheory(source,
-            TheoryParams(cancellation = ExecutionControl { true }), objective = null, engine = FiniteEngine.BACKTRACK)
-
-        val unknown = assertIs<OpenTheoryResult.Unknown>(assertIs<OpenTheoryExecution.Satisfy>(result).result)
+        val stopped = TheoryParams(cancellation = ExecutionControl { true })
+        val unknown = assertIs<OpenTheoryResult.Unknown>(searchWithoutTheory(source, stopped))
         assertEquals(TerminationReason.Cancelled, unknown.reason)
     }
 
     @Test
     fun `open block composition preserves a complete joined incumbent when timeout expires on the last block`() {
-        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, listOf(
+        val source = openPair(
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
             Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 7),
-        ), openIntHi = booleanArrayOf(true, true))
+        )
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         val request = OpenTheoryRequest(source, objective)
         val clock = TestTimeSource()
         val timeout = ExecutionControl.until(clock.markNow() + 1.seconds)
         val params = TheoryParams(timeout = timeout)
-        val layout = request.componentPlan.factorProjections.independentLayout(ExecutionControl.Never)
-        val blocks = assertNotNull(layout.selection.projectBlocks(layout.groups, ExecutionControl.Never))
-        val publication = SourcePublicationObserver(null)
-
-        val execution = composeOpenBlocks(request, layout, params, blocks, null, publication) { index, _ ->
-            val sample = Sample(BooleanArray(0), longArrayOf(0L))
-            val witness = OpenTheoryAssignment.Sampled(sample)
-            if (index == 0) {
-                OpenTheoryExecution.Optimize(OpenTheoryOptimum.Optimal(witness, BigFraction.ZERO, SolveStats.EMPTY))
-            } else {
+        val execution = composeBlocks(request, params) { index, _ ->
+            if (index == 0) optimalBlock(point = 0L, value = 0L)
+            else {
                 clock += 2.seconds
-                OpenTheoryExecution.Optimize(
-                    OpenTheoryOptimum.Bounded(witness, BigFraction.ZERO, TerminationReason.Timeout, SolveStats.EMPTY),
-                )
+                timedOutBlock(point = 0L, value = 0L)
             }
         }
 
@@ -295,26 +317,12 @@ class IndependentOpenComponentsTest {
 
     @Test
     fun `open block composition preserves aggregated presolve stats and block signatures`() {
-        val source = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 1) },
-            listOf(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 3),
-            ),
-            openIntHi = booleanArrayOf(true, true),
-        )
+        val source = openPairAbove(2, 3)
         val request = OpenTheoryRequest(source)
-        val layout = request.componentPlan.factorProjections.independentLayout(ExecutionControl.Never)
-        val blocks = assertNotNull(layout.selection.projectBlocks(layout.groups, ExecutionControl.Never))
 
         fun runWithBlock0Signature(block0Signature: String): OpenTheoryResult.Sat {
-            val publication = SourcePublicationObserver(null)
-            val execution = composeOpenBlocks(request, layout, TheoryParams(), blocks, null, publication) { index, _ ->
-                val witness = OpenTheoryAssignment.Sampled(
-                    Sample(BooleanArray(0), longArrayOf(if (index == 0) 2L else 3L)),
-                )
+            val execution = composeBlocks(request, TheoryParams()) { index, _ ->
+                val witness = blockPoint(if (index == 0) 2L else 3L)
                 val blockPresolve = if (index == 0) {
                     PresolveStats(
                         constraintsRemoved = 2,
@@ -347,43 +355,20 @@ class IndependentOpenComponentsTest {
 
     @Test
     fun `open block composition splits remaining timeout so an incomplete block leaves time for later blocks`() {
-        val source = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 1) },
-            listOf(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 3),
-            ),
-            openIntHi = booleanArrayOf(true, true),
-        )
+        val source = openPairAbove(2, 3)
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         val request = OpenTheoryRequest(source, objective)
         val clock = TestTimeSource()
         val params = TheoryParams(timeout = ExecutionControl.until(clock.markNow() + 10.seconds))
-        val layout = request.componentPlan.factorProjections.independentLayout(ExecutionControl.Never)
-        val blocks = assertNotNull(layout.selection.projectBlocks(layout.groups, ExecutionControl.Never))
-        val publication = SourcePublicationObserver(null)
         val visited = ArrayList<Int>()
 
-        val execution = composeOpenBlocks(request, layout, params, blocks, null, publication) { index, controls ->
+        val execution = composeBlocks(request, params) { index, controls ->
             visited.add(index)
             if (index == 0) {
                 while (!controls.timeout()) clock += 1.seconds
-                val witness = OpenTheoryAssignment.Sampled(Sample(BooleanArray(0), longArrayOf(4L)))
-                OpenTheoryExecution.Optimize(
-                    OpenTheoryOptimum.Bounded(
-                        witness,
-                        BigFraction.ofLong(4L),
-                        TerminationReason.Timeout,
-                        SolveStats.EMPTY,
-                    ),
-                )
+                timedOutBlock(point = 4L, value = 4L)
             } else {
-                val witness = OpenTheoryAssignment.Sampled(Sample(BooleanArray(0), longArrayOf(3L)))
-                OpenTheoryExecution.Optimize(
-                    OpenTheoryOptimum.Optimal(witness, BigFraction.ofLong(6L), SolveStats.EMPTY),
-                )
+                optimalBlock(point = 3L, value = 6L)
             }
         }
 
@@ -398,38 +383,20 @@ class IndependentOpenComponentsTest {
 
     @Test
     fun `open block composition rolls unused timeout from fast blocks forward to remaining blocks`() {
-        val source = Problem(
-            0,
-            2,
-            Array(2) { IntDomain(0, 1) },
-            listOf(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 3),
-            ),
-            openIntHi = booleanArrayOf(true, true),
-        )
+        val source = openPairAbove(2, 3)
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         val request = OpenTheoryRequest(source, objective)
         val clock = TestTimeSource()
         val params = TheoryParams(timeout = ExecutionControl.until(clock.markNow() + 10.seconds))
-        val layout = request.componentPlan.factorProjections.independentLayout(ExecutionControl.Never)
-        val blocks = assertNotNull(layout.selection.projectBlocks(layout.groups, ExecutionControl.Never))
-        val publication = SourcePublicationObserver(null)
 
-        val execution = composeOpenBlocks(request, layout, params, blocks, null, publication) { index, controls ->
+        val execution = composeBlocks(request, params) { index, controls ->
             if (index == 0) {
                 clock += 1.seconds
-                val witness = OpenTheoryAssignment.Sampled(Sample(BooleanArray(0), longArrayOf(2L)))
-                OpenTheoryExecution.Optimize(
-                    OpenTheoryOptimum.Optimal(witness, BigFraction.ofLong(2L), SolveStats.EMPTY),
-                )
+                optimalBlock(point = 2L, value = 2L)
             } else {
                 clock += 8.seconds
                 assertTrue(!controls.timeout(), "second block should inherit all 9s remaining after fast block 0")
-                val witness = OpenTheoryAssignment.Sampled(Sample(BooleanArray(0), longArrayOf(3L)))
-                OpenTheoryExecution.Optimize(
-                    OpenTheoryOptimum.Optimal(witness, BigFraction.ofLong(6L), SolveStats.EMPTY),
-                )
+                optimalBlock(point = 3L, value = 6L)
             }
         }
 

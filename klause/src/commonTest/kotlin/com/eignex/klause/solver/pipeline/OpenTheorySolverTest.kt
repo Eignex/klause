@@ -148,9 +148,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `a spent node allowance should stop open traversal before a decision`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        val model = Problem(1, IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
-            emptyArray())
+        val model = openAboveProblem()
         val budget = NodeBudget(0)
 
         val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
@@ -163,9 +161,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `the same node allowance should span separate open feasibility rounds`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        val model = Problem(1, IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
-            emptyArray())
+        val model = openAboveProblem()
         val budget = NodeBudget(1)
         val params = TheoryParams(nodeBudget = budget)
         val engine = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
@@ -316,21 +312,24 @@ class OpenTheorySolverTest {
         }
     }
 
+    // Three columns within [r, r + 1], where x differs from y and y differs from z.
+    private fun alternatingOffsets(relation: String) = admitSmt(
+        """
+            (set-logic QF_IDL)
+            (declare-const x Int) (declare-const y Int) (declare-const z Int) (declare-const r Int)
+            (assert (and (>= (- x r) 0) (<= (- x r) 1)))
+            (assert (and (>= (- y r) 0) (<= (- y r) 1)))
+            (assert (and (>= (- z r) 0) (<= (- z r) 1)))
+            (assert (not (= (- x y) 0)))
+            (assert (not (= (- y z) 0)))
+            (assert $relation)
+            (check-sat)
+        """.trimIndent(),
+    )
+
     @Test
     fun `relative integer choices should keep guarded source equalities and disequalities`() {
-        val parsed = admitSmt(
-            """
-                (set-logic QF_IDL)
-                (declare-const x Int) (declare-const y Int) (declare-const z Int) (declare-const r Int)
-                (assert (and (>= (- x r) 0) (<= (- x r) 1)))
-                (assert (and (>= (- y r) 0) (<= (- y r) 1)))
-                (assert (and (>= (- z r) 0) (<= (- z r) 1)))
-                (assert (not (= (- x y) 0)))
-                (assert (not (= (- y z) 0)))
-                (assert (= (- x z) 0))
-                (check-sat)
-            """.trimIndent(),
-        )
+        val parsed = alternatingOffsets("(= (- x z) 0)")
 
         val result = OpenTheoryPipeline.engineFor(OpenTheoryRequest(parsed.model)).solve()
 
@@ -342,23 +341,22 @@ class OpenTheorySolverTest {
 
     @Test
     fun `relative integer traversal should refute incompatible source disequalities`() {
-        val parsed = admitSmt(
-            """
-                (set-logic QF_IDL)
-                (declare-const x Int) (declare-const y Int) (declare-const z Int) (declare-const r Int)
-                (assert (and (>= (- x r) 0) (<= (- x r) 1)))
-                (assert (and (>= (- y r) 0) (<= (- y r) 1)))
-                (assert (and (>= (- z r) 0) (<= (- z r) 1)))
-                (assert (not (= (- x y) 0)))
-                (assert (not (= (- y z) 0)))
-                (assert (not (= (- x z) 0)))
-                (check-sat)
-            """.trimIndent(),
-        )
+        val parsed = alternatingOffsets("(not (= (- x z) 0))")
 
         val result = OpenTheoryPipeline.engineFor(OpenTheoryRequest(parsed.model)).solve()
 
         assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    // Decides a source whose presolve phase starts stopped, or out of work when [workLimited].
+    private fun solveAfterSpentPresolve(model: Problem, workLimited: Boolean): OpenTheoryResult {
+        val budget = if (workLimited) PresolveBudget(0) else null
+        val request = OpenTheoryRequest(model).withPresolve(
+            PresolveConfig.DEFAULT,
+            cancellation = budget?.orSpent(ExecutionControl.Never) ?: ExecutionControl { true },
+            budget = budget,
+        )
+        return OpenTheoryPipeline.engineFor(request).solve()
     }
 
     @Test
@@ -374,14 +372,7 @@ class OpenTheorySolverTest {
             """.trimIndent(),
         )
         for (workLimited in listOf(false, true)) {
-            val budget = if (workLimited) PresolveBudget(0) else null
-            val request = OpenTheoryRequest(parsed.model).withPresolve(
-                PresolveConfig.DEFAULT,
-                cancellation = budget?.orSpent(ExecutionControl.Never) ?: ExecutionControl { true },
-                budget = budget,
-            )
-
-            val result = OpenTheoryPipeline.engineFor(request).solve()
+            val result = solveAfterSpentPresolve(parsed.model, workLimited)
 
             val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
             val x = assignment.intValue(0).toLong()
@@ -404,14 +395,7 @@ class OpenTheorySolverTest {
             """.trimIndent(),
         )
         for (workLimited in listOf(false, true)) {
-            val budget = if (workLimited) PresolveBudget(0) else null
-            val request = OpenTheoryRequest(parsed.model).withPresolve(
-                PresolveConfig.DEFAULT,
-                cancellation = budget?.orSpent(ExecutionControl.Never) ?: ExecutionControl { true },
-                budget = budget,
-            )
-
-            val result = OpenTheoryPipeline.engineFor(request).solve()
+            val result = solveAfterSpentPresolve(parsed.model, workLimited)
 
             assertIs<OpenTheoryResult.Unsat>(result)
         }
