@@ -1,0 +1,57 @@
+package com.eignex.klause.solver.pipeline.linear
+
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.SourceRouteExecutor
+import com.eignex.klause.solver.execution.SourceRouteRun
+import com.eignex.klause.solver.execution.boundTo
+import com.eignex.klause.solver.plan.linearWorkingPlan
+import com.eignex.klause.solver.source.SourceArithmetic
+import com.eignex.klause.solver.source.SourceExecutionKind
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.executionKind
+import com.eignex.klause.solver.source.workingGapTolerance
+import com.eignex.klause.util.includingStop
+
+internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenTheory> {
+    override fun execute(run: SourceRouteRun<SourceProblemRoute.OpenTheory>): SourceExecutionResult {
+        val request = run.request
+        val invocation = run.invocation
+        val route = run.route
+        val callbacks = run.callbacks
+        val params = request.theory.boundTo(invocation)
+        if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
+            val result = executeNumericalOpenLinear(invocation, route.request, params, callbacks.onLinearIncumbent)
+            return SourceExecutionResult.Linear(invocation, result)
+        }
+        if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
+            return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+        }
+        // Native workers own the lowered view; the linear source stays with the invocation to qualify claims.
+        val native = if (invocation.linearSource == null) route.request else
+            route.request.withPreparedPlan(route.preparedPlan.linearWorkingPlan(),
+                requireNotNull(invocation.linearSource).workingGapTolerance())
+        val result = if (invocation.executionKind == SourceExecutionKind.HEURISTIC) {
+            executeSourceHeuristic(invocation, native.preparedPlan, params, request.cores, callbacks)
+        } else {
+            val prepared = native.withPresolve(
+                request.presolveConfig ?: route.request.presolveConfig,
+                cancellation = route.request.presolveCancellation.withAccounting(
+                    if (request.presolveBudget !=
+                        null
+                    ) {
+                        request.presolveCancellation
+                    } else {
+                        route.request.presolveCancellation
+                    },
+                ).includingStop(request.presolveCancellation).includingStop(
+                    invocation.cancellation),
+                budget = request.presolveBudget ?: route.request.presolveBudget,
+            )
+            OpenTheoryPipeline.execute(
+                prepared, params, invocation.request.engine, request.cores, callbacks.onLinearIncumbent,
+            )
+        }
+        return SourceExecutionResult.Linear(invocation, result)
+    }
+}

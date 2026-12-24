@@ -8,30 +8,17 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.SourceWitnessPublication
-import com.eignex.klause.solver.execution.boundTo
 import com.eignex.klause.solver.open.OpenTheoryExecution
-import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.pipeline.finite.solve
-import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.linear.executeNumericalOpenLinear
 import com.eignex.klause.solver.pipeline.linear.prepareSourceExecution
 import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.independentLayout
-import com.eignex.klause.solver.plan.linearWorkingPlan
-import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.executionKind
-import com.eignex.klause.solver.source.maximizeSourceObjective
-import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
-import com.eignex.klause.solver.source.requestsNumericalJointRepair
-import com.eignex.klause.solver.source.workingGapTolerance
-import com.eignex.klause.solver.source.workingLinearObjective
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
@@ -81,9 +68,13 @@ fun SourceSetup.execute(
         bindScope: ((ExecutionControl, Boolean) -> Unit)?,
     ): SourceExecutionResult {
         if (kind == SourceExecutionKind.FUNCTIONS && invocation.operation == ExecutionOperation.OPTIMIZE) {
-            return executeCapturedSource(bound, observed, bindScope, validation)
+            return SourceRouteRun(
+                invocation.engineRoute, bound, observed, validation, bindScope,
+            ).executeRoute()
         }
-        val result = executeCapturedSource(bound, validation?.callbacks(observed) ?: observed, bindScope)
+        val result = SourceRouteRun(
+            invocation.engineRoute, bound, validation?.callbacks(observed) ?: observed, null, bindScope,
+        ).executeRoute()
         return validation?.qualify(result) ?: result
     }
     val result = if (request.invocation.linearSource != null) {
@@ -134,115 +125,3 @@ private fun validateSourceExecution(request: SourceExecutionRequest): SourceExec
     }
     return kind
 }
-
-private fun executeCapturedSource(
-    request: SourceExecutionRequest,
-    callbacks: SourceExecutionCallbacks,
-    bindScope: ((ExecutionControl, Boolean) -> Unit)? = null,
-    validation: SourceWitnessPublication? = null,
-): SourceExecutionResult {
-    val invocation = request.invocation
-    val kind = invocation.executionKind
-    val engine = invocation.request.engine
-    val route = invocation.engineRoute
-    return when (route) {
-        is SourceProblemRoute.Finite -> {
-            val shape = invocation.finiteShape()
-            val finite = request.finiteRequest?.invoke(shape)
-                ?: throw PipelineConfigException("finite source execution requires its typed finite controls")
-            require(finite.shape === shape) { "finite execution belongs to a different source invocation" }
-            invocation.requireFiniteExecution(finite.shape, finite.engine, finite.operation)
-            require(request.observers.onRootPoint == null || (finite.cores == 1 && !finite.prepareOnly)) {
-                "root point observation requires a single-core finite solve"
-            }
-            bindScope?.invoke(
-                finite.cancellation or ExecutionControl { finite.deadlineExceeded() },
-                finite.toleranceCheck == null,
-            )
-            val result = FinitePipeline.solve(finite, callbacks.finite, finite.lpSolveContext,
-                if (invocation.requestsFiniteNumericalCompanions || invocation.requestsNumericalJointRepair) {
-                    request.theory.boundTo(invocation)
-                } else null,
-                request.observers.onLpQuery, request.observers.onGuidance, request.observers.onJointRepair,
-                request.observers.onSession, request.observers.onRootPoint)
-            SourceExecutionResult.Finite(invocation, result)
-        }
-
-        is SourceProblemRoute.OpenTheory -> {
-            val params = request.theory.boundTo(invocation)
-            if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
-                val result = executeNumericalOpenLinear(invocation, route.request, params, callbacks.onLinearIncumbent)
-                return SourceExecutionResult.Linear(invocation, result)
-            }
-            if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
-                return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
-            }
-            // Native workers own the lowered view; the linear source stays with the invocation to qualify claims.
-            val native = if (invocation.linearSource == null) route.request else
-                route.request.withPreparedPlan(route.preparedPlan.linearWorkingPlan(),
-                    requireNotNull(invocation.linearSource).workingGapTolerance())
-            val result = if (kind == SourceExecutionKind.HEURISTIC) {
-                executeSourceHeuristic(invocation, native.preparedPlan, params, request.cores, callbacks)
-            } else {
-                val prepared = native.withPresolve(
-                    request.presolveConfig ?: route.request.presolveConfig,
-                    cancellation = route.request.presolveCancellation.withAccounting(
-                        if (request.presolveBudget !=
-                            null
-                        ) {
-                            request.presolveCancellation
-                        } else {
-                            route.request.presolveCancellation
-                        },
-                    ).includingStop(request.presolveCancellation).includingStop(
-                        invocation.cancellation),
-                    budget = request.presolveBudget ?: route.request.presolveBudget,
-                )
-                OpenTheoryPipeline.execute(prepared, params, engine, request.cores, callbacks.onLinearIncumbent)
-            }
-            SourceExecutionResult.Linear(invocation, result)
-        }
-
-        is SourceProblemRoute.Polynomial -> executePolynomialSource(request, route, callbacks)
-
-        is SourceProblemRoute.IntegerPolynomial -> executeIntegerPolynomialSource(request, route, callbacks)
-
-        is SourceProblemRoute.Functions -> executeFunctionSource(request, route, callbacks, validation)
-
-        is SourceProblemRoute.Declined -> executeDeclinedSource(request, route)
-
-        is SourceProblemRoute.UnsupportedOpen -> {
-            if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
-                return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
-            }
-            SourceExecutionResult.Linear(
-                invocation,
-                executeSourceHeuristic(
-                    invocation,
-                    route.preparedPlan.linearWorkingPlan(),
-                    request.theory.boundTo(invocation),
-                    request.cores,
-                    callbacks,
-                ),
-            )
-        }
-
-        SourceProblemRoute.Refuted -> SourceExecutionResult.Refuted(invocation)
-    }
-}
-
-private fun executeSourceHeuristic(
-    invocation: PreparedSourceInvocation,
-    plan: PreparedSourcePlan,
-    params: TheoryParams,
-    cores: Int,
-    callbacks: SourceExecutionCallbacks,
-): OpenTheoryExecution = OpenTheoryPipeline.searchWithoutTheory(
-    plan,
-    params,
-    invocation.request.finiteObjective(invocation.workingLinearObjective),
-    invocation.request.engine,
-    invocation.maximizeSourceObjective,
-    cores,
-    callbacks.onLinearIncumbent,
-)

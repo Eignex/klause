@@ -1,0 +1,54 @@
+package com.eignex.klause.solver.pipeline.linear
+
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.SourceExecutionCallbacks
+import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.SourceRouteExecutor
+import com.eignex.klause.solver.execution.SourceRouteRun
+import com.eignex.klause.solver.execution.boundTo
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.linearWorkingPlan
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceArithmetic
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.maximizeSourceObjective
+import com.eignex.klause.solver.source.workingLinearObjective
+
+internal object UnsupportedOpenRoute : SourceRouteExecutor<SourceProblemRoute.UnsupportedOpen> {
+    override fun execute(run: SourceRouteRun<SourceProblemRoute.UnsupportedOpen>): SourceExecutionResult {
+        val request = run.request
+        val invocation = run.invocation
+        val route = run.route
+        if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
+            return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+        }
+        return SourceExecutionResult.Linear(
+            invocation,
+            executeSourceHeuristic(
+                invocation,
+                route.preparedPlan.linearWorkingPlan(),
+                request.theory.boundTo(invocation),
+                request.cores,
+                run.callbacks,
+            ),
+        )
+    }
+}
+
+internal fun executeSourceHeuristic(
+    invocation: PreparedSourceInvocation,
+    plan: PreparedSourcePlan,
+    params: TheoryParams,
+    cores: Int,
+    callbacks: SourceExecutionCallbacks,
+): OpenTheoryExecution = OpenTheoryPipeline.searchWithoutTheory(
+    plan,
+    params,
+    invocation.request.finiteObjective(invocation.workingLinearObjective),
+    invocation.request.engine,
+    invocation.maximizeSourceObjective,
+    cores,
+    callbacks.onLinearIncumbent,
+)

@@ -16,7 +16,6 @@ import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.containingDeadline
@@ -53,12 +52,6 @@ internal fun executePolynomialRoute(
     nodeBudget: NodeBudget?,
     onLinearIncumbent: ((SourceIncumbentPublication) -> Unit)?,
     onQuadraticIncumbent: ((QuadraticIncumbentPublication) -> Unit)?,
-    executeSatisfaction: (
-        PolynomialTheoryRequest,
-        PolynomialTheoryParams,
-        FiniteEngine,
-        Int,
-    ) -> PolynomialTheoryExecution = { req, p, eng, c -> OpenTheoryPipeline.execute(req, p, eng, c) },
 ): PolynomialRouteExecution {
     val params = controls.boundTo(invocation)
     val model = original.resolvedModel().source
@@ -105,7 +98,7 @@ internal fun executePolynomialRoute(
             prepared, affine, params, engine, sense, cores, onQuadraticIncumbent,
         )
         else -> return PolynomialRouteExecution.Satisfaction(
-            executeSatisfaction(prepared, params, engine, cores), source?.stats,
+            executePolynomialWithBlocks(prepared, params, engine, cores), source?.stats,
         )
     }
     return PolynomialRouteExecution.Optimization(optimization, source?.stats)
