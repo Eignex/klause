@@ -4,10 +4,10 @@ import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -52,7 +52,7 @@ class QuadraticIntegerOptimizationEngineTest(private val engine: FiniteEngine) {
             emptyMap(),
         )
         val i = QuadraticVariable.Int(SourceIntId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, i, i)))
+        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, i, i)))
         val params = NonlinearIntegerTheoryParams(
             polynomial = PolynomialTheoryParams(
                 strategy = PolynomialStrategyParams(
@@ -94,7 +94,7 @@ class QuadraticIntegerOptimizationEngineTest(private val engine: FiniteEngine) {
             emptyMap(),
         )
         val i = QuadraticVariable.Int(SourceIntId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, i, i)))
+        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, i, i)))
         val params = NonlinearIntegerTheoryParams(
             polynomial = PolynomialTheoryParams(
                 strategy = PolynomialStrategyParams(
@@ -143,8 +143,8 @@ class QuadraticIntegerOptimizationEngineTest(private val engine: FiniteEngine) {
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, i, i),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x),
+                QuadraticObjectiveTerm(SemanticRational.ONE, i, i),
+                QuadraticObjectiveTerm(SemanticRational.ONE, x, x),
             ),
         )
         val params = NonlinearIntegerTheoryParams(

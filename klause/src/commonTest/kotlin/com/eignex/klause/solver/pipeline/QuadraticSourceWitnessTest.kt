@@ -14,10 +14,10 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.realProblem
@@ -56,7 +56,7 @@ class QuadraticSourceWitnessTest {
         val objective = QuadraticObjectiveSpec(
             listOf(
                 QuadraticObjectiveTerm(
-                    QuadraticCoefficient.ONE,
+                    SemanticRational.ONE,
                     QuadraticVariable.Real(SourceRealId(0)),
                 ),
             ),
@@ -178,7 +178,7 @@ class QuadraticSourceWitnessTest {
         val objective = QuadraticObjectiveSpec(
             listOf(
                 QuadraticObjectiveTerm(
-                    QuadraticCoefficient.ONE,
+                    SemanticRational.ONE,
                     QuadraticVariable.Int(SourceIntId(0)),
                 ),
             ),

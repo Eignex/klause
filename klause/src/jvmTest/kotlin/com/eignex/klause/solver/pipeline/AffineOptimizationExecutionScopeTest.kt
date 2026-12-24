@@ -3,10 +3,10 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
@@ -59,14 +59,14 @@ class AffineOptimizationExecutionScopeTest(private val engine: FiniteEngine, pri
         val linear = LinearObjective(longArrayOf(-3), longArrayOf(7, 0), 11, doubleArrayOf(0.5, 0.0))
         val quadratic = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-3), QuadraticVariable.Bool(SourceBoolId(0))),
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(7), QuadraticVariable.Int(SourceIntId(0))),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-3), QuadraticVariable.Bool(SourceBoolId(0))),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(7), QuadraticVariable.Int(SourceIntId(0))),
                 QuadraticObjectiveTerm(
-                    QuadraticCoefficient.of(BigFraction.ONE.num, BigFraction.ofLong(2).num),
+                    SemanticRational.of(BigFraction.ONE.num, BigFraction.ofLong(2).num),
                     QuadraticVariable.Real(SourceRealId(0)),
                 ),
             ),
-            QuadraticCoefficient.ofLong(11),
+            SemanticRational.ofLong(11),
         )
 
         val first = if (affine) {
@@ -81,7 +81,7 @@ class AffineOptimizationExecutionScopeTest(private val engine: FiniteEngine, pri
                 request,
                 QuadraticObjectiveSpec(
                     quadratic.terms,
-                    QuadraticCoefficient.ofLong(13),
+                    SemanticRational.ofLong(13),
                 ),
                 nextScope,
                 engine,

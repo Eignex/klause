@@ -7,9 +7,9 @@ import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
@@ -264,18 +264,18 @@ internal class TranscendentalDescent(
 private fun TranscendentalProblem.objectiveExpression(spec: QuadraticObjectiveSpec): TranscendentalExpression {
     fun variable(value: QuadraticVariable): TranscendentalExpression = when (value) {
         is QuadraticVariable.Bool -> TranscendentalExpression.Conditional(
-            TranscendentalFormula.BooleanVariable(value.id), constant(QuadraticCoefficient.ONE),
-            constant(QuadraticCoefficient.ZERO),
+            TranscendentalFormula.BooleanVariable(value.id), constant(SemanticRational.ONE),
+            constant(SemanticRational.ZERO),
         )
         is QuadraticVariable.Int -> TranscendentalExpression.Variable(SourceRealId(integerCoordinates[value.id.index]))
         is QuadraticVariable.Real -> TranscendentalExpression.Variable(SourceRealId(realCoordinates[value.id.index]))
     }
     val summands = buildList {
-        if (spec.constant != QuadraticCoefficient.ZERO) add(constant(spec.constant))
+        if (spec.constant != SemanticRational.ZERO) add(constant(spec.constant))
         for (term in spec.terms) {
-            if (term.coefficient == QuadraticCoefficient.ZERO) continue
+            if (term.coefficient == SemanticRational.ZERO) continue
             val factors = buildList {
-                if (term.coefficient != QuadraticCoefficient.ONE) add(constant(term.coefficient))
+                if (term.coefficient != SemanticRational.ONE) add(constant(term.coefficient))
                 add(variable(term.first))
                 term.second?.let { add(variable(it)) }
             }
@@ -283,12 +283,12 @@ private fun TranscendentalProblem.objectiveExpression(spec: QuadraticObjectiveSp
         }
     }
     return when (summands.size) {
-        0 -> constant(QuadraticCoefficient.ZERO)
+        0 -> constant(SemanticRational.ZERO)
         1 -> summands.single()
         else -> TranscendentalExpression.Sum(summands)
     }
 }
 
-private fun constant(coefficient: QuadraticCoefficient) = TranscendentalExpression.Constant(
+private fun constant(coefficient: SemanticRational) = TranscendentalExpression.Constant(
     PolynomialExpression.Constant.of(coefficient.numerator, coefficient.denominator),
 )

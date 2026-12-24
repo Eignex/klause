@@ -9,10 +9,10 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
@@ -50,7 +50,7 @@ class QuadraticObjectiveProgressTest(
                     realLower = doubleArrayOf(1.0, 2.0), realUpper = doubleArrayOf(2.0, 2.0),
                 ).pipelineRequest(),
                 QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(
-                    QuadraticCoefficient.ONE, QuadraticVariable.Real(SourceRealId(0)),
+                    SemanticRational.ONE, QuadraticVariable.Real(SourceRealId(0)),
                 ))),
                 engine = FiniteEngine.BACKTRACK,
             )
@@ -72,7 +72,7 @@ class QuadraticObjectiveProgressTest(
             PolynomialRealFormula.Atom(x, PolynomialRelation.GT, PolynomialExpression.Constant.of(parseBigInt("0"))),
         ))
         val coordinate = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, coordinate)))
+        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, coordinate)))
         val events = mutableListOf<Double>()
         val listener: (SearchEvent) -> Unit = { if (it is SearchEvent.Incumbent) events += it.objective }
         val params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(

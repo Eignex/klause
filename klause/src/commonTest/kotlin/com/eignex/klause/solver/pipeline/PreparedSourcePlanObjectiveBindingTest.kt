@@ -8,10 +8,10 @@ import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
@@ -116,7 +116,7 @@ class PreparedSourcePlanObjectiveBindingTest {
             LinearObjective(realCoefficients = doubleArrayOf(0.5)),
             maximize = true,
         )
-        val coefficient = QuadraticCoefficient.of(
+        val coefficient = SemanticRational.of(
             com.eignex.util.numbers.bigIntOf(1),
             com.eignex.util.numbers.bigIntOf(3),
         )

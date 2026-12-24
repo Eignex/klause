@@ -5616,42 +5616,26 @@ public final class com/eignex/klause/ir/PropagationCapability : java/lang/Enum {
 	public static fun values ()[Lcom/eignex/klause/ir/PropagationCapability;
 }
 
-public final class com/eignex/klause/ir/QuadraticCoefficient {
-	public static final field Companion Lcom/eignex/klause/ir/QuadraticCoefficient$Companion;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getDenominator ()Ljava/math/BigInteger;
-	public final fun getNumerator ()Ljava/math/BigInteger;
-	public fun hashCode ()I
-}
-
-public final class com/eignex/klause/ir/QuadraticCoefficient$Companion {
-	public final fun getONE ()Lcom/eignex/klause/ir/QuadraticCoefficient;
-	public final fun getZERO ()Lcom/eignex/klause/ir/QuadraticCoefficient;
-	public final fun of (Ljava/math/BigInteger;Ljava/math/BigInteger;)Lcom/eignex/klause/ir/QuadraticCoefficient;
-	public static synthetic fun of$default (Lcom/eignex/klause/ir/QuadraticCoefficient$Companion;Ljava/math/BigInteger;Ljava/math/BigInteger;ILjava/lang/Object;)Lcom/eignex/klause/ir/QuadraticCoefficient;
-	public final fun ofLong (J)Lcom/eignex/klause/ir/QuadraticCoefficient;
-}
-
 public final class com/eignex/klause/ir/QuadraticObjectiveSpec {
-	public fun <init> (Ljava/util/List;Lcom/eignex/klause/ir/QuadraticCoefficient;)V
-	public synthetic fun <init> (Ljava/util/List;Lcom/eignex/klause/ir/QuadraticCoefficient;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/util/List;Lcom/eignex/klause/ir/SemanticRational;)V
+	public synthetic fun <init> (Ljava/util/List;Lcom/eignex/klause/ir/SemanticRational;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getConstant ()Lcom/eignex/klause/ir/QuadraticCoefficient;
+	public final fun getConstant ()Lcom/eignex/klause/ir/SemanticRational;
 	public final fun getTerms ()Ljava/util/List;
 	public fun hashCode ()I
 	public final fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/QuadraticObjectiveSpec;
 }
 
 public final class com/eignex/klause/ir/QuadraticObjectiveTerm {
-	public fun <init> (Lcom/eignex/klause/ir/QuadraticCoefficient;Lcom/eignex/klause/ir/QuadraticVariable;Lcom/eignex/klause/ir/QuadraticVariable;)V
-	public synthetic fun <init> (Lcom/eignex/klause/ir/QuadraticCoefficient;Lcom/eignex/klause/ir/QuadraticVariable;Lcom/eignex/klause/ir/QuadraticVariable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Lcom/eignex/klause/ir/QuadraticCoefficient;
+	public fun <init> (Lcom/eignex/klause/ir/SemanticRational;Lcom/eignex/klause/ir/QuadraticVariable;Lcom/eignex/klause/ir/QuadraticVariable;)V
+	public synthetic fun <init> (Lcom/eignex/klause/ir/SemanticRational;Lcom/eignex/klause/ir/QuadraticVariable;Lcom/eignex/klause/ir/QuadraticVariable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/eignex/klause/ir/SemanticRational;
 	public final fun component2 ()Lcom/eignex/klause/ir/QuadraticVariable;
 	public final fun component3 ()Lcom/eignex/klause/ir/QuadraticVariable;
-	public final fun copy (Lcom/eignex/klause/ir/QuadraticCoefficient;Lcom/eignex/klause/ir/QuadraticVariable;Lcom/eignex/klause/ir/QuadraticVariable;)Lcom/eignex/klause/ir/QuadraticObjectiveTerm;
-	public static synthetic fun copy$default (Lcom/eignex/klause/ir/QuadraticObjectiveTerm;Lcom/eignex/klause/ir/QuadraticCoefficient;Lcom/eignex/klause/ir/QuadraticVariable;Lcom/eignex/klause/ir/QuadraticVariable;ILjava/lang/Object;)Lcom/eignex/klause/ir/QuadraticObjectiveTerm;
+	public final fun copy (Lcom/eignex/klause/ir/SemanticRational;Lcom/eignex/klause/ir/QuadraticVariable;Lcom/eignex/klause/ir/QuadraticVariable;)Lcom/eignex/klause/ir/QuadraticObjectiveTerm;
+	public static synthetic fun copy$default (Lcom/eignex/klause/ir/QuadraticObjectiveTerm;Lcom/eignex/klause/ir/SemanticRational;Lcom/eignex/klause/ir/QuadraticVariable;Lcom/eignex/klause/ir/QuadraticVariable;ILjava/lang/Object;)Lcom/eignex/klause/ir/QuadraticObjectiveTerm;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getCoefficient ()Lcom/eignex/klause/ir/QuadraticCoefficient;
+	public final fun getCoefficient ()Lcom/eignex/klause/ir/SemanticRational;
 	public final fun getFirst ()Lcom/eignex/klause/ir/QuadraticVariable;
 	public final fun getSecond ()Lcom/eignex/klause/ir/QuadraticVariable;
 	public fun hashCode ()I

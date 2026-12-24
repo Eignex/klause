@@ -5,10 +5,10 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
@@ -72,7 +72,7 @@ class QuadraticPortfolioInvocationTest {
         val objective = QuadraticObjectiveSpec(
             listOf(
                 QuadraticObjectiveTerm(
-                    QuadraticCoefficient.ONE,
+                    SemanticRational.ONE,
                     QuadraticVariable.Real(SourceRealId(0)),
                 ),
             ),
@@ -149,7 +149,7 @@ class QuadraticPortfolioInvocationTest {
     fun `ray certificate should keep its private witness without republishing over the accepted incumbent`() {
         val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
         val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(-1), x)))
+        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ofLong(-1), x)))
         val terminal = assertIs<QuadraticOptimizationResult.Unbounded>(
             OpenTheoryPipeline.minimize(
                 source.pipelineRequest(),

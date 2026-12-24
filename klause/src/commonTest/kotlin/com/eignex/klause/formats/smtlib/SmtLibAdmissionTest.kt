@@ -9,9 +9,9 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalProblem
@@ -603,13 +603,13 @@ class SmtLibAdmissionTest {
             assertIs<Problem>(captured.source.originalSource)
             assertEquals(sense, captured.sense)
             assertEquals(
-                QuadraticCoefficient.of(bigIntOf(7), bigIntOf(3)),
+                SemanticRational.of(bigIntOf(7), bigIntOf(3)),
                 assertNotNull(captured.quadraticObjective).constant,
             )
             assertEquals(
                 listOf(
                     QuadraticObjectiveTerm(
-                        QuadraticCoefficient.of(bigIntOf(1), bigIntOf(10)),
+                        SemanticRational.of(bigIntOf(1), bigIntOf(10)),
                         QuadraticVariable.Real(SourceRealId(1)),
                     ),
                 ),

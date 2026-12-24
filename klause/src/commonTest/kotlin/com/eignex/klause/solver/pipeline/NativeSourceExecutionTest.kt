@@ -17,11 +17,11 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceTolerance
@@ -373,9 +373,9 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ofLong(3), x, x),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(3), x, x),
             ),
-            QuadraticCoefficient.ofLong(7),
+            SemanticRational.ofLong(7),
         )
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(
@@ -421,8 +421,8 @@ class NativeSourceExecutionTest : RuntimeInitializedTest() {
         )
         val n = QuadraticVariable.Int(SourceIntId(0))
         val objective = QuadraticObjectiveSpec(
-            listOf(QuadraticObjectiveTerm(QuadraticCoefficient.ONE, n, n)),
-            QuadraticCoefficient.ofLong(7),
+            listOf(QuadraticObjectiveTerm(SemanticRational.ONE, n, n)),
+            SemanticRational.ofLong(7),
         )
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(

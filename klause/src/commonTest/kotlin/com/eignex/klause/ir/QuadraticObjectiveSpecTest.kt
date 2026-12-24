@@ -1,27 +1,14 @@
 package com.eignex.klause.ir
 
-import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class QuadraticObjectiveSpecTest {
     @Test
-    fun `source rational coefficients should normalize sign and common factors`() {
-        val coefficient = QuadraticCoefficient.of(bigIntOf(-6), bigIntOf(-8))
-
-        assertEquals(QuadraticCoefficient.of(bigIntOf(3), bigIntOf(4)), coefficient)
-    }
-
-    @Test
-    fun `a zero source denominator should be rejected`() {
-        assertFailsWith<IllegalArgumentException> { QuadraticCoefficient.of(bigIntOf(1), bigIntOf(0)) }
-    }
-
-    @Test
     fun `source term mutation should not change the captured objective`() {
         val x = QuadraticVariable.Real(SourceRealId(0))
-        val term = QuadraticObjectiveTerm(QuadraticCoefficient.ONE, x, x)
+        val term = QuadraticObjectiveTerm(SemanticRational.ONE, x, x)
         val terms = mutableListOf(term, term)
         val objective = QuadraticObjectiveSpec(terms)
 
@@ -35,9 +22,9 @@ class QuadraticObjectiveSpecTest {
     fun `remapping should preserve distinct source namespaces`() {
         val objective = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, QuadraticVariable.Bool(SourceBoolId(0))),
+                QuadraticObjectiveTerm(SemanticRational.ONE, QuadraticVariable.Bool(SourceBoolId(0))),
                 QuadraticObjectiveTerm(
-                    QuadraticCoefficient.ONE,
+                    SemanticRational.ONE,
                     QuadraticVariable.Int(SourceIntId(0)),
                     QuadraticVariable.Real(SourceRealId(0)),
                 ),
@@ -55,7 +42,7 @@ class QuadraticObjectiveSpecTest {
     fun `removed objective coordinates should require exact substitution before remapping`() {
         val objective = QuadraticObjectiveSpec(
             listOf(
-                QuadraticObjectiveTerm(QuadraticCoefficient.ONE, QuadraticVariable.Int(SourceIntId(0))),
+                QuadraticObjectiveTerm(SemanticRational.ONE, QuadraticVariable.Int(SourceIntId(0))),
             ),
         )
 

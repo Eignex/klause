@@ -3,10 +3,10 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.realProblem
@@ -77,11 +77,11 @@ class AffineOptimizationExecutionEngineTest(
                 QuadraticObjectiveSpec(
                     listOf(
                         QuadraticObjectiveTerm(
-                            QuadraticCoefficient.ONE,
+                            SemanticRational.ONE,
                             QuadraticVariable.Real(SourceRealId(1)),
                         ),
                     ),
-                    QuadraticCoefficient.ofLong(constant),
+                    SemanticRational.ofLong(constant),
                 ),
                 params,
                 engine,
