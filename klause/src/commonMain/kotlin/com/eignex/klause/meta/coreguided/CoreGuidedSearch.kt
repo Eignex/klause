@@ -208,8 +208,7 @@ internal class CoreGuidedSearch(
     override val preparationPending: Boolean
         get() = !closed && (!costsPrepared || !objectivePrepared || core != null || candidate != null ||
             transitionPreparation != null ||
-            (query as? PreparingSatisfaction)?.preparationPending == true ||
-            (query as? ResumableSatisfaction)?.preparationPending == true ||
+            query?.preparationPending == true ||
             ((queryPreparation != null || queryModel != null || queryPins != null) && query == null))
 
     override fun runSlice(

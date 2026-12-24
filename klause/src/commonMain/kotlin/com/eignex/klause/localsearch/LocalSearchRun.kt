@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.backtrack.SliceBudget
+import com.eignex.klause.engine.InstructionSliced
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
@@ -110,13 +111,15 @@ internal abstract class LocalSearchRun<V>(
     protected val sink: SolveStatsSink,
     protected val control: LocalSearchRunControl,
     private val release: () -> Unit,
-) : AutoCloseable {
+) : InstructionSliced {
     protected var verdict: V? = null
         private set
     protected var closed: Boolean = false
         private set
-    val isDone: Boolean get() = verdict != null
-    val stats: SolveStats get() = sink.snapshot()
+    override val isDone: Boolean get() = verdict != null
+    override val stats: SolveStats get() = sink.snapshot()
+    override val work: Long get() = control.work
+    override val auxiliaryWork: Long get() = control.auxiliaryWork
 
     protected fun finish(result: V): V {
         verdict = result

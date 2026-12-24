@@ -69,7 +69,7 @@ internal class PreparingSatisfaction(
         get() = if (closed) retainedWork else query?.work ?: propagationWork / PROPAGATION_WORK_PER_NODE
     override val stats: SolveStats get() = if (closed) retainedStats else query?.stats ?: sink.snapshot()
     override val isDone: Boolean get() = query?.isDone == true
-    internal val preparationPending: Boolean get() = query?.preparationPending ?: true
+    override val preparationPending: Boolean get() = query?.preparationPending ?: true
 
     override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
         query?.let {

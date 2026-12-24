@@ -1476,35 +1476,28 @@ abstract interface com.eignex.klause.backtrack.selector/VariableSelector : com.e
     open fun onSolution(com.eignex.klause.solution/Sample) // com.eignex.klause.backtrack.selector/VariableSelector.onSolution|onSolution(com.eignex.klause.solution.Sample){}[0]
 }
 
-abstract interface com.eignex.klause.engine/ResumableSearch : kotlin/AutoCloseable { // com.eignex.klause.engine/ResumableSearch|null[0]
-    abstract val isDone // com.eignex.klause.engine/ResumableSearch.isDone|{}isDone[0]
-        abstract fun <get-isDone>(): kotlin/Boolean // com.eignex.klause.engine/ResumableSearch.isDone.<get-isDone>|<get-isDone>(){}[0]
-    abstract val stats // com.eignex.klause.engine/ResumableSearch.stats|{}stats[0]
-        abstract fun <get-stats>(): com.eignex.klause.stats/SolveStats // com.eignex.klause.engine/ResumableSearch.stats.<get-stats>|<get-stats>(){}[0]
-    open val initialWork // com.eignex.klause.engine/ResumableSearch.initialWork|{}initialWork[0]
-        open fun <get-initialWork>(): kotlin/Long // com.eignex.klause.engine/ResumableSearch.initialWork.<get-initialWork>|<get-initialWork>(){}[0]
-    open val preparationPending // com.eignex.klause.engine/ResumableSearch.preparationPending|{}preparationPending[0]
-        open fun <get-preparationPending>(): kotlin/Boolean // com.eignex.klause.engine/ResumableSearch.preparationPending.<get-preparationPending>|<get-preparationPending>(){}[0]
-    open val work // com.eignex.klause.engine/ResumableSearch.work|{}work[0]
-        open fun <get-work>(): kotlin/Long // com.eignex.klause.engine/ResumableSearch.work.<get-work>|<get-work>(){}[0]
+abstract interface com.eignex.klause.engine/ResumableHandle : kotlin/AutoCloseable { // com.eignex.klause.engine/ResumableHandle|null[0]
+    abstract val isDone // com.eignex.klause.engine/ResumableHandle.isDone|{}isDone[0]
+        abstract fun <get-isDone>(): kotlin/Boolean // com.eignex.klause.engine/ResumableHandle.isDone.<get-isDone>|<get-isDone>(){}[0]
+    abstract val stats // com.eignex.klause.engine/ResumableHandle.stats|{}stats[0]
+        abstract fun <get-stats>(): com.eignex.klause.stats/SolveStats // com.eignex.klause.engine/ResumableHandle.stats.<get-stats>|<get-stats>(){}[0]
+    open val initialWork // com.eignex.klause.engine/ResumableHandle.initialWork|{}initialWork[0]
+        open fun <get-initialWork>(): kotlin/Long // com.eignex.klause.engine/ResumableHandle.initialWork.<get-initialWork>|<get-initialWork>(){}[0]
+    open val preparationPending // com.eignex.klause.engine/ResumableHandle.preparationPending|{}preparationPending[0]
+        open fun <get-preparationPending>(): kotlin/Boolean // com.eignex.klause.engine/ResumableHandle.preparationPending.<get-preparationPending>|<get-preparationPending>(){}[0]
+    open val work // com.eignex.klause.engine/ResumableHandle.work|{}work[0]
+        open fun <get-work>(): kotlin/Long // com.eignex.klause.engine/ResumableHandle.work.<get-work>|<get-work>(){}[0]
 
+    open fun close() // com.eignex.klause.engine/ResumableHandle.close|close(){}[0]
+}
+
+abstract interface com.eignex.klause.engine/ResumableSearch : com.eignex.klause.engine/ResumableHandle { // com.eignex.klause.engine/ResumableSearch|null[0]
     abstract fun runSlice(com.eignex.klause.util/ExecutionControl, kotlin/Long, kotlin/Long, kotlin/Function1<com.eignex.klause.result/MinimizeResult.WithSample, kotlin/Unit>): com.eignex.klause.result/MinimizeResult? // com.eignex.klause.engine/ResumableSearch.runSlice|runSlice(com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Long;kotlin.Function1<com.eignex.klause.result.MinimizeResult.WithSample,kotlin.Unit>){}[0]
-    open fun close() // com.eignex.klause.engine/ResumableSearch.close|close(){}[0]
     open fun runSlice(com.eignex.klause.util/ExecutionControl, kotlin/Long, kotlin/Function1<com.eignex.klause.result/MinimizeResult.WithSample, kotlin/Unit>): com.eignex.klause.result/MinimizeResult? // com.eignex.klause.engine/ResumableSearch.runSlice|runSlice(com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Function1<com.eignex.klause.result.MinimizeResult.WithSample,kotlin.Unit>){}[0]
 }
 
-abstract interface com.eignex.klause.engine/ResumableSolve : kotlin/AutoCloseable { // com.eignex.klause.engine/ResumableSolve|null[0]
-    abstract val isDone // com.eignex.klause.engine/ResumableSolve.isDone|{}isDone[0]
-        abstract fun <get-isDone>(): kotlin/Boolean // com.eignex.klause.engine/ResumableSolve.isDone.<get-isDone>|<get-isDone>(){}[0]
-    abstract val stats // com.eignex.klause.engine/ResumableSolve.stats|{}stats[0]
-        abstract fun <get-stats>(): com.eignex.klause.stats/SolveStats // com.eignex.klause.engine/ResumableSolve.stats.<get-stats>|<get-stats>(){}[0]
-    open val initialWork // com.eignex.klause.engine/ResumableSolve.initialWork|{}initialWork[0]
-        open fun <get-initialWork>(): kotlin/Long // com.eignex.klause.engine/ResumableSolve.initialWork.<get-initialWork>|<get-initialWork>(){}[0]
-    open val work // com.eignex.klause.engine/ResumableSolve.work|{}work[0]
-        open fun <get-work>(): kotlin/Long // com.eignex.klause.engine/ResumableSolve.work.<get-work>|<get-work>(){}[0]
-
+abstract interface com.eignex.klause.engine/ResumableSolve : com.eignex.klause.engine/ResumableHandle { // com.eignex.klause.engine/ResumableSolve|null[0]
     abstract fun runSlice(com.eignex.klause.util/ExecutionControl, kotlin/Long, kotlin/Long): com.eignex.klause.result/SolveResult? // com.eignex.klause.engine/ResumableSolve.runSlice|runSlice(com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Long){}[0]
-    open fun close() // com.eignex.klause.engine/ResumableSolve.close|close(){}[0]
 }
 
 abstract interface com.eignex.klause.engine/SolverParams { // com.eignex.klause.engine/SolverParams|null[0]

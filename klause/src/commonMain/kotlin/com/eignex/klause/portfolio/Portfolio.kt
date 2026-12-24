@@ -5,11 +5,13 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.IncumbentBootstrapSearch
+import com.eignex.klause.engine.InstructionSliced
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.PortfolioLifecycleKind
 import com.eignex.klause.engine.ReseedGuard
+import com.eignex.klause.engine.ResumableHandle
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchInitializationCancelled
@@ -237,13 +239,6 @@ class Portfolio(
 
             override val resultStats: SolveStats? get() = result?.stats
             override val claimsVerdict: Boolean get() = result is SolveResult.Sat || result is SolveResult.Unsat
-
-            override fun statsOf(handle: ResumableSolve): SolveStats = handle.stats
-            override fun workOf(handle: ResumableSolve): Long = handle.work
-            override fun initialWorkOf(handle: ResumableSolve): Long = handle.initialWork
-            override fun chargedInstructionsOf(handle: ResumableSolve): Long = handle.stats.ls.moves.sum.toLong()
-            override fun auxiliaryWorkOf(handle: ResumableSolve): Long =
-                (handle as? InstructionSlicedSolve)?.auxiliaryWork ?: 0L
 
             override fun open(token: ExecutionControl): ResumableSolve? =
                 proofTasks?.open(arm, token) ?: worker.newResumableSolve(token)
@@ -611,14 +606,6 @@ class Portfolio(
             override val claimsVerdict: Boolean
                 get() = PortfolioReduction.isExhausted(result) || result is MinimizeResult.Unbounded
 
-            override fun statsOf(handle: ResumableSearch): SolveStats = handle.stats
-            override fun workOf(handle: ResumableSearch): Long = handle.work
-            override fun initialWorkOf(handle: ResumableSearch): Long = handle.initialWork
-            override fun chargedInstructionsOf(handle: ResumableSearch): Long =
-                (handle as? InstructionSlicedSearch)?.chargedInstructions ?: handle.stats.ls.moves.sum.toLong()
-            override fun auxiliaryWorkOf(handle: ResumableSearch): Long =
-                (handle as? InstructionSlicedSearch)?.auxiliaryWork ?: 0L
-
             // Native root setup is one operation. An expired probe must not discard a completed root.
             override fun open(token: ExecutionControl): ResumableSearch? =
                 openSearch(arm, if (worker.atomicOptimizationOpening) run.token else token)
@@ -920,7 +907,7 @@ class Portfolio(
 
     // Opens or resumes `claim`'s arm, or runs an arm without a handle to its end, records the work and credit and
     // retires an arm with nothing left to run. `segment` supplies what satisfaction and minimization do differently.
-    private fun <H : AutoCloseable, R : Any> runSegment(
+    private fun <H : ResumableHandle, R : Any> runSegment(
         run: Schedule<H>,
         claim: PortfolioClaim,
         segment: PortfolioSegment<H, R>,
@@ -934,7 +921,7 @@ class Portfolio(
         val handle = opened.getOrNull()
         val openingFailure = opened.exceptionOrNull()
         if (opening && (handle != null || openingFailure != null)) {
-            run.recordOpening(claim, setup.elapsedNow(), handle?.let(segment::initialWorkOf), openingFailure)
+            run.recordOpening(claim, setup.elapsedNow(), handle?.initialWork, openingFailure)
         }
         segment.opened(handle, openingFailure)
         val failure: Throwable?
@@ -944,18 +931,18 @@ class Portfolio(
             work = (openingFailure as? SearchInitializationCancelled)?.work ?: 0L
         } else if (handle != null) {
             val counted = worker.acceptsInstructionBudget
-            val workBefore = segment.workOf(handle) - if (opening) segment.initialWorkOf(handle) else 0L
-            val auxiliaryBefore = segment.auxiliaryWorkOf(handle)
-            val instructionsBefore = if (counted) segment.chargedInstructionsOf(handle) else 0L
+            val workBefore = handle.work - if (opening) handle.initialWork else 0L
+            val auxiliaryBefore = auxiliaryWorkOf(handle)
+            val instructionsBefore = if (counted) chargedInstructionsOf(handle) else 0L
             failure = runCatching { segment.resume(handle, remainingMillis(armToken), opening) }.exceptionOrNull()
             claim.repaidWork = (handle as? SliceWorkAccounting)?.repaidWork ?: 0L
             work = if (counted) {
                 countedInstructions(
-                    claim, (segment.chargedInstructionsOf(handle) - instructionsBefore).toDouble(),
-                    segment.auxiliaryWorkOf(handle) - auxiliaryBefore,
+                    claim, (chargedInstructionsOf(handle) - instructionsBefore).toDouble(),
+                    auxiliaryWorkOf(handle) - auxiliaryBefore,
                 )
             } else {
-                segment.workOf(handle) - workBefore
+                handle.work - workBefore
             }
         } else {
             require(diagnostics == null || worker.acceptsInstructionBudget) {
@@ -970,7 +957,7 @@ class Portfolio(
         segment.conclude(outcome)
         run.locked {
             segment.settling(outcome)
-            val stats = handle?.let(segment::statsOf) ?: (failure as? SearchInitializationCancelled)?.stats
+            val stats = handle?.stats ?: (failure as? SearchInitializationCancelled)?.stats
                 ?: segment.resultStats
             run.record(
                 claim,
@@ -1046,7 +1033,7 @@ class Portfolio(
     // locked; a handle is advanced only by the lane holding its arm; preparation hints are read only while the arm
     // is idle.
     @Suppress("TooGenericExceptionCaught")
-    private inner class Schedule<H : AutoCloseable>(
+    private inner class Schedule<H : ResumableHandle>(
         cancellation: ExecutionControl,
         val handles: Array<H?>,
         reserveByNodeBudget: Boolean = false,
@@ -1351,6 +1338,8 @@ class Portfolio(
             val arm = claim.arm
             val handle = handles[arm]
             val guard = if (failed) null else handle as? ReseedGuard
+            // The scheduler reads preparationPending for minimization only; this cast alone keeps a satisfaction
+            // handle's value from it.
             val search = handle as? ResumableSearch
             return ArmSnapshot(
                 canContinuePreparation = guard?.canContinuePreparation == true,
@@ -1456,13 +1445,7 @@ class Portfolio(
             val closingStarted = runTimeSource.markNow()
             val closed = runCatching { handle.close() }
             progressLog.disposed(arm, closingStarted.elapsedNow().inWholeNanoseconds)
-            val final = runCatching {
-                when (handle) {
-                    is ResumableSearch -> handle.stats
-                    is ResumableSolve -> handle.stats
-                    else -> null
-                }
-            }
+            val final = runCatching { handle.stats }
             // Closing can finalize counters; each handle contributes its last snapshot exactly once.
             val stats = final.getOrNull() ?: liveStats[arm]
             if (stats != null) completedStats[arm] = (completedStats[arm] ?: SolveStats.EMPTY).mergedWith(stats)
@@ -1527,6 +1510,11 @@ class Portfolio(
             else -> claim.sliceWork
         }
     }
+
+    private fun chargedInstructionsOf(handle: ResumableHandle): Long =
+        (handle as? InstructionSliced)?.chargedInstructions ?: handle.stats.ls.moves.sum.toLong()
+
+    private fun auxiliaryWorkOf(handle: ResumableHandle): Long = (handle as? InstructionSliced)?.auxiliaryWork ?: 0L
 
     private fun countedInstructions(claim: PortfolioClaim, instructions: Double, auxiliaryWork: Long = 0L): Long {
         val spent = (instructions / lsInstructionsPerWork).toLong()

@@ -23,9 +23,6 @@ internal class LocalSearchSolveRun(
     release: () -> Unit,
     private val semantics: EffectiveSourceSemantics,
 ) : LocalSearchRun<SolveResult>(sink, control, release), InstructionSlicedSolve {
-    override val work: Long get() = control.work
-    override val auxiliaryWork: Long get() = control.auxiliaryWork
-
     override fun runScheduledSlice(
         global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
         instructionsPerWork: Double,
@@ -91,8 +88,6 @@ internal class LocalSearchSolveRun(
         sink.stop()
         return finish(SolveResult.Unknown(reason, stats).withSourceSemantics(semantics))
     }
-
-    override fun close() = super<LocalSearchRun>.close()
 
     override fun discardCursor() {
         cursor = null
