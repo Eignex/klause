@@ -445,7 +445,7 @@ internal class DisjunctivePropagator(
         for (i in 0 until m) durs[i] = effDur[taskIds[i]]
         val ests = buffers.starts(m)
         val lcts = buffers.completions(m)
-        fillWindows(state, taskIds, durs, ests, lcts, reversed)
+        if (!fillWindows(state, taskIds, durs, ests, lcts, reversed)) return true
 
         val tree = buffers.tree(m, 1L)
         val lctOrder = state.schedulingSort(m).prepareSweep(tree, ests, lcts)
@@ -487,6 +487,7 @@ internal class DisjunctivePropagator(
         return active
     }
 
+    // False when a completion time or an envelope is not representable: the pass then declines, which only weakens it.
     @Suppress("LongParameterList")
     private fun fillWindows(
         state: PropagationState,
@@ -495,18 +496,22 @@ internal class DisjunctivePropagator(
         ests: LongArray,
         lcts: LongArray,
         reversed: Boolean,
-    ) {
+    ): Boolean = try {
+        var energy = 0L
         for (t in taskIds.indices) {
             checkSubsetWork(state)
             val dom = state.intDomains[starts[taskIds[t]]]
-            if (!reversed) {
-                ests[t] = dom.min
-                lcts[t] = dom.max + durs[t]
-            } else {
-                ests[t] = -(dom.max + durs[t])
-                lcts[t] = -dom.min
-            }
+            val end = addExact(dom.max, durs[t])
+            ests[t] = if (reversed) subExact(0, end) else dom.min
+            lcts[t] = if (reversed) subExact(0, dom.min) else end
+            energy = addExact(energy, durs[t])
         }
+        // Reasons read earliest starts this pass has already raised, which only the completions bound.
+        addExact(lcts.max(), energy)
+        // The tree's empty-subtree sentinel must stay below every envelope it is compared with.
+        ests.min() > CumulativeThetaTree.NO_ENV
+    } catch (_: CheckedLongOverflowException) {
+        false
     }
 
     // Push every task still outside Θ (from position `from` of the lct order) whose addition overloads `tau` past
@@ -576,7 +581,7 @@ internal class DisjunctivePropagator(
             task(before)
             task(after)
             startLe(before, lst(before))
-            startGe(after, lst(before) - dur(after) + 1)
+            startGe(after, startReaching(lst(before), dur(after)))
         }
 
         fun ownDomain(i: Int) {
