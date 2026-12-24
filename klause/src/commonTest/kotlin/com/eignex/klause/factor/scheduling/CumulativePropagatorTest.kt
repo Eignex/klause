@@ -637,4 +637,34 @@ class CumulativePropagatorTest {
         assertIs<PropagationResult.Implied>(result)
         assertEquals(null, result.deductions.intMinOrNull(0))
     }
+
+    @Test
+    fun `edge-finding should accept a satisfiable model whose window energy exceeds the long range`() {
+        // Four tasks fill the resource and the fifth has room at any other time.
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1, 2, 3, 4),
+            durations = longArrayOf(1, 1, 1, 1, 1),
+            resources = LongArray(5) { 1L shl 30 },
+            capacity = 1L shl 32,
+        )
+        val problem = intProblem(factor, *Array(5) { IntDomain(0, 1L shl 31) })
+
+        assertIs<PropagationResult.Implied>(problem.propagate())
+    }
+
+    @Test
+    fun `edge-finding should accept a satisfiable model at far negative starts`() {
+        val origin = -(1L shl 60)
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1),
+            durations = longArrayOf(1, 1),
+            resources = longArrayOf(2, 2),
+            capacity = 4,
+        )
+        val problem = intProblem(
+            factor, IntDomain(origin - 20, origin + 50), IntDomain(origin - 10, origin - 5),
+        )
+
+        assertIs<PropagationResult.Implied>(problem.propagate())
+    }
 }
