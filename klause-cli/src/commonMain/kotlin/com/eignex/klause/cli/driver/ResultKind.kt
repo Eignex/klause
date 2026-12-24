@@ -6,17 +6,8 @@ internal enum class ResultKind(
     // When an undecided run without a recorded cause names its exhausted budget.
     val budget: BudgetFlag = BudgetFlag.DEADLINE,
 
-    // Whether the last point is rendered before the budget is read, so a deadline that interrupts it is named.
-    val readsBudgetAfterLastPoint: Boolean = false,
-
     // Which termination reason stands beside the verdict.
     val cause: StatedCause = StatedCause.INCOMPLETE,
-
-    // Whether an undecided run can name a pool without a complete arm as its cause.
-    val statesCompletePool: Boolean = true,
-
-    // Whether the run sends any cause, budget or pool at all.
-    val statesVerdictContext: Boolean = true,
 
     // Whether a run that streamed points and ended undecided without its own last point reports unknown.
     val forgetsStreamedPoints: Boolean = false,
@@ -42,13 +33,12 @@ internal enum class ResultKind(
     // Whether a verbose run prints the presolve work it spent.
     val logsPreparationWork: Boolean = false,
 ) {
-    OPEN_SATISFACTION(statesCompletePool = false, logsPreparationWork = true),
+    OPEN_SATISFACTION(logsPreparationWork = true),
 
     OPEN_OPTIMIZATION(forgetsStreamedPoints = true, logsPreparationWork = true),
 
     // An open optimization that ended with a linear result.
     LINEAR_OPTIMIZATION(
-        readsBudgetAfterLastPoint = true,
         cause = StatedCause.PROOF,
         forgetsStreamedPoints = true,
         claimsWithoutPoint = true,
@@ -63,7 +53,7 @@ internal enum class ResultKind(
     QUADRATIC_OPTIMIZATION(budget = BudgetFlag.NEVER, countsRoutingLp = false),
 
     // Refuted while the source was prepared, before an engine ran.
-    REFUTED(statesVerdictContext = false, countsPreparationTime = true),
+    REFUTED(countsPreparationTime = true),
 
     // Declined while the source was prepared, before an engine ran.
     DECLINED(budget = BudgetFlag.NEVER, countsRoutingLp = false),
