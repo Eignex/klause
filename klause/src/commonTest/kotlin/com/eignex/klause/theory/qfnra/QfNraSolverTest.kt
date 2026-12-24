@@ -3,7 +3,6 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.polynomialSource
 import com.eignex.klause.simplex.exact.ContinuationBudget
 import com.eignex.klause.simplex.exact.ContinuationDecline
@@ -70,11 +69,10 @@ class QfNraSolverTest {
     @Test
     fun `intermediate root rewrites retain active search`() {
         for (length in listOf(1, 2, 4)) {
-            val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
             val graphs = (0 until length).joinToString(" ") {
                 "(= x$it (+ (* x${it + 1} x${it + 1}) 1))"
             }
-            val source = SmtLibPolynomial.parse("$declarations (assert (and $graphs (= x$length 2)))")
+            val source = unprobedSource("(assert (and $graphs (= x$length 2)))")
             val query = QfNraQuery(source.formula, source.boolCount, source.realCount,
                 QfNraParams(maximumWork = 500_000), PolynomialCondition())
 
@@ -130,15 +128,14 @@ class QfNraSolverTest {
 
     @Test
     fun `affine bound consequences retain a full damped fifth order transition counterexample`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         val energy = "(+ (* x2 x2) (* (/ 1 25) x2 x3) (* (/ 1 10) x3 x3) " +
             "(* (- (/ 3 20)) x2) (* (- (/ 1 50)) x3))"
         val invariant = "(and (<= (- 1) x2) (<= x2 (/ 6 5)) (<= (- (/ 16 5)) x3) " +
             "(<= x3 (/ 33 10)) (<= $energy (/ 111 100)))"
         val postcondition = invariant.replace("x2", "x0").replace("x3", "x1")
         val fifthOrder = "(+ x2 (- (/ (* x2 x2 x2) 6)) (/ (* x2 x2 x2 x2 x2) 120))"
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and $invariant (= x0 (+ x2 (/ x3 100))) " +
+        val source = unprobedSource(
+            "(assert (and $invariant (= x0 (+ x2 (/ x3 100))) " +
                 "(= x1 (+ x3 (/ (- (* (- (/ 1 2)) x3) (* (/ 981 100) $fifthOrder)) 100))) " +
                 "(not $postcondition)))",
         )
