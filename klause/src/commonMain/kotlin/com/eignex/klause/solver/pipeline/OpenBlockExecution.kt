@@ -1,12 +1,19 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.closesGap
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
+
+private sealed interface OpenBlockTarget {
+    class Open(val request: OpenTheoryRequest) : OpenBlockTarget
+    class Finite(val selection: PreparedFactorProjections) : OpenBlockTarget
+}
 
 internal fun solveOpenBlocks(
     request: OpenTheoryRequest,
@@ -35,20 +42,34 @@ internal fun solveOpenBlocks(
             { it.factors.size },
         ),
     )
-    val requests = blocks.map { block ->
+    val targets = blocks.map { block ->
         val model = block.selection.problem
         val selected = model.componentPlan(block.selection, cancellation = stop)
+        if (stop() || selected.encodingDecline == EncoderDecline.RESOURCE) return null
+        val blockObjective = if (hasObjective(block)) objective?.let(block::objective) else null
+        if (selected.theoryPipeline == ProblemPipeline.FINITE_CP && blockObjective == null &&
+            engine != FiniteEngine.LOCAL_SEARCH && engine != FiniteEngine.ALNS
+        ) {
+            val prepared = model.preparedWithComponents(selected)
+            if (prepared.capabilities.admission(FiniteEngine.BACKTRACK, ExecutionOperation.SATISFY).runnable) {
+                return@map OpenBlockTarget.Finite(block.selection)
+            }
+        }
         val plan = if (selected.theoryPipeline == ProblemPipeline.FINITE_CP) {
             selected.forLinearConditions(model, retainEmptyTheory = true, cancellation = stop) ?: return null
         } else selected
         if (stop() || plan.theoryPipeline == ProblemPipeline.UNSUPPORTED_OPEN) return null
-        val blockObjective = if (hasObjective(block)) objective?.let(block::objective) else null
-        OpenTheoryRequest(model, blockObjective, componentPlan = plan,
-            presolveConfig = request.presolveConfig, presolveCancellation = request.presolveCancellation,
-            presolveBudget = request.presolveBudget, solutionSetSensitive = request.solutionSetSensitive)
+        OpenBlockTarget.Open(
+            OpenTheoryRequest(model, blockObjective, componentPlan = plan,
+                presolveConfig = request.presolveConfig, presolveCancellation = request.presolveCancellation,
+                presolveBudget = request.presolveBudget, solutionSetSensitive = request.solutionSetSensitive),
+        )
     }
     return composeOpenBlocks(request, layout, params, blocks, values, publication) { index, controls ->
-        OpenTheoryPipeline.execute(requests[index], controls, engine, cores)
+        when (val target = targets[index]) {
+            is OpenBlockTarget.Finite -> solveIndependentFinite(target.selection, controls)
+            is OpenBlockTarget.Open -> OpenTheoryPipeline.execute(target.request, controls, engine, cores)
+        }
     }
 }
 
@@ -68,12 +89,15 @@ internal fun composeOpenBlocks(
     val points = ArrayList<Pair<IndependentSourceProjection, OpenTheoryAssignment>>()
     val outcomes = ArrayList<String>()
     var stats = SolveStats.EMPTY
+    var presolve: PresolveStats? = null
     var reason: TerminationReason? = null
     var lower = objective?.let { BigFraction.ofLong(it.constant) }
     var ray = false
     var direction: List<BigFraction>? = null
-    fun report() = stats.copy(run = stats.run.copy(wallMs = started.elapsedNow().inWholeMilliseconds),
-        presolve = PresolveStats(components = layout.stats.copy(outcomes = outcomes.toList())))
+    fun report() = stats.copy(
+        run = stats.run.copy(wallMs = started.elapsedNow().inWholeMilliseconds),
+        presolve = (presolve ?: PresolveStats()).copy(components = layout.stats.copy(outcomes = outcomes.toList())),
+    )
     for (index in blocks.indices) {
         if (stop()) break
         val block = blocks[index]
@@ -81,6 +105,7 @@ internal fun composeOpenBlocks(
         when (val result = solve(index, controls)) {
             is OpenTheoryExecution.Satisfy -> {
                 stats = stats.mergedWith(result.result.stats)
+                presolve = mergeBlockPresolve(presolve, result.result.stats.presolve)
                 when (val solved = result.result) {
                     is OpenTheoryResult.Unsat -> {
                         outcomes.add("UNSAT")
@@ -100,6 +125,7 @@ internal fun composeOpenBlocks(
             }
             is OpenTheoryExecution.Optimize -> {
                 stats = stats.mergedWith(result.result.stats)
+                presolve = mergeBlockPresolve(presolve, result.result.stats.presolve)
                 val bound = when (val solved = result.result) {
                     is OpenTheoryOptimum.Infeasible -> {
                         outcomes.add("UNSAT")
@@ -163,4 +189,25 @@ internal fun composeOpenBlocks(
         it.numericalRecessionDirection = direction
         it.retainPublication(publication.latest)
     }
+}
+
+private fun mergeBlockPresolve(left: PresolveStats?, right: PresolveStats?): PresolveStats? = when {
+    left == null -> right
+    right == null -> left
+    else -> PresolveStats(
+        passes = (left.passes + right.passes).distinct(),
+        constraintsRemoved = left.constraintsRemoved + right.constraintsRemoved,
+        infeasible = left.infeasible || right.infeasible,
+        lpHarvest = right.lpHarvest ?: left.lpHarvest,
+        lpStats = left.lpStats.mergedWith(right.lpStats),
+        bakeElapsed = left.bakeElapsed + right.bakeElapsed,
+        effort = when {
+            left.effort == null -> right.effort
+            right.effort == null -> left.effort
+            // Shared PresolveBudget snapshots are cumulative across blocks; only per-block elapsed sums.
+            else -> right.effort.copy(elapsed = left.effort.elapsed + right.effort.elapsed)
+        },
+        componentProofRefuted = left.componentProofRefuted || right.componentProofRefuted,
+        modelSignature = right.modelSignature ?: left.modelSignature,
+    )
 }
