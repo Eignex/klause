@@ -500,29 +500,43 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
     }
 
     fun gcd(left: RationalPolynomial, right: RationalPolynomial): RationalPolynomial = arithmetic.execution.operation {
+        return@operation euclid(
+            left, right, { a, b -> primitivePseudoRemainder(a, b) }, { a, b -> divide(a, b).second },
+        ) {}
+    }
+
+    private inline fun euclid(
+        left: RationalPolynomial,
+        right: RationalPolynomial,
+        integerRemainder: (Array<BigInt>, Array<BigInt>) -> Array<BigInt>,
+        rationalRemainder: (RationalPolynomial, RationalPolynomial) -> RationalPolynomial,
+        afterStep: () -> Unit,
+    ): RationalPolynomial {
         arithmetic.step()
         if (!left.sparse && !right.sparse) {
-            if (left.isZero) return@operation monic(right)
-            if (right.isZero) return@operation monic(left)
+            if (left.isZero) return monic(right)
+            if (right.isZero) return monic(left)
             var a = primitiveIntegers(left)
             var b = primitiveIntegers(right)
             while (b.isNotEmpty()) {
                 arithmetic.step()
-                val remainder = primitivePseudoRemainder(a, b)
+                val remainder = integerRemainder(a, b)
                 a = b
                 b = remainder
+                afterStep()
             }
-            return@operation monic(fromIntegers(a))
+            return monic(fromIntegers(a))
         }
         var a = left
         var b = right
         while (!b.isZero) {
             arithmetic.step()
-            val remainder = divide(a, b).second
+            val remainder = rationalRemainder(a, b)
             a = b
             b = remainder
+            afterStep()
         }
-        return@operation monic(a)
+        return monic(a)
     }
 
     fun squareFree(value: RationalPolynomial): RationalPolynomial =
@@ -591,39 +605,13 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         }.iterator())
 
     fun prepareGcd(left: RationalPolynomial, right: RationalPolynomial): Iterator<RationalPolynomial?> =
-        arithmetic.execution.iterator(sequence {
-            arithmetic.step()
-            if (!left.sparse && !right.sparse) {
-                if (left.isZero) {
-                    yield(monic(right))
-                    return@sequence
-                }
-                if (right.isZero) {
-                    yield(monic(left))
-                    return@sequence
-                }
-                var dividend = primitiveIntegers(left)
-                var divisor = primitiveIntegers(right)
-                while (divisor.isNotEmpty()) {
-                    arithmetic.step()
-                    val remainder = awaitResult(preparePrimitivePseudoRemainder(dividend, divisor))
-                    dividend = divisor
-                    divisor = remainder
-                    yield(null)
-                }
-                yield(monic(fromIntegers(dividend)))
-                return@sequence
-            }
-            var dividend = left
-            var divisor = right
-            while (!divisor.isZero) {
-                arithmetic.step()
-                val remainder = remainder(dividend, divisor)
-                dividend = divisor
-                divisor = remainder
-                yield(null)
-            }
-            yield(monic(dividend))
+        arithmetic.execution.iterator(sequence<RationalPolynomial?> {
+            val divisor = euclid(
+                left, right,
+                { a, b -> awaitResult(preparePrimitivePseudoRemainder(a, b)) },
+                { a, b -> remainder(a, b) },
+            ) { yield(null) }
+            yield(divisor)
         }.iterator())
 
     fun prepareSquareFreeSturm(value: RationalPolynomial): Iterator<List<RationalPolynomial>?> =
