@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.factor.global.GlobalCardinality
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -32,12 +33,7 @@ class GccSeparatorTest {
             countVars = intArrayOf(2, 3),
             closed = true,
         )
-        val problem = Problem(
-            0,
-            4,
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(factor),
-        )
+        val problem = intProblem(factor, IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 2))
         val session = PropagationSession(problem)
         session.pinIntAtMost(2, 0)
         val relaxation = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1, 1))).build(session)

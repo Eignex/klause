@@ -2,7 +2,7 @@ package com.eignex.klause.lp.cut
 
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.Inverse
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -19,11 +19,9 @@ class AssignmentObjectiveCutTest {
 
     private fun setup(coef: LongArray, hi: Int): Triple<Problem, LpRelaxation, FloatLpResult> {
         val n = coef.size
-        val p = Problem(
-            0,
-            n,
+        val p = intProblem(
             Array(n) { IntDomain(0, hi.toLong()) },
-            arrayOf<Factor>(AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = hi + 1)),
+            AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = hi + 1),
         )
         val session = PropagationSession(p)
         val relaxation = CpToLpRelaxation(
@@ -46,12 +44,7 @@ class AssignmentObjectiveCutTest {
 
     @Test
     fun `cut should reach an inverse side`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            intDomains = Array(6) { IntDomain(0, 4) },
-            factors = arrayOf<Factor>(Inverse(f = intArrayOf(0, 1, 2), g = intArrayOf(3, 4, 5))),
-        )
+        val p = intProblem(Array(6) { IntDomain(0, 4) }, Inverse(f = intArrayOf(0, 1, 2), g = intArrayOf(3, 4, 5)))
         val coef = longArrayOf(3L, 1L, 2L, 0L, 0L, 0L)
         val relaxation = CpToLpRelaxation(p, LinearObjective(intCoefficients = coef)).build(PropagationSession(p))
         val solution = requireNotNull(RevisedSimplex(relaxation.model).solve())

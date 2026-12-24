@@ -1,11 +1,10 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RevisedSimplex
@@ -26,12 +25,7 @@ class KnapsackCoverSeparatorTest {
 
     @Test
     fun `separator should lift a violated cover into a valid cut`() {
-        val p = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(PseudoBoolean(longArrayOf(3, 3, 2), posLits(3), PbOp.LE, 4L)),
-        )
+        val p = boolProblem(3, PseudoBoolean(longArrayOf(3, 3, 2), posLits(3), PbOp.LE, 4L))
         val r = CpToLpRelaxation(p, LinearObjective(boolWeights = longArrayOf(-1, -1, 0))).build(PropagationSession(p))
         val sol = requireNotNull(RevisedSimplex(r.model).solve())
         val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, sol.primal, PropagationSession(p)))
@@ -45,12 +39,7 @@ class KnapsackCoverSeparatorTest {
 
     @Test
     fun `extended cover should fold in a heavy item and separate a point the bare cover misses`() {
-        val p = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(PseudoBoolean(longArrayOf(3, 3, 3), posLits(3), PbOp.LE, 4L)),
-        )
+        val p = boolProblem(3, PseudoBoolean(longArrayOf(3, 3, 3), posLits(3), PbOp.LE, 4L))
         val r = CpToLpRelaxation(p, LinearObjective(boolWeights = longArrayOf(-1, -1, -1))).build(PropagationSession(p))
         val sol = requireNotNull(RevisedSimplex(r.model).solve())
         val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, sol.primal, PropagationSession(p)))
@@ -63,16 +52,12 @@ class KnapsackCoverSeparatorTest {
     @Test
     fun `lifting can combine conflicts from different source rows`() {
         val (a, b, c) = posLits(3)
-        val p = Problem(
-            numBoolVars = 4,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(
-                PseudoBoolean(longArrayOf(3, 3, 3, 2), posLits(4), PbOp.LE, 8L),
-                Cardinality(intArrayOf(a, b), min = 0, max = 1),
-                Clause(intArrayOf(Lit.negate(b), Lit.negate(c))),
-                PseudoBoolean(longArrayOf(1, 1), intArrayOf(a, c), PbOp.LE, 1L),
-            ),
+        val p = boolProblem(
+            4,
+            PseudoBoolean(longArrayOf(3, 3, 3, 2), posLits(4), PbOp.LE, 8L),
+            Cardinality(intArrayOf(a, b), min = 0, max = 1),
+            Clause(intArrayOf(Lit.negate(b), Lit.negate(c))),
+            PseudoBoolean(longArrayOf(1, 1), intArrayOf(a, c), PbOp.LE, 1L),
         )
         val session = PropagationSession(p)
         val r = CpToLpRelaxation(p, LinearObjective(boolWeights = longArrayOf(-1, -1, -1, -1))).build(session)

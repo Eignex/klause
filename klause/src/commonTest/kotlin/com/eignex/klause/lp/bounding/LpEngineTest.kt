@@ -5,7 +5,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.lp.LpHints
 import com.eignex.klause.backtrack.lp.lpBranchPick
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -997,13 +997,9 @@ class LpEngineTest {
     }
 }
 
-internal fun boundedLpEngineProblem(): Problem = Problem(
-    numBoolVars = 0,
-    numIntVars = 3,
-    intDomains = Array(3) { IntDomain(0, 1) },
-    factors = arrayOf<Factor>(
-        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-        Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-        Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-    ),
+internal fun boundedLpEngineProblem(): Problem = intProblem(
+    Array(3) { IntDomain(0, 1) },
+    Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+    Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+    Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
 )

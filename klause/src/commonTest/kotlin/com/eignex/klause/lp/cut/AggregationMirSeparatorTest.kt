@@ -2,6 +2,7 @@ package com.eignex.klause.lp.cut
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -73,12 +74,7 @@ class AggregationMirSeparatorTest {
     @Test
     fun `single row half cut should separate and stay valid`() {
         // 2x + 2y <= 3: the LP reaches x + y = 1.5 while every integer point has x + y <= 1.
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.LE, 3)),
-        )
+        val p = intProblem(Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.LE, 3), IntDomain(0, 3), IntDomain(0, 3))
         val obj = LinearObjective(intCoefficients = longArrayOf(-1L, -1L))
         val (cuts, rel) = separate(p, obj) ?: error("LP should solve")
         assertTrue(cuts.isNotEmpty())
@@ -92,12 +88,7 @@ class AggregationMirSeparatorTest {
         val negative = Lit.make(18, positive = false)
         // The cardinality upper side is 1 + 2a + 2(1 - b) <= 4, so the half cut is a - b <= 0.
         val row = Cardinality(intArrayOf(canceled, Lit.negate(canceled), positive, positive, negative, negative), 0, 4)
-        val p = Problem(
-            numBoolVars = 19,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1)),
-            factors = arrayOf<Factor>(row),
-        )
+        val p = intProblem(arrayOf(IntDomain(0, 1)), row, numBoolVars = 19)
         val session = PropagationSession(p)
         val objective = LinearObjective(boolWeights = LongArray(19) { 1L }, intCoefficients = longArrayOf(1L))
         val rel = CpToLpRelaxation(p, objective).build(session)
@@ -116,14 +107,10 @@ class AggregationMirSeparatorTest {
 
     @Test
     fun `paired half cut unshifts the surviving column after cancellation`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(-2, -1), IntDomain(3, 4)),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 2),
-                Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
-            ),
+        val p = intProblem(
+            arrayOf(IntDomain(-2, -1), IntDomain(3, 4)),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 2),
+            Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
         )
         val session = PropagationSession(p)
         val objective = LinearObjective(intCoefficients = longArrayOf(0L, -1L))
@@ -157,12 +144,7 @@ class AggregationMirSeparatorTest {
     @Test
     fun `half cut reversal preserves the equality witness at the signed limit`() {
         val witness = 1L shl 62
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0L, witness)),
-            factors = arrayOf<Factor>(Linear(longArrayOf(-2L), intArrayOf(0), LinearOp.EQ, Long.MIN_VALUE)),
-        )
+        val p = intProblem(Linear(longArrayOf(-2L), intArrayOf(0), LinearOp.EQ, Long.MIN_VALUE), IntDomain(0L, witness))
         val session = PropagationSession(p)
         val rel = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(1L))).build(session)
         val primal = DoubleArray(rel.model.n)
@@ -175,12 +157,7 @@ class AggregationMirSeparatorTest {
 
     @Test
     fun `half cut shift preserves the upper boundary witness at the signed limit`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(-(1L shl 62), 0L)),
-            factors = arrayOf<Factor>(Linear(longArrayOf(2L), intArrayOf(0), LinearOp.LE, 0L)),
-        )
+        val p = intProblem(Linear(longArrayOf(2L), intArrayOf(0), LinearOp.LE, 0L), IntDomain(-(1L shl 62), 0L))
         val obj = LinearObjective(intCoefficients = longArrayOf(-1L))
         val session = PropagationSession(p)
         val rel = CpToLpRelaxation(p.withFactors(emptyList()), obj).build(session)

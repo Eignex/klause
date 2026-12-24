@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -104,12 +105,7 @@ class LpRetainedCutsTest {
 
     @Test
     fun `column compaction should remap cut geometry for repeated loads and ancestor restoration`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(2, 6)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3), IntDomain(2, 6))
         val session = PropagationSession(problem)
         val model = LpBuilder().apply {
             addVar(0L, 1L)
@@ -200,12 +196,7 @@ class LpRetainedCutsTest {
 
     @Test
     fun `nested selections should restore ancestor rows and their complete proof`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(2, 6)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3), IntDomain(2, 6))
         val session = PropagationSession(problem)
         val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1))).build(session)
         val cuts = LpRetainedCuts()

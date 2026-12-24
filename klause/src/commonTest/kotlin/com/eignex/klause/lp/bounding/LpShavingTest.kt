@@ -4,7 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -76,16 +76,12 @@ class LpShavingTest {
         assertEquals(2.0, bounds.current())
     }
 
-    private fun triangleCover(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 4,
-        intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
-        factors = arrayOf<Factor>(
-            Linear(intArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-        ),
+    private fun triangleCover(): Problem = intProblem(
+        arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
+        Linear(intArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+        Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
     )
 
     @Test
@@ -148,12 +144,7 @@ class LpShavingTest {
         assertEquals(2L, bounds.lowerOf(3))
     }
 
-    private fun problem() = Problem(
-        numBoolVars = 0,
-        numIntVars = 1,
-        intDomains = arrayOf(IntDomain(0, 9)),
-        factors = arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3)),
-    )
+    private fun problem() = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3), IntDomain(0, 9))
 
     @Test
     fun `variable shaving should publish a beyond-bake bound to the sink`() {

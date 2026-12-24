@@ -3,10 +3,10 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.OpenIntBounds
 import com.eignex.klause.lp.engine.EngineConstruction
 import com.eignex.klause.lp.engine.LpCertificationPolicy
@@ -341,12 +341,7 @@ class LpEngineContextTest {
 
     @Test
     fun `root bound should use the injected tableau factory and policy`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(5, 9)),
-            factors = emptyArray(),
-        )
+        val problem = intColumns(IntDomain(5, 9))
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
         val factory = RecordingLpEngineFactory()
         val engine = LpEngine(
@@ -374,12 +369,7 @@ class LpEngineContextTest {
 
     @Test
     fun `root infeasibility should not bypass the injected policy`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1)),
-            factors = arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2), IntDomain(0, 1))
         val objective = LinearObjective(intCoefficients = longArrayOf(0L))
         val factory = RecordingLpEngineFactory()
         val rejecting = LpEngine(

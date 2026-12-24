@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -82,8 +83,7 @@ class LpPreparationBoundRowsTest {
 
     @Test
     fun `cancelled bound row compilation should retain the previous definitions`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10)))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10), IntDomain(0, 10))
         val captured = FactorProjectionProviders.Default.prepare(problem)
         val before = assertNotNull(captured.prepareLpTemplates(null, ExecutionControl.Never, reuseMetadata = true))
         var work = 0L
@@ -128,8 +128,7 @@ class LpPreparationBoundRowsTest {
 
     @Test
     fun `node bounds should not remove a row needed after undo`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 20)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10)))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10), IntDomain(0, 20))
         val root = RootDomains(problem)
         val tighter = object : RelaxationDomains by root {
             override fun intDomain(varId: Int): IntDomain = IntDomain(0, 5)
@@ -144,8 +143,7 @@ class LpPreparationBoundRowsTest {
 
     @Test
     fun `constructed column bounds should govern a prepared row check`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10)))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10), IntDomain(0, 10))
         val root = RootDomains(problem)
         var calls = 0
         val domains = object : RelaxationDomains by root {
@@ -182,8 +180,7 @@ class LpPreparationBoundRowsTest {
 
     @Test
     fun `loosened source bounds should restore a retained unary row`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10)))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10), IntDomain(0, 10))
         val selected = FactorProjectionProviders.Default.prepare(problem)
         val cost = LinearObjective(intCoefficients = longArrayOf(1L))
         CpToLpRelaxation(problem, cost, projections = selected,
@@ -202,8 +199,7 @@ class LpPreparationBoundRowsTest {
 
     @Test
     fun `changed unary source rows should retain their current restriction`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10)))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10), IntDomain(0, 10))
         val selected = FactorProjectionProviders.Default.prepare(problem)
         val cost = LinearObjective(intCoefficients = longArrayOf(1L))
         CpToLpRelaxation(problem, cost, projections = selected,
@@ -249,8 +245,7 @@ class LpPreparationBoundRowsTest {
 
     @Test
     fun `cancelled bound checks should charge their containing construction`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10)))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10), IntDomain(0, 10))
         var containing = 0L
         val consumer = CpToLpRelaxation(problem, LinearObjective(),
             projections = FactorProjectionProviders.Default.prepare(problem),

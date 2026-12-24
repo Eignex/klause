@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -10,12 +11,7 @@ class ConflictGraphTest {
     @Test
     fun `a wide at most one row forms one clique`() {
         val members = IntArray(16_384) { Lit.make(it, true) }
-        val problem = Problem(
-            numBoolVars = members.size,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(Cardinality(members, min = 0, max = 1)),
-        )
+        val problem = boolProblem(members.size, Cardinality(members, min = 0, max = 1))
 
         val groups = ConflictGraph(problem).cliquePartition(members)
 
@@ -27,14 +23,10 @@ class ConflictGraphTest {
         val a = Lit.make(0, true)
         val b = Lit.make(1, true)
         val c = Lit.make(2, true)
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(
-                Cardinality(intArrayOf(a, b), min = 0, max = 1),
-                Cardinality(intArrayOf(a, c), min = 0, max = 1),
-            ),
+        val problem = boolProblem(
+            3,
+            Cardinality(intArrayOf(a, b), min = 0, max = 1),
+            Cardinality(intArrayOf(a, c), min = 0, max = 1),
         )
 
         val groups = ConflictGraph(problem).cliquePartition(intArrayOf(a, b, a, c))

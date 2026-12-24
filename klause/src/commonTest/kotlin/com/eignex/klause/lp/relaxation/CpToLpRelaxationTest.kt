@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.relaxation
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
@@ -7,6 +8,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.scheduling.Diffn
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -29,9 +31,7 @@ import kotlin.test.assertTrue
 class CpToLpRelaxationTest {
     @Test
     fun `completed assembly reports no discarded work`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), arrayOf<Factor>(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
-        ))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 3), IntDomain(0, 10))
         var discardCalls = 0
 
         CpToLpRelaxation(problem, null).build(RootDomains(problem), emptyList(), ExecutionControl.Never) {
@@ -93,14 +93,10 @@ class CpToLpRelaxationTest {
 
     @Test
     fun `linear constraints should bound the objective`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 3),
-            ),
+        val p = intProblem(
+            arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 3),
         )
         val (sol, r) = solve(p, LinearObjective(intCoefficients = longArrayOf(1L, 0L)))
 
@@ -147,19 +143,16 @@ class CpToLpRelaxationTest {
 
     @Test
     fun `bool to 01 channel should relax to exactly v equals aux`() {
-        val p = Problem(
-            numBoolVars = 1,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1)),
-            factors = arrayOf<Factor>(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(0),
-                    op = LinearOp.EQ,
-                    bound = 1,
-                ),
+        val p = intProblem(
+            arrayOf(IntDomain(0, 1)),
+            Linear.reified(
+                activatorLit = Lit.make(0, true),
+                coeffs = intArrayOf(1),
+                vars = intArrayOf(0),
+                op = LinearOp.EQ,
+                bound = 1,
             ),
+            numBoolVars = 1,
         )
         for ((intC, boolW) in listOf(1L to -1L, -1L to 1L)) {
             val obj = LinearObjective(boolWeights = longArrayOf(boolW), intCoefficients = longArrayOf(intC))
@@ -195,11 +188,9 @@ class CpToLpRelaxationTest {
 
     private fun b(bits: BooleanArray, i: Int): Int = if (bits[i]) 1 else 0
 
-    private fun pbProblem(op: PbOp, lits: IntArray, weights: LongArray, aux: Int) = Problem(
-        numBoolVars = aux + 1,
-        numIntVars = 0,
-        intDomains = arrayOf(),
-        factors = arrayOf<Factor>(ReifiedPseudoBoolean(aux, weights, lits, op, 3L)),
+    private fun pbProblem(op: PbOp, lits: IntArray, weights: LongArray, aux: Int) = boolProblem(
+        aux + 1,
+        ReifiedPseudoBoolean(aux, weights, lits, op, 3L),
     )
 
     @Test
@@ -229,27 +220,19 @@ class CpToLpRelaxationTest {
 
     @Test
     fun `reified cardinality range should be sound`() {
-        val p = Problem(
-            numBoolVars = 4,
-            numIntVars = 0,
-            intDomains = arrayOf(),
-            factors = arrayOf<Factor>(
-                ReifiedCardinality(3, intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), 1, 2),
-            ),
+        val p = boolProblem(
+            4,
+            ReifiedCardinality(3, intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), 1, 2),
         )
         excludedInconsistent(p, 4, 3) { b(it, 0) + b(it, 1) + b(it, 2) in 1..2 }
     }
 
     @Test
     fun `RLT relaxation bound should stay below the integer optimum and no weaker than plain`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 1) },
-            arrayOf(
-                Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.LE, 3),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            ),
+            Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.LE, 3),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(-1, -1, -1))
         fun lpOptimum(rlt: Boolean): Double {
