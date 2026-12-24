@@ -38,8 +38,10 @@ import com.eignex.klause.solver.plan.FactorPolynomialProjection
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.arm
-import com.eignex.klause.solver.plan.numericalFlatZinc
 import com.eignex.klause.solver.plan.sourceSemantics
+import com.eignex.klause.solver.source.SourceArithmetic
+import com.eignex.klause.solver.source.numericalProjection
+import com.eignex.klause.solver.source.satisfactionArithmetic
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnia.NonlinearIntegerParams
@@ -79,11 +81,18 @@ fun OpenTheoryPipeline.execute(
     params: NonlinearIntegerTheoryParams,
     engine: FiniteEngine,
     cores: Int,
+): PolynomialTheoryExecution = execute(request, params, engine, cores, request.satisfactionArithmetic)
+
+internal fun OpenTheoryPipeline.execute(
+    request: NonlinearIntegerTheoryRequest,
+    params: NonlinearIntegerTheoryParams,
+    engine: FiniteEngine,
+    cores: Int,
+    arithmetic: SourceArithmetic,
 ): PolynomialTheoryExecution {
     require(cores > 0)
     val projection = (request.preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection
-    val semantics = request.preparedPlan.sourceSemantics
-    if (semantics?.relaxesFeasibility == true) {
+    if (arithmetic == SourceArithmetic.NUMERICAL) {
         val numerical = request.numericalProjection
         val result = if (numerical != null && !engine.pureLocalSearch) {
             executeNumericalNonlinearInteger(numerical, params)
@@ -91,7 +100,7 @@ fun OpenTheoryPipeline.execute(
             PolynomialTheoryExecution(OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY),
                 PolynomialTheoryStats())
         }
-        return result.withSourceSemantics(semantics)
+        return result.withSourceSemantics(request.preparedPlan.sourceSemantics)
     }
     if (projection?.finiteOwnership != null) {
         return executeFiniteNonlinearInteger(request, projection, params, engine)
@@ -106,12 +115,6 @@ fun OpenTheoryPipeline.execute(
         )
         .withSourceSemantics(request.preparedPlan.sourceSemantics)
 }
-
-/** Projection searched over floating-point boxes, or null when the source keeps exact semantics. */
-internal val NonlinearIntegerTheoryRequest.numericalProjection: FactorPolynomialProjection?
-    get() = (preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection?.takeIf {
-        it.original.numericalFlatZinc
-    }
 
 internal fun NonlinearIntegerTheoryRequest.optimizeNumerically(
     projection: FactorPolynomialProjection,

@@ -1,8 +1,11 @@
 package com.eignex.klause.solver.source
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.boundsUpTo
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.flatzinc.linearObjective
@@ -15,17 +18,31 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.ir.QuadraticObjectiveTerm
+import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceBoolId
+import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.TranscendentalFormula
+import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.openBounds
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Assumptions
@@ -51,6 +68,7 @@ import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.pipeline.finite.heuristicHints
 import com.eignex.klause.solver.pipeline.finite.prepareFinite
 import com.eignex.klause.solver.pipeline.finite.solve
+import com.eignex.klause.solver.pipeline.oneOver
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -408,6 +426,86 @@ class SourceSetupTest {
 
         assertEquals(mapOf("numerical real" to "Finite", "exact real" to "OpenTheory",
             "numerical with integers" to "Finite", "exact with integers" to "OpenTheory"), routes)
+    }
+
+    @Test
+    fun `each route should take the arithmetic its source tolerance admits`() {
+        fun semantics(format: SourceFormat, tolerance: SourceTolerance) =
+            SourceSemantics(format, feasibilityTolerance = tolerance).resolve()
+
+        fun request(
+            problem: Problem,
+            format: SourceFormat,
+            objective: LinearObjective? = null,
+        ): (SourceTolerance) -> SourceSetupRequest = { tolerance ->
+            SourceSetupRequest(
+                SourceAttachment(problem.withSourceSemantics(semantics(format, tolerance))),
+                if (objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE,
+                FiniteEngine.MIXED, objective,
+            )
+        }
+        val openRow = intProblem(openBounds(2), Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1))
+        val openProduct = intProblem(openBounds(3), Product(0, 1, 2))
+        val square = QuadraticObjectiveSpec(
+            listOf(QuadraticObjectiveTerm(SemanticRational.ONE, QuadraticVariable.Bool(SourceBoolId(0)))),
+        )
+        val sources: Map<String, (SourceTolerance) -> SourceSetupRequest> = mapOf(
+            "bounded integers" to request(intColumns(IntDomain(0, 3)), SourceFormat.IR),
+            "tolerance envelope" to { tolerance ->
+                val source = LinearSourceProblem(
+                    listOf(sourceVariable("i", true, 0L, 1L), sourceVariable("r", false, 0L, 1L)), emptyList(),
+                    semantics = semantics(SourceFormat.MPS, tolerance),
+                )
+                SourceSetupRequest(SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY,
+                    FiniteEngine.MIXED, linearToleranceEnvelope = true)
+            },
+            "open row with a numerical search" to request(openRow, SourceFormat.FLATZINC),
+            "open row without a numerical search" to request(openRow, SourceFormat.IR),
+            "unplaceable open column" to
+                request(intProblem(boundsUpTo(5, null), NValue(0, intArrayOf(1))), SourceFormat.IR),
+            "real product" to request(
+                realProblem(Product.real(0, 1, 2), realLower = DoubleArray(3) { -10.0 },
+                    realUpper = DoubleArray(3) { 10.0 }),
+                SourceFormat.FLATZINC,
+            ),
+            "quadratic objective" to { tolerance ->
+                val source = intProblem(emptyArray<IntDomain>(), numBoolVars = 1)
+                    .withSourceSemantics(semantics(SourceFormat.IR, tolerance))
+                SourceSetupRequest(SourceAttachment(source), FiniteEngine.MIXED, square)
+            },
+            "open product" to request(openProduct, SourceFormat.FLATZINC),
+            "affine objective over an open product" to
+                request(openProduct, SourceFormat.FLATZINC, LinearObjective(intCoefficients = longArrayOf(1, 0, 0))),
+            "real function" to { tolerance ->
+                val source = TranscendentalProblem(TranscendentalFormula.Constant(true), emptyMap(), emptyMap(),
+                    emptyMap(), semantics = semantics(SourceFormat.IR, tolerance))
+                SourceSetupRequest(SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY,
+                    FiniteEngine.MIXED)
+            },
+        )
+
+        val tolerant = sources.mapValues { (_, source) ->
+            val invocation = SourceSetup.prepare(source(SourceTolerance(absolute = oneOver(10_000_000))))
+            invocation.route::class.simpleName to invocation.arithmetic
+        }
+        val exact = sources.mapValues { (_, source) -> SourceSetup.prepare(source(SourceTolerance())).arithmetic }
+
+        assertEquals(
+            mapOf(
+                "bounded integers" to ("Finite" to SourceArithmetic.NUMERICAL),
+                "tolerance envelope" to ("Finite" to SourceArithmetic.EXACT),
+                "open row with a numerical search" to ("OpenTheory" to SourceArithmetic.NUMERICAL),
+                "open row without a numerical search" to ("OpenTheory" to SourceArithmetic.UNSUPPORTED),
+                "unplaceable open column" to ("UnsupportedOpen" to SourceArithmetic.UNSUPPORTED),
+                "real product" to ("PolynomialTheory" to SourceArithmetic.NUMERICAL),
+                "quadratic objective" to ("NativeFormula" to SourceArithmetic.UNSUPPORTED),
+                "open product" to ("NativeFormula" to SourceArithmetic.NUMERICAL),
+                "affine objective over an open product" to ("NativeFormula" to SourceArithmetic.NUMERICAL),
+                "real function" to ("NativeFormula" to SourceArithmetic.UNSUPPORTED),
+            ),
+            tolerant,
+        )
+        assertEquals(setOf(SourceArithmetic.EXACT), exact.values.toSet())
     }
 
     @Test

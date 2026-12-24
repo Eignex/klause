@@ -15617,6 +15617,7 @@ public final class com/eignex/klause/solver/source/LsResolution {
 public final class com/eignex/klause/solver/source/PreparedSourceInvocation {
 	public final fun finiteShape ()Lcom/eignex/klause/solver/source/FiniteSolveShape;
 	public final fun getAdmission ()Lcom/eignex/klause/solver/plan/StrategyAdmission;
+	public final fun getArithmetic ()Lcom/eignex/klause/solver/source/SourceArithmetic;
 	public final fun getDeclineDetail ()Ljava/lang/String;
 	public final fun getDeferredMetadata ()Ljava/lang/Object;
 	public final fun getExactObjectiveValue ()Lkotlin/jvm/functions/Function1;
@@ -15624,6 +15625,15 @@ public final class com/eignex/klause/solver/source/PreparedSourceInvocation {
 	public final fun getPreparedPlan ()Lcom/eignex/klause/solver/plan/PreparedSourcePlan;
 	public final fun getRoute ()Lcom/eignex/klause/solver/source/SourceProblemRoute;
 	public final fun getSource ()Lcom/eignex/klause/solver/source/SourceAttachment;
+}
+
+public final class com/eignex/klause/solver/source/SourceArithmetic : java/lang/Enum {
+	public static final field EXACT Lcom/eignex/klause/solver/source/SourceArithmetic;
+	public static final field NUMERICAL Lcom/eignex/klause/solver/source/SourceArithmetic;
+	public static final field UNSUPPORTED Lcom/eignex/klause/solver/source/SourceArithmetic;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/source/SourceArithmetic;
+	public static fun values ()[Lcom/eignex/klause/solver/source/SourceArithmetic;
 }
 
 public final class com/eignex/klause/solver/source/SourceAttachment : com/eignex/klause/ir/SourceSemanticsOwner {

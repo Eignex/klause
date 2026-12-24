@@ -17,6 +17,7 @@ import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.containingDeadline
 import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.stats.PresolveStats
@@ -54,7 +55,7 @@ internal fun executePolynomialRoute(
 ): PolynomialRouteExecution {
     val params = controls.boundTo(invocation)
     val model = original.resolvedModel().source
-    if (model.semantics.relaxesFeasibility && invocation.linearSource?.acceptedModelExact != true) {
+    if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
         val numerical = executeNumericalPolynomial(invocation, original, params, nodeBudget, onLinearIncumbent)
         return when (numerical) {
             NumericalPolynomialResult.Unsupported ->

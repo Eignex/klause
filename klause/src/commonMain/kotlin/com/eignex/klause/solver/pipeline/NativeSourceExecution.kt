@@ -14,7 +14,6 @@ import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.pipeline.finite.SourceWitnessPublication
 import com.eignex.klause.solver.pipeline.integer.execute
 import com.eignex.klause.solver.pipeline.integer.minimize
-import com.eignex.klause.solver.pipeline.integer.numericalProjection
 import com.eignex.klause.solver.pipeline.integer.optimizeNumerically
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.checkIndependentComponents
@@ -28,8 +27,10 @@ import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.source.NativeSourceExecution
 import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.maximizeSourceObjective
+import com.eignex.klause.solver.source.numericalProjection
 import com.eignex.klause.solver.source.sourceObjective
 import com.eignex.klause.solver.source.sourceQuadraticObjective
 import com.eignex.klause.solver.source.workingLinearObjective
@@ -76,12 +77,7 @@ internal fun executeNativeSource(
             },
         )
     }
-    val numericalInteger = native is NativeSourceExecution.IntegerPolynomial &&
-        (invocation.operation == ExecutionOperation.SATISFY ||
-            (invocation.sourceObjective != null && native.request.numericalProjection != null))
-    if (invocation.source.semantics.relaxesFeasibility && invocation.linearSource?.acceptedModelExact != true &&
-        !numericalInteger
-    ) {
+    if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
         return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
     }
     val engine = invocation.request.engine
@@ -96,13 +92,12 @@ internal fun executeNativeSource(
             val controls = request.nonlinearInteger ?: NonlinearIntegerTheoryParams(polynomial = request.polynomial)
             val params = controls.copy(polynomial = controls.polynomial.boundTo(invocation),
                 nodeBudget = controls.nodeBudget ?: request.nodeBudget)
-            val numerical = native.request.numericalProjection
-            if (affine != null && numerical != null) {
+            if (affine != null && invocation.arithmetic == SourceArithmetic.NUMERICAL) {
                 return SourceExecutionResult.Linear(
                     invocation,
                     native.request.optimizeNumerically(
-                        numerical, affine, invocation.maximizeSourceObjective, params, engine,
-                        callbacks.onLinearIncumbent,
+                        requireNotNull(native.request.numericalProjection), affine,
+                        invocation.maximizeSourceObjective, params, engine, callbacks.onLinearIncumbent,
                     ),
                 )
             }
@@ -110,7 +105,9 @@ internal fun executeNativeSource(
             if (objective == null) {
                 SourceExecutionResult.Polynomial(
                     invocation,
-                    OpenTheoryPipeline.execute(native.request, params, engine, request.cores),
+                    OpenTheoryPipeline.execute(
+                        native.request, params, engine, request.cores, invocation.arithmetic,
+                    ),
                 )
             } else {
                 SourceExecutionResult.Quadratic(

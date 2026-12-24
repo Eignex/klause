@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.source
 
 import com.eignex.klause.ir.SearchHints
-import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -13,7 +12,6 @@ import com.eignex.klause.solver.plan.StrategyAdmission
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.remapped
 import com.eignex.klause.solver.plan.sourceCoordinates
-import com.eignex.klause.solver.validation.readsToleranceSlack
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -50,6 +48,8 @@ internal class SourceRouteSelection(
     }
 
     val admission: StrategyAdmission? = preparedPlan?.capabilities?.admission(request.engine, operation)
+
+    val arithmetic: SourceArithmetic = sourceArithmetic(request, route, linearSource)
 
     private val finite = route as? SourceProblemRoute.Finite
 
@@ -89,6 +89,9 @@ class PreparedSourceInvocation internal constructor(
     /** Existing source route selected once by library setup. */
     val route: SourceProblemRoute get() = selection.route
 
+    /** Arithmetic that decides this source, chosen once with [route]. */
+    val arithmetic: SourceArithmetic get() = selection.arithmetic
+
     /** Canonical source attachment whose identity and interpretation bound this invocation. */
     val source: SourceAttachment get() = selection.source
 
@@ -113,17 +116,6 @@ class PreparedSourceInvocation internal constructor(
     internal val engineRoute: SourceProblemRoute get() = route
 
     internal val enginePlan: PreparedSourcePlan? get() = preparedPlan
-
-    internal val usesNumericalOpenLinear: Boolean get() {
-        val semantics = source.semantics.effective
-        return semantics.feasibilityTolerance?.isExact == false && !request.linearToleranceEnvelope &&
-            (semantics.format.hasLinearTextTolerance ||
-                semantics.format == SourceFormat.FLATZINC)
-    }
-
-    internal val readsToleranceSlack: Boolean by lazy {
-        (linearSource?.view?.model ?: source.factorProblem)?.readsToleranceSlack() == true
-    }
 
     internal val canonicalPolynomial: Boolean get() = engineRoute is SourceProblemRoute.PolynomialTheory ||
         (enginePlan?.originalSource is com.eignex.klause.ir.Problem &&
