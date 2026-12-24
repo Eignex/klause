@@ -8,7 +8,6 @@ import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -175,46 +174,11 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         return rowId
     }
 
-    private fun computeCompactSlack(literals: IntArray, weights: LongArray, limit: Long, bcpHead: Int): Long {
-        val allPropagated = bcpHead >= state.boolPinOrder.size
-        var slack = limit
-        for (k in literals.indices) {
-            state.work++
-            val lit = literals[k]
-            val v = Lit.variable(lit)
-            if (boolTruth[v].toInt() == 1 + (lit and 1)) {
-                if (allPropagated || pinIndexBefore(v, bcpHead)) slack -= weights[k]
-            }
-        }
-        return slack
-    }
+    private fun computeCompactSlack(literals: IntArray, weights: LongArray, limit: Long, bcpHead: Int): Long =
+        slackBelow(literals, weights, limit, bcpHead) { boolTruth[Lit.variable(it)].toInt() == 1 + (it and 1) }
 
-    fun checkPending(cancellation: ExecutionControl): Boolean {
-        if (pendingChecks.size == 0) return true
-        var i = 0
-        while (i < pendingChecks.size) {
-            val rowId = pendingChecks[i++]
-            val row = rows[rowId]
-            row.inPendingCheck = false
-            if (row.retired) continue
-            if (!checkRowImmediate(rowId, row, cancellation)) {
-                if (state.runCancelled) {
-                    // Re-queue this row and all remaining rows so the next pass completes them.
-                    row.inPendingCheck = true
-                    var write = 0
-                    pendingChecks[write++] = rowId
-                    while (i < pendingChecks.size) pendingChecks[write++] = pendingChecks[i++]
-                    pendingChecks.truncateTo(write)
-                } else {
-                    for (j in i until pendingChecks.size) rows[pendingChecks[j]].inPendingCheck = false
-                    pendingChecks.clear()
-                }
-                return false
-            }
-        }
-        pendingChecks.clear()
-        return true
-    }
+    fun checkPending(cancellation: ExecutionControl): Boolean =
+        drainPendingChecks { rowId, row -> checkRowImmediate(rowId, row, cancellation) }
 
     private fun checkRowImmediate(rowId: Int, row: Row, cancellation: ExecutionControl): Boolean {
         if (row.isCompact) {
@@ -234,51 +198,13 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
     }
 
     // Called once per falsified literal popped by NativeSatState BCP.
-    fun propagateFalse(falseLit: Int, truthPage: ByteArray?, cancellation: ExecutionControl): Boolean {
-        val list = watches[falseLit] ?: return true
-        if (watchHasRetired[falseLit]) dropRetiredPostings(falseLit, list)
-        val size = list.size
-        if (size == 0) return true
-        val startUndo = undoRowId.size
-        var work = 0L
-        var i = 0
-        return try {
-            while (i < size) {
-                val posting = list[i++]
-                val rowId = posting.toInt()
-                val row = rows[rowId]
-                work++
-                if (row.retired) continue
-                if (row.isCompact) {
-                    val termIdx = (posting ushr 32).toInt()
-                    val weights = checkNotNull(row.compactWeights)
-                    val oldSlack = row.slack
-                    val newSlack = oldSlack - weights[termIdx]
-                    logSlack(rowId, oldSlack)
-                    row.slack = newSlack
-                    if (newSlack < 0L) {
-                        state.work += work
-                        work = 0L
-                        return recordConflict(rowId, row, -newSlack - 1L)
-                    }
-                    val prefix = row.prefix
-                    if (prefix < weights.size && weights[prefix] > newSlack) {
-                        state.work += work
-                        work = 0L
-                        if (!pinCompactHeavierThan(rowId, row, newSlack, cancellation)) return false
-                    }
-                } else {
-                    state.work += work
-                    work = 0L
-                    if (!propagateExactRow(rowId, row, cancellation)) return false
-                }
-            }
-            state.work += work
-            true
-        } finally {
-            commitUndoFrame(startUndo)
-        }
-    }
+    fun propagateFalse(falseLit: Int, truthPage: ByteArray?, cancellation: ExecutionControl): Boolean = sweepPostings(
+        falseLit,
+        weightsOf = { it.compactWeights },
+        recordConflict = { rowId, row, excess -> recordConflict(rowId, row, excess) },
+        pinHeavierThan = { rowId, row, slack -> pinCompactHeavierThan(rowId, row, slack, cancellation) },
+        propagateExact = { rowId, row -> propagateExactRow(rowId, row, cancellation) },
+    )
 
     private fun pinCompactHeavierThan(
         rowId: Int,
@@ -288,33 +214,10 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
     ): Boolean {
         val lits = row.literals
         val weights = checkNotNull(row.compactWeights)
-        val oldPrefix = row.prefix
-        var next = oldPrefix
-        var visited = 0
-        while (next < weights.size) {
-            val w = weights[next]
-            if (w <= slack) break
-            if (stopRequested(cancellation, visited++, floor = 0)) {
-                if (next != oldPrefix) {
-                    logPrefix(rowId, oldPrefix)
-                    row.prefix = next
-                }
-                state.runCancelled = true
-                return false
-            }
-            state.work++
-            val lit = lits[next]
-            val v = Lit.variable(lit)
-            if (boolTruth[v].toInt() == 0) {
-                pinFromRow(rowId, next, lit, w - slack - 1L)
-            }
-            next++
+        return advancePrefix(rowId, row, weights, slack, cancellation, floor = 0) { term, weight ->
+            val lit = lits[term]
+            if (boolTruth[Lit.variable(lit)].toInt() == 0) pinFromRow(rowId, term, lit, weight - slack - 1L)
         }
-        if (next != oldPrefix) {
-            logPrefix(rowId, oldPrefix)
-            row.prefix = next
-        }
-        return true
     }
 
     private fun propagateExactRow(rowId: Int, row: Row, cancellation: ExecutionControl): Boolean {
@@ -368,19 +271,7 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         state.nativeConflictPbRow = rowId
         state.nativeCutoffConflict = false
         state.nativeConflictReason = null
-        val currentLevel = state.levelToDecisionVar.size
-        val levels = IntHashSet()
-        val lits = row.literals
-        for (k in lits.indices) {
-            state.work++
-            val lit = lits[k]
-            val v = Lit.variable(lit)
-            if (boolTruth[v].toInt() == 1 + (lit and 1)) {
-                val lvl = reasons.levelAt(v)
-                if (lvl > 0) levels.add(lvl)
-            }
-        }
-        state.conflictLevels = levels.toIntArray()
+        state.conflictLevels = falseLevels(row.literals) { boolTruth[Lit.variable(it)].toInt() == 1 + (it and 1) }
         return false
     }
 
@@ -405,34 +296,20 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
 
     fun explain(rowId: Int, excludedTerm: Int, excess: Long, atTrail: Int, atLevel: Int): IntArray {
         val row = rows[rowId]
-        val lits = row.literals
-        val out = IntArrayList()
-        var remaining = excess
         val compactWeights = row.compactWeights
         val exactWeights = row.exactWeights
-        for (i in lits.size - 1 downTo 0) {
-            state.work++
-            if (i == excludedTerm) continue
-            val lit = lits[i]
-            val v = Lit.variable(lit)
-            if (boolTruth[v].toInt() != 1 + (lit and 1)) continue
-            val level = reasons.levelAt(v)
-            if (level <= state.bindingTop || (atTrail >= 0 && !state.boolPinnedAt(v, atTrail))) continue
-            if (level < atLevel && remaining > 0L) {
-                val w = if (compactWeights != null) {
-                    compactWeights[i]
+        return explainPbRow(
+            state, row.literals, excludedTerm, excess, atTrail, atLevel,
+            isFalse = { boolTruth[Lit.variable(it)].toInt() == 1 + (it and 1) },
+            weightAt = {
+                if (compactWeights != null) {
+                    compactWeights[it]
                 } else {
-                    val ew = checkNotNull(exactWeights)[i]
-                    if (ew.fitsLong()) ew.toLongExact() else -1L
+                    val weight = checkNotNull(exactWeights)[it]
+                    if (weight.fitsLong()) weight.toLongExact() else -1L
                 }
-                if (w in 0L..remaining) {
-                    remaining -= w
-                    continue
-                }
-            }
-            out.add(lit)
-        }
-        return out.toIntArray()
+            },
+        )
     }
 
     fun loadArithmeticReason(rowId: Int, target: PbAccumulator, budget: ArithmeticLearningBudget): Boolean {
@@ -511,38 +388,14 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         return true
     }
 
-    fun onRetraction(newTrailSize: Int, newLevel: Int) {
-        var keptPending = 0
-        for (i in 0 until pendingChecks.size) {
-            val id = pendingChecks[i]
-            val row = rows[id]
-            if (!row.retired) {
-                pendingChecks[keptPending++] = id
-            } else {
-                row.inPendingCheck = false
-            }
+    fun onRetraction(newTrailSize: Int, newLevel: Int) = retractRows(newTrailSize, newLevel) { rowId, row ->
+        val weights = row.compactWeights
+        if (weights != null) {
+            val slack = computeCompactSlack(row.literals, weights, row.compactLimit, newTrailSize)
+            resetSlack(rowId, row, slack, row.compactMaxWeight)
+        } else {
+            enqueuePendingCheck(rowId, row)
         }
-        pendingChecks.truncateTo(keptPending)
-        var kept = 0
-        for (i in 0 until unsyncedBaseRows.size) {
-            val rowId = unsyncedBaseRows[i]
-            val row = rows[rowId]
-            if (row.retired) continue
-            if (row.baseTrailPos > newTrailSize) {
-                if (row.isCompact) {
-                    val newSlack = computeCompactSlack(row.literals, checkNotNull(row.compactWeights), row.compactLimit,
-                        newTrailSize)
-                    row.slack = newSlack
-                    row.prefix = 0
-                    if (newSlack < row.compactMaxWeight) enqueuePendingCheck(rowId, row)
-                } else {
-                    enqueuePendingCheck(rowId, row)
-                }
-                row.baseTrailPos = if (newLevel == 0) 0 else newTrailSize
-            }
-            if (row.baseTrailPos > 0) unsyncedBaseRows[kept++] = rowId
-        }
-        unsyncedBaseRows.truncateTo(kept)
     }
 
     fun beginBindingScope() {
