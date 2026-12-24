@@ -103,7 +103,6 @@ internal data class LocalSearchWorkerConfig(
     ): PortfolioWorker {
         val problem = site.problem
         val definitionalSweep = site.definitionalSweep
-        val floatLp = numericalLp || problem.semantics.relaxesFeasibility
         val evidenceModel = ModelIdentity.of(problem, objective)
         val matchedPools = site.poolsFor(evidenceModel)
         // On a COP every arm optimizes: a violation-native recipe gets an `objective ≤ incumbent` ratchet overlaid
@@ -124,7 +123,7 @@ internal data class LocalSearchWorkerConfig(
                 recipe.feasibleDescent == FeasibleDescent.SelfOwned
         }
         val completion = if (problem.numRealVars > 0) {
-            LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = floatLp)
+            LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = numericalLp)
         } else null
         val session = LocalSearchSolver(
             effectiveProblem,

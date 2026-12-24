@@ -11,6 +11,7 @@ import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
+import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.lp.relaxation.provesUnbounded
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
@@ -157,13 +158,15 @@ class FiniteSolveRequest(
         ) { "enumeration needs its captured source operation" }
     }
 
-    // A source that accepts points within a positive feasibility tolerance accepts LP deductions within
-    // tolerances too; every other source, and `--exact`, which zeroes the tolerance, certifies them exactly.
+    // The arithmetic every engine of this request decides its LPs in: the one stored with the source's route, or, for a
+    // model handed over without one, the one its own tolerance selects. Under a positive feasibility tolerance LP
+    // deductions hold within tolerances; every other source, and `--exact`, which zeroes it, certifies them exactly.
     internal val lpSolveContext: LpSolveContext get() {
-        val policy = shape.sourceInvocation?.source?.semantics?.effective?.feasibilityTolerance
+        val invocation = shape.sourceInvocation ?: return LpSolveContext.forProblem(shape.problem)
         return LpSolveContext.finite(
-            numerical = shape.sourceInvocation?.arithmetic == SourceArithmetic.NUMERICAL,
-            feasibilityTolerance = policy.simplexFeasibilityTolerance(),
+            numerical = invocation.arithmetic == SourceArithmetic.NUMERICAL,
+            feasibilityTolerance = invocation.source.semantics.effective.feasibilityTolerance
+                .simplexFeasibilityTolerance(),
         )
     }
 
@@ -493,9 +496,11 @@ internal fun FinitePipeline.solve(
             verify
         }
     val sourceCheck: ((Sample) -> Boolean)? = if (linearSource == null) {
-        (request.toleranceCheck ?: invocation?.let {
-            capturedRealAcceptance(it.source.problem, stop)
-        })?.let { check ->
+        // A model handed over without an invocation brings its tolerance only to LPs that decide within it; a caller's
+        // exact LP context keeps deciding its leaves exactly.
+        val accepted = invocation?.source?.problem
+            ?: request.shape.problem.takeIf { lpSolveContext.numericalDeductions }
+        (request.toleranceCheck ?: accepted?.let { capturedRealAcceptance(it, stop) })?.let { check ->
             FiniteSourceAcceptance(check, permitsToleranceOptimum && check.permitsToleranceOptimum(),
                 (check as? FiniteSourceAcceptance)?.objective)
         }

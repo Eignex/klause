@@ -56,10 +56,8 @@ internal class LeafRealCompletion(
     private val problem: Problem,
     private val objective: LinearObjective?,
     private val toleranceCheck: ((Sample) -> Boolean)?,
-    numericalLp: Boolean = false,
-    private val context: LpSolveContext = LpSolveContext.forProblem(
-        problem, numericalLp || problem.semantics.relaxesFeasibility,
-    )
+    numericalLp: Boolean = problem.semantics.relaxesFeasibility,
+    private val context: LpSolveContext = LpSolveContext.forProblem(problem, numericalLp)
         .copy(sparsePointRecovery = !toleranceCheck.permitsToleranceOptimum()),
     private val encoders: PreparedFactorProjections = problem.selectedFactorProjections(),
     // Whether the exact search also completes candidates whose LP can leave a choice of the source undecided, for a

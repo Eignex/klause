@@ -30,6 +30,7 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.suppressing
@@ -73,6 +74,16 @@ object PortfolioBuilder {
         }
     }
 
+    // A caller that composes a pool without a solve request leaves the arithmetic to the model: under a positive
+    // feasibility tolerance every arm decides within it, and accepts the real points it accepts. A numerical scenario
+    // already carries both from its request.
+    private fun PortfolioScenario.inArithmeticOf(problem: BakedProblem): PortfolioScenario =
+        if (numericalLp || !problem.semantics.relaxesFeasibility) this
+        else copy(
+            numericalLp = true,
+            toleranceCheck = toleranceCheck ?: capturedRealAcceptance(problem, ExecutionControl.Never),
+        )
+
     // The one scorer a pool shares, or null for an objective its arms read as a linear row.
     private fun scorerOf(objective: Objective?, lsObjective: IncrementalObjective?, kind: Kind): ObjectiveScorer? {
         if (objective == null || objective is LinearObjective) return null
@@ -113,7 +124,7 @@ object PortfolioBuilder {
                 problem, profile, scenario.lpCeiling, weightedSource.numSoftClauses > 0, observe,
             )
         }
-        val plan = PortfolioComposition.plan(scenario, facts)
+        val plan = PortfolioComposition.plan(scenario.inArithmeticOf(problem), facts)
         if (weightedSource == null && scenario.btPool != null &&
             plan.arms.any { it is BacktrackWorkerConfig && it.arm == BacktrackArm.CoreGuided } &&
             (objective == null || !CoreGuidedSearch.admits(problem, objective))
@@ -255,7 +266,9 @@ object PortfolioBuilder {
         val linear = objective as? LinearObjective
         val scorer = scorerOf(objective, lsObjective, kind)
         val facts = ProblemFacts.assumed(kind, linearObjective = scorer == null)
+        val check = capturedRealAcceptance(problem, ExecutionControl.Never)
         val arms = explicitArms(lsLabels, backtrackWorkers, kind, facts)
+            .map { it.deciding(problem.semantics.relaxesFeasibility, check) }
         return materializeExplicit(problem, arms, scorer?.objective ?: objective) { arm, index ->
             val site = WorkerSite(problem, index, index, seed, lsLambda, definitionalSweep, onEvent)
             if (scorer != null) arm.materializeScored(site, scorer) else arm.materialize(site, linear, lsObjective)
