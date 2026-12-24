@@ -2,6 +2,14 @@ package com.eignex.klause.factor.scheduling
 
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedSub
+
+// The last time a task runs, at most Long.MAX_VALUE: no start and no compulsory part a deduction reads lies later.
+internal fun lastTime(start: Long, duration: Long): Long = saturatedAdd(start, duration - 1)
+
+// The earliest start from which a task still runs at `time`. At Long.MIN_VALUE every start reaches it.
+internal fun startReaching(time: Long, duration: Long): Long = saturatedSub(time, duration - 1)
 
 internal fun packed(kind: Int, a: Int, value: Long): IntArray =
     intArrayOf(kind, a, (value ushr 32).toInt(), value.toInt())
