@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.LP_WORK_PER_NODE
+import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate

@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.bnb.linear.verifyTerminal
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.LinearSourceObjective

@@ -1,13 +1,6 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.bnb.BnbConfig
-import com.eignex.klause.bnb.BnbEngine
-import com.eignex.klause.bnb.BnbTerminal
-import com.eignex.klause.bnb.SpatialBnbAdapter
-import com.eignex.klause.bnb.SpatialBnbConfig
-import com.eignex.klause.bnb.SpatialWitnessChecker
-import com.eignex.klause.bnb.bnbBoundPruningTolerance
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.propagation.BakedProblem

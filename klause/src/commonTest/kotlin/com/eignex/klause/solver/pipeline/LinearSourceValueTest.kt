@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.bnb.linear.linearValue
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceObjective
 import com.eignex.klause.evidence.SourceProofContext

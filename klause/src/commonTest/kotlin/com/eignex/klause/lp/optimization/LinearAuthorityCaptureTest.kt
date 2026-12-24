@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.optimization
 
+import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.evidence.SourceBoundImport
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
@@ -16,7 +17,6 @@ import com.eignex.klause.evidence.premise
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.pipeline.LinearAuthorityInvocation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

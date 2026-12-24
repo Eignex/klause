@@ -1,17 +1,7 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.toNonlinearOperator
-import com.eignex.klause.bnb.BnbColumnKind
-import com.eignex.klause.bnb.BnbEngine
-import com.eignex.klause.bnb.SpatialColumnSpec
-import com.eignex.klause.bnb.SpatialExpressionGraph
-import com.eignex.klause.bnb.SpatialGuardedRow
-import com.eignex.klause.bnb.SpatialLinearRow
-import com.eignex.klause.bnb.SpatialObjective
-import com.eignex.klause.bnb.SpatialOpNode
-import com.eignex.klause.bnb.toOutwardLowerDouble
-import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear

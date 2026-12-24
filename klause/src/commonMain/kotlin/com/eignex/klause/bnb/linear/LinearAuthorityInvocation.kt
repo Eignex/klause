@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.bnb.linear
 
 import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.bnb.BnbBranchingMode

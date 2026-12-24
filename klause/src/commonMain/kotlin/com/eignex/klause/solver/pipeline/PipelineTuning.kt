@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -66,16 +65,6 @@ internal const val REPAIR_OBSERVATION_MAX_RECORDS: Int = 64
 internal const val REPAIR_OBSERVATION_MAX_ENTRIES: Int = 16_384
 internal const val REPAIR_OBSERVATION_MAX_BYTES: Long = 1_048_576L
 internal const val REPAIR_OBSERVATION_MAX_SCALAR_BITS: Int = 4096
-
-// A guard within the integrality tolerance of its value relaxes its row by the coefficient times that tolerance, so a
-// wider row takes a slack instead.
-internal val MAX_GUARD_COEFFICIENT: BigFraction = BigFraction.ofLong(10_000L)
-
-// Exact linear search: the refutations of its compact frontier and the work spent on them, and the memory of the bound
-// coverage it retains.
-internal const val FRONTIER_REFUTATION_MAX_ENTRIES: Int = 32
-internal const val FRONTIER_REFUTATION_MAX_WORK: Long = 160_000L
-internal const val MAX_RETAINED_COVERAGE_BYTES: Long = 512L * 1024L * 1024L
 
 // Nonlinear completion of finite leaves: the candidates of the first pass and the factor each later pass grows by.
 internal const val INITIAL_LEAF_CANDIDATES: Long = 64L
