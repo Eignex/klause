@@ -1,8 +1,7 @@
 package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.scheduling.internals.CumulativeLsState
-import com.eignex.klause.factor.scheduling.internals.applyCumulativeResDelta
-import com.eignex.klause.factor.scheduling.internals.applyCumulativeStartDelta
+import com.eignex.klause.factor.scheduling.internals.applyCumulativeFootprintMove
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.randomValue
@@ -384,12 +383,7 @@ internal class ScheduleRelocations(
         val toStart = if (forward) placement.target else placement.task.current
         val fromDemand = if (forward) now else next
         val toDemand = if (forward) next else now
-        if (fromDemand == toDemand) {
-            if (fromDemand > 0L) applyCumulativeStartDelta(ls, fromStart, toStart, duration, fromDemand)
-        } else {
-            if (fromDemand > 0L) applyCumulativeResDelta(ls, fromStart, duration, fromDemand, 0L)
-            if (toDemand > 0L) applyCumulativeResDelta(ls, toStart, duration, 0L, toDemand)
-        }
+        applyCumulativeFootprintMove(ls, fromStart, toStart, duration, duration, fromDemand, toDemand)
     }
 
     // `output = scale · [input = value]` for a positive literal, its complement otherwise.

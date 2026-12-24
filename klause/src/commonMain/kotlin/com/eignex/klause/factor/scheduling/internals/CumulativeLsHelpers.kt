@@ -115,3 +115,25 @@ fun applyCumulativeCapacityDelta(ls: CumulativeLsState, newCap: Long) {
     ls.cap = newCap
     ls.overage = newOv
 }
+
+// Moves one task's footprint in place. Only a move that keeps the load shifts the symmetric difference; any other
+// removes the old footprint and adds the new one.
+@Suppress("NOTHING_TO_INLINE") // Avoid a forwarding call for every task a swap grades.
+internal inline fun applyCumulativeFootprintMove(
+    ls: CumulativeLsState,
+    oldStart: Long,
+    newStart: Long,
+    oldDuration: Long,
+    newDuration: Long,
+    oldResource: Long,
+    newResource: Long,
+) {
+    if (oldDuration == newDuration && oldResource == newResource) {
+        if (oldDuration > 0L && oldResource > 0L) {
+            applyCumulativeStartDelta(ls, oldStart, newStart, oldDuration, oldResource)
+        }
+    } else {
+        if (oldResource > 0L) applyCumulativeResDelta(ls, oldStart, oldDuration, oldResource, 0L)
+        if (newResource > 0L) applyCumulativeResDelta(ls, newStart, newDuration, 0L, newResource)
+    }
+}
