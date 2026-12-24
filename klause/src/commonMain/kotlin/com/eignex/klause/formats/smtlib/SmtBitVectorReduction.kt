@@ -809,11 +809,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         if (nextName == Int.MAX_VALUE) {
             throw PolynomialSourceRepresentationDeclined("bitvector coordinates exceed representable count")
         }
-        var name: String
-        do {
-            name = "@klause.bv.${nextName++}"
-        } while (!reserved.add(name))
-        return name
+        return generateSequence { "@klause.bv.${nextName++}" }.first(reserved::add)
     }
 
     private fun requireType(value: Value, expected: Type) {

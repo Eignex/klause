@@ -72,12 +72,7 @@ internal fun solveSmtRecursiveCommands(
     val used = HashSet<String>()
     for (command in commands) forEachSymbol(command, cancellation) { used += it }
     var freshIndex = 0
-    fun fresh(): SExpr.Atom {
-        while (true) {
-            val name = "klause-recursive-${freshIndex++}"
-            if (used.add(name)) return SExpr.Atom(name)
-        }
-    }
+    fun fresh() = SExpr.Atom(generateSequence { "klause-recursive-${freshIndex++}" }.first(used::add))
     fun script(forms: List<SExpr>): List<SExpr> = forms + recList("check-sat")
     fun replaceDefinitions(replacements: List<SExpr>): List<SExpr> {
         val forms = ArrayList<SExpr>()
@@ -521,23 +516,10 @@ private fun substituteRecTerm(
     val work = ArrayDeque<RecursiveSubstitutionFrame>()
     val values = ArrayDeque<SExpr>()
     val symbols = HashSet<String>(constructors)
-    val pending = ArrayDeque<SExpr>()
-    pending += root
-    pending.addAll(replacements.values)
-    while (pending.isNotEmpty()) {
-        cancellation.polynomialSourceCheckpoint(1)
-        when (val expression = pending.removeLast()) {
-            is SExpr.Atom -> symbols += smtSessionSymbol(expression.text)
-            is SExpr.SList -> pending.addAll(expression.items)
-        }
-    }
+    (listOf(root) + replacements.values)
+        .forEachAtom({ cancellation.polynomialSourceCheckpoint(1) }) { symbols += smtSessionSymbol(it.text) }
     var nextName = 0
-    fun fresh(): SExpr.Atom {
-        while (true) {
-            val name = "klause-recursive-bound-${nextName++}"
-            if (symbols.add(name)) return SExpr.Atom(name)
-        }
-    }
+    fun fresh() = SExpr.Atom(generateSequence { "klause-recursive-bound-${nextName++}" }.first(symbols::add))
     work += RecursiveSubstitutionFrame.Evaluate(root, replacements)
     while (work.isNotEmpty()) {
         cancellation.polynomialSourceCheckpoint(1)

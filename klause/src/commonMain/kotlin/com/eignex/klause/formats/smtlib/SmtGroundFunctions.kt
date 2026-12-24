@@ -171,17 +171,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             })
     }
 
-    private fun collectNames() {
-        val work = ArrayDeque<SExpr>()
-        for (command in input.commands) work.addLast(command)
-        while (work.isNotEmpty()) {
-            step()
-            when (val expression = work.removeLast()) {
-                is SExpr.Atom -> usedNames += polynomialSymbol(expression.text)
-                is SExpr.SList -> for (item in expression.items) work.addLast(item)
-            }
-        }
-    }
+    private fun collectNames() = input.commands.forEachAtom(::step) { usedNames += polynomialSymbol(it.text) }
 
     private fun declare(command: SExpr.SList) {
         val name = command.polynomialName(1)
@@ -456,14 +446,10 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         return atom(name, encodedSort).also { coordinateSorts[it.id] = sort }
     }
 
-    private fun freshName(): String {
-        var name: String
-        do {
-            step()
-            name = "@klause.uf.${nextName++}"
-        } while (!usedNames.add(name))
-        return name
-    }
+    private fun freshName(): String = generateSequence {
+        step()
+        "@klause.uf.${nextName++}"
+    }.first(usedNames::add)
 
     private fun atom(text: String, sort: SmtSort? = null): Term {
         val literal = lexicalLiteral(text)
