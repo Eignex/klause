@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -350,12 +351,11 @@ class BinaryColumnObjectiveTest {
 
     @Test
     fun `shared opposite channels should coalesce their signed costs exactly`() {
-        val problem = Problem(
-            1, 2, Array(2) { IntDomain(0, 1) },
-            listOf(
-                Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-            ),
+        val problem = intProblem(
+            Array(2) { IntDomain(0, 1) },
+            Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(0, true), longArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+            numBoolVars = 1,
         ).bake()
         val original = LinearObjective(longArrayOf(7), longArrayOf(3, 5), constant = 11)
 

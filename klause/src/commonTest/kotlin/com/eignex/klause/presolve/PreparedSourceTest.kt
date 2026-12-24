@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -129,14 +130,10 @@ class PreparedSourceTest {
 
     @Test
     fun `a model that already passed the phase should not be prepared again`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 9) },
-            factors = arrayOf<Factor>(
-                Linear(longArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0L),
-                Linear(longArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 4L),
-            ),
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 9) },
+            Linear(longArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0L),
+            Linear(longArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 4L),
         ).bake()
 
         val prepared = PresolvePipeline.prepareSource(problem)

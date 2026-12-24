@@ -277,18 +277,10 @@ class AffineEliminationTest {
 
     @Test
     fun `a holed pivot with one partner should keep only partner values that rebuild onto its domain`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(
-                IntDomain(3, 7).excludeValues(longArrayOf(4, 5, 6))!!,
-                IntDomain(1, 3),
-                IntDomain(0, 1),
-            ),
-            factors = listOf(
-                Linear(intArrayOf(1, -2), intArrayOf(0, 1), LinearOp.EQ, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 4),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(3, 7).excludeValues(longArrayOf(4, 5, 6))!!, IntDomain(1, 3), IntDomain(0, 1)),
+            Linear(intArrayOf(1, -2), intArrayOf(0, 1), LinearOp.EQ, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 4),
         )
         checkFeasibleSetPreserved("holed pivot, one partner", problem)
     }
@@ -306,56 +298,40 @@ class AffineEliminationTest {
 
     @Test
     fun `affine elimination should fold a substitution whose product coefficient exceeds Int range`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 300000), IntDomain(0, 2)),
-            factors = listOf(
-                Linear(intArrayOf(1, -100000), intArrayOf(0, 1), LinearOp.EQ, 0),
-                Linear(intArrayOf(100000, 1), intArrayOf(0, 1), LinearOp.LE, 500000),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 300000), IntDomain(0, 2)),
+            Linear(intArrayOf(1, -100000), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Linear(intArrayOf(100000, 1), intArrayOf(0, 1), LinearOp.LE, 500000),
         )
         checkRoundTrip("wide fold", problem, expectEliminated = true, expectSat = true)
     }
 
     @Test
     fun `affine elimination should skip a fold whose product coefficient would overflow Long`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 10_000_000_000L), IntDomain(0, 2)),
-            factors = listOf(
-                Linear(longArrayOf(1, -5_000_000_000L), intArrayOf(0, 1), LinearOp.EQ, 0),
-                Linear(longArrayOf(5_000_000_000L, 1), intArrayOf(0, 1), LinearOp.LE, 10_000_000_000L),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 10_000_000_000L), IntDomain(0, 2)),
+            Linear(longArrayOf(1, -5_000_000_000L), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Linear(longArrayOf(5_000_000_000L, 1), intArrayOf(0, 1), LinearOp.LE, 10_000_000_000L),
         )
         checkRoundTrip("long-overflow fold", problem, expectEliminated = false, expectSat = true)
     }
 
     @Test
     fun `an equation whose vars both appear in a non-linear factor should not be eliminated`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 3), IntDomain(0, 5)),
-            factors = listOf(
-                Linear(intArrayOf(1, -2), intArrayOf(0, 1), LinearOp.EQ, 1),
-                AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 6),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 5), IntDomain(0, 3), IntDomain(0, 5)),
+            Linear(intArrayOf(1, -2), intArrayOf(0, 1), LinearOp.EQ, 1),
+            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 6),
         )
         checkRoundTrip("vars-in-global", problem, expectEliminated = false, expectSat = true)
     }
 
     @Test
     fun `an alias x = y should be substituted out of a non-linear factor`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
-            factors = listOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 4),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 4),
         )
         checkRoundTrip("alias-into-global", problem, expectEliminated = true, expectSat = true)
     }
@@ -381,14 +357,10 @@ class AffineEliminationTest {
 
     @Test
     fun `an alias should stay when remapping its linear row would overflow`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            factors = listOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                Linear(longArrayOf(Long.MAX_VALUE, Long.MAX_VALUE), intArrayOf(0, 1), LinearOp.LE, Long.MAX_VALUE),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Linear(longArrayOf(Long.MAX_VALUE, Long.MAX_VALUE), intArrayOf(0, 1), LinearOp.LE, Long.MAX_VALUE),
         )
 
         assertTrue(
@@ -399,29 +371,21 @@ class AffineEliminationTest {
 
     @Test
     fun `a scaled element index should not be affine-substituted`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(1, 3), IntDomain(5, 7), IntDomain(0, 1)),
-            factors = listOf(
-                Linear(intArrayOf(1, -2), intArrayOf(0, 2), LinearOp.EQ, 1),
-                Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 1), // keeps the residue pass from acting
-                Element(idx = 0, result = 1, arr = longArrayOf(5, 6, 7), arrIsVars = false, indexOffset = 1),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(1, 3), IntDomain(5, 7), IntDomain(0, 1)),
+            Linear(intArrayOf(1, -2), intArrayOf(0, 2), LinearOp.EQ, 1),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 1), // keeps the residue pass from acting
+            Element(idx = 0, result = 1, arr = longArrayOf(5, 6, 7), arrIsVars = false, indexOffset = 1),
         )
         checkRoundTrip("element-scaled-index", problem, expectEliminated = false, expectSat = true)
     }
 
     @Test
     fun `chained eliminations should reconstruct correctly`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 20), IntDomain(0, 10), IntDomain(0, 4)),
-            factors = listOf(
-                Linear(intArrayOf(1, -2), intArrayOf(0, 1), LinearOp.EQ, 1),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 1),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 20), IntDomain(0, 10), IntDomain(0, 4)),
+            Linear(intArrayOf(1, -2), intArrayOf(0, 1), LinearOp.EQ, 1),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 1),
         )
         checkRoundTrip("chain", problem, expectEliminated = true, expectSat = true)
     }
@@ -455,14 +419,10 @@ class AffineEliminationTest {
 
     @Test
     fun `a non-unit pivot should not be eliminated when neither equation var is contained`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 12), IntDomain(0, 3), IntDomain(0, 12)),
-            factors = listOf(
-                Linear(intArrayOf(2, -4), intArrayOf(0, 1), LinearOp.EQ, 8),
-                AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 13),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 12), IntDomain(0, 3), IntDomain(0, 12)),
+            Linear(intArrayOf(2, -4), intArrayOf(0, 1), LinearOp.EQ, 8),
+            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 13),
         )
         checkRoundTrip("nonunit-not-contained", problem, expectEliminated = false, expectSat = true)
     }
@@ -503,14 +463,10 @@ class AffineEliminationTest {
     @Test
     fun `a column with declared holes should never be a pivot`() {
         // y is an objective column, so x is the only pivot the equality offers.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 4).excludeValues(longArrayOf(1, 2, 3))!!, IntDomain(0, 10)),
-            factors = listOf(
-                row(0 to 1L, 1 to -1L, op = LinearOp.EQ, bound = 1L),
-                row(0 to 1L, 1 to 1L, op = LinearOp.LE, bound = 9L),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 4).excludeValues(longArrayOf(1, 2, 3))!!, IntDomain(0, 10)),
+            row(0 to 1L, 1 to -1L, op = LinearOp.EQ, bound = 1L),
+            row(0 to 1L, 1 to 1L, op = LinearOp.LE, bound = 9L),
         )
 
         val res = Presolver.runSource(

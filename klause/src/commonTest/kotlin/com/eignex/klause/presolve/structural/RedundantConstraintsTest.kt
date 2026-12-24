@@ -188,12 +188,10 @@ class RedundantConstraintsTest {
 
     @Test
     fun `an upper and lower bound that meet should fuse into an equality`() {
-        val p = Problem(
-            0, 3, Array(3) { IntDomain(0, 10) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
-            ),
+        val p = intProblem(
+            Array(3) { IntDomain(0, 10) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
         )
         val out = runSubsume(p, finite = true).materialize()
         val eqs = out.factors.filterIsInstance<Linear>().filter { it.op == LinearOp.EQ }
@@ -205,24 +203,20 @@ class RedundantConstraintsTest {
 
     @Test
     fun `crossing parallel bounds should prove infeasibility`() {
-        val p = Problem(
-            0, 3, Array(3) { IntDomain(0, 10) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
-            ),
+        val p = intProblem(
+            Array(3) { IntDomain(0, 10) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
         )
         assertTrue(runSubsume(p).infeasible)
     }
 
     @Test
     fun `a proper parallel interval should merge into one two-sided interval row`() {
-        val p = Problem(
-            0, 3, Array(3) { IntDomain(0, 10) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
-            ),
+        val p = intProblem(
+            Array(3) { IntDomain(0, 10) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
         )
         val out = checkPreserved("proper-interval", p, expectDrop = true)
         assertEquals(1, out.factors.size)
@@ -231,12 +225,10 @@ class RedundantConstraintsTest {
 
     @Test
     fun `an equality contradicted by a tighter inequality should be infeasible`() {
-        val p = Problem(
-            0, 3, Array(3) { IntDomain(0, 10) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 5),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
-            ),
+        val p = intProblem(
+            Array(3) { IntDomain(0, 10) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 5),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 3),
         )
         assertTrue(runSubsume(p).infeasible)
     }
@@ -244,12 +236,10 @@ class RedundantConstraintsTest {
     @Test
     fun `wide proportional bounds should fuse without narrowing their constants`() {
         val huge = BIG_ONE shl 100
-        val model = Problem(
-            0, 3, Array(3) { IntDomain(0, 10) },
-            listOf(
-                Linear(intArrayOf(0, 1), arrayOf(huge, huge), LinearOp.LE, huge * bigIntOf(3)),
-                Linear(intArrayOf(0, 1), arrayOf(huge, huge), LinearOp.GE, huge * bigIntOf(3)),
-            ),
+        val model = intProblem(
+            Array(3) { IntDomain(0, 10) },
+            Linear(intArrayOf(0, 1), arrayOf(huge, huge), LinearOp.LE, huge * bigIntOf(3)),
+            Linear(intArrayOf(0, 1), arrayOf(huge, huge), LinearOp.GE, huge * bigIntOf(3)),
         )
 
         val res = runSubsume(model)
@@ -313,12 +303,10 @@ class RedundantConstraintsTest {
 
     @Test
     fun `orienting a minimum long bound should preserve an exact contradiction`() {
-        val model = Problem(
-            0, 3, Array(3) { IntDomain(0, 10) },
-            listOf(
-                Linear(longArrayOf(-1), intArrayOf(0), LinearOp.LE, Long.MIN_VALUE),
-                Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, Long.MAX_VALUE),
-            ),
+        val model = intProblem(
+            Array(3) { IntDomain(0, 10) },
+            Linear(longArrayOf(-1), intArrayOf(0), LinearOp.LE, Long.MIN_VALUE),
+            Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, Long.MAX_VALUE),
         )
 
         assertTrue(runSubsume(model).infeasible)
@@ -411,14 +399,10 @@ class RedundantConstraintsTest {
 
     @Test
     fun `negated-equivalent inequalities should be deduplicated`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             dom(2, 3),
-            listOf(
-                le(3, 0, 1, 1, 1),
-                Linear(intArrayOf(-1, -1), intArrayOf(0, 1), LinearOp.GE, -3),
-            ),
+            le(3, 0, 1, 1, 1),
+            Linear(intArrayOf(-1, -1), intArrayOf(0, 1), LinearOp.GE, -3),
         )
         val factorsBefore = problem.factors
         val out = checkPreserved("negated-equiv", problem, expectDrop = true)

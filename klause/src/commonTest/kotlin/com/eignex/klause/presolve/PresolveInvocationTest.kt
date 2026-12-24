@@ -1,9 +1,11 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
@@ -303,8 +305,7 @@ class PresolveInvocationTest {
 
     @Test
     fun `closed integer source probing should skip before entry accounting`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)),
-            listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7)))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7), IntDomain(0, 10))
         val budget = PresolveBudget(Long.MAX_VALUE)
 
         budget.presolveSource(problem, "off,+probe-open")
@@ -404,9 +405,7 @@ class PresolveInvocationTest {
 
     @Test
     fun `probing without integer columns should retain constant row refutation`() {
-        val problem = Problem(0, 0, emptyArray(), listOf(
-            Linear.exact(intArrayOf(), emptyList(), LinearOp.LE, BigFraction.ONE.negated()),
-        ))
+        val problem = boolProblem(0, Linear.exact(intArrayOf(), emptyList(), LinearOp.LE, BigFraction.ONE.negated()))
         val budget = PresolveBudget(Long.MAX_VALUE)
 
         val result = budget.presolveSource(problem, "off,+probe")
@@ -418,8 +417,7 @@ class PresolveInvocationTest {
     @Test
     fun `finite clause subsumption should read clauses retained by earlier reductions`() {
         val shorter = Clause(intArrayOf(0, 2))
-        val problem = Problem(3, 0, emptyArray(),
-            listOf(shorter, Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 2, 4))))
+        val problem = boolProblem(3, shorter, Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 2, 4)))
         val budget = PresolveBudget(Long.MAX_VALUE)
 
         val result = budget.presolveFinite(problem.bake(), "off,+subsume,+clause-subsume")
@@ -521,10 +519,7 @@ class PresolveInvocationTest {
 
     @Test
     fun `budget interruption should retain an empty analysis and its charge`() {
-        val problem = Problem(
-            0, 1, arrayOf(IntDomain(0, 10)),
-            listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7), IntDomain(0, 10))
         val budget = PresolveBudget(1L)
 
         budget.presolveSource(problem, "off,+strengthen")
@@ -630,12 +625,10 @@ class PresolveInvocationTest {
     @Test
     fun `an affine rerun without touched equality shapes should charge only candidate visits`() {
         val budget = PresolveBudget(Long.MAX_VALUE)
-        val problem = Problem(
-            0, 3, Array(3) { IntDomain(0, 2) },
-            listOf(
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 5),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.NE, 1),
-            ),
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 2) },
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 5),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.NE, 1),
         ).bake()
 
         budget.presolveFinite(problem, "off,+affine,+singleton-column")

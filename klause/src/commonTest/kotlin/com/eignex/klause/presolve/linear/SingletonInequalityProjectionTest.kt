@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
@@ -183,7 +184,7 @@ class SingletonInequalityProjectionTest {
     fun `a declared singleton inequality should reconstruct its projected variable`() {
         val source = Linear(longArrayOf(2, 1), intArrayOf(0, 1), LinearOp.LE, 10)
         val factor = object : Factor by source, Propagator by source.propagatorProjection() {}
-        val model = problem(arrayOf(IntDomain(0, 5), IntDomain(0, 20)), factor)
+        val model = intProblem(arrayOf(IntDomain(0, 5), IntDomain(0, 20)), factor).bake()
 
         val res = Presolver.run(
             model,
@@ -197,26 +198,23 @@ class SingletonInequalityProjectionTest {
         assertTrue(isFeasible(model, sample))
     }
 
-    private fun problem(domains: Array<IntDomain>, vararg factors: Factor) =
-        Problem(numBoolVars = 0, numIntVars = domains.size, intDomains = domains, factors = factors.toList()).bake()
-
     @Test
     fun `projection should leave objective variables in place`() {
-        val p = problem(
+        val p = intProblem(
             arrayOf(IntDomain(0, 5), IntDomain(0, 20)),
             Linear(longArrayOf(2, 1), intArrayOf(0, 1), LinearOp.LE, 10),
-        )
+        ).bake()
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(p, foldSingleVar = false))
         assertFalse(SingletonInequalityProjection.projectOnMatrix(matrix, matrix.newCursor(), setOf(0, 1)).changed)
     }
 
     @Test
     fun `a variable used by another constraint should not be projected`() {
-        val p = problem(
+        val p = intProblem(
             arrayOf(IntDomain(0, 5), IntDomain(0, 20), IntDomain(0, 20)),
             Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
             Linear(longArrayOf(1, 1), intArrayOf(0, 2), LinearOp.LE, 10),
-        )
+        ).bake()
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(p, foldSingleVar = false))
         val res = SingletonInequalityProjection.projectOnMatrix(matrix, matrix.newCursor(), emptySet())
         assertTrue(res.changed)
@@ -229,11 +227,11 @@ class SingletonInequalityProjectionTest {
 
     @Test
     fun `a column should become projectable after its other reader is removed`() {
-        val model = problem(
+        val model = intProblem(
             arrayOf(IntDomain(0, 5), IntDomain(0, 20)),
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
-        )
+        ).bake()
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(model, foldSingleVar = false))
         val cursor = matrix.newCursor()
         assertEquals(2, matrix.occurrences.intDegree(0))

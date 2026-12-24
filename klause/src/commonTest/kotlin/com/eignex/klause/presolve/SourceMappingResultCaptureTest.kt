@@ -14,6 +14,7 @@ import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceTransformation
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
@@ -44,11 +45,9 @@ class SourceMappingResultCaptureTest {
 
     @Test
     fun `a reconstructed witness should retain its original check and reduced payload`() {
-        val source = Problem(
-            0,
-            2,
+        val source = intProblem(
             Array(2) { IntDomain(0, 5) },
-            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
         )
         val target = source.withFactors(emptyArray())
         val capture = assertNotNull(source.prepareExecutionPlan().sourceResultCapture(revision))
@@ -160,12 +159,7 @@ class SourceMappingResultCaptureTest {
 
     @Test
     fun `identity recapture should retain a later imported refutation`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2)),
-        )
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2), IntDomain(0, 1))
         val capture = assertNotNull(source.prepareExecutionPlan().sourceResultCapture(revision))
         val scope = capture.context.scope
         val proof = SourceDerivation.Combination(
@@ -206,12 +200,7 @@ class SourceMappingResultCaptureTest {
 
     @Test
     fun `a mapped refutation should use justified original premises for terminal admission`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 1)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2)),
-        )
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2), IntDomain(0, 1))
         val target = source.withFactors(emptyArray())
         val capture = assertNotNull(source.prepareExecutionPlan().sourceResultCapture(revision))
         val targetScope = SourceScope(

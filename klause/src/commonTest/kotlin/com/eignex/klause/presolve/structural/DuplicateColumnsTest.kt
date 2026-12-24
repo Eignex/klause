@@ -2,6 +2,7 @@ package com.eignex.klause.presolve.structural
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -257,41 +258,31 @@ class DuplicateColumnsTest {
 
     @Test
     fun `columns that differ in one factor should not be merged`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
-            factors = listOf(
-                Linear(intArrayOf(2, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 5),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
+            Linear(intArrayOf(2, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 5),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
         )
         checkRoundTrip("differ-one-factor", problem, expectMerged = false, expectSat = true)
     }
 
     @Test
     fun `a variable in a non-linear factor should not be merged`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
-            factors = listOf(
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 4),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            AllDifferent(intArrayOf(0, 2), domainMin = 0, domainSize = 4),
         )
         checkRoundTrip("var-in-global", problem, expectMerged = false, expectSat = true)
     }
 
     @Test
     fun `columns should merge after their differing coefficient row is removed`() {
-        val model = Problem(
-            0, 2, Array(2) { IntDomain(0, 5) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
-                Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 8),
-            ),
+        val model = intProblem(
+            Array(2) { IntDomain(0, 5) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
+            Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 8),
         ).bake()
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(model, foldSingleVar = false))
         val cursor = matrix.newCursor()

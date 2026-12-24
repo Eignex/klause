@@ -128,12 +128,11 @@ class PresolverTest {
 
     @Test
     fun `strengthening should consume endpoints tightened by later Diophantine reduction`() {
-        val problem = Problem(0, 4, arrayOf(
-            IntDomain(0, 2), IntDomain(0, 4), IntDomain(0, 2), IntDomain(0, 4),
-        ), listOf(
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 2), IntDomain(0, 4), IntDomain(0, 2), IntDomain(0, 4)),
             Linear(intArrayOf(5, 3, 3), intArrayOf(0, 1, 2), LinearOp.LE, 22),
             Linear(intArrayOf(2, 3), intArrayOf(1, 3), LinearOp.EQ, 12),
-        ))
+        )
         for (schedule in listOf("source", "incremental", "rebuilt")) {
             val budget = PresolveBudget(Long.MAX_VALUE)
             val config = PresolveConfig.parse(
@@ -152,12 +151,11 @@ class PresolverTest {
 
     @Test
     fun `sparsification should consume an equality exposed by later product reduction`() {
-        val problem = Problem(0, 4, arrayOf(
-            IntDomain(3, 3), IntDomain(0, 2), IntDomain(0, 6), IntDomain(0, 4),
-        ), listOf(
+        val problem = intProblem(
+            arrayOf(IntDomain(3, 3), IntDomain(0, 2), IntDomain(0, 6), IntDomain(0, 4)),
             Product(0, 1, 2),
             Linear(intArrayOf(3, -1, 1), intArrayOf(1, 2, 3), LinearOp.LE, 2),
-        ))
+        )
         for (schedule in listOf("source", "incremental", "rebuilt")) {
             val config = PresolveConfig.parse(
                 "off,+sparsify,+structural" + if (schedule == "rebuilt") ",+bce" else "",
@@ -175,12 +173,11 @@ class PresolverTest {
 
     @Test
     fun `sparsification should consume late equalities after its measured cost backoff`() {
-        val problem = Problem(0, 4, arrayOf(
-            IntDomain(1, 1), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 4),
-        ), listOf(
+        val problem = intProblem(
+            arrayOf(IntDomain(1, 1), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 4)),
             NValue(0, IntArray(32) { 1 + it % 2 }),
             Linear(intArrayOf(1, -1, 1), intArrayOf(1, 2, 3), LinearOp.LE, 2),
-        ))
+        )
         for (schedule in listOf("source", "incremental", "rebuilt")) {
             val budget = PresolveBudget(Long.MAX_VALUE)
             val config = PresolveConfig.parse(
@@ -246,12 +243,10 @@ class PresolverTest {
     fun `a finite run should skip clause-subsume and sparsify when source already completed on identical dimensions`() {
         val cases = listOf(
             "clause-subsume" to boolProblem(3, Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 2, 4))),
-            "sparsify" to Problem(
-                0, 3, Array(3) { IntDomain(-5, 5) },
-                listOf(
-                    Linear(intArrayOf(2, 3, 5), intArrayOf(0, 1, 2), LinearOp.EQ, 7),
-                    Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12),
-                ),
+            "sparsify" to intProblem(
+                Array(3) { IntDomain(-5, 5) },
+                Linear(intArrayOf(2, 3, 5), intArrayOf(0, 1, 2), LinearOp.EQ, 7),
+                Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12),
             ),
         )
         for ((passId, problem) in cases) {
@@ -300,12 +295,10 @@ class PresolverTest {
         val sparsifyConfig = PresolveConfig.parse("off,+sparsify")
         val sparsifyContext = PresolveContext(presolveBudget = sparsifyBudget)
         val sparsifySource = Presolver.runSource(
-            Problem(
-                0, 3, Array(3) { IntDomain(-5, 5) },
-                listOf(
-                    Linear(intArrayOf(2, 3, 5), intArrayOf(0, 1, 2), LinearOp.EQ, 7),
-                    Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12),
-                ),
+            intProblem(
+                Array(3) { IntDomain(-5, 5) },
+                Linear(intArrayOf(2, 3, 5), intArrayOf(0, 1, 2), LinearOp.EQ, 7),
+                Linear(intArrayOf(4, 6, 7), intArrayOf(0, 1, 2), LinearOp.LE, 12),
             ),
             sparsifyConfig,
             sparsifyContext,
@@ -369,14 +362,12 @@ class PresolverTest {
 
     @Test
     fun `a SAC refutation during incremental materialization should be terminal`() {
-        val source = Problem(
-            0, 4, Array(4) { IntDomain(0, 1) },
-            listOf(
-                Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
-                Table(intArrayOf(1, 2), longArrayOf(0, 1, 1, 0)),
-                Table(intArrayOf(2, 0), longArrayOf(0, 1, 1, 0)),
-                Linear(intArrayOf(2), intArrayOf(3), LinearOp.LE, 3),
-            ),
+        val source = intProblem(
+            Array(4) { IntDomain(0, 1) },
+            Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
+            Table(intArrayOf(1, 2), longArrayOf(0, 1, 1, 0)),
+            Table(intArrayOf(2, 0), longArrayOf(0, 1, 1, 0)),
+            Linear(intArrayOf(2), intArrayOf(3), LinearOp.LE, 3),
         ).bake()
         assertIs<PropagationResult.Implied>(source.baked)
 
@@ -392,13 +383,11 @@ class PresolverTest {
 
     @Test
     fun `a completed root refutation should survive an empty finite schedule`() {
-        val source = Problem(
-            0, 3, Array(3) { IntDomain(0, 1) },
-            listOf(
-                Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
-                Table(intArrayOf(1, 2), longArrayOf(0, 1, 1, 0)),
-                Table(intArrayOf(2, 0), longArrayOf(0, 1, 1, 0)),
-            ),
+        val source = intProblem(
+            Array(3) { IntDomain(0, 1) },
+            Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
+            Table(intArrayOf(1, 2), longArrayOf(0, 1, 1, 0)),
+            Table(intArrayOf(2, 0), longArrayOf(0, 1, 1, 0)),
         ).bake()
         assertIs<PropagationResult.Implied>(source.baked)
         val root = RootBaker.reseed(source, BakeConfig(probeIntBounds = true))
@@ -607,15 +596,11 @@ class PresolverTest {
 
     @Test
     fun `a wide integer column should not abort productive multi-round reductions under default abort fraction`() {
-        val problem = Problem(
-            0,
-            4,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 1_000_000_000L), IntDomain(3, 3), IntDomain(0, 2), IntDomain(0, 2)),
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 10),
-                Product(1, 2, 2),
-                Product(2, 3, 3),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 10),
+            Product(1, 2, 2),
+            Product(2, 3, 3),
         )
         val config = PresolveConfig.parse("off,+strengthen,+structural")
         for (lane in PresolveLane.entries) {

@@ -2,9 +2,11 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -170,12 +172,10 @@ class RootBakerTest {
     @Test
     fun `SAC observations should count tightened columns without requiring fixings`() {
         val budget = PresolveBudget(Long.MAX_VALUE)
-        val problem = Problem(
-            0, 2, Array(2) { IntDomain(0, 3) },
-            listOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
-            ),
+        val problem = intProblem(
+            Array(2) { IntDomain(0, 3) },
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
         ).bake(budget.orSpent(ExecutionControl.Never))
 
         RootBaker.bake(problem, BakeConfig(probeIntBounds = true))
@@ -224,14 +224,10 @@ class RootBakerTest {
 
     @Test
     fun `failed literal exhaustion should keep the forcing without entering repair`() {
-        val source = Problem(
+        val source = boolProblem(
             2,
-            0,
-            emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
         )
         val reference = PresolveBudget(Long.MAX_VALUE)
         val root = source.bake(reference.orSpent(ExecutionControl.Never))
@@ -260,14 +256,10 @@ class RootBakerTest {
     @Test
     fun `bound probe exhaustion should keep the exclusion without entering repair`() {
         for (op in listOf(LinearOp.GE, LinearOp.LE)) {
-            val source = Problem(
-                0,
-                2,
+            val source = intProblem(
                 arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-                listOf(
-                    Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                    Linear(intArrayOf(1, 1), intArrayOf(0, 1), op, if (op == LinearOp.GE) 2 else 3),
-                ),
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+                Linear(intArrayOf(1, 1), intArrayOf(0, 1), op, if (op == LinearOp.GE) 2 else 3),
             )
             val reference = PresolveBudget(Long.MAX_VALUE)
             val root = source.bake(reference.orSpent(ExecutionControl.Never))
@@ -303,13 +295,9 @@ class RootBakerTest {
 
     @Test
     fun `stopping after a hole refutation should keep the hole without entering repair`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 3), IntDomain(0, 1)),
-            listOf(
-                Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, 0, 3, 1)),
-            ),
+        val source = intProblem(
+            Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, 0, 3, 1)),
+            IntDomain(0, 3), IntDomain(0, 1),
         )
         val reference = PresolveBudget(Long.MAX_VALUE)
         val root = source.bake(reference.orSpent(ExecutionControl.Never))
@@ -344,14 +332,10 @@ class RootBakerTest {
 
     @Test
     fun `native propagation charges should stop a root fixpoint before refutation`() {
-        val source = Problem(
-            0,
-            2,
+        val source = intProblem(
             arrayOf(IntDomain(0, 1_000_000), IntDomain(0, 1_000_000)),
-            listOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -1),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1),
-            ),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -1),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 0), LinearOp.LE, -1),
         )
         val entries = 2L + source.numFactors + source.factors.sumOf { it.structuralKeyWeight.toLong() }
         val budget = PresolveBudget(53L * entries + 1L)
@@ -366,14 +350,10 @@ class RootBakerTest {
 
     @Test
     fun `repair exhaustion should retain its deductions and stop subsequent probes`() {
-        val source = Problem(
-            0,
-            2,
+        val source = intProblem(
             arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            listOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
-            ),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
         )
         val reference = PresolveBudget(Long.MAX_VALUE)
         val root = source.bake(reference.orSpent(ExecutionControl.Never))
@@ -392,13 +372,10 @@ class RootBakerTest {
 
     @Test
     fun `stopping Boolean probing should retain incoming integer bounds`() {
-        val source = Problem(
-            1,
-            1,
+        val source = intProblem(
             arrayOf(IntDomain(0, 3)),
-            listOf(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-            ),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+            numBoolVars = 1,
         )
         val reference = PresolveBudget(Long.MAX_VALUE)
         val root = source.bake(reference.orSpent(ExecutionControl.Never))
@@ -431,14 +408,10 @@ class RootBakerTest {
 
     @Test
     fun `outer cancellation after a failed probe should retain the proven exclusion`() {
-        val source = Problem(
+        val source = boolProblem(
             2,
-            0,
-            emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
         )
         val budget = PresolveBudget(Long.MAX_VALUE)
         val reference = PresolveBudget(Long.MAX_VALUE)
@@ -461,14 +434,10 @@ class RootBakerTest {
 
     @Test
     fun `bound SAC should tighten an int min when its lowest value is locally infeasible`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(
-                Linear(coeffs = intArrayOf(1, -1), vars = intArrayOf(0, 1), op = LinearOp.EQ, bound = 0),
-                Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 2),
-            ),
+        val p = intProblem(
+            arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
+            Linear(coeffs = intArrayOf(1, -1), vars = intArrayOf(0, 1), op = LinearOp.EQ, bound = 0),
+            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 2),
         )
         val baked = assertIs<PropagationResult.Implied>(bake(p, BakeConfig(probeIntBounds = true)))
         assertEquals(1L, baked.deductions.intMinOrNull(0))
@@ -477,13 +446,9 @@ class RootBakerTest {
 
     @Test
     fun `interior-hole SAC should exclude an unreachable middle value`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(
-                Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, 0, 3, 3)),
-            ),
+        val p = intProblem(
+            Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, 0, 3, 3)),
+            IntDomain(0, 3), IntDomain(0, 3),
         )
         val baked = assertIs<PropagationResult.Implied>(
             bake(p, BakeConfig(probeIntBounds = true, probeIntHoles = true)),
@@ -498,16 +463,10 @@ class RootBakerTest {
     @Test
     fun `hole probing should continue after a refutation shrinks another survivor set`() {
         // The narrower span is probed first, while the wider column still holds its unsupported values.
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(
-                intDomainFromSurvivors(longArrayOf(0, 100, 200, 300, 400)),
-                intDomainFromSurvivors(longArrayOf(0, 10, 20, 30)),
-            ),
-            factors = arrayOf<Factor>(
-                Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, 0, 400, 20, 400, 30)),
-            ),
+        val p = intProblem(
+            Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, 0, 400, 20, 400, 30)),
+            intDomainFromSurvivors(longArrayOf(0, 100, 200, 300, 400)),
+            intDomainFromSurvivors(longArrayOf(0, 10, 20, 30)),
         )
 
         val deductions = assertIs<PropagationResult.Implied>(bake(p, BakeConfig(probeIntHoles = true))).deductions
@@ -518,14 +477,10 @@ class RootBakerTest {
 
     @Test
     fun `a per-var budget should cap the probe count`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(
-                Linear(coeffs = intArrayOf(1, -1), vars = intArrayOf(0, 1), op = LinearOp.EQ, bound = 0),
-                Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.LE, bound = 3),
-            ),
+        val p = intProblem(
+            arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
+            Linear(coeffs = intArrayOf(1, -1), vars = intArrayOf(0, 1), op = LinearOp.EQ, bound = 0),
+            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.LE, bound = 3),
         )
         val unbounded = assertIs<PropagationResult.Implied>(bake(p, BakeConfig(probeIntBounds = true)))
         assertEquals(1L, unbounded.deductions.intMaxOrNull(0))
@@ -587,16 +542,12 @@ class RootBakerTest {
 
     @Test
     fun `reseed proving unsat by failed literal probing should make session and zero decision solve unsat`() {
-        val baked = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-            ),
+        val baked = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
         ).bake()
         assertIs<PropagationResult.Implied>(baked.baked)
 
@@ -610,15 +561,11 @@ class RootBakerTest {
 
     @Test
     fun `reseed pinning a Boolean by failed literal probing should pin it in a session without extra assumptions`() {
-        val baked = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-            ),
+        val baked = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
         ).bake()
         assertIs<PropagationResult.Implied>(baked.baked)
 

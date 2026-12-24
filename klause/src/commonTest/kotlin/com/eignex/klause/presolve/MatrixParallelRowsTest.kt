@@ -1,9 +1,11 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.formats.mps.mpsSemantics
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -35,14 +37,10 @@ class MatrixParallelRowsTest {
         val nb1 = Lit.make(1, false)
         // Row 0: b0 + b1 <= 1
         // Row 1: !b0 + !b1 <= 1  <=>  (1 - b0) + (1 - b1) <= 1  <=>  b0 + b1 >= 1
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Cardinality(intArrayOf(b0, b1), min = 0, max = 1),
-                PseudoBoolean(longArrayOf(2L, 2L), intArrayOf(nb0, nb1), PbOp.LE, 2L),
-            ),
+        val problem = boolProblem(
+            2,
+            Cardinality(intArrayOf(b0, b1), min = 0, max = 1),
+            PseudoBoolean(longArrayOf(2L, 2L), intArrayOf(nb0, nb1), PbOp.LE, 2L),
         )
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val parallel = MatrixParallelRows()
@@ -198,15 +196,11 @@ class MatrixParallelRowsTest {
         val affineIdx = PresolvePass.entries.indexOf(PresolvePass.ELIMINATE_AFFINE_SINGLETONS)
         assertTrue(subsumeIdx < affineIdx)
 
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 10) },
-            factors = listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
-                Linear(intArrayOf(1, 2), intArrayOf(0, 2), LinearOp.LE, 9),
-            ),
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 10) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
+            Linear(intArrayOf(1, 2), intArrayOf(0, 2), LinearOp.LE, 9),
         )
         val config = PresolveConfig(
             emphasis = PresolveEmphasis.OFF,

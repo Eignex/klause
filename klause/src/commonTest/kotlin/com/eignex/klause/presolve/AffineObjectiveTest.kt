@@ -5,9 +5,9 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.symmetry.SymmetryHandling
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
@@ -41,12 +41,10 @@ import kotlin.test.assertTrue
 class AffineObjectiveTest {
     @Test
     fun `objective symmetry should consume translated costs and exclude the reconstructed alias`() {
-        val model = Problem(
-            0, 4, arrayOf(IntDomain(1, 4), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
-            listOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
-                AllDifferent(intArrayOf(1, 2, 3)),
-            ),
+        val model = intProblem(
+            arrayOf(IntDomain(1, 4), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
+            AllDifferent(intArrayOf(1, 2, 3)),
         )
         val cost = LinearObjective(intCoefficients = longArrayOf(1, 0, 1, 1), constant = -1)
 
@@ -60,14 +58,10 @@ class AffineObjectiveTest {
         for (sample in assignments) outcome.mapping.requireObjectivePreserved(cost, transformed, sample)
     }
 
-    private val source = Problem(
-        0,
-        3,
+    private val source = intProblem(
         Array(3) { IntDomain(0, 4) },
-        listOf(
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
-            Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 1),
-        ),
+        Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
+        Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 1),
     )
     private val objective = LinearObjective(intCoefficients = longArrayOf(2, -2, 3), constant = 5)
 
@@ -93,14 +87,10 @@ class AffineObjectiveTest {
 
     @Test
     fun `an unsupported reflection should leave a later objective translation available`() {
-        val model = Problem(
-            0,
-            3,
+        val model = intProblem(
             Array(3) { IntDomain(0, 4) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 4),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.EQ, 1),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 4),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.EQ, 1),
         )
         val cost = LinearObjective(intCoefficients = longArrayOf(1, 2, 3))
 
@@ -124,14 +114,10 @@ class AffineObjectiveTest {
 
     @Test
     fun `an overflowing translation should leave a later objective alias available`() {
-        val model = Problem(
-            0,
-            3,
+        val model = intProblem(
             Array(3) { IntDomain(0, 4) },
-            listOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.EQ, 0),
-            ),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.EQ, 0),
         )
         val cost = LinearObjective(intCoefficients = longArrayOf(1, -1, 2), constant = Long.MAX_VALUE)
 
@@ -227,14 +213,9 @@ class AffineObjectiveTest {
 
     @Test
     fun `translation should carry finite domain holes into the retained coordinate`() {
-        val model = Problem(
-            0,
-            2,
-            arrayOf(
-                IntDomain(1, 4).excludeValues(longArrayOf(2))!!,
-                IntDomain(0, 3).excludeValues(longArrayOf(2))!!,
-            ),
-            listOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1)),
+        val model = intProblem(
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
+            IntDomain(1, 4).excludeValues(longArrayOf(2))!!, IntDomain(0, 3).excludeValues(longArrayOf(2))!!,
         ).bake()
         val cost = LinearObjective(intCoefficients = longArrayOf(2, 3))
         val outcome = PresolvePipeline.run(model, cost, PresolveConfig.parse("affine"), false)
@@ -251,11 +232,9 @@ class AffineObjectiveTest {
 
     @Test
     fun `coefficient overflow should leave both objective columns protected`() {
-        val model = Problem(
-            0,
-            2,
+        val model = intProblem(
             Array(2) { IntDomain(0, 2) },
-            listOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
         )
         val cost = LinearObjective(intCoefficients = longArrayOf(Long.MAX_VALUE, 1))
 
@@ -267,11 +246,9 @@ class AffineObjectiveTest {
 
     @Test
     fun `constant overflow should retain the defining equality`() {
-        val model = Problem(
-            0,
-            2,
+        val model = intProblem(
             Array(2) { IntDomain(0, 2) },
-            listOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
         )
         val cost = LinearObjective(intCoefficients = longArrayOf(1, -1), constant = Long.MAX_VALUE)
 
@@ -283,11 +260,9 @@ class AffineObjectiveTest {
 
     @Test
     fun `objective overflow should retain an available objective free pivot`() {
-        val model = Problem(
-            0,
-            2,
+        val model = intProblem(
             Array(2) { IntDomain(0, 2) },
-            listOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
         )
         val cost = LinearObjective(intCoefficients = longArrayOf(1), constant = Long.MAX_VALUE)
 
@@ -304,11 +279,9 @@ class AffineObjectiveTest {
 
     @Test
     fun `translation should extend a partial objective to its retained partner`() {
-        val model = Problem(
-            0,
-            2,
+        val model = intProblem(
             Array(2) { IntDomain(0, 2) },
-            listOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
         )
         val cost = LinearObjective(intCoefficients = longArrayOf(1))
 
@@ -325,11 +298,9 @@ class AffineObjectiveTest {
 
     @Test
     fun `wider affine expressions should retain objective column protection`() {
-        val model = Problem(
-            0,
-            3,
+        val model = intProblem(
             Array(3) { IntDomain(0, 2) },
-            listOf(Linear(intArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0)),
+            Linear(intArrayOf(1, -1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
         )
 
         val outcome = PresolvePipeline.run(model, objective, PresolveConfig.parse("affine"), false)

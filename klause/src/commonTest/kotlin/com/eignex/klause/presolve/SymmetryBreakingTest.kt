@@ -83,14 +83,11 @@ class SymmetryBreakingTest {
 
     @Test
     fun `live scalar symmetries should exclude unread integer and Boolean columns`() {
-        val problem = Problem(
-            4,
-            4,
+        val problem = intProblem(
             Array(4) { IntDomain(0, 2) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 2),
-                Clause(intArrayOf(pos(1), pos(3))),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 2),
+            Clause(intArrayOf(pos(1), pos(3))),
+            numBoolVars = 4,
         ).bake()
 
         val presolved = Presolver.run(problem, symConfig)
@@ -106,14 +103,11 @@ class SymmetryBreakingTest {
 
     @Test
     fun `active objective columns should remain fixed in finite symmetry discovery`() {
-        val problem = Problem(
-            4,
-            4,
+        val problem = intProblem(
             Array(4) { IntDomain(0, 2) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 2),
-                Clause(intArrayOf(pos(1), pos(3))),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 2),
+            Clause(intArrayOf(pos(1), pos(3))),
+            numBoolVars = 4,
         ).bake()
 
         val presolved = Presolver.run(
@@ -357,15 +351,11 @@ class SymmetryBreakingTest {
 
     @Test
     fun `affine reconstructed columns should stay absent from symmetry factors`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 4) },
-            listOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.EQ, 0),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 0),
-                Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 2),
-            ),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 2), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 0),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 2),
         ).bake()
         val affine = Presolver.run(problem, PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1))
         val residual = affine.problem
@@ -402,54 +392,43 @@ class SymmetryBreakingTest {
 
     @Test
     fun `generator search should break a composite bool-int symmetry`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            factors = listOf(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(0),
-                    op = LinearOp.EQ,
-                    bound = 1,
-                ),
-                Linear.reified(
-                    activatorLit = Lit.make(1, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(1),
-                    op = LinearOp.EQ,
-                    bound = 1,
-                ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
+            Linear.reified(
+                activatorLit = Lit.make(0, true),
+                coeffs = intArrayOf(1),
+                vars = intArrayOf(0),
+                op = LinearOp.EQ,
+                bound = 1,
             ),
+            Linear.reified(
+                activatorLit = Lit.make(1, true),
+                coeffs = intArrayOf(1),
+                vars = intArrayOf(1),
+                op = LinearOp.EQ,
+                bound = 1,
+            ),
+            numBoolVars = 2,
         )
         checkSound("composite bool-int", problem, expectReduced = true)
     }
 
     @Test
     fun `interchangeable matrix rows should be lex-ordered`() {
-        val problem = Problem(
-            0,
-            4,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
-            listOf(
-                Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 3),
-                Linear(intArrayOf(1, 2), intArrayOf(2, 3), LinearOp.LE, 3),
-            ),
+            Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 3),
+            Linear(intArrayOf(1, 2), intArrayOf(2, 3), LinearOp.LE, 3),
         )
         checkSound("matrix-rows", problem, expectReduced = true)
     }
 
     @Test
     fun `interchangeable vars in separate isomorphic factors should be ordered`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-            listOf(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 3),
-            ),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 3),
         )
         checkSound("cross-factor", problem, expectReduced = true)
     }
@@ -601,12 +580,7 @@ class SymmetryBreakingTest {
             LinearOp.LE,
             BigFraction.ofLong(4),
         )
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            factors = listOf(rowA, rowB),
-        )
+        val problem = intProblem(arrayOf(IntDomain(0, 2), IntDomain(0, 2)), rowA, rowB, numBoolVars = 2)
 
         checkSound("mixed bool-int rows", problem, expectReduced = true)
     }
