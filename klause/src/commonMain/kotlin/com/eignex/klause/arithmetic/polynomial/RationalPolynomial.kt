@@ -563,7 +563,18 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
 
     fun sturm(value: RationalPolynomial): List<RationalPolynomial> = arithmetic.execution.operation {
         require(value.degree > 0)
-        val base = squareFree(value)
+        return@operation signedRemainders(
+            squareFree(value), { a, b -> primitivePseudoRemainder(a, b) }, { a, b -> divide(a, b).second },
+        ) {}
+    }
+
+    // `base` is square-free with a positive degree.
+    private inline fun signedRemainders(
+        base: RationalPolynomial,
+        integerRemainder: (Array<BigInt>, Array<BigInt>) -> Array<BigInt>,
+        rationalRemainder: (RationalPolynomial, RationalPolynomial) -> RationalPolynomial,
+        afterStep: () -> Unit,
+    ): List<RationalPolynomial> {
         if (!base.sparse) {
             val first = primitiveIntegers(base)
             val second = primitiveIntegerDerivative(first)
@@ -572,24 +583,25 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             var curr = second
             while (curr.size > 1) {
                 arithmetic.step()
-                val remainder = primitivePseudoRemainder(prev, curr)
+                val remainder = integerRemainder(prev, curr)
                 if (remainder.isEmpty()) break
                 val negated = Array(remainder.size) { -remainder[it] }
                 result.add(fromIntegers(negated))
                 prev = curr
                 curr = negated
+                afterStep()
             }
-            return@operation result
+            return result
         }
-        val result = mutableListOf(base)
-        result.add(derivative(result[0]))
-        while (!result.last().isZero) {
+        val result = mutableListOf(base, derivative(base))
+        while (true) {
             arithmetic.step()
-            val remainder = divide(result[result.lastIndex - 1], result.last()).second
+            val remainder = rationalRemainder(result[result.lastIndex - 1], result.last())
             if (remainder.isZero) break
             result.add(scale(remainder, BigFraction.MINUS_ONE))
+            afterStep()
         }
-        return@operation result
+        return result
     }
 
     fun prepareSquareFree(value: RationalPolynomial): Iterator<RationalPolynomial?> =
@@ -615,36 +627,14 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         }.iterator())
 
     fun prepareSquareFreeSturm(value: RationalPolynomial): Iterator<List<RationalPolynomial>?> =
-        arithmetic.execution.iterator(sequence {
+        arithmetic.execution.iterator(sequence<List<RationalPolynomial>?> {
             require(value.degree > 0)
-            if (!value.sparse) {
-                val first = primitiveIntegers(value)
-                val second = primitiveIntegerDerivative(first)
-                val result = mutableListOf(fromIntegers(first), fromIntegers(second))
-                var prev = first
-                var curr = second
-                while (curr.size > 1) {
-                    arithmetic.step()
-                    val remainder = awaitResult(preparePrimitivePseudoRemainder(prev, curr))
-                    if (remainder.isEmpty()) break
-                    val negated = Array(remainder.size) { -remainder[it] }
-                    result.add(fromIntegers(negated))
-                    prev = curr
-                    curr = negated
-                    yield(null)
-                }
-                yield(result)
-                return@sequence
-            }
-            val result = mutableListOf(value, derivative(value))
-            while (true) {
-                arithmetic.step()
-                val remainder = remainder(result[result.lastIndex - 1], result.last())
-                if (remainder.isZero) break
-                result.add(scale(remainder, BigFraction.MINUS_ONE))
-                yield(null)
-            }
-            yield(result)
+            val chain = signedRemainders(
+                value,
+                { a, b -> awaitResult(preparePrimitivePseudoRemainder(a, b)) },
+                { a, b -> remainder(a, b) },
+            ) { yield(null) }
+            yield(chain)
         }.iterator())
 
     private fun commonDenominator(coefficients: List<BigFraction>): BigInt {
