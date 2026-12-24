@@ -874,12 +874,7 @@ private class MatrixIntervalProbe(
             val remErr = gamma * (otherAbs + abs(rhs)) + 1e-300
             val rhsRaw = ((rhs + baseSlack) - otherMin + relTol * otherAbs + remErr).nextUp()
             if (!rhsRaw.isFinite()) continue
-            val rem = if (relTol == 0.0) {
-                rhsRaw
-            } else {
-                val denom = if (rhsRaw >= 0.0) (1.0 - relTol) else (1.0 + relTol)
-                (rhsRaw / denom).nextUp()
-            }
+            val rem = adjustForRelTol(rhsRaw, relTol)
             if (!rem.isFinite()) continue
             val c = fCols[k]
             if (c < numDiscrete) {
