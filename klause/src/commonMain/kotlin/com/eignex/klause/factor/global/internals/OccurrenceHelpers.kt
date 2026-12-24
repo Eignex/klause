@@ -6,8 +6,8 @@ import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RETAINED_REASON_TERMS
+import com.eignex.klause.propagation.absenceLiteral
 import com.eignex.klause.propagation.boundLiteral
-import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.util.arrays.emptyIntArray
 
 internal inline fun PropagationState.withHallScratch(build: HallReasonScratch.() -> Unit): IntArray {
@@ -55,10 +55,7 @@ internal fun hallReason(state: PropagationState, hall: IntArray, premises: IntAr
                 if (hi < root.max) add(state.boundLiteral(x, false, hi, now, state.currentLevel))
                 if (d.holeCount == 0L) continue
                 d.forEachHole { k ->
-                    if (k !in values && k in root) {
-                        if (state.undoLogging) add(state.exclusionLiteral(x, k, now))
-                        else add(Lit.make(state.atomVarEq(x, k), true))
-                    }
+                    if (k !in values && k in root) add(state.absenceLiteral(x, k, now))
                 }
             }
             premises.forEach { add(it) }

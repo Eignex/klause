@@ -3,7 +3,7 @@ package com.eignex.klause.factor.arithmetic
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.propagation.exclusionLiteral
+import com.eignex.klause.propagation.absenceLiteral
 
 internal class PowerPropagator(private val base: Int, private val exponent: Int, private val result: Int) : Propagator {
     private val variables = intArrayOf(base, result).distinct().toIntArray()
@@ -62,9 +62,7 @@ internal class PowerPropagator(private val base: Int, private val exponent: Int,
     }
 
     private fun absentLiteral(state: PropagationState, variable: Int, value: Long): IntArray {
-        if (value !in state.rootDomains[variable]) return intArrayOf()
-        val literal = if (state.undoLogging) state.exclusionLiteral(variable, value, state.undo.size)
-        else Lit.make(state.atomVarEq(variable, value), true)
+        val literal = state.absenceLiteral(variable, value)
         return if (literal == Lit.NONE) intArrayOf() else intArrayOf(literal)
     }
 }

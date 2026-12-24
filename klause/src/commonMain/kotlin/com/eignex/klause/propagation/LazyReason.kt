@@ -312,6 +312,18 @@ internal fun PropagationState.exclusionLiteral(
     }
 }
 
+// [exclusionLiteral] where the undo log may be off: no position can be looked up then, so any root value is cited.
+internal fun PropagationState.absenceLiteral(
+    v: Int,
+    k: Long,
+    atTrail: Int = undo.size,
+    d: IntDomain = if (undoLogging) domainAt(v, atTrail) else intDomains[v],
+): Int = when {
+    undoLogging -> exclusionLiteral(v, k, atTrail, d)
+    k in rootDomains[v] -> Lit.make(atomVarEq(v, k), true)
+    else -> Lit.NONE
+}
+
 internal fun PropagationState.boolPinnedAt(v: Int, atTrail: Int): Boolean =
     boolValues[v] != null && (atTrail >= undo.size || booleanReasons.positionAt(v) < atTrail)
 
