@@ -168,7 +168,9 @@ private fun searchNumericalNonlinearInteger(
         objective = goal?.objective,
         maximize = goal?.maximize == true,
         assumptions = backtrack.assumptions,
-        quadraticSource = null,
+        view = null,
+        quadratic = null,
+        functionReals = null,
         stop = stop,
     )
     var incumbent: Sample? = null

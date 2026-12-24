@@ -737,7 +737,7 @@ class SpatialCarriedCasesTest {
         )
         val problem = intProblem(ne, IntDomain(0, 1))
         val built = assertIs<SpatialBnbGraphResult.Ready>(
-            SpatialBnbGraphBuilder.build(problem, null, false, Assumptions(), null),
+            SpatialBnbGraphBuilder.build(problem, null, false, Assumptions(), null, null, null),
         )
         val adapter = SpatialBnbAdapter.open(
             graph = built.build.graph,
@@ -880,7 +880,7 @@ class SpatialCarriedCasesTest {
         )
         val problem = intProblem(row, IntDomain(1, 1), IntDomain(1, 1))
         val built = assertIs<SpatialBnbGraphResult.Ready>(
-            SpatialBnbGraphBuilder.build(problem, null, false, Assumptions(), null),
+            SpatialBnbGraphBuilder.build(problem, null, false, Assumptions(), null, null, null),
         )
         val boxes = Array(built.build.graph.numColumns) { built.build.graph.columns[it].numericalBox() }
         val prop = SpatialPropagator.propagateNumerical(built.build.graph, boxes)

@@ -615,7 +615,9 @@ class SpatialBnbTest {
             objective = inv.workingLinearObjective,
             maximize = inv.maximizeSourceObjective,
             assumptions = Assumptions.None,
-            quadraticSource = quad,
+            view = quad.view,
+            quadratic = quad.quadratic,
+            functionReals = quad.functionReals,
         )
         val ready = assertIs<SpatialBnbGraphResult.Ready>(built)
         val build = ready.build

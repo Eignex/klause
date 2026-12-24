@@ -26,8 +26,10 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.absoluteRowSlack
+import com.eignex.klause.lowering.LinearSourceView
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -101,10 +103,10 @@ internal data class SpatialBnbGraphBuild(
 }
 
 /**
- * Builds a unified [SpatialExpressionGraph] directly from a factor [Problem] and optional
- * [PreparedLinearSource] nonlinear definitions (exponentials, logarithms, logistics, circulars,
- * atan2, products, powers, roots, extrema) so Boolean, integer, and nonlinear real coordinates
- * are searched together in [BnbEngine].
+ * Builds a unified [SpatialExpressionGraph] directly from a factor [Problem] and, when a linear source
+ * is given, the nonlinear definitions of its [LinearSourceView] and [QuadraticSourceProblem], with the real
+ * columns of its function results (exponentials, logarithms, logistics, circulars, atan2, products, powers,
+ * roots, extrema), so Boolean, integer, and nonlinear real coordinates are searched together in [BnbEngine].
  */
 internal sealed interface SpatialBnbGraphResult {
     data class Ready(val build: SpatialBnbGraphBuild) : SpatialBnbGraphResult
@@ -120,7 +122,9 @@ internal object SpatialBnbGraphBuilder {
         objective: LinearObjective?,
         maximize: Boolean,
         assumptions: Assumptions,
-        quadraticSource: PreparedLinearSource?,
+        view: LinearSourceView?,
+        quadratic: QuadraticSourceProblem?,
+        functionReals: List<Pair<Int, Int>>?,
         stop: ExecutionControl = ExecutionControl.Never,
     ): SpatialBnbGraphResult {
         val boolCount = problem.numBoolVars
@@ -130,18 +134,18 @@ internal object SpatialBnbGraphBuilder {
         val intOffset = boolCount
         val realOffset = boolCount + intCount
         val tolerancePolicy = problem.semantics.effective.feasibilityTolerance?.takeUnless { it.isExact }
-        val toleranceScope = if (tolerancePolicy != null && quadraticSource == null) {
+        val toleranceScope = if (tolerancePolicy != null && view == null) {
             RealToleranceScope.of(problem)
         } else {
             null
         }
-        val toleranceRowScale = if (tolerancePolicy != null && quadraticSource == null) {
+        val toleranceRowScale = if (tolerancePolicy != null && view == null) {
             problem.toleranceRowScale(stop) ?: return SpatialBnbGraphResult.Unsupported
         } else {
             null
         }
-        val quadraticRowScale = if (tolerancePolicy != null && quadraticSource != null) {
-            quadraticSource.view.source.toleranceRowScale(stop) ?: return SpatialBnbGraphResult.Unsupported
+        val quadraticRowScale = if (tolerancePolicy != null && view != null) {
+            view.source.toleranceRowScale(stop) ?: return SpatialBnbGraphResult.Unsupported
         } else {
             null
         }
@@ -319,8 +323,8 @@ internal object SpatialBnbGraphBuilder {
                     val effective = if (isStrictMargin) {
                         factor.marginRow(strictRowMargin(strictMargin, toleranceRowScale, factorIdx))
                     } else factor
-                    val quadraticRowIdx = quadraticSource?.view?.sourceRowIndex(factorIdx) ?: -1
-                    val readsRowSlack = if (quadraticSource != null) {
+                    val quadraticRowIdx = view?.sourceRowIndex(factorIdx) ?: -1
+                    val readsRowSlack = if (view != null) {
                         tolerancePolicy != null && !isStrictMargin && quadraticRowIdx >= 0
                     } else {
                         tolerancePolicy != null && toleranceScope != null &&
@@ -330,9 +334,9 @@ internal object SpatialBnbGraphBuilder {
                     }
                     val rowAbs = if (!readsRowSlack) {
                         BigFraction.ZERO
-                    } else if (quadraticSource != null) {
+                    } else if (view != null) {
                         val scale = requireNotNull(quadraticRowScale)
-                        if (quadraticRowIdx < quadraticSource.view.source.rowValues.size) {
+                        if (quadraticRowIdx < view.source.rowValues.size) {
                             scale.absoluteSlack(policyAbs, scale.exponent(quadraticRowIdx))
                         } else {
                             policyAbs
@@ -512,9 +516,8 @@ internal object SpatialBnbGraphBuilder {
             }
         }
 
-        // Attach nonlinear analytic operators from PreparedLinearSource / LinearSourceView.
-        if (quadraticSource != null) {
-            val view = quadraticSource.view
+        // Attach nonlinear analytic operators from the linear source.
+        if (view != null) {
             for (expDef in view.exponentialCoordinates) {
                 ops.add(
                     SpatialOpNode(
@@ -577,8 +580,8 @@ internal object SpatialBnbGraphBuilder {
             }
             // Add direct Logistic / EuclideanNorm operators when present on the quadratic source
             // so FBBT and S-curve estimators tighten them directly without waiting for auxiliary chains.
-            val expectedByResult = quadraticSource.functionReals.toMap()
-            for (fn in quadraticSource.quadratic?.functions.orEmpty()) {
+            val expectedByResult = functionReals.orEmpty().toMap()
+            for (fn in quadratic?.functions.orEmpty()) {
                 when (fn) {
                     is com.eignex.klause.ir.SourceLogisticFunction -> {
                         if (fn.input !in view.columns.indices || fn.result !in view.columns.indices) continue
