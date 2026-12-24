@@ -1,13 +1,14 @@
 package com.eignex.klause.factor.arithmetic.internals
 
-import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.ir.forEachValue
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ZERO
@@ -20,9 +21,21 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
-// Advisory cached x-value witnessing `x ∈ D(x)` and its image `y ∈ D(y)` for an unassigned 2-variable
-// equality/offset. Drift across push/pop is intentional: `hasWitness` re-validates membership on every wake.
-private class PairWitness(var value: Long)
+// Advisory per-search state stored in `state.refPayload[factorId]` for a 2-variable equality/offset:
+// - `hasValue`/`value`: cached x-value witnessing `x ∈ D(x)` and its image `y ∈ D(y)` (re-validated on every wake).
+// - `scan*` / `mirror*`: resumable scan cursors retained when `checkFiniteWork` interrupts a long domain scan,
+//   guarded by immutable `IntDomain` reference identity so any backtrack or narrowing invalidates them cleanly.
+private class PairWitness(
+    var hasValue: Boolean = false,
+    var value: Long = 0L,
+    var scanDx: IntDomain? = null,
+    var scanDy: IntDomain? = null,
+    var scanNextX: Long = 0L,
+    var mirrorDir: Int = 0,
+    var mirrorSrc: IntDomain? = null,
+    var mirrorDst: IntDomain? = null,
+    var mirrorNext: Long = 0L,
+)
 
 // Two-variable linear equality reduced from equal-magnitude coefficients `c·x ± c·y == bound`:
 // `x - y == offset` (`sameSign = false`) or `x + y == offset` (`sameSign = true`).
@@ -100,8 +113,18 @@ internal class PairEquality(
         return onOverlap(loX, hiX, yLoValid && yLo >= dx.min, yHiValid && yHi <= dx.max)
     }
 
-    // Returns false only when `D(x)` and `D(y)` are proven disjoint under the relation. Non-pruning wakes are
-    // O(1) when both domains are contiguous or the cached witness in `state.refPayload[factorId]` survives.
+    private fun witnessOf(state: PropagationState, factorId: Int): PairWitness? =
+        if (factorId in 0 until state.refPayload.size) state.refPayload[factorId] as? PairWitness else null
+
+    private fun getOrCreateWitness(state: PropagationState, factorId: Int, existing: PairWitness?): PairWitness? {
+        if (existing != null) return existing
+        if (factorId !in 0 until state.refPayload.size) return null
+        return PairWitness().also { state.refPayload[factorId] = it }
+    }
+
+    // Returns false iff `D(x)` and `D(y)` are proven disjoint under the relation. Non-pruning wakes are O(1) when
+    // both domains are contiguous or the cached witness in `state.refPayload[factorId]` survives; longer scans are
+    // funded from the solve's work budget and resume from their saved cursor if paused.
     fun hasWitness(state: PropagationState, factorId: Int): Boolean {
         val dx = state.intDomains[x]
         val dy = state.intDomains[y]
@@ -111,12 +134,8 @@ internal class PairEquality(
             onEmpty = { false },
             onOverlap = { loX, hiX, _, _ ->
                 if (dx.holeCount == 0L && dy.holeCount == 0L) return@withOverlap true
-                val cached = if (factorId in 0 until state.refPayload.size) {
-                    state.refPayload[factorId] as? PairWitness
-                } else {
-                    null
-                }
-                if (cached != null) {
+                val cached = witnessOf(state, factorId)
+                if (cached != null && cached.hasValue) {
                     val w = cached.value
                     if (w in loX..hiX && w in dx && yOf(w) in dy) return@withOverlap true
                 }
@@ -144,10 +163,17 @@ internal class PairEquality(
     }
 
     private fun saveWitness(state: PropagationState, factorId: Int, cached: PairWitness?, value: Long) {
+        val slot = getOrCreateWitness(state, factorId, cached) ?: return
+        slot.hasValue = true
+        slot.value = value
+        slot.scanDx = null
+        slot.scanDy = null
+    }
+
+    private fun clearScanCursor(cached: PairWitness?) {
         if (cached != null) {
-            cached.value = value
-        } else if (factorId in 0 until state.refPayload.size) {
-            state.refPayload[factorId] = PairWitness(value)
+            cached.scanDx = null
+            cached.scanDy = null
         }
     }
 
@@ -163,53 +189,94 @@ internal class PairEquality(
         loY: Long,
         hiY: Long,
     ): Boolean {
-        var cx = loX
-        var steps = 0L
-        while (steps < DEFAULT_DOMAIN_WALK_CAP) {
-            steps++
-            state.work++
-            val xNext = dx.ceilingOrNull(cx) ?: return false
-            if (xNext > hiX) return false
-            val yTarget = yOf(xNext)
-            if (yTarget in dy) {
-                saveWitness(state, factorId, cached, xNext)
-                return true
-            }
-            cx = if (sameSign) {
-                val yPrev = dy.floorOrNull(yTarget) ?: return false
-                if (yPrev < loY) return false
-                xOf(yPrev)
-            } else {
-                val yNext = dy.ceilingOrNull(yTarget) ?: return false
-                if (yNext > hiY) return false
-                xOf(yNext)
-            }
-            if (cx > hiX) return false
+        var cx = if (cached != null && cached.scanDx === dx && cached.scanDy === dy && cached.scanNextX > loX) {
+            cached.scanNextX
+        } else {
+            loX
         }
-        // Above the walk cap, conservatively report a witness; checking resumes once domains narrow.
-        return true
+        try {
+            while (cx <= hiX) {
+                state.checkFiniteWork()
+                val xNext = dx.ceilingOrNull(cx) ?: break
+                if (xNext > hiX) break
+                val yTarget = yOf(xNext)
+                if (yTarget in dy) {
+                    saveWitness(state, factorId, cached, xNext)
+                    return true
+                }
+                cx = if (sameSign) {
+                    val yPrev = dy.floorOrNull(yTarget) ?: break
+                    if (yPrev < loY) break
+                    xOf(yPrev)
+                } else {
+                    val yNext = dy.ceilingOrNull(yTarget) ?: break
+                    if (yNext > hiY) break
+                    xOf(yNext)
+                }
+            }
+        } catch (stop: FinitePropagationInterrupted) {
+            getOrCreateWitness(state, factorId, cached)?.let {
+                it.scanDx = dx
+                it.scanDy = dy
+                it.scanNextX = cx
+            }
+            throw stop
+        }
+        clearScanCursor(cached)
+        return false
     }
 
     // Mirrors interior holes bidirectionally under an active equality (`cause` false), citing `[cause, src == v]`
-    // (or `[cause]` when `v` is already absent from the root domain of `src`).
-    fun mirrorHoles(state: PropagationState, cause: Int): Boolean {
+    // (or `[cause]` when `v` is already absent from the root domain of `src`). Funded by `state.checkFiniteWork`.
+    fun mirrorHoles(state: PropagationState, factorId: Int, cause: Int): Boolean {
         val dx = state.intDomains[x]
         val dy = state.intDomains[y]
         if (dx.holeCount == 0L && dy.holeCount == 0L) return true
+        val cached = witnessOf(state, factorId)
+        val resumeDir2 = cached != null && cached.mirrorDir == 2 && cached.mirrorSrc === dy && cached.mirrorDst === dx
         val yHadHoles = dy.holeCount > 0L
         val rootFact = state.currentLevel == 0
-        if (dx.holeCount > 0L && !mirrorOneWay(state, x, y, xToY = true, cause, rootFact)) return false
-        if (yHadHoles && state.intDomains[y].holeCount > 0L &&
-            !mirrorOneWay(state, y, x, xToY = false, cause, rootFact)
+        if (!resumeDir2 && dx.holeCount > 0L &&
+            !mirrorOneWay(state, factorId, x, y, xToY = true, cause, rootFact)
+        ) {
+            return false
+        }
+        if ((resumeDir2 || yHadHoles) && state.intDomains[y].holeCount > 0L &&
+            !mirrorOneWay(state, factorId, y, x, xToY = false, cause, rootFact)
         ) {
             return false
         }
         return true
     }
 
+    private fun saveMirrorCursor(
+        state: PropagationState,
+        factorId: Int,
+        dir: Int,
+        srcDom: IntDomain,
+        dstDom: IntDomain,
+        next: Long,
+    ) {
+        getOrCreateWitness(state, factorId, witnessOf(state, factorId))?.let {
+            it.mirrorDir = dir
+            it.mirrorSrc = srcDom
+            it.mirrorDst = dstDom
+            it.mirrorNext = next
+        }
+    }
+
+    private fun clearMirrorCursor(state: PropagationState, factorId: Int) {
+        witnessOf(state, factorId)?.let {
+            it.mirrorDir = 0
+            it.mirrorSrc = null
+            it.mirrorDst = null
+        }
+    }
+
     @Suppress("LongParameterList")
     private fun mirrorOneWay(
         state: PropagationState,
+        factorId: Int,
         src: Int,
         dst: Int,
         xToY: Boolean,
@@ -231,6 +298,10 @@ internal class PairEquality(
                 val hiSrc = if (xToY) hiX else hiY
                 val loDst = if (xToY) loY else loX
                 val hiDst = if (xToY) hiY else hiX
+                val dir = if (xToY) 1 else 2
+                val cached = witnessOf(state, factorId)
+                val resuming = cached != null && cached.mirrorDir == dir &&
+                    cached.mirrorSrc === dSrc && cached.mirrorDst === dDst
                 val srcRoot = state.rootDomains[src]
                 fun excludeMapped(srcVal: Long, dstVal: Long): Boolean {
                     val reason = when {
@@ -240,25 +311,49 @@ internal class PairEquality(
                     }
                     return state.excludeIntValue(dst, dstVal, reason)
                 }
-                if (dSrc.holeCount <= DEFAULT_DOMAIN_WALK_CAP && dSrc.holeCount <= dDst.valueCount) {
-                    var ok = true
-                    dSrc.forEachHoleInRange(loSrc, hiSrc) { srcVal ->
-                        if (!ok) return@forEachHoleInRange
-                        state.work++
-                        val dstVal = if (xToY) yOf(srcVal) else xOf(srcVal)
-                        if (dstVal in state.intDomains[dst] && !excludeMapped(srcVal, dstVal)) ok = false
+                if (dSrc.holeCount <= dDst.valueCount) {
+                    val startSrc = if (resuming && cached.mirrorNext > loSrc) cached.mirrorNext else loSrc
+                    if (startSrc <= hiSrc) {
+                        var nextSrc = startSrc
+                        var ok = true
+                        try {
+                            dSrc.forEachHoleInRange(startSrc, hiSrc) { srcVal ->
+                                if (!ok) return@forEachHoleInRange
+                                nextSrc = srcVal
+                                state.checkFiniteWork()
+                                val dstVal = if (xToY) yOf(srcVal) else xOf(srcVal)
+                                if (dstVal in state.intDomains[dst] && !excludeMapped(srcVal, dstVal)) ok = false
+                            }
+                        } catch (stop: FinitePropagationInterrupted) {
+                            saveMirrorCursor(state, factorId, dir, dSrc, state.intDomains[dst], nextSrc)
+                            throw stop
+                        }
+                        clearMirrorCursor(state, factorId)
+                        ok
+                    } else {
+                        clearMirrorCursor(state, factorId)
+                        true
                     }
-                    ok
                 } else {
-                    dDst.spanOrNull(DEFAULT_DOMAIN_WALK_CAP)?.forEachValue { dstVal ->
-                        state.work++
-                        if (dstVal in loDst..hiDst) {
+                    var cy = if (resuming && cached.mirrorNext > loDst) cached.mirrorNext else loDst
+                    try {
+                        while (cy <= hiDst) {
+                            state.checkFiniteWork()
+                            val dstVal = dDst.ceilingOrNull(cy) ?: break
+                            if (dstVal > hiDst) break
                             val srcVal = if (xToY) xOf(dstVal) else yOf(dstVal)
                             if (srcVal !in dSrc && dstVal in state.intDomains[dst] && !excludeMapped(srcVal, dstVal)) {
+                                clearMirrorCursor(state, factorId)
                                 return@withOverlap false
                             }
+                            if (dstVal == Long.MAX_VALUE) break
+                            cy = dstVal + 1L
                         }
+                    } catch (stop: FinitePropagationInterrupted) {
+                        saveMirrorCursor(state, factorId, dir, dSrc, state.intDomains[dst], cy)
+                        throw stop
                     }
+                    clearMirrorCursor(state, factorId)
                     true
                 }
             },
@@ -345,29 +440,29 @@ internal class PairEquality(
         hiY: Long,
         addLit: (Int) -> Unit,
     ) {
-        if (dx.holeCount > 0L) {
+        if (dx !== rootX && dx.holeCount > 0L) {
             val xMembers = rootX.spanOrNull(dx.holeCount)
             if (xMembers != null) {
                 xMembers.forEachValue { vx ->
-                    state.work++
+                    state.checkFiniteWork()
                     if (vx in loX..hiX && vx !in dx && yOf(vx) in rootY) {
                         addLit(Lit.make(state.atomVarEq(x, vx), true))
                     }
                 }
             } else {
                 dx.forEachHoleInRange(loX, hiX) { vx ->
-                    state.work++
+                    state.checkFiniteWork()
                     if (vx in rootX && yOf(vx) in rootY) {
                         addLit(Lit.make(state.atomVarEq(x, vx), true))
                     }
                 }
             }
         }
-        if (dy.holeCount > 0L) {
+        if (dy !== rootY && dy.holeCount > 0L) {
             val yMembers = rootY.spanOrNull(dy.holeCount)
             if (yMembers != null) {
                 yMembers.forEachValue { vy ->
-                    state.work++
+                    state.checkFiniteWork()
                     if (vy in loY..hiY && vy !in dy) {
                         val vx = xOf(vy)
                         if (vx in dx && vx in rootX) {
@@ -377,7 +472,7 @@ internal class PairEquality(
                 }
             } else {
                 dy.forEachHoleInRange(loY, hiY) { vy ->
-                    state.work++
+                    state.checkFiniteWork()
                     if (vy in rootY) {
                         val vx = xOf(vy)
                         if (vx in dx && vx in rootX) {

@@ -9,6 +9,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
@@ -17,6 +18,7 @@ import com.eignex.klause.propagation.pinBoolAsDecision
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -353,5 +355,34 @@ class ImpliedLinearPropagatorTest {
         val state = PropagationState(problem, Assumptions.None)
         assertNull(state.runToFixpoint(allFactors = true))
         assertEquals(false, state.boolValues[0])
+    }
+
+    @Test
+    fun `wide disjoint pair domains past walk cap should falsify guard across pause and resume`() {
+        val count = 5000
+        val evens = intDomainFromSurvivors(LongArray(count + 1) { it * 2L })
+        val odds = intDomainFromSurvivors(LongArray(count) { it * 2L + 1L })
+        val problem = intProblem(
+            arrayOf(evens, odds),
+            Linear.implied(Lit.make(0, true), longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.EQ, 0L),
+            numBoolVars = 1,
+        )
+
+        val direct = PropagationState(problem, Assumptions.None)
+        assertNull(direct.runToFixpoint(allFactors = true))
+        assertEquals(false, direct.boolValues[0])
+
+        val paused = PropagationState(problem, Assumptions.None)
+        val prep = paused.beginRootFixpoint()
+        while (prep.hasNext()) prep.next()
+        var slices = 0
+        while (paused.rootFixpointPending && slices < 8) {
+            var polls = 0
+            assertNull(paused.advanceRootFixpoint(ExecutionControl { ++polls >= 30 }))
+            slices++
+        }
+        assertTrue(slices > 1)
+        assertFalse(paused.rootFixpointPending)
+        assertEquals(false, paused.boolValues[0])
     }
 }
