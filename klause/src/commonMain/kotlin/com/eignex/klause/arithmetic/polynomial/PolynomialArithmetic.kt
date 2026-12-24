@@ -276,37 +276,28 @@ internal class PolynomialArithmetic(
 
     // Determinant of the Sylvester matrix.
     fun resultant(left: Polynomial, right: Polynomial, variable: Int): Polynomial = execution.operation {
-        step()
-        if (left.isZero || right.isZero) return@operation Polynomial.ZERO
-        val a = coefficients(left, variable)
-        val b = coefficients(right, variable)
-        val m = a.lastIndex
-        val n = b.lastIndex
-        if (m == 0) return@operation power(a[0], n)
-        if (n == 0) return@operation power(b[0], m)
-        return@operation determinant(matrix(a, b, 0))
+        return@operation resultant(left, right, variable) { determinant(it) }
     }
 
     fun prepareResultant(left: Polynomial, right: Polynomial, variable: Int): Iterator<Polynomial?> =
-        execution.iterator(sequence {
-            step()
-            if (left.isZero || right.isZero) {
-                yield(Polynomial.ZERO)
-                return@sequence
-            }
-            val a = coefficients(left, variable)
-            val b = coefficients(right, variable)
-            if (a.lastIndex == 0 || b.lastIndex == 0) {
-                yield(if (a.lastIndex == 0) power(a[0], b.lastIndex) else power(b[0], a.lastIndex))
-                return@sequence
-            }
-            val determinant = prepareDeterminant(matrix(a, b, 0))
-            while (true) {
-                val stage = determinant.next()
-                yield(stage)
-                if (stage != null) return@sequence
-            }
+        execution.iterator(sequence<Polynomial?> {
+            yield(resultant(left, right, variable) { awaitResult(prepareDeterminant(it)) })
         }.iterator())
+
+    private inline fun resultant(
+        left: Polynomial,
+        right: Polynomial,
+        variable: Int,
+        determinantOf: (PolynomialEliminationMatrix) -> Polynomial,
+    ): Polynomial {
+        step()
+        if (left.isZero || right.isZero) return Polynomial.ZERO
+        val a = coefficients(left, variable)
+        val b = coefficients(right, variable)
+        if (a.lastIndex == 0) return power(a[0], b.lastIndex)
+        if (b.lastIndex == 0) return power(b[0], a.lastIndex)
+        return determinantOf(matrix(a, b, 0))
+    }
 
     fun principalSubresultants(left: Polynomial, right: Polynomial, variable: Int): List<Polynomial> =
         execution.operation {
