@@ -177,10 +177,9 @@ internal class LinearAuthoritySession(
             close()
             return null
         }
-        val zero = ExactLpNumber.of(0L)
-        val objective = ExactLpObjective(costs.map(ExactLpNumber::of) +
-            List(sparse?.emittedRowCount ?: packed.rows.size) { zero },
-            ExactLpNumber.of(constant))
+        fun objectiveOver(rows: Int) = ExactLpObjective(
+            costs.map(ExactLpNumber::of) + List(rows) { ExactLpNumber.of(0L) }, ExactLpNumber.of(constant))
+        val objective = objectiveOver(sparse?.emittedRowCount ?: packed.rows.size)
         val compatible = sparse?.model?.n == packed.columns.size &&
             rowPolicy == policy.rowPolicy &&
             this.objective?.let { sameObjective(it, objective) } == true &&
@@ -211,8 +210,7 @@ internal class LinearAuthoritySession(
             rowPolicy = policy.rowPolicy
             rows = packed.rows
             this.objective = objective.takeIf { it.size == checkNotNull(sparse).model.numVars }
-                ?: ExactLpObjective(costs.map(ExactLpNumber::of) +
-                    List(checkNotNull(sparse).emittedRowCount) { zero }, ExactLpNumber.of(constant))
+                ?: objectiveOver(checkNotNull(sparse).emittedRowCount)
             appendPending = appendRows
         } else if (admission == null || this.query != query) {
             admission?.close()
@@ -228,8 +226,8 @@ internal class LinearAuthoritySession(
             if (funding?.paused == true) return@resumeSparse null
             val profile = if (funding == null) policy.floating else lifetime ?: policy.funded(funding.remainingWork)
                 .also { lifetime = it }
-            val emittedObjective = objective.takeIf { it.size == prepared.model.numVars } ?: ExactLpObjective(
-                costs.map(ExactLpNumber::of) + List(prepared.emittedRowCount) { zero }, ExactLpNumber.of(constant))
+            val emittedObjective = objective.takeIf { it.size == prepared.model.numVars }
+                ?: objectiveOver(prepared.emittedRowCount)
             val current = bind(packed, emittedObjective, active, { prepared.model }, scope, profile, appendRows)
                 ?: return@resumeSparse null
             completed?.let {
@@ -340,10 +338,6 @@ internal class LinearAuthoritySession(
         retireOwner()
         rows = emptyList()
         objective = null
-        sides = null
-        inactive = emptySet()
-        authority = null
-        effort = null
         sparse = null
         rowPolicy = null
         admission?.close()
