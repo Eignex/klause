@@ -79,9 +79,8 @@ internal fun reportResult(
     budgetSpent: (timedOut: Boolean) -> Boolean = { it },
 ) {
     val kind = statement.kind
-    if (!kind.readsBudgetAfterLastPoint) sendVerdictContext(statement, output, budgetSpent)
+    sendVerdictContext(statement, output, budgetSpent)
     val published = statement.publishLastPoint?.invoke(publication)
-    if (kind.readsBudgetAfterLastPoint) sendVerdictContext(statement, output, budgetSpent)
     val arithmetic = output.asArithmetic()
     statement.linearSourceResult?.let(arithmetic::onLinearSourceResult)
     if (kind.statesNativeOptimum && published != false) {
@@ -103,7 +102,6 @@ private fun sendVerdictContext(
     budgetSpent: (timedOut: Boolean) -> Boolean,
 ) {
     val kind = statement.kind
-    if (!kind.statesVerdictContext) return
     val timedOut = statement.stats.run.timedOut
     output.onVerdictContext(
         VerdictContext(
@@ -118,7 +116,7 @@ private fun sendVerdictContext(
                 StatedCause.TIMEOUT -> TerminationReason.Timeout.takeIf { timedOut }
                 StatedCause.RECORDED -> statement.finite?.recordedReason
             },
-            completePool = statement.completePool.takeIf { kind.statesCompletePool },
+            completePool = statement.completePool,
         ),
     )
 }
