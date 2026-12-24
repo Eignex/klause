@@ -312,5 +312,3 @@ private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() e
 private fun larger(left: BigFraction, right: BigFraction): BigFraction = if (left >= right) left else right
 
 private fun BigFraction.semantic(): SemanticRational = SemanticRational.fromFraction(this)
-
-private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

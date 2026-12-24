@@ -1,7 +1,6 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -89,5 +88,3 @@ internal fun LinearSourceProblem.integralRealBounds(
     } while (changed)
     return result.takeUnless { stop() }
 }
-
-private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

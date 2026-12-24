@@ -84,5 +84,3 @@ internal class QuadraticSourceActivities(
 
 private fun scaledTerm(column: Int, coefficient: SemanticRational, scale: BigFraction) =
     LinearSourceTerm(column, SemanticRational.fromFraction(coefficient.fraction() * scale))
-
-private fun SemanticRational.fraction(): BigFraction = BigFraction.of(numerator, denominator)

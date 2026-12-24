@@ -13,7 +13,6 @@ import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.lowering.FunctionSourceLowering
@@ -134,5 +133,4 @@ internal fun combineNlTerms(body: PolynomialExpression, terms: List<LinearSource
     })
 
 private fun variable(index: Int) = PolynomialExpression.Variable(SourceRealId(index))
-private fun SemanticRational.fraction() = BigFraction.of(numerator, denominator)
 private val ZERO = constant(BigFraction.ZERO)
