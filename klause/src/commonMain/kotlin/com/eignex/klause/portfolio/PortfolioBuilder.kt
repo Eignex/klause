@@ -185,9 +185,6 @@ object PortfolioBuilder {
                 is AlnsWorkerConfig -> ArmFamily.Lns
             }
             FinitePortfolioFactory(armId, family) { index, seed, budget ->
-                val observed = if (config is AlnsWorkerConfig) config.withSharingMemoryBytes(
-                    scenario.sharingMemoryBytes,
-                ) else config
                 val admitted = when {
                     config is CoreGuidedWorkerConfig && deferCore -> when {
                         scenario.diagnosticWorkLimit != null -> config.withWorkLimit(scenario.diagnosticWorkLimit)
@@ -196,9 +193,9 @@ object PortfolioBuilder {
                         )
                         else -> config.withActiveTimeLimit()
                     }
-                    observed is AlnsWorkerConfig && (scenario.diagnosticWorkLimit != null || scenario.reproducible) ->
-                        observed.withWorkScheduling()
-                    else -> observed
+                    config is AlnsWorkerConfig && (scenario.diagnosticWorkLimit != null || scenario.reproducible) ->
+                        config.withWorkScheduling()
+                    else -> config
                 }
                 val completion = if (numericalCompletion) {
                     when (admitted) {
@@ -388,7 +385,6 @@ object PortfolioBuilder {
                     Mutex(concurrent),
                     shareMaxLbd = scenario.clauseShareMaxLbd,
                     shareMaxLen = scenario.clauseShareMaxLen,
-                    softLimitBytes = scenario.sharingMemoryBytes,
                     booleanOnly = problem.numIntVars == 0,
                 )
             } else {

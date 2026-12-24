@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.util.MutableIntObjectIndex
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.emptyIntArray
 
 internal class LearnedPolicyRows(
@@ -22,7 +21,6 @@ internal class LearnedPolicyRows(
         var nextEmpty: Page? = null
         val bytes: Long get() = values.size.toLong() * Int.SIZE_BYTES + admissions.size.toLong() * Long.SIZE_BYTES
         val capacity: Int get() = admissions.size
-        val references: Long get() = 7L + (propagators?.size ?: 0) + (payloads?.size ?: 0)
     }
 
     private val directory = MutableIntObjectIndex<Page>()
@@ -36,30 +34,17 @@ internal class LearnedPolicyRows(
     private val emptyChunk = if (objectColumns) GENERAL_EMPTY_CHUNK else NATIVE_EMPTY_CHUNK
     private var chunks: Array<Array<Page?>> = arrayOf(arrayOfNulls(chunkSize))
     private var chunkPages = IntArray(1)
-    private var tableIdentity = Any()
     private var retiredHead: Page? = null
     private var retiredTail: Page? = null
     private var emptyHead: Page? = null
     private var emptyTail: Page? = null
-    private var allocationIdentity = Any()
-    private var directoryIdentity = Any()
-    private var pageCount = 1
-    private var allocatedBytes = LEARNED_POLICY_INITIAL_ROWS * rowBytes
     var size = 0
         private set
     private val rowBytes: Long get() = columns.toLong() * Int.SIZE_BYTES + Long.SIZE_BYTES
     private val rowWork: Long get() = rowBytes / Int.SIZE_BYTES + if (objectColumns) 2L else 0L
-    private var laterChunkSlots = 0L
-    private val tableSlots: Long get() = chunkSize + laterChunkSlots + chunks.size
-    val primitiveBytes: Long get() = 25L + allocatedBytes + pageCount * 12L + directory.primitiveCapacityBytes +
-        chunkPages.size.toLong() * Int.SIZE_BYTES
-    val referenceCapacity: Long get() = 12L + tableSlots + directory.referenceCapacity + pageCount * 7L +
-        if (objectColumns) allocatedBytes / rowBytes * 2L else 0L
     val preparationWork: Long get() = LEARNED_POLICY_INITIAL_ROWS * rowWork * 2L + chunkSize * 2L + 80L
     val hasEmptyReservation: Boolean get() = size == 0 && primary?.capacity?.let { it > 0 } == true
     val hasRetiredRows: Boolean get() = retiredHead != null
-    val retiredHeadIndex: Int
-        get() = retiredHead?.let { key(it) * PAGE_SIZE + it.pending.countTrailingZeroBits() } ?: -1
 
     private fun pageAt(index: Int): Page? {
         if (index == 0) return primary
@@ -89,12 +74,9 @@ internal class LearnedPolicyRows(
             val previous = chunks
             chunks = Array(capacity) { if (it < previous.size) previous[it] else emptyChunk }
             chunkPages = chunkPages.copyOf(capacity)
-            tableIdentity = Any()
         }
         if (chunks[chunk] === emptyChunk) {
             chunks[chunk] = arrayOfNulls(chunkSize)
-            laterChunkSlots += chunkSize
-            tableIdentity = Any()
         }
         chunks[chunk][index and (chunkSize - 1)] = page
         chunkPages[chunk]++
@@ -105,8 +87,6 @@ internal class LearnedPolicyRows(
         chunks[chunk][index and (chunkSize - 1)] = null
         if (--chunkPages[chunk] > 0 || chunk == 0) return
         chunks[chunk] = emptyChunk
-        laterChunkSlots -= chunkSize
-        tableIdentity = Any()
         var top = chunks.size - 1
         while (top > 0 && chunks[top] === emptyChunk) top--
         if (chunkCapacity(top) < chunks.size) {
@@ -140,12 +120,8 @@ internal class LearnedPolicyRows(
             if (index == 0) primary = created else {
                 created.slot = directory.getOrPutSlot(index) { created }
                 allocated(directory.lastWork + tableInstallWork(index))
-                directoryIdentity = Any()
                 installInTable(index, created)
             }
-            pageCount++
-            allocatedBytes += created.bytes
-            allocationIdentity = Any()
             return created
         }
         if (required > page.capacity) resize(page, capacityFor(required))
@@ -153,15 +129,12 @@ internal class LearnedPolicyRows(
     }
 
     private fun resize(page: Page, capacity: Int) {
-        allocatedBytes -= page.bytes
         page.values = page.values.copyOf(capacity * columns)
         page.admissions = page.admissions.copyOf(capacity)
         if (objectColumns) {
             page.propagators = checkNotNull(page.propagators).copyOf(capacity)
             page.payloads = checkNotNull(page.payloads).copyOf(capacity)
         }
-        allocatedBytes += page.bytes
-        allocationIdentity = Any()
     }
 
     operator fun get(index: Int, column: Int): Int {
@@ -232,11 +205,6 @@ internal class LearnedPolicyRows(
         page.pending = page.pending or bit
     }
 
-    fun retiredValue(column: Int): Int {
-        val page = checkNotNull(retiredHead)
-        return page.values[page.pending.countTrailingZeroBits() * columns + column]
-    }
-
     fun releaseRetired() {
         val page = checkNotNull(retiredHead)
         val slot = page.pending.countTrailingZeroBits()
@@ -286,7 +254,6 @@ internal class LearnedPolicyRows(
 
     private fun discard(page: Page) {
         if (page.capacity == 0) return
-        allocatedBytes -= page.bytes
         page.values = emptyIntArray()
         page.admissions = longArrayOf()
         if (objectColumns) {
@@ -295,14 +262,12 @@ internal class LearnedPolicyRows(
         }
         page.retained = 0
         page.pending = 0
-        allocationIdentity = Any()
         if (page.queued != 0) return
         page.queued = 1
         if (emptyTail == null) emptyHead = page else checkNotNull(emptyTail).nextEmpty = page
         emptyTail = page
     }
 
-    private fun key(page: Page): Int = page.slot?.key ?: 0
     private fun unlinkingWork(page: Page): Long = when {
         page.retained != 0 -> 8L
         page.slot == null -> 12L
@@ -331,11 +296,8 @@ internal class LearnedPolicyRows(
             primary = null
         } else {
             check(directory.remove(slot, {}, {}))
-            directoryIdentity = Any()
+            removeFromTable(slot.key)
         }
-        pageCount--
-        allocationIdentity = Any()
-        if (slot != null) removeFromTable(slot.key)
     }
 
     fun move(source: Int, target: Int): Long {
@@ -414,42 +376,6 @@ internal class LearnedPolicyRows(
             pages * (pageBytes + PAGE_SIZE * Long.SIZE_BYTES * 2L) * 4L + (directory.size + 1L) * Long.SIZE_BYTES)
         else active.atomic(size * (columns * 2L + 12L) + pages * pageBytes / Int.SIZE_BYTES * 2L +
             (directory.size + 1L) * 8L, pages * pageBytes * 4L + (directory.size + 1L) * Long.SIZE_BYTES)
-    }
-
-    fun sharingMemory(sample: SharingMemoryObservation, protectedRows: Boolean, protected: (Int) -> Boolean) {
-        var protectedBytes = 0L
-        var protectedReferences = 0L
-        fun observe(index: Int, page: Page): Boolean {
-            for (slot in 0 until page.capacity) {
-                sample.step()
-                if (page.retained and (1 shl slot) != 0 && protected((index shl PAGE_SHIFT) + slot)) {
-                    protectedBytes += page.bytes + 12L
-                    protectedReferences += page.references
-                    return true
-                }
-            }
-            return false
-        }
-        primary?.let { observe(0, it) }
-        val retained = directory.protectedCapacity({ units -> repeat(units.toInt()) { sample.step() } }) {
-                index,
-                page,
-            ->
-            observe(index, page)
-        }
-        sample.owned(this, 25L, protectedRows)
-        sample.ownedReferences(this, 12L + chunkSize, protectedRows)
-        val tableBytes = chunkPages.size.toLong() * Int.SIZE_BYTES
-        val laterSlots = laterChunkSlots + chunks.size
-        sample.ownedPool(tableIdentity, tableBytes, if (protectedRows) tableBytes else 0L)
-        sample.ownedReferencesPool(tableIdentity, laterSlots, if (protectedRows) laterSlots else 0L)
-        sample.ownedPool(allocationIdentity, allocatedBytes + pageCount * 12L, protectedBytes)
-        sample.ownedReferencesPool(allocationIdentity, pageCount * 7L +
-            (if (objectColumns) allocatedBytes / rowBytes * 2L else 0L), protectedReferences)
-        sample.ownedPool(directoryIdentity, directory.primitiveCapacityBytes,
-            retained.first + if (protectedRows) 12L else 0L)
-        sample.ownedReferencesPool(directoryIdentity, directory.referenceCapacity,
-            retained.second + if (protectedRows) 1L else 0L)
     }
 
     private companion object {

@@ -9,7 +9,6 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.SearchStatsSink
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 
 // Never discards permanent or glue clauses.
@@ -88,9 +87,6 @@ internal class VivificationPass(startCursor: Int = 0) : InprocessingPass {
     private var revision = -1L
     private var batch = DerivedClauseBatch()
     private var preparing = true
-
-    override fun retainedMemory(sample: SharingMemoryObservation, protected: Boolean) =
-        batch.retainedMemory(sample, protected)
 
     override fun reset() {
         cursor = 0

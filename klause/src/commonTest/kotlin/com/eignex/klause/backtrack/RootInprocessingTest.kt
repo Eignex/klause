@@ -394,7 +394,6 @@ class RootInprocessingTest {
                 val completed = implications.advance(session, current, budget)
                 if (!completed) {
                     assertTrue(implications.hasContinuation)
-                    implications.releaseRetainedBuffers()
                     assertTrue(implications.advance(session, params,
                         InprocessingBudget(session, params, stats, InprocessingKind.Probe, 4096L)))
                 }
@@ -465,14 +464,14 @@ class RootInprocessingTest {
     }
 
     @Test
-    fun `pass buffer resets should preserve unfinished source retirement`() {
-        for ((native, release) in listOf(false to false, false to true, true to false, true to true)) {
+    fun `a pass reset should preserve unfinished source retirement`() {
+        for (native in listOf(false, true)) {
             val session = rootSession(native, intArrayOf(0, 2, 4), intArrayOf(1))
             val pass = RootSimplificationPass()
             pass.run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 11L), null)
             assertEquals(1, session.learnedClauseCount)
 
-            if (release) pass.releaseRetainedBuffers() else pass.reset()
+            pass.reset()
             pass.run(session, BacktrackParams(randomSeed = 0L), null)
             session.pinBool(1, false)
 

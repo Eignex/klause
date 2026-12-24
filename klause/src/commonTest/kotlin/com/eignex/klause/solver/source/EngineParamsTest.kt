@@ -42,18 +42,14 @@ class EngineParamsTest {
     }
 
     @Test
-    fun `learned memory controls should reach fixed and portfolio workers without enabling defaults`() {
+    fun `learned cleanup controls should reach fixed and portfolio workers`() {
         val base = com.eignex.klause.backtrack.BacktrackParams()
-        val settings = listOf(
-            "learned-memory-bytes=4096", "learned-memory-work=1234", "learned-memory-scratch-bytes=789",
-        )
+        val settings = listOf("learned-memory-work=1234", "learned-memory-scratch-bytes=789")
 
         val fixed = applyFixedBacktrackParams(base, EngineParams(settings).reader(), allowSelectors = true)
         val worker = applyFixedBacktrackParams(base, EngineParams(settings).reader(), allowSelectors = false)
 
-        assertEquals(null, base.learnedMemoryBytes)
         for (configured in listOf(fixed, worker)) {
-            assertEquals(4096L, configured.learnedMemoryBytes)
             assertEquals(1234L, configured.learnedMemoryWork)
             assertEquals(789L, configured.learnedMemoryScratchBytes)
         }

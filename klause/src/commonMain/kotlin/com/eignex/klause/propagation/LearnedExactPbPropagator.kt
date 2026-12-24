@@ -2,12 +2,10 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 
@@ -49,12 +47,5 @@ internal class LearnedExactPbPropagator(
             if (state.litFalse(literal)) out.add(literal)
         }
         return out.toIntArray()
-    }
-
-    fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.ownedReferences(weights, weights.size.toLong(), protected)
-        for (weight in weights) sample.owned(weight, 32L + (weight.magnitudeBitLength().toLong() + 7) / 8, protected)
-        sample.owned(degree, 32L + (degree.magnitudeBitLength().toLong() + 7) / 8, protected)
-        sample.ownedArray(literals, protected)
     }
 }

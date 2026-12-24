@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
@@ -48,16 +47,6 @@ internal class UndoLog(pagedBool: Boolean = false) {
     }
 
     fun variableAt(index: Int): Int = boolEntries?.get(index) ?: checkNotNull(variableIds)[index]
-
-    fun observeEntryMemory(sample: SharingMemoryObservation): Long {
-        boolEntries?.let { return it.observeMemory(sample) }
-        var bytes = 0L
-        for (column in arrayOf(checkNotNull(tags), checkNotNull(variableIds))) {
-            sample.step()
-            bytes += sample.ownedArray(column, true)
-        }
-        return bytes
-    }
 
     fun truncateTo(n: Int) {
         boolEntries?.truncateTo(n)
@@ -111,17 +100,6 @@ private class BooleanUndoEntries {
         require(count >= 0)
         // Retaining the pages across decisions lets the next append reuse them after replay truncates the prefix.
         size = minOf(size, count)
-    }
-
-    fun observeMemory(sample: SharingMemoryObservation): Long {
-        sample.ownedReferences(pages, pages.size.toLong(), true)
-        var bytes = 0L
-        for (page in pages) {
-            sample.step()
-            if (page == null) break
-            bytes += sample.ownedArray(page, true)
-        }
-        return bytes
     }
 
     private companion object {

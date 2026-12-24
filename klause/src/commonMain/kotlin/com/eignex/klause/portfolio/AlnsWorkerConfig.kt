@@ -44,7 +44,6 @@ internal class AlnsWorkerConfig private constructor(
     private val numericalCompletion: Boolean,
     private val toleranceCheck: ((Sample) -> Boolean)?,
     private val workScheduled: Boolean = false,
-    private val sharingMemoryBytes: Long? = null,
     private val connectedRepairLp: LpConfig? = null,
     private val numericalLp: Boolean = false,
 ) :
@@ -58,43 +57,37 @@ internal class AlnsWorkerConfig private constructor(
     fun withToleranceCheck(check: (Sample) -> Boolean): AlnsWorkerConfig =
         AlnsWorkerConfig(
             profile, nodeBudget, numericalCompletion, check,
-            workScheduled, sharingMemoryBytes, connectedRepairLp, numericalLp,
+            workScheduled, connectedRepairLp, numericalLp,
         )
 
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig =
         AlnsWorkerConfig(
             profile, budget, numericalCompletion, toleranceCheck,
-            workScheduled, sharingMemoryBytes, connectedRepairLp, numericalLp,
+            workScheduled, connectedRepairLp, numericalLp,
         )
 
     fun withNumericalCompletion(): AlnsWorkerConfig =
         AlnsWorkerConfig(
             profile, nodeBudget, true, toleranceCheck,
-            workScheduled, sharingMemoryBytes, connectedRepairLp, numericalLp,
+            workScheduled, connectedRepairLp, numericalLp,
         )
 
     override fun withNumericalLp(): AlnsWorkerConfig =
         AlnsWorkerConfig(
             profile, nodeBudget, numericalCompletion, toleranceCheck,
-            workScheduled, sharingMemoryBytes, connectedRepairLp, true,
+            workScheduled, connectedRepairLp, true,
         )
 
     fun withWorkScheduling(): AlnsWorkerConfig =
         AlnsWorkerConfig(
             profile, nodeBudget, numericalCompletion, toleranceCheck,
-            true, sharingMemoryBytes, connectedRepairLp, numericalLp,
-        )
-
-    fun withSharingMemoryBytes(bytes: Long?): AlnsWorkerConfig =
-        AlnsWorkerConfig(
-            profile, nodeBudget, numericalCompletion, toleranceCheck,
-            workScheduled, bytes, connectedRepairLp, numericalLp,
+            true, connectedRepairLp, numericalLp,
         )
 
     fun withConnectedRepairLp(ceiling: LpConfig): AlnsWorkerConfig =
         AlnsWorkerConfig(
             profile, nodeBudget, numericalCompletion, toleranceCheck,
-            workScheduled, sharingMemoryBytes,
+            workScheduled,
             LpConfig.AUTO.cappedUnder(ceiling).takeIf { it.resolved(LpTechnique.BOUNDING) }, numericalLp,
         )
 
@@ -275,7 +268,7 @@ internal class AlnsWorkerConfig private constructor(
 
     private fun repairParams(seed: Long, meter: SharingMeter, tolerance: ((Sample) -> Boolean)?): BacktrackParams {
         // Fragment pins and incumbent bounds stay local to each repair.
-        val clauses = SharedClausePool(softLimitBytes = sharingMemoryBytes)
+        val clauses = SharedClausePool()
         return BacktrackParams(
             randomSeed = seed,
             clauseExchange = PoolClauseExchange(

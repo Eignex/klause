@@ -131,8 +131,6 @@ data class PortfolioScenario(
     val reportPortfolioProgress: Boolean = false,
     /** Whether the caller selected arm counts, including the ordinary default count. */
     val explicitArms: Boolean = false,
-    /** Optional modeled byte limit per shared learned-clause pool. */
-    val sharingMemoryBytes: Long? = null,
     /** Apply bounded root defaults to eligible curated satisfaction recipes. */
     val rootMaintenance: Boolean = true,
     /** Whether the LP deductions of the backtrack, core-guided and neighbourhood-repair arms accept float results
@@ -144,7 +142,6 @@ data class PortfolioScenario(
     val reproducible: Boolean = false,
 ) {
     init {
-        require(sharingMemoryBytes == null || sharingMemoryBytes >= 0L) { "sharing memory bytes must be nonnegative" }
         require(cores >= 1) { "cores must be ≥ 1" }
         require(!earlyCoreAdmission ||
             (cores == 1 && kind == Kind.COP && engine == EngineMix.MIXED && btPool == null)) {

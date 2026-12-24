@@ -6,7 +6,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
-import kotlin.test.assertTrue
 
 class GeneralLearnedRowsTest {
     @Test
@@ -14,8 +13,6 @@ class GeneralLearnedRowsTest {
         val rows = GeneralLearnedRows()
         val clause = ClausePropagator(intArrayOf(0, 1), emptyIntArray(), intArrayOf(0, 2))
         repeat(32) { rows.add(clause, 17, it, it == 16, it, it.toLong() + 1L) }
-        val bytes = rows.primitiveBytes
-        val references = rows.referenceCapacity
 
         repeat(16) { rows.release(it) }
 
@@ -24,8 +21,6 @@ class GeneralLearnedRowsTest {
         assertEquals(8, rows[0, GeneralLearnedRows.STAGES])
         assertSame(clause, rows[16])
         assertEquals(17L, rows.admission(16))
-        assertTrue(rows.primitiveBytes < bytes)
-        assertTrue(rows.referenceCapacity < references)
     }
 
     @Test

@@ -1,7 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.SharingMemoryObservation
-
 internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = false) {
     private val pageOffset = initialSize and PAGE_MASK
     private var pages = if (geometryOnly) emptyArray() else arrayOfNulls<LongArray>(1)
@@ -167,42 +165,6 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
         }
         size = count
     }
-
-    fun sharingMemory(
-        sample: SharingMemoryObservation,
-        prefixProtected: Boolean = false,
-        protected: (Long) -> Boolean,
-    ): Boolean {
-        val geometry = logicalPageSizes
-        if (geometry != null) {
-            sample.ownedPool(this, 24L, if (prefixProtected) 24L else 0L)
-            sample.ownedArray(geometry, prefixProtected)
-            sample.ownedReferences(this, 2L, prefixProtected)
-            return prefixProtected
-        }
-        var protectedWords = 0L
-        for (index in pages.indices) {
-            sample.step()
-            val page = pages[index] ?: continue
-            val start = if (index == 0) 0 else (index shl PAGE_SHIFT) - pageOffset
-            val end = minOf(page.size, size - start)
-            for (slot in 0 until end) {
-                sample.step()
-                if (protected(page[slot])) {
-                    protectedWords += page.size
-                    break
-                }
-            }
-        }
-        val retained = protectedWords > 0L || prefixProtected
-        val protectedBytes = if (retained) 24L + protectedWords * Long.SIZE_BYTES else 0L
-        sample.ownedPool(this, primitiveBytes, protectedBytes)
-        sample.ownedReferences(this, 2L, retained)
-        sample.ownedReferences(pages, pages.size.toLong(), retained)
-        return retained
-    }
-
-    val observedBytes: Long get() = logicalPageSizes?.let { 24L + it.size.toLong() * Int.SIZE_BYTES } ?: primitiveBytes
 
     private fun pageSlots(count: Int): Int = if (count == 0) 0 else pageIndex(count - 1) + 1
 

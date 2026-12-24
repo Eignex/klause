@@ -15,21 +15,7 @@ internal class SharedPb private constructor(
     val exactWeights: Array<BigInt>?,
     val exactDegree: BigInt?,
 ) {
-    val payloadBytes: Long
-        get() = compactWeights?.let { OBJECT_BYTES + it.size.toLong() * Long.SIZE_BYTES }
-            ?: run {
-                val weights = checkNotNull(exactWeights)
-                val degree = checkNotNull(exactDegree)
-                var bytes = OBJECT_BYTES + weights.size.toLong() * Long.SIZE_BYTES +
-                    BIG_INT_OVERHEAD + (degree.magnitudeBitLength().toLong() + 7) / 8
-                for (w in weights) bytes += BIG_INT_OVERHEAD + (w.magnitudeBitLength().toLong() + 7) / 8
-                bytes
-            }
-
     companion object {
-        private const val OBJECT_BYTES = 48L
-        private const val BIG_INT_OVERHEAD = 32L
-
         fun compact(weights: LongArray, degree: Long): SharedPb = SharedPb(weights, degree, null, null)
         fun exact(weights: Array<BigInt>, degree: BigInt): SharedPb = SharedPb(null, 0L, weights, degree)
     }
@@ -53,11 +39,6 @@ class SharedClause internal constructor(
     }),
     internal val pb: SharedPb? = null,
 ) {
-    internal val payloadBytes: Long
-        get() = boolLits.size.toLong() * Int.SIZE_BYTES +
-            atomQuads.size.toLong() * Long.SIZE_BYTES +
-            (pb?.payloadBytes ?: 0L)
-
     internal companion object {
         const val QUAD = 4
         private const val SEED = 1_125_899_906_842_597L

@@ -23,27 +23,19 @@ import kotlin.test.assertTrue
 
 class SharedClausePoolTest {
     @Test
-    fun `Boolean pools retain the same clauses with smaller private indexes`() {
+    fun `Boolean pools retain the same clauses as general pools`() {
         val clauses = (0 until 8).map { sharedPoolTestClause(it * 4, 1) }
         val generic = SharedClausePool()
         val booleans = SharedClausePool(booleanOnly = true)
         generic.publish(clauses, origin = 2)
         booleans.publish(clauses, origin = 2)
 
-        val genericMemory = generic.memory()
-        val booleanMemory = booleans.memory()
-
         assertEquals(generic.drainSince(0).clauses, booleans.drainSince(0).clauses)
         assertContentEquals(generic.drainSince(0).origins, booleans.drainSince(0).origins)
-        assertEquals(genericMemory.getValue("poolPayloadBytes"), booleanMemory.getValue("poolPayloadBytes"))
-        assertEquals(genericMemory.getValue("poolPayloadOwnerCapacityBytes"),
-            booleanMemory.getValue("poolPayloadOwnerCapacityBytes") * 2L)
-        assertTrue(booleanMemory.getValue("poolPrivateIndexBytes") < genericMemory.getValue("poolPrivateIndexBytes"))
-        assertTrue(booleanMemory.getValue("poolOwnedBytes") < genericMemory.getValue("poolOwnedBytes"))
     }
 
     @Test
-    fun `Boolean pools decline atom payloads before retaining capacity`() {
+    fun `Boolean pools decline atom payloads`() {
         val pool = SharedClausePool(booleanOnly = true)
         val atoms = SharedClause(IntArray(0), longArrayOf(0, 0, 3, 0), 1)
 
@@ -51,8 +43,6 @@ class SharedClausePoolTest {
 
         assertEquals(0, published)
         assertTrue(pool.drainSince(0).clauses.isEmpty())
-        assertEquals(0L, pool.memory().getValue("poolOwnedBytes"))
-        assertEquals(1L, pool.memory().getValue("poolDeclined"))
     }
 
     @Test
@@ -255,7 +245,7 @@ class SharedClausePoolTest {
     fun `slow consumers should suppress retained and evicted keys across generations`() {
         for (native in listOf(false, true)) {
             val problem = Problem(128, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
-            val pool = SharedClausePool(cap = 4, measureMemory = true)
+            val pool = SharedClausePool(cap = 4)
             val meter = SharingMeter()
             val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
             val session = PropagationSession(problem, nativeSat = native)
@@ -279,21 +269,16 @@ class SharedClausePoolTest {
                 session.learnedClauseLiterals(it).contentEquals(evicted.boolLits)
             })
             assertTrue(meter.snapshot().channels.getValue(SharingChannel.Clauses).duplicates > 0)
-            assertTrue(meter.snapshot().clauses.getValue("poolCompactions") > 1)
         }
     }
 
     @Test
-    fun `suspension should retain the filter while a fresh session releases its capacity`() {
+    fun `suspension should retain the filter while a fresh session starts over`() {
         val retained = 24
         val boolVars = retained * 2 + 1
-        // Watch arrays, learned payloads and fixed columns bound repeated owner-identity scans.
-        val ownerBound = boolVars * 4L + retained * 8L + 128L
-        val sampleWork = ownerBound * ownerBound * 4L
         val problem = Problem(boolVars, 0, emptyArray(), emptyList())
-        val pool = SharedClausePool(cap = 4, measureMemory = true, memorySampleWork = sampleWork)
-        val meter = SharingMeter()
-        val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
+        val pool = SharedClausePool(cap = 4)
+        val exchange = PoolClauseExchange(pool, origin = 1)
         val session = PropagationSession(problem)
         exchange.onSearchStart(session)
         repeat(retained) { i ->
@@ -301,25 +286,15 @@ class SharedClausePoolTest {
             exchange.onRestart(session)
         }
         exchange.onSearchPause(session)
-        val suspended = meter.snapshot().clauses
-        assertEquals(1L, suspended.getValue("memorySampleComplete"),
-            "work=${suspended["memorySampleWork"]}/$sampleWork scratch=${suspended["memorySampleScratchEntries"]}/4096")
-        assertEquals(24L, suspended.getValue("seenKeys"))
-        assertEquals(24L, suspended.getValue("learnedObjects"))
-        assertTrue(suspended.getValue("seenKeys") > suspended.getValue("poolClauses"))
-        val count = session.learnedClauseCount
+        assertEquals(retained, session.learnedClauseCount)
         session.reseedFrom(com.eignex.klause.solution.Assumptions.None.withBool(boolVars - 1, true))
         exchange.onSearchStart(session)
-        assertEquals(count, session.learnedClauseCount)
-        assertEquals(suspended.getValue("seenCapacityBytes"), meter.snapshot().clauses.getValue("seenCapacityBytes"))
+        assertEquals(retained, session.learnedClauseCount)
 
         val fresh = PropagationSession(problem)
         exchange.onSearchStart(fresh)
 
         assertEquals(pool.drainSince(0).clauses.size, fresh.learnedClauseCount)
-        assertTrue(meter.snapshot().clauses.getValue("seenCapacityBytes") < suspended.getValue("seenCapacityBytes"))
-        assertEquals(suspended.getValue("seenCapacityBytes"),
-            meter.snapshot().clauses.getValue("peakSeenCapacityBytes"))
     }
 
     @Test
@@ -338,37 +313,10 @@ class SharedClausePoolTest {
     }
 
     @Test
-    fun `closing after terminal learning publishes without allocating a retiring filter`() {
-        for (native in listOf(false, true)) {
-            val problem = Problem(4, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
-            val pool = SharedClausePool(measureMemory = true)
-            val meter = SharingMeter()
-            val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
-            val session = PropagationSession(problem, nativeSat = native)
-            assertEquals(native, session.usesNativeSat)
-            exchange.onSearchStart(session)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 1)
-
-            exchange.onSearchClose(session)
-
-            val stats = meter.snapshot().clauses
-            assertEquals(pool.memory().getValue("poolOwnedBytes"), stats.getValue("poolOwnedBytes"))
-            assertTrue(stats.getValue("poolPrivateIndexBytes") > 0L)
-            assertEquals(1, pool.drainSince(0).clauses.size)
-            assertEquals(0L, stats.getValue("peakSeenCapacityBytes"))
-            assertEquals(0L, stats.getValue("seenCapacityBytes"))
-            assertEquals(1L, stats.getValue("memorySampleStale"))
-            assertEquals(0L, stats.getValue("memorySampleComplete"))
-            assertEquals(0L, stats.getValue("memorySampleWork"))
-            assertTrue("ownedPrimitiveBytes" !in stats)
-        }
-    }
-
-    @Test
     fun `retiring batches deduplicate fresh repeated clauses in the pool`() {
         for (native in listOf(false, true)) {
             val problem = Problem(4, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
-            val pool = SharedClausePool(measureMemory = true)
+            val pool = SharedClausePool()
             val meter = SharingMeter()
             val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
             val session = PropagationSession(problem, nativeSat = native)
@@ -384,7 +332,6 @@ class SharedClausePoolTest {
             assertContentEquals(intArrayOf(0, 2), shared.boolLits)
             assertEquals(1, shared.lbd)
             assertEquals(1L, meter.snapshot().channels.getValue(SharingChannel.Clauses).exported)
-            assertEquals(0L, meter.snapshot().clauses.getValue("peakSeenCapacityBytes"))
         }
     }
 
@@ -393,7 +340,7 @@ class SharedClausePoolTest {
         for (native in listOf(false, true)) {
             for (knownCount in listOf(1, 8)) {
                 val problem = Problem(12, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
-                val pool = SharedClausePool(measureMemory = true)
+                val pool = SharedClausePool()
                 pool.publish((0 until knownCount).map { sharedPoolTestClause(it, 1) }, origin = 7)
                 val meter = SharingMeter()
                 val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
@@ -411,8 +358,6 @@ class SharedClausePoolTest {
 
                 assertEquals(true, consumer.boolValue(10))
                 assertEquals(1L, meter.snapshot().clauses.getValue("exportDuplicates"))
-                assertEquals(if (knownCount == 1) 2L else 8L, meter.snapshot().clauses.getValue("peakSeenKeys"))
-                assertEquals(144L, meter.snapshot().clauses.getValue("peakSeenCapacityBytes"))
             }
         }
     }
@@ -439,7 +384,7 @@ class SharedClausePoolTest {
     fun `retiring batches retain private deduplication across entry compaction`() {
         for (native in listOf(false, true)) {
             val problem = Problem(4, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
-            val pool = SharedClausePool(cap = 1, measureMemory = true)
+            val pool = SharedClausePool(cap = 1)
             val meter = SharingMeter()
             val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
             val session = PropagationSession(problem, nativeSat = native)
@@ -453,33 +398,14 @@ class SharedClausePoolTest {
 
             assertContentEquals(intArrayOf(4, 6), pool.drainSince(0).clauses.single().boolLits)
             assertEquals(2L, meter.snapshot().channels.getValue(SharingChannel.Clauses).exported)
-            assertTrue(meter.snapshot().clauses.getValue("peakSeenCapacityBytes") > 0L)
         }
     }
 
     @Test
-    fun `byte limited retirement retains funded private admission`() {
+    fun `unfunded terminal publication leaves the pool empty`() {
         val problem = Problem(4, 0, emptyArray(), emptyList())
-        val pool = SharedClausePool(softLimitBytes = 65536L, measureMemory = true)
-        val meter = SharingMeter()
-        val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
-        val session = PropagationSession(problem)
-        exchange.onSearchStart(session)
-        session.addLearnedClause(Clause(intArrayOf(0, 2)), 1)
-
-        exchange.onSearchClose(session)
-
-        assertEquals(1, pool.drainSince(0).clauses.size)
-        assertTrue(meter.snapshot().clauses.getValue("peakSeenCapacityBytes") > 0L)
-        assertEquals(0L, meter.snapshot().clauses.getValue("seenCapacityBytes"))
-    }
-
-    @Test
-    fun `unfunded terminal publication does not allocate a private filter`() {
-        val problem = Problem(4, 0, emptyArray(), emptyList())
-        val pool = SharedClausePool(reclamationWork = 0L, measureMemory = true)
-        val meter = SharingMeter()
-        val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
+        val pool = SharedClausePool(reclamationWork = 0L)
+        val exchange = PoolClauseExchange(pool, origin = 1)
         val session = PropagationSession(problem)
         exchange.onSearchStart(session)
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 1)
@@ -487,15 +413,13 @@ class SharedClausePoolTest {
         exchange.onSearchClose(session)
 
         assertTrue(pool.drainSince(0).clauses.isEmpty())
-        assertEquals(1L, meter.snapshot().clauses.getValue("poolReclamationDeferred"))
-        assertEquals(0L, meter.snapshot().clauses.getValue("peakSeenCapacityBytes"))
     }
 
     @Test
-    fun `shared consumption should retain accounted reasons through native compaction`() {
+    fun `shared consumption should retain its reason through compaction`() {
         for (native in listOf(false, true)) {
             val problem = Problem(4, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
-            val pool = SharedClausePool(measureMemory = true, booleanOnly = true)
+            val pool = SharedClausePool(booleanOnly = true)
             val meter = SharingMeter()
             val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
             val session = PropagationSession(problem, nativeSat = native)
@@ -511,21 +435,18 @@ class SharedClausePoolTest {
             val stats = meter.snapshot().clauses
             assertEquals(1, session.learnedClauseCount)
             assertEquals(1L, stats.getValue("uses"))
-            assertEquals(1L, stats.getValue("retainedConsumedPeerImports"))
-            assertTrue(stats.getValue("reasonPayloadBytes") >= 4L)
             assertTrue(stats.getValue("importWork") >= stats.getValue("translatedLiterals"))
-            assertEquals(1L, stats.getValue("reasonProtectedObjects"))
+            assertEquals(setOf(0, 2), session.boolReasonClause(1)?.toSet())
         }
     }
 
     @Test
-    fun `cancelled close releases the filter without observing or exporting the store`() {
+    fun `cancelled close releases the filter without exporting the store`() {
         for (native in listOf(false, true)) {
             var cancelled = false
             val problem = Problem(8, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
-            val pool = SharedClausePool(measureMemory = true)
-            val meter = SharingMeter()
-            val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
+            val pool = SharedClausePool()
+            val exchange = PoolClauseExchange(pool, origin = 1)
             val session = PropagationSession(problem, nativeSat = native, cancellation = ExecutionControl { cancelled })
             assertEquals(native, session.usesNativeSat)
             pool.publish(listOf(sharedPoolTestClause(0, 1)), origin = 2)
@@ -536,39 +457,12 @@ class SharedClausePoolTest {
 
             exchange.onSearchClose(session)
 
-            val stats = meter.snapshot().clauses
             assertEquals(before, session.work)
-            assertEquals(0L, stats.getValue("seenCapacityBytes"))
-            assertEquals(1L, stats.getValue("memorySampleStale"))
-            assertEquals(0L, stats.getValue("memorySampleComplete"))
-            assertEquals(0L, stats.getValue("memorySampleWork"))
             assertEquals(1, pool.drainSince(0).clauses.size)
             val fresh = PropagationSession(problem, nativeSat = native)
             exchange.onSearchStart(fresh)
             assertEquals(1, fresh.learnedClauseCount)
-            assertEquals(1L, meter.snapshot().clauses.getValue("memorySampleComplete"))
         }
-    }
-
-    @Test
-    fun `partial samples remove fields from the previous complete sample`() {
-        val problem = Problem(4, 0, emptyArray(), emptyList())
-        var cancelled = false
-        val pool = SharedClausePool(measureMemory = true)
-        val meter = SharingMeter()
-        val exchange = PoolClauseExchange(pool, meter = meter)
-        val session = PropagationSession(problem, cancellation = ExecutionControl { cancelled })
-        exchange.onSearchStart(session)
-        assertEquals(1L, meter.snapshot().clauses.getValue("memorySampleComplete"))
-        cancelled = true
-
-        exchange.onSearchEnd(session)
-
-        val stats = meter.snapshot().clauses
-        assertEquals(1L, stats.getValue("memorySamplePartial"))
-        assertEquals(0L, stats.getValue("memorySampleComplete"))
-        assertTrue("learnedPayloadBytes" !in stats)
-        assertTrue("peakLearnedPayloadBytes" in stats)
     }
 
     @Test
@@ -694,13 +588,6 @@ class SharedClausePoolTest {
 
         val pool = SharedClausePool(booleanOnly = true)
         assertEquals(3, pool.publish(listOf(clause, pbA, pbReordered, pbHigherDegree)))
-
-        val wideLits = IntArray(32) { it * 2 }
-        val wideClause = SharedClause(wideLits, LongArray(0), lbd = 2)
-        val widePb = SharedClause.compactPb(wideLits, LongArray(32) { 2L }, degree = 4L, lbd = 2)
-        assertEquals(1, SharedClausePool(softLimitBytes = 320L, booleanOnly = true).publish(listOf(wideClause)))
-        assertEquals(0, SharedClausePool(softLimitBytes = 320L, booleanOnly = true).publish(listOf(widePb)))
-        assertEquals(1, SharedClausePool(softLimitBytes = 1024L, booleanOnly = true).publish(listOf(widePb)))
     }
 
     @Test
@@ -746,10 +633,10 @@ class SharedClausePoolTest {
             }
             assertTrue(consumer.fixpointCancelled)
             assertEquals(0, consumer.learnedClauseCount)
-            assertEquals(0, consumer.learnedNativePbRowCount)
+            assertEquals(0, nativePbRowCount(consumer))
 
             exchange.onRestart(consumer)
-            assertEquals(1, if (native) consumer.learnedNativePbRowCount else consumer.learnedClauseCount)
+            assertEquals(1, if (native) nativePbRowCount(consumer) else consumer.learnedClauseCount)
 
             val fresh = PropagationSession(problem, nativeSat = native)
             exchange.onSearchStart(fresh)
@@ -780,59 +667,49 @@ class SharedClausePoolTest {
         }
 
         for (booleanOnly in listOf(false, true)) {
-            for (softLimitBytes in listOf(null, 8192L)) {
-                val fullPool = SharedClausePool(cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly)
-                assertEquals(48, fullPool.publish(freshBatch(booleanOnly), origin = 1))
-                assertEquals(SharedClausePool.ReclamationStatus.RECLAIMED, fullPool.reclaim().status)
-                val fullReclaimedKeys = fullPool.drainSince(0).clauses.map { it.key }
+            val fullPool = SharedClausePool(cap = 64, booleanOnly = booleanOnly)
+            assertEquals(48, fullPool.publish(freshBatch(booleanOnly), origin = 1))
+            assertEquals(SharedClausePool.ReclamationStatus.RECLAIMED, fullPool.reclaim().status)
+            val fullReclaimedKeys = fullPool.drainSince(0).clauses.map { it.key }
 
-                val publishCutoff = minimumBudget { budget ->
-                    SharedClausePool(cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly)
-                        .publish(freshBatch(booleanOnly), origin = 1, maxWork = budget) >= 24
-                }
-                val expectedPartial = SharedClausePool(
-                    cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly,
+            val publishCutoff = minimumBudget { budget ->
+                SharedClausePool(cap = 64, booleanOnly = booleanOnly)
+                    .publish(freshBatch(booleanOnly), origin = 1, maxWork = budget) >= 24
+            }
+            val expectedPartial = SharedClausePool(cap = 64, booleanOnly = booleanOnly)
+            val partialCount = expectedPartial.publish(freshBatch(booleanOnly), origin = 1, maxWork = publishCutoff)
+            assertTrue(partialCount in 24 until 48)
+            val partialKeys = expectedPartial.drainSince(0).clauses.map { it.key }
+
+            val reclaimCutoff = minimumBudget { budget ->
+                val pool = SharedClausePool(cap = 64, booleanOnly = booleanOnly)
+                pool.publish(freshBatch(booleanOnly), origin = 1)
+                pool.reclaim(maxWork = budget).status == SharedClausePool.ReclamationStatus.RECLAIMED
+            }
+            assertTrue(reclaimCutoff > 0L)
+
+            repeat(15) {
+                val partialPool = SharedClausePool(cap = 64, booleanOnly = booleanOnly)
+                assertEquals(
+                    partialCount,
+                    partialPool.publish(freshBatch(booleanOnly), origin = 1, maxWork = publishCutoff),
                 )
-                val partialCount = expectedPartial.publish(freshBatch(booleanOnly), origin = 1, maxWork = publishCutoff)
-                assertTrue(partialCount in 24 until 48)
-                val partialKeys = expectedPartial.drainSince(0).clauses.map { it.key }
+                assertEquals(partialKeys, partialPool.drainSince(0).clauses.map { it.key })
 
-                val reclaimCutoff = minimumBudget { budget ->
-                    val pool = SharedClausePool(cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly)
-                    pool.publish(freshBatch(booleanOnly), origin = 1)
-                    pool.reclaim(maxWork = budget).status == SharedClausePool.ReclamationStatus.RECLAIMED
-                }
-                assertTrue(reclaimCutoff > 0L)
+                val passPool = SharedClausePool(cap = 64, booleanOnly = booleanOnly)
+                assertEquals(48, passPool.publish(freshBatch(booleanOnly), origin = 1))
+                assertEquals(
+                    SharedClausePool.ReclamationStatus.RECLAIMED,
+                    passPool.reclaim(maxWork = reclaimCutoff).status,
+                )
+                assertEquals(fullReclaimedKeys, passPool.drainSince(0).clauses.map { it.key })
 
-                repeat(15) {
-                    val partialPool = SharedClausePool(
-                        cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly,
-                    )
-                    assertEquals(
-                        partialCount,
-                        partialPool.publish(freshBatch(booleanOnly), origin = 1, maxWork = publishCutoff),
-                    )
-                    assertEquals(partialKeys, partialPool.drainSince(0).clauses.map { it.key })
-
-                    val passPool = SharedClausePool(
-                        cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly,
-                    )
-                    assertEquals(48, passPool.publish(freshBatch(booleanOnly), origin = 1))
-                    assertEquals(
-                        SharedClausePool.ReclamationStatus.RECLAIMED,
-                        passPool.reclaim(maxWork = reclaimCutoff).status,
-                    )
-                    assertEquals(fullReclaimedKeys, passPool.drainSince(0).clauses.map { it.key })
-
-                    val deferPool = SharedClausePool(
-                        cap = 64, softLimitBytes = softLimitBytes, booleanOnly = booleanOnly,
-                    )
-                    assertEquals(48, deferPool.publish(freshBatch(booleanOnly), origin = 1))
-                    assertEquals(
-                        SharedClausePool.ReclamationStatus.DEFERRED,
-                        deferPool.reclaim(maxWork = reclaimCutoff - 1L).status,
-                    )
-                }
+                val deferPool = SharedClausePool(cap = 64, booleanOnly = booleanOnly)
+                assertEquals(48, deferPool.publish(freshBatch(booleanOnly), origin = 1))
+                assertEquals(
+                    SharedClausePool.ReclamationStatus.DEFERRED,
+                    deferPool.reclaim(maxWork = reclaimCutoff - 1L).status,
+                )
             }
         }
     }
@@ -879,6 +756,9 @@ class SharedClausePoolTest {
             )
         }
     }
+
+    private fun nativePbRowCount(session: PropagationSession): Int =
+        session.explanationState.nativeEngine?.pbRows?.count ?: 0
 
     private class PortfolioExchangeFixture(problem: Problem, pool: SharedClausePool) {
         val session = PropagationSession(problem)

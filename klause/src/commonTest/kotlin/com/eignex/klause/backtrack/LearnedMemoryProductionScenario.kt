@@ -3,8 +3,8 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.util.SharingMemoryStatus
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -18,10 +18,6 @@ internal fun learnedMemoryProductionScenario(cap: Int, native: Boolean) {
     val reason = assertNotNull(session.boolReasonClause(1)).toList()
     val generation = session.learnedRetirementGeneration
     val rows = session.explanationState.learned.initializedStore
-    val bytes = rows?.primitiveBytes
-    val references = rows?.referenceCapacity
-    var nativeBytes: Long? = null
-    var nativeReferences: Long? = null
     val params = BacktrackPresets.satOptimized(
         randomSeed = 0L, maxLearnedClauses = if (native) cap else 1, inprocess = false,
     )
@@ -34,19 +30,8 @@ internal fun learnedMemoryProductionScenario(cap: Int, native: Boolean) {
             assertTrue(session.work - before <= params.learnedMemoryWork)
         }
         assertEquals(cap, session.activeLearnedClauseCount)
-        if (rows != null) {
-            assertEquals(bytes, rows.primitiveBytes)
-            assertEquals(references, rows.referenceCapacity)
-        }
-        if (native) {
-            val observed = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-            val owned = observed.getValue("ownedPrimitiveBytes")
-            val slots = observed.getValue("ownedReferenceSlots")
-            nativeBytes?.let { assertEquals(it, owned) }
-            nativeReferences?.let { assertEquals(it, slots) }
-            nativeBytes = owned
-            nativeReferences = slots
-        }
+        if (native) assertEquals(0L, session.learnedLifecycle().getValue("learnedMetadataPendingRows"))
+        else assertFalse(assertNotNull(rows).hasRetiredRows)
         assertEquals(generation, session.learnedRetirementGeneration)
         assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
     }
@@ -55,7 +40,7 @@ internal fun learnedMemoryProductionScenario(cap: Int, native: Boolean) {
     session.popLast()
     assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
     session.releaseRetainedState()
-    assertEquals(SharingMemoryStatus.STALE, session.sharingMemory().status)
+    assertEquals(0, session.learnedClauseCount)
     val replacement = PropagationSession(problem, nativeSat = native)
     assertEquals(0, replacement.learnedClauseCount)
     replacement.addLearnedClause(Clause(intArrayOf(4, 6)), 9)

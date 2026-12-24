@@ -5,14 +5,13 @@ internal class PagedByteColumn(private val size: Int, promotion: ContiguousColum
     private val promotion = promotion?.takeIf { it.supports(size, Byte.SIZE_BYTES) }
     private var pages = arrayOfNulls<ByteArray>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
     private var dense: ByteArray? = null
-    var primitiveBytes: Long = 0L
-        private set
+    private var allocatedValues = 0L
 
     // A borrowed backing keeps its identity while propagation updates its entries.
     fun borrowContiguous(): ByteArray? = dense ?: if (pages.size == 1) pages[0] else null
 
     fun copyFullyAllocatedPages(maxSize: Int): ByteArray? {
-        if (size > maxSize || pages.size <= 1 || primitiveBytes != size.toLong()) return null
+        if (size > maxSize || pages.size <= 1 || allocatedValues != size.toLong()) return null
         val contiguous = ByteArray(size)
         for (page in pages.indices) checkNotNull(pages[page]).copyInto(contiguous, page shl PAGE_SHIFT)
         return contiguous
@@ -43,8 +42,8 @@ internal class PagedByteColumn(private val size: Int, promotion: ContiguousColum
             val installed = ByteArray(minOf(PAGE_SIZE, size - (pageIndex shl PAGE_SHIFT)))
             installed[offset] = value
             pages[pageIndex] = installed
-            primitiveBytes += installed.size
-            if (primitiveBytes == size.toLong() && promotion?.admit(pages.size, size) == true) {
+            allocatedValues += installed.size
+            if (allocatedValues == size.toLong() && promotion?.admit(pages.size, size) == true) {
                 dense = if (pages.size == 1) installed else checkNotNull(copyFullyAllocatedPages(size))
                 pages = emptyArray()
             }
@@ -55,19 +54,6 @@ internal class PagedByteColumn(private val size: Int, promotion: ContiguousColum
 
     private fun checkMissingIndex(index: Int) {
         if (index >= size) throw IndexOutOfBoundsException("Index $index out of bounds for length $size")
-    }
-
-    fun sharingMemory(sample: SharingMemoryObservation) {
-        observeContiguous(sample)
-        sample.ownedReferences(pages, pages.size.toLong(), true)
-        for (page in pages) {
-            sample.step()
-            if (page != null) sample.owned(page, page.size.toLong(), true)
-        }
-    }
-
-    fun observeContiguous(sample: SharingMemoryObservation) {
-        dense?.let { sample.owned(it, it.size.toLong(), true) }
     }
 
     private companion object {

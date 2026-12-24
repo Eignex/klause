@@ -1,7 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.SharingMemoryObservation
-
 internal const val NATIVE_CAP_PAGE_WORK = 28L
 internal const val NATIVE_CAP_PAGE_BYTES = 52L
 private const val CAP_PAGE_SIZE = 8
@@ -55,12 +53,6 @@ internal class NativeCapPages {
         available--
         return true
     }
-
-    fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.owned(this, 16L, protected)
-        sample.ownedReferences(this, 1L, protected)
-        observeCapPages(free, sample, protected)
-    }
 }
 
 internal class NativeCapQueue {
@@ -104,22 +96,5 @@ internal class NativeCapQueue {
             pool.recycle(page)
         }
         return value
-    }
-
-    fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.owned(this, 8L, protected)
-        sample.ownedReferences(this, 2L, protected)
-        observeCapPages(head, sample, protected)
-    }
-}
-
-private fun observeCapPages(first: NativeCapPage?, sample: SharingMemoryObservation, protected: Boolean) {
-    var page = first
-    while (page != null) {
-        sample.step()
-        sample.owned(page, 4L, protected)
-        sample.ownedReferences(page, 2L, protected)
-        sample.owned(page.values, CAP_PAGE_SIZE.toLong() * Int.SIZE_BYTES, protected)
-        page = page.next
     }
 }

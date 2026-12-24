@@ -4,7 +4,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.checkFiniteWork
-import com.eignex.klause.util.SharingMemoryObservation
 
 internal class AffineXorPropagator(private val seed: AffineXorSeed) : InterruptiblePropagator {
     override val expensiveBake: Boolean = true
@@ -40,17 +39,6 @@ internal class AffineXorPropagator(private val seed: AffineXorSeed) : Interrupti
             "WideReasons" to wideReasons, "InitializationWork" to initializationWork,
             "ExpressionRowsUpdated" to reductions, "ExpressionRowsSkipped" to skippedExpressions,
         )
-
-        fun sharingMemory(sample: SharingMemoryObservation) {
-            sample.ownedArray(rows, true)
-            sample.ownedArray(reasons, true)
-            sample.ownedArray(rhs, true)
-            sample.ownedArray(nonzeroWords, true)
-            sample.ownedArray(facts, true)
-            sample.ownedArray(seen, true)
-            sample.ownedArray(query, true)
-            sample.ownedArray(support, true)
-        }
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {

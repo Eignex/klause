@@ -28,7 +28,7 @@ class NativeSatStateTest {
             assertEquals(32 + fillers, session.activeLearnedClauseCount)
             val before = session.ownershipWork
 
-            session.reclaimLearnedMemory(Long.MAX_VALUE, 65_536L, 1_048_576L)
+            session.compactLearnedClauses(65_536L, 512L, { false }) { _, _ -> true }
 
             session.ownershipWork - before
         }
@@ -84,16 +84,13 @@ class NativeSatStateTest {
         val configuration = NativeCapConfiguration(false, 2, 6)
         session.maintainCapWindow(1, 65_536L, 1_048_576L,
             { session.nativeCapTraversalVisits >= 2L }, nativePolicy = configuration) { false }
-        val before = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
 
         assertTrue(session.explanationState.forgetLearnedClauses(10_000_000L, 1_048_576L) { id, _ -> id == 15 })
-        val after = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
         session.addLearnedClause(Clause(or(0, true, 1, true)), 10)
         repeat(8) {
             session.maintainCapWindow(1, 65_536L, 1_048_576L, { false }, nativePolicy = configuration) { false }
         }
 
-        assertTrue(after.getValue("learnedCapIndexStateBytes") < before.getValue("learnedCapIndexStateBytes"))
         assertEquals(1, session.activeLearnedClauseCount)
         assertTrue(session.isLearnedClause(0))
         assertFalse(session.isLearnedClause(1))
@@ -187,7 +184,7 @@ class NativeSatStateTest {
             assertEquals(fillers + 2, session.activeLearnedClauseCount)
             repeat(if (grant == 40L) 64 else 16) {
                 val start = session.work
-                session.reclaimLearnedMemory(Long.MAX_VALUE, grant, 1_048_576L)
+                session.compactLearnedClauses(grant, 1_048_576L, { false }) { _, _ -> true }
                 assertTrue(session.work - start <= grant)
             }
             var phase: Boolean? = null
@@ -207,18 +204,17 @@ class NativeSatStateTest {
             repeat(64) { session.addLearnedClause(Clause(or(0, true, 4, true)), 9) }
             repeat(8) { session.maintainCapWindow(1, 65_536L, 1_048_576L, { false }) { false } }
             assertEquals(1, session.activeLearnedClauseCount)
-            repeat(slices) { session.reclaimLearnedMemory(Long.MAX_VALUE, 40L, 1_048_576L) }
+            repeat(slices) { session.compactLearnedClauses(40L, 1_048_576L, { false }) { _, _ -> true } }
 
             session.pinBool(0, false)
             repeat(256) {
                 val start = session.work
-                session.reclaimLearnedMemory(Long.MAX_VALUE, 40L, 1_048_576L)
+                session.compactLearnedClauses(40L, 1_048_576L, { false }) { _, _ -> true }
                 assertTrue(session.work - start <= 40L)
             }
-            val memory = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
 
             assertEquals(true, session.boolValue(1), "slices=$slices")
-            assertEquals(4L, memory.getValue("sessionWatchEntries"), "slices=$slices")
+            assertTrue(cleanupFinished(session), "slices=$slices")
         }
     }
 

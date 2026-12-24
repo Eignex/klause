@@ -291,9 +291,7 @@ class LearnedRetirementRequestsTest {
 
             assertTrue(session.isLearnedClause(0))
             assertFalse(session.isLearnedClause(1))
-            val memory = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-            assertEquals(2L, memory["selectedRetirementRequests"])
-            assertTrue(memory.getValue("selectedRetirementOwnedBytes") <= 384L)
+            assertTrue(session.explanationState.selectedRetirements.ownedBytes <= 384L)
         }
     }
 }

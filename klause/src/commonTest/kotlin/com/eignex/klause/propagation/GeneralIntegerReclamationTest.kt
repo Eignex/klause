@@ -1,16 +1,14 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.LearnedMemoryMaintenance
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -30,11 +28,11 @@ class GeneralIntegerReclamationTest {
         assertNull(state.learned.integerRows)
         assertNotNull(state.intEvents.overflow)
         val generation = session.learnedRetirementGeneration
+        val before = session.work
 
-        val result = session.reclaimLearnedMemory(0L, maxWork = 16L, maxScratchBytes = 256L)
+        session.compactLearnedClauses(16L, 256L, { false }) { _, _ -> true }
 
-        assertEquals(16L, result.work)
-        assertNull(result.beforeBytes)
+        assertEquals(16L, session.work - before)
         assertNull(state.intEvents.overflow)
         assertEquals(4000, session.activeLearnedClauseCount)
         assertEquals(generation, session.learnedRetirementGeneration)
@@ -52,7 +50,7 @@ class GeneralIntegerReclamationTest {
         session.holdObjectiveCutoff(longArrayOf(), longArrayOf(1, 1))
         session.tightenObjectiveCutoff(bigIntOf(5))
 
-        session.reclaimLearnedMemory(0L, maxWork = 65_536L, maxScratchBytes = 1_048_576L)
+        session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> false }
         session.pinIntAtLeast(0, 4)
 
         assertEquals(1L, session.intDomain(1).max)
@@ -60,24 +58,20 @@ class GeneralIntegerReclamationTest {
 
     @Test
     fun `cancellation after funding should preserve an empty integer event owner until retry`() {
-        var limit = Long.MAX_VALUE
-        lateinit var session: PropagationSession
-        session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(0, 10)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))), nativeSat = false,
-            cancellation = ExecutionControl { limit != Long.MAX_VALUE && session.work >= limit })
+        val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(0, 10)),
+            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 10))), nativeSat = false)
         val row = atMostRow(intArrayOf(0), longArrayOf(1), 10)
         session.addLearnedIntegerRow(row, 9)
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         assertEquals(0, session.activeLearnedClauseCount)
         val events = assertNotNull(session.explanationState.intEvents.overflow)
-        limit = session.work + 16L
+        val stopAt = session.work + 16L
 
-        val interrupted = session.reclaimLearnedMemory(0L, maxWork = 16L, maxScratchBytes = 256L)
+        val published = session.compactLearnedClauses(16L, 256L, { session.work >= stopAt }) { _, _ -> true }
 
-        assertEquals(ReclamationStatus.CANCELLED, interrupted.status)
+        assertFalse(published)
         assertEquals(events, session.explanationState.intEvents.overflow)
-        limit = Long.MAX_VALUE
-        session.reclaimLearnedMemory(0L, maxWork = 16L, maxScratchBytes = 256L)
+        session.compactLearnedClauses(16L, 256L, { false }) { _, _ -> true }
         assertNull(session.explanationState.intEvents.overflow)
     }
 
@@ -90,14 +84,14 @@ class GeneralIntegerReclamationTest {
         session.maintainCapWindow(1, 65_536L, 1_048_576L, { false }) { it == 0 }
         val rows = assertNotNull(session.explanationState.learned.integerRows)
         assertEquals(1, rows.size)
-        assertEquals(64, rows.capacity)
+        assertEquals(3L, rows.trimmingWork)
         val generation = session.learnedRetirementGeneration
         val before = session.work
 
         session.compactLearnedClauses(3L, 8L, { false }) { _, _ -> true }
 
         assertEquals(3L, session.work - before)
-        assertEquals(1, rows.capacity)
+        assertEquals(0L, rows.trimmingWork)
         assertEquals(1, rows.size)
         assertNotNull(session.explanationState.intEvents.overflow)
         assertEquals(generation, session.learnedRetirementGeneration)
@@ -151,9 +145,6 @@ class GeneralIntegerReclamationTest {
         val floor = Clause(intArrayOf(8, 10))
         repeat(20_000) { session.addLearnedClause(floor, 2, permanent = true) }
         val generation = session.learnedRetirementGeneration
-        val maintenance = LearnedMemoryMaintenance()
-        val params = BacktrackParams(randomSeed = 0L, learnedMemoryBytes = 0L,
-            learnedMemoryWork = 32_768L, learnedMemoryScratchBytes = 4096L)
 
         repeat(3) {
             repeat(64) { variable ->
@@ -163,7 +154,7 @@ class GeneralIntegerReclamationTest {
             repeat(8) { session.maintainCapWindow(0, 32_768L, 4096L, { false }) { false } }
             repeat(64) {
                 val work = session.work
-                maintenance.run(session, params, null, null, 0L)
+                session.compactLearnedClauses(32_768L, 4096L, { false }) { _, _ -> true }
                 assertTrue(session.work - work <= 32_768L)
             }
             assertEquals(2, events.size)
@@ -175,7 +166,7 @@ class GeneralIntegerReclamationTest {
         session.pinInt(1, 7L)
         assertEquals(IntDomain(0, 1), session.intDomain(0))
         session.releaseRetainedState()
-        assertEquals(com.eignex.klause.util.SharingMemoryStatus.STALE, session.sharingMemory().status)
+        assertEquals(0, session.learnedClauseCount)
     }
 
     @Test
@@ -216,15 +207,15 @@ class GeneralIntegerReclamationTest {
         session.maintainCapWindow(1, 65_536L, 1_048_576L, { false }) { it == 0 }
         val rows = assertNotNull(session.explanationState.learned.integerRows)
         assertEquals(1, rows.size)
-        assertEquals(256, rows.capacity)
+        assertEquals(7L, rows.trimmingWork)
         val stopAt = session.work + 7L
 
         session.compactLearnedClauses(7L, 8L, { session.work >= stopAt }) { _, _ -> true }
 
         assertEquals(stopAt, session.work)
-        assertEquals(256, rows.capacity)
+        assertEquals(7L, rows.trimmingWork)
         session.compactLearnedClauses(7L, 8L, { false }) { _, _ -> true }
-        assertEquals(1, rows.capacity)
+        assertEquals(0L, rows.trimmingWork)
         assertEquals(IntDomain(0, 8), session.intDomain(0))
     }
 }

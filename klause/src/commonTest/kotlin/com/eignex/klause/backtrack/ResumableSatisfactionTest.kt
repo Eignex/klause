@@ -19,7 +19,6 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -157,35 +156,7 @@ class ResumableSatisfactionTest {
         search.close()
 
         assertEquals(1, closed)
-        assertEquals(SharingMemoryStatus.STALE, assertNotNull(native).sharingMemory().status)
         assertEquals(0, assertNotNull(native).learnedClauseCount)
-    }
-
-    @Test
-    fun `ordinary and resumed search should reclaim learned memory without restarts`() {
-        for (native in listOf(false, true)) {
-            for (resumed in listOf(false, true)) {
-                var injected = false
-                val exchange = onSearchStart { session ->
-                    if (injected) return@onSearchStart
-                    assertEquals(native, session.usesNativeSat)
-                    injected = true
-                    repeat(16) { session.addLearnedClause(Clause(intArrayOf(0, 1)), 9) }
-                }
-                val params = BacktrackParams(nativeSat = native, randomSeed = 1L, pbLearning = false,
-                    clauseExchange = exchange, learnedMemoryBytes = 0L,
-                    learnedMemoryWork = 1_000_000L, maxDecisions = 100L)
-                val solver = BacktrackSolver(pigeonhole(3, 2).bake())
-
-                val result = if (resumed) solver.resumableSolve(params).use { runWithin(it, slices = 100) }
-                else solver.solve(params)
-
-                assertIs<SolveResult.Unsat>(result)
-                assertEquals(0.0, result.stats.search.restarts.sum)
-                assertTrue(result.stats.search.learning.getValue("learnedMemoryRECLAIMED") > 0L)
-                assertTrue(result.stats.search.learning.getValue("learningClauseRetired") >= 16L)
-            }
-        }
     }
 
     @Test

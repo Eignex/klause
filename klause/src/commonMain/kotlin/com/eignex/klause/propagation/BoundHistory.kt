@@ -2,12 +2,10 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.overlapsRange
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.klause.util.partitionPoint
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
-import com.eignex.util.collections.storage.primitiveCapacityBytes
 
 internal class BoundHistory private constructor(
     private val holeHistAnt: Array<ArrayList<IntArray?>?>,
@@ -194,52 +192,6 @@ internal class BoundHistory private constructor(
         holeHistLvl[v]?.truncateTo(size)
         holeHistAnt[v]?.let { reasons -> while (reasons.size > size) reasons.removeAt(reasons.size - 1) }
         holeHistPos[v]?.truncateTo(size)
-    }
-
-    fun observeReasons(sample: SharingMemoryObservation, add: (IntArray?) -> Unit) {
-        sample.ownedReferences(holeHistAnt, holeHistAnt.size.toLong(), true)
-        holeHistAnt.forEach {
-            sample.step()
-            if (it != null) {
-                sample.ownedReferences(it, it.size.toLong(), true)
-                it.forEach(add)
-            }
-        }
-    }
-
-    fun indexMemory(sample: SharingMemoryObservation): Long {
-        var historyBytes = 0L
-        for (columns in listOf(boundMoves, holeHistLvl, holeHistPos)) {
-            for (column in columns) {
-                sample.step()
-                if (column != null) historyBytes += sample.ownedArray(column, true)
-            }
-        }
-        for (columns in listOf(boundMovePriorMin, boundMovePriorMax, holeHistVal)) {
-            for (column in columns) {
-                sample.step()
-                historyBytes += column?.primitiveCapacityBytes ?: 0L
-                if (column != null) sample.owned(column, column.primitiveCapacityBytes, true)
-            }
-        }
-        for (index in holeHistIndex) {
-            sample.step()
-            historyBytes += index?.primitiveCapacityBytes ?: 0L
-            if (index != null) sample.owned(index, index.primitiveCapacityBytes, true)
-        }
-        return historyBytes
-    }
-
-    fun observeReferences(sample: SharingMemoryObservation): Long {
-        for (refs in listOf(boundMoves, holeHistLvl, holeHistPos)) {
-            sample.ownedReferences(refs, refs.size.toLong(), true)
-        }
-        for (refs in listOf(boundMovePriorMin, boundMovePriorMax, holeHistVal)) {
-            sample.ownedReferences(refs, refs.size.toLong(), true)
-        }
-        sample.ownedReferences(holeHistIndex, holeHistIndex.size.toLong(), true)
-        return boundMoves.size.toLong() + holeHistLvl.size + holeHistPos.size +
-            boundMovePriorMin.size + boundMovePriorMax.size + holeHistVal.size + holeHistIndex.size
     }
 
     companion object {

@@ -6,11 +6,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.util.SharingMemoryObservation
-import com.eignex.klause.util.SharingMemoryStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 
 class SubsumptionTest {
 
@@ -96,23 +93,5 @@ class SubsumptionTest {
         val resolvent = (0 until session.learnedClauseCount)
             .single { session.learnedClauseLiterals(it).toSet() == lits(0 to true, 2 to true).toSet() }
         assertEquals(4, session.learnedClauseOrigin(resolvent))
-    }
-
-    @Test
-    fun `tiny observation should leave suspended subsumption available to resume`() {
-        val session = PropagationSession(problem(6).bake())
-        session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
-        session.addLearnedClause(Clause(intArrayOf(0, 2, 4)), 3)
-        val pass = Subsumption()
-        pass.run(session, BacktrackParams(randomSeed = 0L, inprocessingSubsumeWork = 1L), null)
-        val sample = SharingMemoryObservation(1L, 1, { false }, {})
-
-        val interrupted = sample.snapshot { pass.retainedMemory(sample, false) }
-        pass.run(session, BacktrackParams(randomSeed = 0L), null)
-
-        assertEquals(SharingMemoryStatus.PARTIAL, interrupted.status)
-        assertEquals(1L, interrupted.work)
-        assertNull(interrupted.completeValues)
-        assertEquals(setOf(setOf(0, 2)), learnedSets(session))
     }
 }

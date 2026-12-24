@@ -86,6 +86,4 @@ internal class PropagationSchedule {
         "propagationScheduleForced" to forced,
         "propagationScheduleWork" to totalSelectionWork,
     )
-
-    internal val capacityBytes: Long get() = costs.size.toLong() * Long.SIZE_BYTES
 }

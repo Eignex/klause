@@ -20,7 +20,7 @@ class BindingScopeTest {
         session.addLearnedClause(Clause(intArrayOf(4, 6)), 2)
         val retired = session.maintainCapWindow(1, 1_000_000L, 1_000_000L, { false }, canDrop = { it == 2 }) { false }
         assertEquals(1, retired)
-        session.reclaimLearnedMemory(Long.MAX_VALUE, maxWork = 1_000_000L)
+        session.sweepRetiredLearned(1_000_000L, 1_048_576L, { false })
         session.popToLevel(0)
         session.endBindingScope()
 

@@ -2,10 +2,8 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.storage.primitiveCapacityBytes
 
 // Root-derived clauses waiting to take the place of the learned clauses in `dropped`.
 internal class DerivedClauseBatch {
@@ -20,17 +18,6 @@ internal class DerivedClauseBatch {
         lbds.add(minOf(session.learnedClauseLbd(index), literals.size))
         origins.add(session.learnedClauseOrigin(index))
         dropped.add(index)
-    }
-
-    fun retainedMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.ownedReferences(rows, rows.size.toLong(), protected)
-        for (row in rows) {
-            sample.step()
-            sample.ownedArray(row, protected)
-        }
-        sample.ownedArray(lbds, protected)
-        sample.ownedArray(origins, protected)
-        sample.owned(dropped, dropped.primitiveCapacityBytes, protected)
     }
 
     // Retires nothing until every replacement is attached. False when the budget ran out first; a later call resumes.

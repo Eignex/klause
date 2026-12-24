@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.util.ContiguousColumnPromotion
-import com.eignex.klause.util.SharingMemoryObservation
 
 // Native pins keep antecedent slots on demand until bounded promotion or public materialization.
 internal class NativeBoolAntecedents(private val size: Int, promotion: ContiguousColumnPromotion? = null) {
@@ -58,28 +57,6 @@ internal class NativeBoolAntecedents(private val size: Int, promotion: Contiguou
         pages = emptyArray()
         live = IntArray(0)
         populatedPages = 0
-    }
-
-    fun forEach(visit: () -> Unit, action: (IntArray?) -> Unit) {
-        val array = dense
-        if (array != null) {
-            array.forEach(action)
-            return
-        }
-        for (page in pages) {
-            visit()
-            page?.forEach(action)
-        }
-    }
-
-    fun sharingMemory(sample: SharingMemoryObservation) {
-        sample.ownedArray(live, true)
-        sample.ownedReferences(pages, pages.size.toLong(), true)
-        dense?.let { sample.ownedReferences(it, it.size.toLong(), true) }
-        for (page in pages) {
-            sample.step()
-            if (page != null) sample.ownedReferences(page, page.size.toLong(), true)
-        }
     }
 
     private companion object {

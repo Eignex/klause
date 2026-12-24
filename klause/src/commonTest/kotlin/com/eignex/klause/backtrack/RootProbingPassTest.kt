@@ -134,7 +134,7 @@ class RootProbingPassTest {
     }
 
     @Test
-    fun `buffer release should preserve discovered binary eligibility until scope reset`() {
+    fun `discovered binary eligibility should last until scope reset`() {
         val session = rootSession(true, intArrayOf(0, 2, 4))
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
         val pass = RootProbingPass()
@@ -148,7 +148,6 @@ class RootProbingPassTest {
         session.forgetLearnedClauses { _, _ -> false }
         assertEquals(0, session.learnedClauseCount)
 
-        pass.releaseRetainedBuffers()
         pass.run(session, params, stats)
         assertEquals(2L, stats.inprocessProbes)
         pass.reset()
@@ -169,7 +168,6 @@ class RootProbingPassTest {
 
             pass.continueAtRoot(session, disabled, null, containingWork = 0L)
             assertTrue(pass.hasContinuation(session))
-            pass.releaseRetainedBuffers()
             pass.continueAtRoot(session, disabled, null, containingWork = 1L)
 
             assertFalse(pass.hasContinuation(session))
@@ -278,7 +276,7 @@ class RootProbingPassTest {
     }
 
     @Test
-    fun `buffer release should retain an unadmitted consistent implication`() {
+    fun `a later slice should admit a retained consistent implication`() {
         for (native in listOf(false, true)) {
             val session = rootSession(native, intArrayOf(1, 2), intArrayOf(3, 4))
             val pass = RootProbingPass()
@@ -288,7 +286,6 @@ class RootProbingPassTest {
             assertTrue(pass.hasContinuation(session))
             val probes = stats.inprocessProbes
 
-            pass.releaseRetainedBuffers()
             pass.continueAtRoot(session, params, stats, containingWork = 256L)
 
             assertEquals(probes, stats.inprocessProbes)
@@ -298,16 +295,13 @@ class RootProbingPassTest {
     }
 
     @Test
-    fun `buffer release should preserve progress toward a later failed literal`() {
+    fun `single probes should progress toward a later failed literal`() {
         for (native in listOf(false, true)) {
             val source = boolProblem(8, Clause(intArrayOf(14, 2)), Clause(intArrayOf(14, 3)))
             val session = PropagationSession(source.bake(), nativeSat = native)
             val pass = RootProbingPass()
 
-            repeat(16) {
-                pass.run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 1), null)
-                pass.releaseRetainedBuffers()
-            }
+            repeat(16) { pass.run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 1), null) }
 
             assertEquals(true, session.boolValue(7))
         }

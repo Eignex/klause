@@ -101,22 +101,6 @@ class PortfolioBuilderTest {
     }
 
     @Test
-    fun `materialized workers enforce the configured shared byte limit`() {
-        val problem = Problem(2, 0, emptyArray(), listOf(
-            Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 3)),
-            Clause(intArrayOf(1, 2)), Clause(intArrayOf(1, 3)),
-        )).bake()
-        val scenario = PortfolioScenario(1, 2, Kind.CSP, EngineMix.BACKTRACK, sharingMemoryBytes = 0L)
-        val workers = PortfolioBuilder.build(problem, scenario)
-
-        workers.useAll {
-            workers.forEach { it.solve(ExecutionControl.Never) }
-            val samples = workers.map { requireNotNull(it.sharingMeter).snapshot().clauses }
-            assertTrue(samples.any { (it["seenDeclined"] ?: 0L) > 0L })
-        }
-    }
-
-    @Test
     fun `early core admission should preserve its pool and ordinary worker admission`() {
         val problem = Problem(2, 0, emptyArray(), emptyArray()).bake()
         val objective = LinearObjective(longArrayOf(1, 2))

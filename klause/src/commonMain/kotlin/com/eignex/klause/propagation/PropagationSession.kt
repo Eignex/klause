@@ -14,10 +14,6 @@ import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.stats.ValueOrderingStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PagedByteColumn
-import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES
-import com.eignex.klause.util.SHARING_MEMORY_DEFAULT_WORK
-import com.eignex.klause.util.SharingMemoryObservation
-import com.eignex.klause.util.SharingMemorySnapshot
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.awaitResult
@@ -160,11 +156,6 @@ class PropagationSession private constructor(
         levelStates = emptyArray()
         levelStamp = LongArray(0)
         levelTop = 0
-        sharedLearningMemory = null
-        sharedLearningPosition = null
-        retainedSharingMemory = null
-        retainedSharingSize = null
-        retainedInprocessingMemory = null
         simplifiedRootSources = null
         pendingRootSourceRetirement = null
     }
@@ -1407,9 +1398,6 @@ class PropagationSession private constructor(
     internal val activeLearnedClauseCount: Int
         get() = retainedState?.let { it.nativeEngine?.activeCount ?: it.learned.activeCount } ?: 0
 
-    internal val learnedNativePbRowCount: Int
-        get() = retainedState?.nativeEngine?.pbRows?.count ?: 0
-
     // The rows a cap counts: native counts every active clause, the general store only rows that may retire.
     internal val reducibleLearnedClauseCount: Int
         get() = retainedState?.let { state ->
@@ -1663,121 +1651,6 @@ class PropagationSession private constructor(
     }
 
     internal val sharingIdentity = Any()
-
-    internal var sharedLearningMemory: ((SharingMemoryObservation) -> Unit)? = null
-    internal var sharedLearningPosition: (() -> Any)? = null
-    internal var retainedSharingMemory: ((SharingMemoryObservation) -> Unit)? = null
-    internal var retainedSharingSize: (() -> Long)? = null
-    internal var retainedInprocessingMemory: ((SharingMemoryObservation) -> Unit)? = null
-
-    internal fun reclaimLearnedMemory(
-        softLimitBytes: Long,
-        maxWork: Long = 65_536L,
-        maxScratchBytes: Long = 1_048_576L,
-        releaseBuffers: () -> Boolean = { false },
-        publicationPending: Boolean = false,
-    ): LearnedReclamation {
-        require(softLimitBytes >= 0L && maxWork >= 0L && maxScratchBytes >= 0L)
-        val start = work
-        var stopObserved = false
-        fun pollCancellation(): Boolean {
-            stopObserved = stopObserved || cancelRequested
-            return stopObserved
-        }
-
-        fun deferred(
-            beforeBytes: Long? = null,
-            protectedBytes: Long? = null,
-            progressed: Boolean = false,
-        ): LearnedReclamation {
-            val stopped = pollCancellation()
-            return LearnedReclamation(
-                if (stopped) ReclamationStatus.CANCELLED else ReclamationStatus.DEFERRED,
-                beforeBytes, protectedBytes = protectedBytes, work = work - start,
-                continuationPending = progressed && !stopped,
-            )
-        }
-
-        var cleanupProgress = false
-        if (!fixpointCancelled && !inprocessingRootPending && !publicationPending &&
-            learnedClauseCount > activeLearnedClauseCount
-        ) {
-            val cleanup = ReclamationPreparation(maxWork, maxScratchBytes, ::pollCancellation) { state.work += it }
-            if (!state.sweepRetiredLearnedMemory(cleanup)) {
-                return deferred(progressed = cleanup.progressed)
-            }
-            cleanupProgress = cleanup.progressed
-        }
-        val scratchEntries = minOf(maxScratchBytes / 64L, Int.MAX_VALUE.toLong()).toInt()
-        fun sample() = sharingMemory((maxWork - (work - start)).coerceAtLeast(0L), scratchEntries, ::pollCancellation)
-        fun bytes(values: Map<String, Long>) = values.getValue("ownedPrimitiveBytes") +
-            values.getValue("ownedReferenceSlots") * Long.SIZE_BYTES
-        val before = sample().completeValues ?: return deferred(progressed = cleanupProgress)
-        val beforeBytes = bytes(before)
-        val reportedBefore = beforeBytes.takeUnless { cleanupProgress }
-        val floor = before.getValue("protectedPrimitiveBytes") +
-            before.getValue("protectedReferenceSlots") * Long.SIZE_BYTES
-        if (beforeBytes <= softLimitBytes) return LearnedReclamation(ReclamationStatus.WITHIN_LIMIT,
-            reportedBefore, beforeBytes, floor, work - start)
-        if (fixpointCancelled || inprocessingRootPending || publicationPending) return LearnedReclamation(
-            ReclamationStatus.DEFERRED, reportedBefore, beforeBytes, floor, work - start,
-            protectedLimitExceeded = floor > softLimitBytes)
-        val releasedBuffers = releaseBuffers()
-        val count = learnedClauseCount
-        val published = state.forgetLearnedClauses(
-            (maxWork - (work - start)).coerceAtLeast(0L), maxScratchBytes, ::pollCancellation, { _, _ -> false })
-        if (learnedClauseCount != count) learnedClauseRevision++
-        if (!published) return deferred(reportedBefore, floor)
-        val after = sample().completeValues
-        val afterBytes = after?.let(::bytes)
-        val afterFloor = after?.let {
-            it.getValue("protectedPrimitiveBytes") + it.getValue("protectedReferenceSlots") * Long.SIZE_BYTES
-        }
-        return LearnedReclamation(
-            when {
-                learnedClauseCount < count || releasedBuffers -> ReclamationStatus.RECLAIMED
-                stopObserved -> ReclamationStatus.CANCELLED
-                afterFloor != null && afterFloor > softLimitBytes -> ReclamationStatus.PROTECTED_FLOOR
-                afterBytes != null && afterBytes < beforeBytes -> ReclamationStatus.RECLAIMED
-                else -> ReclamationStatus.DEFERRED
-            }, reportedBefore, afterBytes, afterFloor ?: floor, work - start,
-            protectedLimitExceeded = (afterFloor ?: floor) > softLimitBytes)
-    }
-
-    internal fun sharingMemory(
-        maxWork: Long = SHARING_MEMORY_DEFAULT_WORK,
-        maxScratchEntries: Int = SHARING_MEMORY_DEFAULT_SCRATCH_ENTRIES,
-    ): SharingMemorySnapshot = sharingMemory(maxWork, maxScratchEntries) { cancelRequested }
-
-    private fun sharingMemory(
-        maxWork: Long,
-        maxScratchEntries: Int,
-        cancelled: () -> Boolean,
-    ): SharingMemorySnapshot {
-        if (retainedState == null) return SharingMemorySnapshot(
-            com.eignex.klause.util.SharingMemoryStatus.STALE, emptyMap(), 0L, 0)
-        val sample = SharingMemoryObservation(
-            maxWork, maxScratchEntries, cancelled, { chargeSharingWork(1L) },
-        )
-        return sample.snapshot {
-            state.sharingMemory(sample)
-            sharedLearningMemory?.invoke(sample)
-            retainedSharingMemory?.invoke(sample)
-            retainedInprocessingMemory?.invoke(sample)
-            simplifiedRootSources?.let { sample.ownedReferences(it, it.size.toLong(), true) }
-            pendingRootSourceRetirement?.let { retirement ->
-                sample.ownedReferences(retirement, 1L, true)
-                val literals = retirement.literals
-                val original = (problem.factors[retirement.factor] as? Clause)?.literals
-                sample.owned(literals, literals.size.toLong() * Int.SIZE_BYTES, true, shared = literals === original)
-            }
-            sample.record(mapOf(
-                "sharedLearningObserved" to if (sharedLearningMemory == null) 0L else 1L,
-                "rootRetiredSourceReferenceSlots" to (simplifiedRootSources?.size?.toLong() ?: 0L),
-                "rootPendingSourceReferenceSlots" to if (pendingRootSourceRetirement == null) 0L else 1L,
-            ))
-        }
-    }
 
     internal fun learnedLifecycle(): Map<String, Long> = retainedState?.let {
         val counts = it.learned.lifecycle.snapshot() +

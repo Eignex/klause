@@ -5,7 +5,6 @@ import com.eignex.klause.factor.bool.AffineXorSeed
 import com.eignex.klause.factor.bool.GaussianXor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
 
@@ -47,11 +46,6 @@ internal class AttachedParity(val factor: GaussianXor) {
 
     fun onTrailTruncated(pinOrderSize: Int) {
         if (cache.trailHead > pinOrderSize) cache.trailHead = pinOrderSize
-    }
-
-    fun sharingMemory(sample: SharingMemoryObservation) {
-        sample.owned(this, seed.modeledBytes(), true)
-        cache.sharingMemory(sample)
     }
 
     private fun conflictLevelsOf(state: PropagationState, reason: IntArray?): IntArray {

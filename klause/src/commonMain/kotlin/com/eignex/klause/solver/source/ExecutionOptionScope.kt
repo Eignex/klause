@@ -23,7 +23,7 @@ internal enum class ExecutionOptionScope(select: ExecutionOption.Companion.() ->
     BACKTRACK({
         setOf(
             maxDecisions, luby, adaptiveRestart, emaRestart, phaseSaving, targetPhasing, solutionPhasing,
-            rephaseInterval, maxLearned, lbdGlue, tieredDb, learnedMemoryBytes, learnedMemoryWork,
+            rephaseInterval, maxLearned, lbdGlue, tieredDb, learnedMemoryWork,
             learnedMemoryScratchBytes, midLbd, vivification, vivifyBatch, subsumption, subsumeBatch,
             inprocessingCadence, rootSimplification, rootSimplifyBatch, rootProbeBatch, rootProbeWork,
             rootProbeImplications, rootProbeBinaryGate, rootProbeGeneralGate, inprocessingWork,
@@ -47,7 +47,7 @@ internal enum class ExecutionOptionScope(select: ExecutionOption.Companion.() ->
     PORTFOLIO({
         setOf(
             arms, localSearchArms, backtrackArms, seed, lambda, clauseShareLbd, clauseShareLen, sliceWork,
-            sliceMaxWork, sliceGrowth, portfolioWork, reproducible, rootMaintenance, sharingMemoryBytes,
+            sliceMaxWork, sliceGrowth, portfolioWork, reproducible, rootMaintenance,
             portfolioProgress, coreEarly, companionActiveMillis, coreRefinement, phaseRetention,
             reseedStaleThreshold, lsResiduals, lsPhaseTimes,
         )

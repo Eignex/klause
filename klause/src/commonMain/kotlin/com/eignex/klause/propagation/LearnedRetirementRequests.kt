@@ -1,7 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.SharingMemoryObservation
-
 internal enum class LearnedRetirementStatus {
     Captured,
     AlreadyOwned,
@@ -281,35 +279,6 @@ internal class LearnedRetirementRequests {
         terminalOwners = 0
         acknowledged = 0
         generation++
-    }
-
-    fun sharingMemory(sample: SharingMemoryObservation) {
-        sample.owned(this, 28L, true)
-        sample.ownedReferences(this, 5L, true)
-        sample.owned(scope, 1L, true)
-        var request = first
-        while (request != null) {
-            sample.step()
-            sample.owned(request, 12L, true)
-            sample.ownedReferences(request, 3L, true)
-            sample.owned(request.handle, 3L, true)
-            sample.ownedReferences(request.handle, 2L, true)
-            request = request.next
-        }
-        indexMemory(indexRoot, sample)
-        sample.record(mapOf("selectedRetirementRequests" to count.toLong(),
-            "selectedRetirementPending" to pending.toLong(),
-            "selectedRetirementTerminalOwners" to terminalOwners.toLong(),
-            "selectedRetirementOwnedBytes" to ownedBytes))
-    }
-
-    private fun indexMemory(node: IndexNode?, sample: SharingMemoryObservation) {
-        if (node == null) return
-        sample.step()
-        sample.owned(node, 12L, true)
-        sample.ownedReferences(node, 3L, true)
-        indexMemory(node.left, sample)
-        indexMemory(node.right, sample)
     }
 
     private fun result(status: LearnedRetirementStatus, budget: ReclamationPreparation,

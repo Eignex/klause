@@ -4,7 +4,6 @@ import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedLifecycle
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.util.OriginCounts
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 
@@ -44,10 +43,6 @@ internal class LearnedClauseDb(
     val store: GeneralLearnedRows get() = rowStore.value
     val initializedStore: GeneralLearnedRows? get() = if (rowStore.isInitialized()) store else null
     internal var integerRows: LearnedIntegerRows? = null
-    internal val retiredMetadataHead: Int get() = initializedStore?.retiredHeadIndex ?: -1
-    internal var releasedPeerImports = 0
-    internal var releasedConsumedPeerImports = 0
-    internal var releasedConsumed = 0
 
     val importUses = OriginCounts()
     var retainedQueryUses = 0L
@@ -82,13 +77,6 @@ internal class LearnedClauseDb(
         retiredBits = EMPTY_RETIRED_BITS
     }
 
-    // One bit per slot, retired ones included, until compaction drops the retired slots.
-    internal fun observeRetiredBits(sample: SharingMemoryObservation, retained: Boolean): Long {
-        val bytes = retiredBits.size.toLong() * Long.SIZE_BYTES
-        sample.owned(retiredBits, bytes, retained)
-        return bytes
-    }
-
     internal fun usedOf(index: Int): Boolean = store[index, GeneralLearnedRows.STAGES] and RECENT_USED != 0
     internal fun markUsed(index: Int) {
         store[index, GeneralLearnedRows.STAGES] = store[index, GeneralLearnedRows.STAGES] or RECENT_USED
@@ -118,9 +106,6 @@ internal class LearnedClauseDb(
         permanentArithmeticCount = 0
         nonClauseCount = 0
         retiredCount = 0
-        releasedPeerImports = 0
-        releasedConsumedPeerImports = 0
-        releasedConsumed = 0
         watchCleanupLiteral = 0
         watchCleanupIndex = 0
         sweptRetirements = 0
@@ -144,15 +129,7 @@ internal class LearnedClauseDb(
 
     internal fun enqueueRetiredMetadata(index: Int) = store.enqueueRetired(index)
 
-    internal fun releaseRetiredMetadata() {
-        val peer = store.retiredValue(GeneralLearnedRows.ORIGIN) >= 0
-        if (peer) releasedPeerImports++
-        if (store.retiredValue(GeneralLearnedRows.STAGES) and 2 != 0) {
-            releasedConsumed++
-            if (peer) releasedConsumedPeerImports++
-        }
-        store.releaseRetired()
-    }
+    internal fun releaseRetiredMetadata() = store.releaseRetired()
 
     internal fun capWindowStatistics(): Map<String, Long> = if (capCalls == 0L) emptyMap() else mapOf(
         "learnedCapGeneralBackend" to 1L,

@@ -306,14 +306,7 @@ internal class CpSatisfactionTraversal(
             lp?.let { components += it.component }
             components += params.componentFactory?.invoke().orEmpty()
             components.forEach(resources::ownComponent)
-            resources.own(AutoCloseable {
-                try {
-                    params.clauseExchange?.onSearchClose(cp.session)
-                } finally {
-                    cp.session.sharedLearningMemory = null
-                    cp.session.sharedLearningPosition = null
-                }
-            })
+            resources.own(AutoCloseable { params.clauseExchange?.onSearchClose(cp.session) })
             cp.useEnforcingPeers(components.filterIsInstance<FiniteFactorEnforcer>()
                 .flatMap { it.enforcingFiniteFactors(problem) }.toSet())
             deferredRoot = deferredInitialization &&
@@ -337,10 +330,6 @@ internal class CpSatisfactionTraversal(
                 executionControls = executionControls,
             )
             learningSession = session
-            if (params.clauseExchange != null || params.learnedMemoryBytes != null) {
-                cp.session.sharedLearningMemory = session::retainedLearningMemory
-                cp.session.sharedLearningPosition = session::retainedLearningPosition
-            }
             val seed = preparedSeed ?: cp.session.seed(params.assumptions)
             cp.rebase()
             rootOutcome = if (seed is PropagationResult.Unsat || cp.session.isUnsatAtRoot) {
@@ -909,12 +898,8 @@ private class CpSatisfactionTraversalPolicy(
     override val lifecycle: SearchRunLifecycle get() = this
 
     private val inprocessing = Inprocessing.from(params, sink?.search)
-    private val learnedMemory = LearnedMemoryMaintenance()
+    private val learnedStoreSchedule = LearnedStoreSchedule()
     private val restartImports = RestartClauseImports(cp)
-
-    init {
-        session.retainedInprocessingMemory = inprocessing?.let { it::retainedMemory }
-    }
 
     fun releaseRetainedState() {
         inprocessing?.reset()
@@ -934,7 +919,7 @@ private class CpSatisfactionTraversalPolicy(
             brancher.resetForQuery(querySink, queryParams.onEvent, queryParams.branchObserver)
         }
         inprocessing?.reset(sink?.search)
-        learnedMemory.reset()
+        learnedStoreSchedule.reset()
     }
 
     private val pooledIncumbents = params.pooledIncumbents?.let { IncumbentSubscription(it) }
@@ -973,7 +958,8 @@ private class CpSatisfactionTraversalPolicy(
     }
 
     private fun simplify(context: SearchContext, restart: Boolean): SearchRunDisposition {
-        learnedMemory.run(session, maintenanceParams, inprocessing, sink?.search, this.restart.conflicts)
+        learnedStoreSchedule.run(session, maintenanceParams, inprocessing?.retainsPublication == true,
+            this.restart.conflicts)
         if (context.decisionLevel != 0) return SearchRunDisposition.Continue
         val refresh = if (restart) inprocessing?.onRestart(session, params) else inprocessing?.onRoot(session, params)
         if (session.isUnsatAtRoot) return SearchRunDisposition.Exhausted
@@ -1039,5 +1025,4 @@ private class CpSatisfactionTraversalPolicy(
 
 internal fun BacktrackParams.sharedLearnedDb(): SearchLearnedDbParams =
     SearchLearnedDbParams(maxClauses = maxLearnedClauses, glueLbd = lbdGlueThreshold,
-        softLimitBytes = learnedMemoryBytes, reclamationWork = learnedMemoryWork,
-        reclamationScratchBytes = learnedMemoryScratchBytes)
+        reclamationWork = learnedMemoryWork, reclamationScratchBytes = learnedMemoryScratchBytes)

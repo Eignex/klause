@@ -4,7 +4,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.OWN_ORIGIN
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.util.SharingMemoryObservation
 
 internal class RootProbeImplications {
     private var pending = 0L
@@ -119,24 +118,11 @@ internal class RootProbeImplications {
         return true
     }
 
-    fun releaseRetainedBuffers() {
-        history = null
-        historySize = 0
-        lookup = 0
-    }
-
     fun reset() {
         clearPending()
-        releaseRetainedBuffers()
+        history = null
+        historySize = 0
         admissions = 0
-    }
-
-    fun retainedMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.owned(this, BOOKKEEPING_BYTES, protected)
-        history?.let {
-            sample.ownedReferences(this, 1L, protected)
-            sample.owned(it, HISTORY_BYTES, protected)
-        }
     }
 
     private fun clearPending() {
@@ -172,8 +158,7 @@ internal class RootProbeImplications {
     private fun fundable(params: BacktrackParams): Boolean =
         minOf(params.inprocessingWork, params.inprocessingProbeWork) >=
             PROBE_IMPLICATION_LIMIT + PROBE_IMPLICATION_REASON_WORK + PROBE_IMPLICATION_ADMISSION_WORK &&
-            minOf(params.learnedMemoryScratchBytes, params.learnedMemoryBytes ?: Long.MAX_VALUE) >=
-            HISTORY_BYTES + 2L * Int.SIZE_BYTES + ALTERNATIVE_BYTES
+            params.learnedMemoryScratchBytes >= HISTORY_BYTES + 2L * Int.SIZE_BYTES + ALTERNATIVE_BYTES
 
     private fun key(a: Int, b: Int): Long =
         (minOf(a, b).toLong() shl Int.SIZE_BITS) or maxOf(a, b).toLong()
@@ -181,6 +166,5 @@ internal class RootProbeImplications {
     companion object {
         private const val HISTORY_BYTES = PROBE_IMPLICATION_LIMIT * Long.SIZE_BYTES * 1L
         private const val ALTERNATIVE_BYTES = Long.SIZE_BYTES + Int.SIZE_BYTES
-        private const val BOOKKEEPING_BYTES = 3L * Long.SIZE_BYTES + 5L * Int.SIZE_BYTES + 1L
     }
 }

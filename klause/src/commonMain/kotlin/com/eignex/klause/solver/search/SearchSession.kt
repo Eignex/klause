@@ -2,7 +2,6 @@ package com.eignex.klause.solver.search
 
 import com.eignex.klause.stats.OpenTheoryClauseStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
@@ -60,17 +59,6 @@ class SearchSession(
     private val singleComponent = components.singleOrNull()
     private val trail = SearchTrail()
     private val learning = SearchLearning(learnedDb) { work -> this.executionControls.cancellation.charge(work) }
-    private val learnedDbParams = learnedDb
-    internal var learningReclamation: SharedLearningReclamation? = null
-        private set
-    private var learningReclamationPosition: SearchLearningMemoryPosition? = null
-    private var deferAutomaticReclamation = false
-
-    private fun learningMemoryPosition(): SearchLearningMemoryPosition = SearchLearningMemoryPosition(
-        learning.ownershipRevision, learning.storeOwnershipRevision, learning.watchPosition,
-        trail.ownershipRevision, trail.pendingAssertions.ownershipRevision,
-    )
-    internal fun retainedLearningPosition(): Any = learningMemoryPosition()
     private var selfPublicationsPending = false
     private var inLeafCheck = false
     private var leafStateChanged = false
@@ -1109,17 +1097,9 @@ class SearchSession(
     /** Snapshot learned-clause telemetry for a completed open-theory solve. */
     fun learnedClauseStats(): OpenTheoryClauseStats = learning.snapshot()
 
-    internal fun retainedLearningMemory(sample: SharingMemoryObservation) {
-        learning.retainedMemory(sample)
-        trail.reasonMemory(sample)
-    }
-
     internal fun releaseLearning() {
         learning.release()
         trail.releaseLearning()
-        learningReclamation = null
-        learningReclamationPosition = null
-        deferAutomaticReclamation = false
     }
 
     /** Retain a sound clause-form explanation for subsequent propagation. */
@@ -1226,54 +1206,7 @@ class SearchSession(
 
     private fun propagateLearnedClauses(): ComponentResult {
         conflictOwner = null
-        if (learnedDbParams.softLimitBytes != null) {
-            reclaimLearningMemory(automatic = true)
-            if (cancelled()) return ComponentResult.Indeterminate
-        }
         return learning.propagate(this, trail.boolTrail)
-    }
-
-    internal fun reclaimLearningMemory(automatic: Boolean = false): SharedLearningReclamation? {
-        val limit = learnedDbParams.softLimitBytes ?: return null
-        if (automatic && deferAutomaticReclamation) {
-            deferAutomaticReclamation = false
-            return learningReclamation
-        }
-        if (learningReclamationPosition == learningMemoryPosition()) return learningReclamation
-        val sample = SharingMemoryObservation(
-            learnedDbParams.reclamationWork,
-            (learnedDbParams.reclamationScratchBytes / 64L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-            ::cancelled,
-            { executionControls.cancellation.charge(1L) },
-        )
-        val reasons = sample.snapshot { trail.reasonMemory(sample) }
-        val values = reasons.completeValues
-        val result = if (values == null) {
-            SharedLearningReclamation(
-                if (cancelled()) SharedLearningReclamationStatus.Cancelled
-                else SharedLearningReclamationStatus.Deferred,
-                work = reasons.work,
-            )
-        } else {
-            val scratch = reasons.scratchEntries * 64L
-            learning.reclaimMemory(
-                limit,
-                (learnedDbParams.reclamationWork - reasons.work).coerceAtLeast(0L),
-                (learnedDbParams.reclamationScratchBytes - scratch).coerceAtLeast(0L),
-                values.getValue("ownedPrimitiveBytes") + values.getValue("ownedReferenceSlots") * 8L,
-                ::cancelled,
-                { executionControls.cancellation.charge(1L) },
-            ).let { it.copy(work = it.work + reasons.work, scratchBytes = it.scratchBytes + scratch) }
-        }
-        learningReclamation = result
-        if (result.status != SharedLearningReclamationStatus.Cancelled && !result.continuationPending) {
-            learningReclamationPosition = learningMemoryPosition()
-            deferAutomaticReclamation = false
-        } else if (automatic && result.status == SharedLearningReclamationStatus.Cancelled) {
-            // A failed decision retracts before retry; permit propagation before another optional scan.
-            deferAutomaticReclamation = true
-        }
-        return result
     }
 
     override fun truth(literal: Int): Boolean? = literalTruth(literal)

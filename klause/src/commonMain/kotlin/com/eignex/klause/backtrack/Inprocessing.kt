@@ -8,7 +8,6 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.TimeSource
 
@@ -34,10 +33,6 @@ internal interface InprocessingPass {
 
     // Called when the engine reseeds onto a fragment.
     fun reset()
-
-    fun retainedMemory(sample: SharingMemoryObservation, protected: Boolean = true) = Unit
-
-    fun releaseRetainedBuffers() = reset()
 
     fun optionalWorkDue(nonInprocessingWork: Long, params: BacktrackParams): Boolean = true
 
@@ -73,7 +68,6 @@ internal class Inprocessing(
     private var restartsUntilRun = cadence
     private var nextPass = 0
     private var spent = 0L
-    internal val retainedRevision: Long get() = spent
     private var debt = 0L
     private var lastWork = 0L
     private var lastCount = 0
@@ -84,22 +78,6 @@ internal class Inprocessing(
     private var publicationVisits = 0L
     private var needsPublication = false
     internal val retainsPublication: Boolean get() = pendingRoot != null || publication != null || needsPublication
-
-    fun retainedMemory(sample: SharingMemoryObservation) {
-        val protected = pendingRoot != null || publication != null || needsPublication
-        sample.ownedReferences(passes, passes.size.toLong(), true)
-        publication?.let { sample.ownedReferences(it, 1L, true) }
-        for (pass in passes) {
-            sample.step()
-            pass.retainedMemory(sample, protected)
-        }
-    }
-
-    fun releaseRetainedBuffers(): Boolean {
-        if (pendingRoot != null || publication != null || needsPublication) return false
-        for (pass in passes) pass.releaseRetainedBuffers()
-        return true
-    }
 
     private fun <T> publishRoot(session: PropagationSession, operation: () -> T): T {
         val start = session.work

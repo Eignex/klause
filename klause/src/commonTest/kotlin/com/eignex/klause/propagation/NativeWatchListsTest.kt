@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.util.SharingMemoryObservation
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -73,23 +72,18 @@ class NativeWatchListsTest {
     }
 
     @Test
-    fun `empty overflow directories should release their reference capacity across page boundaries`() {
+    fun `empty overflow directories should preserve a neighbouring posting across page boundaries`() {
         val watches = NativeWatchLists(emptyArray(), 130)
-        val before = watchMemory(watches)
         val survivor = packNativeWatch(0, 64)
         watches.append(62, survivor)
         watches.append(63, packNativeWatch(1, 64))
         watches.append(64, packNativeWatch(0, 63))
-        val grown = watchMemory(watches)
 
         watches.removeLast(63)
-        assertEquals(survivor, watches[62, 0])
-        watches.removeLast(62)
         watches.truncateTo(64, 0)
-        val released = watchMemory(watches)
 
-        assertTrue(grown > before)
-        assertEquals(before, released)
+        assertEquals(1, watches.size(62))
+        assertEquals(survivor, watches[62, 0])
     }
 
     @Test
@@ -179,11 +173,5 @@ class NativeWatchListsTest {
 
         assertTrue(assertNotNull(watches.borrowContiguous(0)).size < initialCapacity)
         assertContentEquals(entries.copyOf(20), LongArray(watches.size(0)) { watches[0, it] })
-    }
-
-    private fun watchMemory(watches: NativeWatchLists, metric: String = "ownedReferenceSlots"): Long {
-        val sample = SharingMemoryObservation(1_000L, 32, { false }, {})
-        val memory = assertNotNull(sample.snapshot { watches.sharingMemory(sample) { false } }.completeValues)
-        return memory.getValue(metric)
     }
 }

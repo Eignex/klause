@@ -1,14 +1,11 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryStatus
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 import kotlin.test.Test
@@ -75,23 +72,20 @@ class LearnedReclamationTest {
     }
 
     @Test
-    fun `reclamation should release unused payload watches and primitive metadata on both stores`() {
+    fun `reclamation should release every unused clause on both stores`() {
         for (native in listOf(false, true)) {
             val session = clauseSession(4, Clause(intArrayOf(6, 7)), nativeSat = native)
             repeat(16) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 2) }
-            val before = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
+            val work = session.work
 
-            val reclaimed = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L)
-            val after = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
+            val published = session.compactLearnedClauses(1_000_000L, 1_048_576L, { false }) { _, _ -> false }
+            val spent = session.work - work
+            session.pinBool(0, false)
 
-            assertEquals(ReclamationStatus.RECLAIMED, reclaimed.status)
+            assertTrue(published)
             assertEquals(0, session.learnedClauseCount)
-            assertEquals(0L, after.getValue("learnedPayloadBytes"))
-            assertTrue(after.getValue("learnedMetadataCapacityBytes") < before.getValue("learnedMetadataCapacityBytes"))
-            assertTrue(after.getValue("sessionWatchCapacityBytes") < before.getValue("sessionWatchCapacityBytes"))
-            assertTrue(after.getValue("ownedPrimitiveBytes") < before.getValue("ownedPrimitiveBytes"))
-            assertTrue(assertNotNull(reclaimed.afterBytes) < assertNotNull(reclaimed.beforeBytes))
-            assertTrue(reclaimed.work <= 1_000_000L)
+            assertNull(session.boolValue(1))
+            assertTrue(spent <= 1_000_000L)
         }
     }
 
@@ -102,11 +96,12 @@ class LearnedReclamationTest {
                 val session = clauseSession(4, Clause(intArrayOf(6, 7)), nativeSat = native)
                 session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
                 val revision = session.learnedClauseRevision
+                val work = session.work
 
-                val reclaimed = session.reclaimLearnedMemory(0L, maxWork = allowance)
+                val published = session.compactLearnedClauses(allowance, 1_048_576L, { false }) { _, _ -> false }
 
-                assertEquals(ReclamationStatus.DEFERRED, reclaimed.status)
-                assertTrue(reclaimed.work <= allowance)
+                assertFalse(published)
+                assertTrue(session.work - work <= allowance)
                 assertEquals(1, session.learnedClauseCount)
                 assertEquals(revision, session.learnedClauseRevision)
                 session.pinBool(0, false)
@@ -122,11 +117,10 @@ class LearnedReclamationTest {
                 val session = clauseSession(4, Clause(intArrayOf(6, 7)), nativeSat = native)
                 session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
 
-                val reclaimed = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L,
-                    maxScratchBytes = allowance)
+                val published = session.compactLearnedClauses(1_000_000L, allowance, { false }) { _, _ -> false }
                 session.pinBool(0, false)
 
-                assertEquals(ReclamationStatus.DEFERRED, reclaimed.status)
+                assertFalse(published)
                 assertEquals(1, session.learnedClauseCount)
                 assertEquals(true, session.boolValue(1))
             }
@@ -134,45 +128,18 @@ class LearnedReclamationTest {
     }
 
     @Test
-    fun `an exhausted preparation allowance should defer before publication on both stores`() {
-        for (native in listOf(false, true)) {
-            val session = clauseSession(4, Clause(intArrayOf(6, 7)), nativeSat = native)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
-            val allowance = session.sharingMemory(maxWork = 1_000_000L).work + 2L
-            val revision = session.learnedClauseRevision
-
-            val reclaimed = session.reclaimLearnedMemory(0L, maxWork = allowance)
-            session.pinBool(0, false)
-
-            assertEquals(ReclamationStatus.DEFERRED, reclaimed.status)
-            assertNotNull(reclaimed.beforeBytes)
-            assertTrue(reclaimed.work <= allowance)
-            assertEquals(revision, session.learnedClauseRevision)
-            assertEquals(1, session.learnedClauseCount)
-            assertEquals(true, session.boolValue(1))
-        }
-    }
-
-    @Test
     fun `cancellation during reclamation preparation should preserve the complete store`() {
         for (native in listOf(false, true)) {
-            var limit = Long.MAX_VALUE
-            lateinit var session: PropagationSession
-            session = PropagationSession(boolProblem(4, Clause(intArrayOf(6, 7))), nativeSat = native,
-                cancellation = ExecutionControl { limit != Long.MAX_VALUE && session.work >= limit })
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(4, Clause(intArrayOf(6, 7)), nativeSat = native)
             repeat(3) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 2) }
-            val observationWork = session.sharingMemory(maxWork = 1_000_000L).work
             val revision = session.learnedClauseRevision
-            limit = session.work + observationWork + 3L
+            val stopAt = session.work + 3L
 
-            val reclaimed = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L)
-            limit = Long.MAX_VALUE
+            val published = session.compactLearnedClauses(1_000_000L, 1_048_576L,
+                { session.work >= stopAt }) { _, _ -> false }
             session.pinBool(0, false)
 
-            assertEquals(ReclamationStatus.CANCELLED, reclaimed.status)
-            assertNotNull(reclaimed.beforeBytes)
-            assertEquals(observationWork + 3L, reclaimed.work)
+            assertFalse(published)
             assertEquals(revision, session.learnedClauseRevision)
             assertEquals(3, session.learnedClauseCount)
             assertEquals(true, session.boolValue(1))
@@ -188,12 +155,12 @@ class LearnedReclamationTest {
             session.pinBool(0, false)
             val reason = assertNotNull(session.boolReasonClause(1)).toList()
 
-            val reclaimed = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L)
+            val published = session.compactLearnedClauses(1_000_000L, 1_048_576L, { false }) { _, _ -> false }
             assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
             session.popToLevel(0)
             session.pinBool(0, false)
 
-            assertEquals(ReclamationStatus.RECLAIMED, reclaimed.status)
+            assertTrue(published)
             assertEquals(1, session.learnedClauseCount)
             assertEquals(true, session.boolValue(1))
             assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
@@ -230,7 +197,7 @@ class LearnedReclamationTest {
     }
 
     @Test
-    fun `a protected root reason should report its memory floor on both stores`() {
+    fun `a root reason should survive reclamation on both stores`() {
         for (native in listOf(false, true)) {
             val source = Problem(2, 0, emptyArray(), arrayOf(Clause(intArrayOf(1))))
             val session = PropagationSession(source, nativeSat = native)
@@ -238,10 +205,8 @@ class LearnedReclamationTest {
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
             val reason = assertNotNull(session.boolReasonClause(1)).toList()
 
-            val reclaimed = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L)
+            session.compactLearnedClauses(1_000_000L, 1_048_576L, { false }) { _, _ -> false }
 
-            assertEquals(ReclamationStatus.PROTECTED_FLOOR, reclaimed.status)
-            assertTrue(assertNotNull(reclaimed.protectedBytes) > 0L)
             assertEquals(1, session.learnedClauseCount)
             assertEquals(true, session.boolValue(1))
             assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
@@ -257,10 +222,10 @@ class LearnedReclamationTest {
         session.addLearnedIntegerRow(row, 2)
         session.pinIntAtMost(0, 4)
 
-        val reclaimed = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L)
+        val published = session.compactLearnedClauses(1_000_000L, 1_048_576L, { false }) { _, _ -> false }
         session.popLast()
 
-        assertEquals(ReclamationStatus.RECLAIMED, reclaimed.status)
+        assertTrue(published)
         assertEquals(IntDomain(0, 8), session.intDomain(0))
         assertEquals(1, session.learnedClauseCount)
         assertEquals(1, session.explanationState.intMaxReason[0])
@@ -297,10 +262,10 @@ class LearnedReclamationTest {
         session.addLearnedClause(Clause(intArrayOf(4, 5)), 4)
         session.importClause(SharedClause(intArrayOf(0, 2), longArrayOf(), 2), origin = 7)
 
-        val reclaimed = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L)
+        val published = session.compactLearnedClauses(1_000_000L, 1_048_576L, { false }) { _, _ -> false }
         session.pinBool(2, true)
 
-        assertEquals(ReclamationStatus.RECLAIMED, reclaimed.status)
+        assertTrue(published)
         assertEquals(1, session.learnedClauseCount)
         assertEquals(7, session.learnedClauseOrigin(0))
         assertEquals(true, session.boolValue(1))
@@ -312,17 +277,15 @@ class LearnedReclamationTest {
         val session = PropagationSession(Problem(4, 0, emptyArray(), emptyList()), pbLearning = true)
         session.addLearnedPb(longArrayOf(1, 1, 1, 1), intArrayOf(0, 2, 4, 6), 2L, 2)
 
-        val reclaimed = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L)
-        val after = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
+        val published = session.compactLearnedClauses(1_000_000L, 1_048_576L, { false }) { _, _ -> false }
 
-        assertEquals(ReclamationStatus.RECLAIMED, reclaimed.status)
+        assertTrue(published)
         assertEquals(0, session.learnedClauseCount)
-        assertEquals(0L, after.getValue("learnedPayloadBytes"))
         assertEquals(1L, session.learnedLifecycle().getValue("learningPbRetired"))
     }
 
     @Test
-    fun `releasing a session should make retained memory stale on both stores`() {
+    fun `releasing a session should drop its clauses and keep its counters on both stores`() {
         for (native in listOf(false, true)) {
             val session = clauseSession(4, Clause(intArrayOf(6, 7)), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
@@ -330,12 +293,7 @@ class LearnedReclamationTest {
 
             session.releaseRetainedState()
             session.releaseRetainedState()
-            val released = session.sharingMemory()
 
-            assertEquals(SharingMemoryStatus.STALE, released.status)
-            assertNull(released.completeValues)
-            assertTrue(released.values.isEmpty())
-            assertEquals(0L, released.work)
             assertEquals(0, session.learnedClauseCount)
             assertEquals(work, session.work)
             assertEquals(1L, session.learnedLifecycle().getValue("learningClauseAdmitted"))
@@ -356,8 +314,6 @@ class LearnedReclamationTest {
         assertEquals(0, session.learnedClauseCount)
         assertEquals(0, session.activeLearnedClauseCount)
         assertTrue(session.learnedRetirementGeneration > generation)
-        val observed = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-        assertEquals(0L, observed.getValue("learnedPayloadBytes"))
         session.pinBool(0, false)
         assertNull(session.boolValue(1))
         session.popLast()
@@ -382,16 +338,13 @@ class LearnedReclamationTest {
     }
 
     @Test
-    fun `repeated growth should leave both swept stores within a limit one grown store exceeds`() {
+    fun `repeated growth should leave nothing for cleanup to release on both stores`() {
         for (native in listOf(false, true)) {
             val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = native)
             val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
 
-            val baseline = footprint(session)
-            var limit = 0L
-            repeat(2) { cycle ->
+            repeat(2) {
                 repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-                if (cycle == 0) limit = (baseline + footprint(session)) / 2
                 repeat(40) {
                     session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, nativePolicy = policy) { false }
                 }
@@ -402,10 +355,8 @@ class LearnedReclamationTest {
                 }
             }
 
-            val reclaimed = session.reclaimLearnedMemory(limit, maxWork = 1_000_000L)
-
             assertEquals(0, session.activeLearnedClauseCount)
-            assertEquals(ReclamationStatus.WITHIN_LIMIT, reclaimed.status)
+            assertTrue(cleanupFinished(session))
         }
     }
 
@@ -416,17 +367,16 @@ class LearnedReclamationTest {
             val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
             val reason = assertNotNull(session.boolReasonClause(1)).toList()
-            val held = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
             repeat(4000) { session.addLearnedClause(Clause(intArrayOf(4, 6)), 9) }
 
             repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, nativePolicy = policy) { false } }
             repeat(40) { session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true } }
-            val released = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
+            val finished = cleanupFinished(session)
             session.pinBool(2, false)
             session.popLast()
 
             assertEquals(1, session.activeLearnedClauseCount)
-            assertEquals(held.getValue("learnedPayloadBytes"), released.getValue("learnedPayloadBytes"))
+            assertTrue(finished)
             assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
             assertEquals(true, session.boolValue(1))
         }
@@ -435,18 +385,10 @@ class LearnedReclamationTest {
     @Test
     fun `a pending root assertion should survive growing cap windows on both stores`() {
         for (native in listOf(false, true)) {
-            fun session() = clauseSession(6, Clause(intArrayOf(8, 10)), Clause(intArrayOf(1)), nativeSat = native)
-            val shared = SharedClause(intArrayOf(0, 2), longArrayOf(), 2)
-            val unchanged = session()
-            unchanged.importClause(shared, origin = 7)
-            unchanged.pinBool(4, false)
-            unchanged.popLast()
-            val held = assertNotNull(unchanged.sharingMemory(maxWork = 1_000_000L).completeValues)
-            val session = session()
-            assertEquals(native, session.usesNativeSat)
+            val session = clauseSession(6, Clause(intArrayOf(8, 10)), Clause(intArrayOf(1)), nativeSat = native)
             val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
             repeat(4000) { session.addLearnedClause(Clause(intArrayOf(4, 6)), 9) }
-            session.importClause(shared, origin = 7)
+            session.importClause(SharedClause(intArrayOf(0, 2), longArrayOf(), 2), origin = 7)
 
             repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, nativePolicy = policy) { false } }
             repeat(40) { session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true } }
@@ -456,7 +398,7 @@ class LearnedReclamationTest {
             session.popLast()
             repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, nativePolicy = policy) { false } }
             repeat(40) { session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true } }
-            val released = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
+            val finished = cleanupFinished(session)
             val active = session.activeLearnedClauseCount
             session.pinBool(4, false)
 
@@ -465,37 +407,28 @@ class LearnedReclamationTest {
             assertEquals(true, published)
             assertEquals(1, active)
             assertEquals(true, session.boolValue(1))
-            assertEquals(held.getValue("learnedPayloadBytes"), released.getValue("learnedPayloadBytes"))
-            assertTrue(released.getValue("sessionWatchCapacityBytes") <= held.getValue("sessionWatchCapacityBytes"))
+            assertTrue(finished)
             assertEquals(1L, session.learnedLifecycle().getValue("learningClauseConsumed"))
         }
     }
 
     @Test
-    fun `cancelled cleanup of a grown store should resume to the released footprint on both stores`() {
+    fun `cancelled cleanup of a grown store should resume to completion on both stores`() {
         for (native in listOf(false, true)) {
             val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = native)
             val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
-            val baseline = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
             repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-            val limit = (footprint(session) + footprint(baseline)) / 2
             repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, nativePolicy = policy) { false } }
-            val retired = assertNotNull(session.sharingMemory(maxWork = 1_000_000L,
-                maxScratchEntries = 1_000_000).completeValues)
             val generation = session.learnedRetirementGeneration
             val stopAt = session.work + 4L
 
-            session.compactLearnedClauses(65_536L, 1_048_576L, { session.work >= stopAt }) { _, _ -> true }
-            val cancelled = assertNotNull(session.sharingMemory(maxWork = 1_000_000L,
-                maxScratchEntries = 1_000_000).completeValues)
+            val published = session.compactLearnedClauses(65_536L, 1_048_576L,
+                { session.work >= stopAt }) { _, _ -> true }
             repeat(40) { session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true } }
-            val resumed = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-            val reclaimed = session.reclaimLearnedMemory(limit, maxWork = 1_000_000L)
 
-            assertEquals(retired.getValue("ownedPrimitiveBytes"), cancelled.getValue("ownedPrimitiveBytes"))
-            assertEquals(retired.getValue("ownedReferenceSlots"), cancelled.getValue("ownedReferenceSlots"))
-            assertTrue(resumed.getValue("sessionWatchCapacityBytes") <= baseline.getValue("sessionWatchCapacityBytes"))
-            assertEquals(ReclamationStatus.WITHIN_LIMIT, reclaimed.status)
+            assertFalse(published)
+            assertEquals(0, session.activeLearnedClauseCount)
+            assertTrue(cleanupFinished(session))
             assertEquals(generation, session.learnedRetirementGeneration)
         }
     }
@@ -505,29 +438,17 @@ class LearnedReclamationTest {
         for (native in listOf(false, true)) {
             val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = native)
             val policy = if (native) NativeCapConfiguration(false, 2, 6) else null
-            val baseline = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
             repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-            val limit = (footprint(session) + footprint(baseline)) / 2
             repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }, nativePolicy = policy) { false } }
             session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true }
             session.pinBool(4, false)
 
             session.seed(Assumptions.None)
             repeat(40) { session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true } }
-            val released = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-            val reclaimed = session.reclaimLearnedMemory(limit, maxWork = 1_000_000L)
 
             assertEquals(null, session.boolValue(5))
             assertEquals(0, session.activeLearnedClauseCount)
-            assertTrue(released.getValue("sessionWatchCapacityBytes") <= baseline.getValue("sessionWatchCapacityBytes"))
-            assertEquals(ReclamationStatus.WITHIN_LIMIT, reclaimed.status)
+            assertTrue(cleanupFinished(session))
         }
     }
 }
-
-// The footprint reclamation compares with its soft limit.
-private fun footprint(session: PropagationSession): Long =
-    footprint(assertNotNull(session.sharingMemory(maxWork = 1_000_000L, maxScratchEntries = 1_000_000).completeValues))
-
-private fun footprint(values: Map<String, Long>): Long =
-    values.getValue("ownedPrimitiveBytes") + values.getValue("ownedReferenceSlots") * Long.SIZE_BYTES

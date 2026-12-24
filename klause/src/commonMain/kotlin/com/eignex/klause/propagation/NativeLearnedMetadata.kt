@@ -1,12 +1,8 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.SharingMemoryObservation
-
 internal class NativeLearnedMetadata {
     private val rows = LearnedPolicyRows(columns = 9, retiredFlag = 4, objectColumns = false)
     val size: Int get() = rows.size
-    val primitiveBytes: Long get() = rows.primitiveBytes
-    val referenceCapacity: Long get() = rows.referenceCapacity + 1L
     val preparationWork: Long get() = rows.preparationWork
     val hasEmptyReservation: Boolean get() = rows.hasEmptyReservation
     val hasRetiredRows: Boolean get() = rows.hasRetiredRows
@@ -30,11 +26,6 @@ internal class NativeLearnedMetadata {
     fun move(source: Int, target: Int): Long = rows.move(source, target)
     fun truncateTo(count: Int): Long = rows.truncateTo(count)
     fun prepareRemap(budget: ReclamationPreparation) = rows.prepareRemap(budget)
-
-    fun sharingMemory(sample: SharingMemoryObservation, protectedRows: Boolean, protected: (Int) -> Boolean) {
-        sample.ownedReferences(this, 1L, protectedRows)
-        rows.sharingMemory(sample, protectedRows, protected)
-    }
 
     companion object {
         const val LBD = 0

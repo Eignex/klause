@@ -1,24 +1,10 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.util.StopPolling
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 
-internal enum class ReclamationStatus { WITHIN_LIMIT, RECLAIMED, PROTECTED_FLOOR, DEFERRED, CANCELLED }
-
 internal enum class LearnedSweep { Done, Advanced, Stalled }
-
-internal data class LearnedReclamation(
-    val status: ReclamationStatus,
-    val beforeBytes: Long? = null,
-    val afterBytes: Long? = null,
-    val protectedBytes: Long? = null,
-    val work: Long = 0L,
-    val protectedLimitExceeded: Boolean = false,
-    val continuationPending: Boolean = false,
-)
 
 internal class ReclamationPreparation(
     private val maxWork: Long,
@@ -178,42 +164,6 @@ internal fun PropagationState.prepareReclamation(
     }
     budget.ready()
     return retained
-}
-
-internal fun PropagationState.ownLearned(sample: com.eignex.klause.util.SharingMemoryObservation,
-    index: Int, protected: Boolean) {
-    val prop = learned.store[index]
-    fun ints(value: IntArray?) {
-        if (value != null) sample.ownedArray(value, protected)
-    }
-    fun longs(value: LongArray) {
-        sample.ownedArray(value, protected)
-    }
-    ints(prop.boolVars)
-    ints(prop.intVars)
-    ints(prop.initialBoolWatchers)
-    ints(prop.initialBoolWatcherBlockers)
-    ints(prop.initialIntEventWatches)
-    when (prop) {
-        is ClausePropagator -> ints(prop.literals)
-        is WatchedPseudoBooleanPropagator -> {
-            ints(prop.literals)
-            longs(prop.weights)
-        }
-        is LearnedExactPbPropagator -> prop.sharingMemory(sample, protected)
-        is ObjectiveCutoffPropagator -> prop.sharingMemory(sample, protected)
-        is LearnedIntegerPropagator -> {
-            sample.owned(prop, Int.SIZE_BYTES + 2L * Byte.SIZE_BYTES, protected)
-            // The direction index links each retained row to its bucket and same-hash neighbours.
-            sample.ownedReferences(prop, 4L, protected)
-            ints(prop.row.variables)
-            ints(prop.boolEventWatches)
-            prop.row.sharingMemory(sample, protected)
-            prop.compactCoeffs?.let { longs(it) }
-            prop.activity?.sharingMemory(sample, protected)
-        }
-    }
-    ints(learned.store.payload(index) as? IntArray)
 }
 
 internal val IntArrayList.learnedTrimmingWork: Long

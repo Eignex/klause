@@ -152,7 +152,6 @@ class PortfolioPlanTest {
             listOf("slice-growth=Infinity"),
             listOf("portfolio-work=0"),
             listOf("portfolio-work=-1"),
-            listOf("sharing-memory-bytes=-1"),
         )) {
             assertFailsWith<PipelineConfigException> {
                 mixedOptimization(params)

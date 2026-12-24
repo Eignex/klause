@@ -2,7 +2,6 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.util.ContiguousColumnPromotion
 import com.eignex.klause.util.PagedByteColumn
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.Bits
 
 internal class BooleanAssignments private constructor(
@@ -45,10 +44,6 @@ internal class BooleanAssignments private constructor(
     inline fun forEachAssigned(action: (Int, Boolean) -> Unit) {
         val bits = values
         assigned.forEachSet { v -> action(v, bits.get(v)) }
-    }
-
-    fun observeContiguous(sample: SharingMemoryObservation) {
-        nativeTruth?.observeContiguous(sample)
     }
 
     // Export borrows just the packed bits after the root fixpoint, releasing the native mirror.

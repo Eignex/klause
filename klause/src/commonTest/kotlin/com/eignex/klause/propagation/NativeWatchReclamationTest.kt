@@ -14,16 +14,12 @@ class NativeWatchReclamationTest {
         repeat(64) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         repeat(160) { session.compactLearnedClauses(40L, 1_048_576L, { false }) { _, _ -> true } }
-        val before = session.work
 
-        session.compactLearnedClauses(40L, 1_048_576L, { false }) { _, _ -> true }
-
-        assertTrue(session.work - before < 16L)
+        assertTrue(cleanupFinished(session))
         repeat(64) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         repeat(160) { session.compactLearnedClauses(40L, 1_048_576L, { false }) { _, _ -> true } }
-        val after = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-        assertEquals(2L, after.getValue("sessionWatchEntries"))
+        assertTrue(cleanupFinished(session))
     }
 
     @Test
@@ -31,36 +27,32 @@ class NativeWatchReclamationTest {
         val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = true)
         repeat(64) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
-        val initial = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
         val generation = session.learnedRetirementGeneration
         val stopAt = session.work + 4L
 
         session.compactLearnedClauses(40L, 1_048_576L, { session.work >= stopAt }) { _, _ -> true }
-        val cancelled = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-        repeat(80) { session.compactLearnedClauses(40L, 1_048_576L, { false }) { _, _ -> true } }
-        val resumed = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
+        val unfinished = !cleanupFinished(session)
+        repeat(160) { session.compactLearnedClauses(40L, 1_048_576L, { false }) { _, _ -> true } }
 
-        assertEquals(initial.getValue("sessionWatchEntries"), cancelled.getValue("sessionWatchEntries"))
-        assertEquals(2L, resumed.getValue("sessionWatchEntries"))
+        assertTrue(unfinished)
+        assertTrue(cleanupFinished(session))
         assertEquals(generation, session.learnedRetirementGeneration)
     }
 
     @Test
     fun `small compaction grants should release watches without remapping learned handles`() {
         val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = true)
-        val baseline = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
         repeat(64) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         val generation = session.learnedRetirementGeneration
 
-        repeat(80) {
+        repeat(160) {
             val before = session.work
             session.compactLearnedClauses(40L, 1_048_576L, { false }) { _, _ -> true }
             assertTrue(session.work - before <= 40L)
         }
-        val after = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
 
-        assertEquals(baseline.getValue("sessionWatchCapacityBytes"), after.getValue("sessionWatchCapacityBytes"))
+        assertTrue(cleanupFinished(session))
         assertEquals(generation, session.learnedRetirementGeneration)
     }
 
@@ -81,20 +73,17 @@ class NativeWatchReclamationTest {
     fun `thousands of retired rows should release watch capacity under production grants`() {
         for (rows in listOf(4000, 20_000)) {
             val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = true)
-            val baseline = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
             repeat(rows) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
             repeat(40) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
             assertEquals(0, session.activeLearnedClauseCount)
 
-            repeat(16) {
+            repeat(40) {
                 val before = session.work
                 session.compactLearnedClauses(65_536L, 1_048_576L, { false }) { _, _ -> true }
                 assertTrue(session.work - before <= 65_536L)
             }
-            val after = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
 
-            assertEquals(baseline.getValue("sessionWatchCapacityBytes"), after.getValue("sessionWatchCapacityBytes"),
-                "rows=$rows")
+            assertTrue(cleanupFinished(session), "rows=$rows")
         }
     }
 
@@ -106,7 +95,6 @@ class NativeWatchReclamationTest {
             repeat(permanentCount) { session.addLearnedClause(base, 2, permanent = true) }
             repeat(64) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
             repeat(8) { session.maintainCapWindow(0, 32_768L, 4096L, { false }) { false } }
-            val retired = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
             val generation = session.learnedRetirementGeneration
 
             repeat(32) {
@@ -114,11 +102,9 @@ class NativeWatchReclamationTest {
                 session.compactLearnedClauses(32_768L, 4096L, { false }) { _, _ -> true }
                 assertTrue(session.work - before <= 32_768L)
             }
-            val released = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
 
             assertEquals(permanentCount, session.activeLearnedClauseCount)
-            assertTrue(released.getValue("learnedMetadataCapacityBytes") <
-                retired.getValue("learnedMetadataCapacityBytes"))
+            assertTrue(cleanupFinished(session))
             assertEquals(generation, session.learnedRetirementGeneration)
             session.pinBool(4, false)
             assertEquals(true, session.boolValue(5))
@@ -139,21 +125,18 @@ class NativeWatchReclamationTest {
             repeat(8) { session.compactLearnedClauses(40L, 256L, { false }) { _, _ -> true } }
         }
         assertEquals(17, session.activeLearnedClauseCount)
-        val before = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
         val stopAt = session.work + 4L
 
         session.compactLearnedClauses(40L, 256L, { session.work >= stopAt }) { _, _ -> true }
-        val cancelled = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
-        repeat(512) {
+        val unfinished = !cleanupFinished(session)
+        repeat(1024) {
             val work = session.work
             session.compactLearnedClauses(40L, 256L, { false }) { _, _ -> true }
             assertTrue(session.work - work <= 40L)
         }
-        val released = assertNotNull(session.sharingMemory(maxWork = 1_000_000L).completeValues)
 
-        assertEquals(before.getValue("learnedMetadataCapacityBytes"),
-            cancelled.getValue("learnedMetadataCapacityBytes"))
-        assertTrue(released.getValue("learnedMetadataCapacityBytes") < before.getValue("learnedMetadataCapacityBytes"))
+        assertTrue(unfinished)
+        assertTrue(cleanupFinished(session))
         assertEquals(17, session.activeLearnedClauseCount)
         assertEquals(generation, session.learnedRetirementGeneration)
         assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())

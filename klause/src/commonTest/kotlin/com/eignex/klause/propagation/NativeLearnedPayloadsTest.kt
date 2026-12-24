@@ -84,16 +84,12 @@ class NativeLearnedPayloadsTest {
     }
 
     @Test
-    fun `small cleanup slices should restore directory capacity beside surviving payloads`() {
+    fun `small cleanup slices should finish beside surviving payloads`() {
         val payloads = NativeLearnedPayloads()
         repeat(64) { payloads.add(intArrayOf(0, 2)) }
-        val bytes = payloads.primitiveBytes
-        val directory = payloads.directoryCapacity
-        val references = payloads.referenceCapacity
         val first = payloads[0]
         repeat(20_000) { payloads.add(intArrayOf(4, 6)) }
         for (index in 64 until payloads.size) payloads.release(index)
-        assertTrue(payloads.primitiveBytes > bytes)
 
         repeat(512) {
             val budget = ReclamationPreparation(40L, 256L, { false }, {})
@@ -103,9 +99,9 @@ class NativeLearnedPayloadsTest {
             assertTrue(budget.work <= 40L)
         }
 
-        assertEquals(bytes, payloads.primitiveBytes)
-        assertEquals(directory, payloads.directoryCapacity)
-        assertEquals(references, payloads.referenceCapacity)
+        val idle = ReclamationPreparation(24L, 256L, { false }, {})
+        payloads.sweepDirectory(idle)
+        assertEquals(0L, idle.work)
         assertSame(first, payloads[0])
         assertEquals(0, payloads.length(64))
     }
@@ -115,19 +111,15 @@ class NativeLearnedPayloadsTest {
         val payloads = NativeLearnedPayloads()
         repeat(128) { payloads.add(intArrayOf(0, 2)) }
         for (index in 64..127) payloads.release(index)
-        val bytes = payloads.primitiveBytes
-        val directory = payloads.directoryCapacity
         var work = 0L
         val cancelled = ReclamationPreparation(24L, 256L, { work >= 24L }, { work += it })
 
         assertFailsWith<ReclamationPreparation.Deferred> { payloads.sweepDirectory(cancelled) }
 
         assertEquals(24L, work)
-        assertEquals(bytes, payloads.primitiveBytes)
-        assertEquals(directory, payloads.directoryCapacity)
-        payloads.sweepDirectory(ReclamationPreparation(24L, 256L, { false }, {}))
-        assertTrue(payloads.primitiveBytes < bytes)
-        assertTrue(payloads.directoryCapacity < directory)
+        val retry = ReclamationPreparation(24L, 256L, { false }, {})
+        payloads.sweepDirectory(retry)
+        assertEquals(24L, retry.work)
     }
 
     @Test
@@ -147,21 +139,16 @@ class NativeLearnedPayloadsTest {
     @Test
     fun `releasing absent slots should preserve an empty queued page until funded unlink`() {
         val payloads = NativeLearnedPayloads()
-        val bytes = payloads.primitiveBytes
-        val directory = payloads.directoryCapacity
         repeat(64) { payloads.add(intArrayOf(0, 2)) }
         for (index in 1..63) payloads.release(index)
         payloads.release(0)
-        val queued = payloads.primitiveBytes
 
         payloads.release(63)
 
-        assertEquals(0L, payloads.capacityBytes)
-        assertEquals(0L, payloads.referenceCapacity)
-        assertEquals(queued, payloads.primitiveBytes)
-        payloads.sweepDirectory(ReclamationPreparation(12L, 256L, { false }, {}))
-        assertEquals(bytes, payloads.primitiveBytes)
-        assertEquals(directory, payloads.directoryCapacity)
+        val unlink = ReclamationPreparation(12L, 256L, { false }, {})
+        payloads.sweepDirectory(unlink)
+        assertEquals(12L, unlink.work)
+        assertEquals(0, payloads.length(0))
     }
 
     @Test

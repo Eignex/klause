@@ -1,7 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.SharingMemoryObservation
-
 internal class LearnedIntegerRows : AbstractList<LearnedIntegerPropagator>() {
     private var entries: Array<LearnedIntegerPropagator?> = emptyArray()
     private var pages: Array<Array<LearnedIntegerPropagator?>?> = emptyArray()
@@ -9,9 +7,6 @@ internal class LearnedIntegerRows : AbstractList<LearnedIntegerPropagator>() {
     private val directions = LearnedRowDirections()
     override var size = 0
         private set
-    val capacity: Int get() = entries.size + tailCapacity
-    val primitiveCapacityBytes: Long get() = 8L
-    val referenceCapacity: Long get() = 2L + capacity + pages.size + directions.referenceCapacity
     val admissionWork: Long
         get() {
             if (size < PAGE_SIZE) return 4L + if (size == entries.size) size * 3L + 1L else 0L
@@ -125,11 +120,6 @@ internal class LearnedIntegerRows : AbstractList<LearnedIntegerPropagator>() {
             if (last.size > tailSize) pages[count - 1] = last.copyOf(tailSize)
             tailCapacity = size - PAGE_SIZE
         }
-    }
-
-    fun sharingMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.owned(this, primitiveCapacityBytes, protected)
-        sample.ownedReferences(this, referenceCapacity, protected)
     }
 
     private companion object {

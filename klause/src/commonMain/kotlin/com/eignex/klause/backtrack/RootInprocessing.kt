@@ -8,7 +8,6 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
 
 internal class RootSimplificationPass : InprocessingPass {
@@ -27,16 +26,6 @@ internal class RootSimplificationPass : InprocessingPass {
     private var sourceNeighborhoodAvailable = true
     private var preferNeighborhood = false
     private var neighborhoodLeft = 0
-
-    override fun retainedMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        retirement.retainedMemory(sample, this)
-        pending?.let { candidate ->
-            sample.step()
-            sample.ownedReferences(candidate, 2L, protected)
-            sample.ownedArray(candidate.literals, protected)
-            sample.ownedArray(candidate.residual, protected)
-        }
-    }
 
     override fun reset() {
         cursor = 0
@@ -316,13 +305,6 @@ internal class RootProbingPass : InprocessingPass {
         implications.reset()
     }
 
-    override fun releaseRetainedBuffers() {
-        neighborhood = null
-        neighborhoodIndex = -1
-        neighborhoodPosition = 0
-        implications.releaseRetainedBuffers()
-    }
-
     override fun optionalWorkDue(nonInprocessingWork: Long, params: BacktrackParams): Boolean {
         offeredWork = nonInprocessingWork
         return lastProbeWork < 0L ||
@@ -344,13 +326,6 @@ internal class RootProbingPass : InprocessingPass {
         neighborhoodIndex = -1
         neighborhoodPosition = 0
         preferNeighborhood = true
-    }
-
-    override fun retainedMemory(sample: SharingMemoryObservation, protected: Boolean) {
-        sample.ownedReferences(this, if (neighborhood == null) 1L else 2L, protected)
-        sample.owned(this, 2L * Long.SIZE_BYTES + 2L + Int.SIZE_BYTES, protected)
-        implications.retainedMemory(sample, protected)
-        neighborhood?.let { sample.ownedArray(it, protected) }
     }
 
     override fun hasContinuation(session: PropagationSession): Boolean =

@@ -562,7 +562,7 @@ internal class ResumableMinimize(
     private var restartRootTargetsPending = false
     private var treeBudgetExhausted = false
     private val inprocessing = Inprocessing.from(params, sink.search)
-    private val learnedMemory = LearnedMemoryMaintenance()
+    private val learnedStoreSchedule = LearnedStoreSchedule()
     private val pooledIncumbents = params.pooledIncumbents?.let { IncumbentSubscription(it) }
     private val traversal by lazy(LazyThreadSafetyMode.NONE) { OptimizationTraversalPolicy() }
 
@@ -678,14 +678,7 @@ internal class ResumableMinimize(
                 if (::searchSession.isInitialized) searchSession.releaseLearning()
                 it.releaseRetainedState()
             })
-            resources.own(AutoCloseable {
-                try {
-                    params.clauseExchange?.onSearchClose(it.session)
-                } finally {
-                    it.session.sharedLearningMemory = null
-                    it.session.sharedLearningPosition = null
-                }
-            })
+            resources.own(AutoCloseable { params.clauseExchange?.onSearchClose(it.session) })
             sink.search.propagationWork = { it.session.work }
             sink.search.learning = {
                 it.session.learnedLifecycle() + it.session.preparationStatistics() +
@@ -757,10 +750,6 @@ internal class ResumableMinimize(
                 null
             },
         )
-        if (params.clauseExchange != null || params.learnedMemoryBytes != null) {
-            session.sharedLearningMemory = searchSession::retainedLearningMemory
-            session.sharedLearningPosition = searchSession::retainedLearningPosition
-        }
         yield(Unit)
         val seeded = if (deferredInstallation) {
             var result: PropagationResult? = null
@@ -1150,7 +1139,7 @@ internal class ResumableMinimize(
         run.resetAtCurrentLevel()
         if (!rootIsExhausted && !rootIndeterminate) beginBindingScope()
         inprocessing?.reset()
-        learnedMemory.reset()
+        learnedStoreSchedule.reset()
         firstRun = true
         rootBoundHandoffBaseline = null
         rootBoundHandoffFloorCaptured = false
@@ -2273,8 +2262,8 @@ internal class ResumableMinimize(
     }
 
     private fun simplify(context: SearchContext, restart: Boolean): SearchRunDisposition {
-        session.retainedInprocessingMemory = inprocessing?.let { it::retainedMemory }
-        learnedMemory.run(session, params, inprocessing, sink.search, this@ResumableMinimize.restart.conflicts)
+        learnedStoreSchedule.run(session, params, inprocessing?.retainsPublication == true,
+            this@ResumableMinimize.restart.conflicts)
         if (context.decisionLevel != 0) return SearchRunDisposition.Continue
         val refresh = if (restart) inprocessing?.onRestart(session, params) else inprocessing?.onRoot(session, params)
         if (session.isUnsatAtRoot) return SearchRunDisposition.Exhausted

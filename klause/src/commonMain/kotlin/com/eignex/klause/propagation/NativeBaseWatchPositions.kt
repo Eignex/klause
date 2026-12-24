@@ -3,7 +3,6 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.util.PagedByteColumn
-import com.eignex.klause.util.SharingMemoryObservation
 
 internal class NativeBaseWatchPositions private constructor(
     factorCount: Int,
@@ -56,20 +55,6 @@ internal class NativeBaseWatchPositions private constructor(
         val group = handle ushr 6
         val preceding = (1L shl (handle and 63)) - 1L
         return 2 * (wideStarts[group] + (wideRows[group] and preceding).countOneBits())
-    }
-
-    private val wideBytes: Long get() = wideRows.size.toLong() * Long.SIZE_BYTES +
-        (wideStarts.size.toLong() + wide.size) * Int.SIZE_BYTES
-
-    val primitiveBytes: Long get() = wideBytes +
-        (contiguous?.size?.toLong() ?: checkNotNull(packedPages).primitiveBytes)
-
-    fun sharingMemory(sample: SharingMemoryObservation) {
-        sample.ownedPool(this, wideBytes, wideBytes)
-        sample.ownedReferences(this, 1L, true)
-        val dense = contiguous
-        if (dense != null) sample.owned(dense, dense.size.toLong(), true)
-        else checkNotNull(packedPages).sharingMemory(sample)
     }
 
     private class Builder(val factors: Array<out Factor>) {

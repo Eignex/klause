@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
 
@@ -108,36 +107,6 @@ internal class RootBoolWatchPostings(numBoolVars: Int, private val chargeGrowth:
                 }
             }
         }
-    }
-
-    fun observeMemory(sample: SharingMemoryObservation, protected: (Int) -> Boolean): Long {
-        sample.ownedReferences(pages, pages.size.toLong(), true)
-        var bytes = 0L
-        for (page in pages) {
-            sample.step()
-            if (page == null) continue
-            val pageBytes = page.first.size.toLong() * Long.SIZE_BYTES
-            bytes += pageBytes
-            sample.owned(page.first, pageBytes, true)
-            val tails = page.tails
-            if (tails != null) sample.ownedReferences(tails, tails.size.toLong(), true)
-            for (offset in page.first.indices) {
-                sample.step()
-                val first = page.first[offset]
-                if (first == 0L) continue
-                var retained = protected(factorOf(first))
-                val tail = tails?.get(offset) ?: continue
-                for (i in 0 until tail.size) {
-                    if (retained) break
-                    retained = protected(factorOf(tail[i]))
-                }
-                val backing = tail.borrowBackingArray()
-                val tailBytes = backing.size.toLong() * Long.SIZE_BYTES
-                bytes += tailBytes
-                sample.owned(backing, tailBytes, retained)
-            }
-        }
-        return bytes
     }
 
     fun removeAtSwap(literal: Int, position: Int) {

@@ -249,7 +249,7 @@ class BacktrackWorkerConfigTest {
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
             ).bake()
-            val pool = SharedClausePool(measureMemory = true)
+            val pool = SharedClausePool()
             pool.publish(listOf(SharedClause(intArrayOf(Lit.make(0, true)), LongArray(0), 1)), origin = 1)
             val worker = BacktrackWorkerConfig(BacktrackCatalog.byLabel("conflictDriven")).materializeAlone(
                 problem, objective, SharedPools(clauses = pool, cuts = null, bounds = null, varBounds = null),
@@ -263,14 +263,7 @@ class BacktrackWorkerConfigTest {
             val stats = assertNotNull(worker.sharingMeter).snapshot()
             assertTrue(stats.channels.getValue(SharingChannel.Clauses).imported > 0L)
             assertTrue(stats.clauses.getValue("uses") > 0L)
-            assertTrue(stats.clauses.getValue("peakLearnedPayloadBytes") > 0L)
-            assertEquals(1L, stats.clauses.getValue("peakSharedLearningObserved"))
-            assertTrue(stats.clauses.getValue("peakReasonIndexCapacityBytes") > 0L)
-            assertTrue(stats.clauses.getValue("peakReasonJournalCapacityBytes") > 0L)
-            assertTrue(stats.clauses.getValue("peakSharedLearnedIndexCapacityBytes") > 0L)
-            assertTrue(stats.clauses.getValue("peakSharedReasonIndexCapacityBytes") > 0L)
             assertEquals(0L, stats.clauses.getValue("seenCapacityBytes"))
-            assertEquals(1L, stats.clauses.getValue("memorySampleStale"))
         }
     }
 

@@ -2,7 +2,6 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ContiguousColumnPromotion
-import com.eignex.klause.util.SharingMemoryObservation
 
 internal class BooleanReasons private constructor(
     private val assignments: BooleanAssignments,
@@ -73,28 +72,8 @@ internal class BooleanReasons private constructor(
         }
     }
 
-    fun indexMemory(sample: SharingMemoryObservation): Long {
-        nativeLevels?.observeContiguous(sample)
-        nativeFactors?.sharingMemory(sample)
-        nativePositions?.sharingMemory(sample)
-        for (array in listOfNotNull(factors, positions)) {
-            sample.ownedArray(array, true)
-        }
-        return (nativeFactors?.primitiveBytes ?: (factors?.size?.toLong() ?: 0L) * Int.SIZE_BYTES) +
-            (nativePositions?.primitiveBytes ?: (positions?.size?.toLong() ?: 0L) * Int.SIZE_BYTES)
-    }
-
     fun antecedentsAt(variable: Int): IntArray? =
         nativePremises?.get(variable) ?: premises?.get(variable)
-
-    fun forEachAntecedent(visit: () -> Unit, action: (IntArray?) -> Unit) {
-        nativePremises?.forEach(visit, action) ?: premises?.forEach(action)
-    }
-
-    fun antecedentMemory(sample: SharingMemoryObservation) {
-        nativePremises?.sharingMemory(sample)
-        premises?.let { sample.ownedReferences(it, it.size.toLong(), true) }
-    }
 
     fun record(variable: Int, level: Int, factor: Int, antecedents: IntArray?) {
         nativeLevels?.set(variable, level) ?: levels?.set(variable, level)

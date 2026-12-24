@@ -7,7 +7,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.propagation.ReclamationStatus
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.ComponentResult
@@ -387,7 +386,6 @@ class InprocessingTest {
             assertEquals(0, session.learnedClauseCount)
             val probes = stats.inprocessProbes
 
-            assertTrue(loop.releaseRetainedBuffers())
             loop.onRestart(session, params.copy(inprocessingWork = 1024L))
 
             assertEquals(probes, stats.inprocessProbes)
@@ -397,7 +395,7 @@ class InprocessingTest {
     }
 
     @Test
-    fun `memory pressure should preserve completed root facts awaiting publication`() {
+    fun `learned cleanup should wait for completed root facts awaiting publication`() {
         for (native in listOf(false, true)) {
             val source = boolProblem(2, Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 3)))
             val session = PropagationSession(source, nativeSat = native)
@@ -408,14 +406,10 @@ class InprocessingTest {
             val count = session.learnedClauseCount
             val revision = session.learnedClauseRevision
 
-            val released = loop.releaseRetainedBuffers()
-            val reclamation = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L,
-                publicationPending = loop.retainsPublication)
+            forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 0), loop.retainsPublication)
 
             assertTrue(publicationNeeded)
             assertFalse(session.fixpointCancelled)
-            assertFalse(released)
-            assertEquals(ReclamationStatus.DEFERRED, reclamation.status)
             assertEquals(count, session.learnedClauseCount)
             assertEquals(revision, session.learnedClauseRevision)
             assertEquals(true, session.boolValue(0))
@@ -423,7 +417,7 @@ class InprocessingTest {
     }
 
     @Test
-    fun `memory pressure should preserve a paused root publication with a grown store`() {
+    fun `learned cleanup should wait for a paused root publication with a grown store`() {
         for (native in listOf(false, true)) {
             val rootVariable = 512
             val rootLiteral = Lit.make(rootVariable, true)
@@ -447,15 +441,9 @@ class InprocessingTest {
             val count = session.learnedClauseCount
             val revision = session.learnedClauseRevision
 
-            val released = loop.releaseRetainedBuffers()
-            val reclamation = session.reclaimLearnedMemory(0L, maxWork = 1_000_000L,
-                maxScratchBytes = 4_194_304L,
-                publicationPending = loop.retainsPublication)
+            forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 0), loop.retainsPublication)
 
             assertFalse(session.fixpointCancelled)
-            assertFalse(released)
-            assertEquals(ReclamationStatus.DEFERRED, reclamation.status)
-            assertEquals(assertNotNull(reclamation.beforeBytes), reclamation.afterBytes)
             assertEquals(count, session.learnedClauseCount)
             assertEquals(revision, session.learnedClauseRevision)
             assertIs<ComponentResult.Consistent>(loop.refreshRoot(cp, context, params))
