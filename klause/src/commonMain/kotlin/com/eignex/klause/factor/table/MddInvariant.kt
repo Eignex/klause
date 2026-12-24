@@ -31,6 +31,24 @@ internal class MddInvariant(
     private fun recordMatches(p: Int, symbol: Long): Boolean =
         symbol in transitions[p + 1]..recordHi(p)
 
+    private inline fun forEachRecord(layer: Int, visit: (Int) -> Unit) {
+        var record = layerStarts[layer]
+        val end = layerStarts[layer + 1]
+        while (record < end) {
+            visit(record)
+            record += recordStride
+        }
+    }
+
+    // The first record of [layer] leaving [from] on [symbol], or -1.
+    private inline fun recordOf(layer: Int, from: Int, symbol: Long, poll: () -> Unit): Int {
+        forEachRecord(layer) { record ->
+            poll()
+            if (transitions[record].toInt() == from && recordMatches(record, symbol)) return record
+        }
+        return -1
+    }
+
     // A variable repeated across positions falls back to a full DP recompute.
     private val positionsByVar: MutableIntObjectMap<IntArray> = positionsByVariable(seq)
 
@@ -111,9 +129,7 @@ internal class MddInvariant(
         afterRecord: () -> Unit,
     ) {
         val inf = seq.size + 1
-        var record = layerStarts[layer]
-        val end = layerStarts[layer + 1]
-        while (record < end) {
+        forEachRecord(layer) { record ->
             val from = transitions[record].toInt()
             val to = transitions[record + 2].toInt()
             val base = source[if (forward) from else to]
@@ -122,7 +138,6 @@ internal class MddInvariant(
                 val distance = base + if (recordMatches(record, symbol)) 0 else 1
                 if (distance < target[output]) target[output] = distance
             }
-            record += recordStride
             afterRecord()
         }
     }
@@ -179,23 +194,15 @@ internal class MddInvariant(
             var weight = 0L
             var work = 0
             for (layer in seq.indices) {
-                var next = -1
-                val symbol = state.assignment.intValue(seq[layer])
-                var record = layerStarts[layer]
-                while (record < layerStarts[layer + 1]) {
+                val record = recordOf(layer, current, state.assignment.intValue(seq[layer])) {
                     if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
                         yield(Unit)
                         work = 0
                     }
-                    if (transitions[record].toInt() == current && recordMatches(record, symbol)) {
-                        next = transitions[record + 2].toInt()
-                        if (recordStride == 4) weight += transitions[record + 3]
-                        break
-                    }
-                    record += recordStride
                 }
-                if (next < 0) return@sequence
-                current = next
+                if (record < 0) return@sequence
+                if (recordStride == 4) weight += transitions[record + 3]
+                current = transitions[record + 2].toInt()
             }
             for (position in accepting.indices) {
                 if (accepting[position] == current) {
@@ -254,21 +261,10 @@ internal class MddInvariant(
         var current = initial
         var weight = 0L
         for (i in seq.indices) {
-            val symbol = symbolAt(i)
-            var next = -1
-            var p = layerStarts[i]
-            val end = layerStarts[i + 1]
-            while (p < end) {
-                poll()
-                if (transitions[p].toInt() == current && recordMatches(p, symbol)) {
-                    next = transitions[p + 2].toInt()
-                    if (recordStride == 4) weight += transitions[p + 3]
-                    break
-                }
-                p += recordStride
-            }
-            if (next < 0) return null
-            current = next
+            val record = recordOf(i, current, symbolAt(i), poll)
+            if (record < 0) return null
+            if (recordStride == 4) weight += transitions[record + 3]
+            current = transitions[record + 2].toInt()
         }
         return if (accepting.any {
                 poll()
@@ -312,9 +308,7 @@ internal class MddInvariant(
         val p = positions[0]
         val inf = seq.size + 1
         var best = inf
-        var rec = layerStarts[p]
-        val end = layerStarts[p + 1]
-        while (rec < end) {
+        forEachRecord(p) { rec ->
             state.checkScoringWork()
             val from = transitions[rec].toInt()
             val to = transitions[rec + 2].toInt()
@@ -324,7 +318,6 @@ internal class MddInvariant(
                 val cand = fq + (if (recordMatches(rec, newValue)) 0 else 1) + bq
                 if (cand < best) best = cand
             }
-            rec += recordStride
         }
         return best
     }
@@ -335,7 +328,6 @@ internal class MddInvariant(
         return best
     }
 
-    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (!isViolated(state, factorId)) return
         if (cost >= 0) {
@@ -350,51 +342,34 @@ internal class MddInvariant(
         val path = IntArray(seq.size + 1)
         path[0] = initial
         for (i in 0 until seq.size) {
-            val symbol = state.assignment.intValue(seq[i])
-            val start = layerStarts[i]
-            val end = layerStarts[i + 1]
-            var matchedDst = -1
-            var p = start
-            while (p < end) {
-                state.checkScoringWork()
-                if (transitions[p].toInt() == path[i] && recordMatches(p, symbol)) {
-                    matchedDst = transitions[p + 2].toInt()
-                    break
-                }
-                p += recordStride
-            }
-            if (matchedDst < 0) {
-                val d = state.rootDomains[seq[i]]
-                var q = start
-                while (q < end) {
-                    state.checkScoringWork()
-                    if (transitions[q].toInt() == path[i]) {
-                        val altSym = pickAlternativeInRange(d, transitions[q + 1], recordHi(q), symbol)
-                        if (altSym != null) sink.addChannelingIntSet(state, seq[i], altSym)
-                    }
-                    q += recordStride
-                }
+            val record = recordOf(i, path[i], state.assignment.intValue(seq[i]), state::checkScoringWork)
+            if (record < 0) {
+                proposeAlternatives(state, sink, i, path[i]) { true }
                 return
             }
-            path[i + 1] = matchedDst
+            path[i + 1] = transitions[record + 2].toInt()
         }
         val last = seq.size - 1
-        val qPrev = path[last]
-        val curLast = state.assignment.intValue(seq[last])
-        val d = state.rootDomains[seq[last]]
-        val start = layerStarts[last]
-        val end = layerStarts[last + 1]
-        var p = start
-        while (p < end) {
+        proposeAlternatives(state, sink, last, path[last]) { dst -> accepting.any { it == dst } }
+    }
+
+    // Offers every other symbol of [layer] on a record from [from] to a state [admits] accepts.
+    private inline fun proposeAlternatives(
+        state: LocalSearchState,
+        sink: MoveSink,
+        layer: Int,
+        from: Int,
+        admits: (Int) -> Boolean,
+    ) {
+        val variable = seq[layer]
+        val symbol = state.assignment.intValue(variable)
+        val domain = state.rootDomains[variable]
+        forEachRecord(layer) { record ->
             state.checkScoringWork()
-            if (transitions[p].toInt() == qPrev) {
-                val dst = transitions[p + 2].toInt()
-                if (accepting.any { it == dst }) {
-                    val altSym = pickAlternativeInRange(d, transitions[p + 1], recordHi(p), curLast)
-                    if (altSym != null) sink.addChannelingIntSet(state, seq[last], altSym)
-                }
+            if (transitions[record].toInt() == from && admits(transitions[record + 2].toInt())) {
+                val alternative = pickAlternativeInRange(domain, transitions[record + 1], recordHi(record), symbol)
+                if (alternative != null) sink.addChannelingIntSet(state, variable, alternative)
             }
-            p += recordStride
         }
     }
 
@@ -413,12 +388,9 @@ internal class MddInvariant(
         val path = IntArray(n + 1)
         path[0] = initial
         for (i in 0 until n) {
-            val nxt = mddStep(
-                layerStarts, transitions, recordStride, path[i], state.assignment.intValue(seq[i]), i,
-                symbolHi, state::checkScoringWork,
-            )
-            if (nxt < 0) return
-            path[i + 1] = nxt
+            val record = recordOf(i, path[i], state.assignment.intValue(seq[i]), state::checkScoringWork)
+            if (record < 0) return
+            path[i + 1] = transitions[record + 2].toInt()
         }
         if (accepting.none { it == path[n] }) return
         attemptMoves(AUTOMATON_STRUCTURED_MOVE_CAP, AUTOMATON_MOVE_ATTEMPT_STRIDE) {
@@ -426,16 +398,13 @@ internal class MddInvariant(
             val cur = state.assignment.intValue(seq[i])
             val from = path[i]
             val to = path[i + 1]
-            val curWeight = mddRecordWeight(
-                layerStarts, transitions, recordStride, from, cur, i, symbolHi, state::checkScoringWork,
-            )
+            val record = if (recordStride < 4) -1 else recordOf(i, from, cur, state::checkScoringWork)
+            val curWeight = if (record < 0) 0L else transitions[record + 3]
             val d = state.rootDomains[seq[i]]
             var pick = 0L
             var hasPick = false
             var seen = 0
-            var p = layerStarts[i]
-            val end = layerStarts[i + 1]
-            while (p < end) {
+            forEachRecord(i) { p ->
                 state.checkScoringWork()
                 val sameCost = recordStride < 4 || transitions[p + 3] == curWeight
                 if (transitions[p].toInt() == from && transitions[p + 2].toInt() == to && sameCost) {
@@ -448,7 +417,6 @@ internal class MddInvariant(
                         }
                     }
                 }
-                p += recordStride
             }
             if (!hasPick) return@attemptMoves false
             sink.addChannelingIntSet(state, seq[i], pick)
@@ -461,9 +429,7 @@ internal class MddInvariant(
         val fwd = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
         if (initial < fwd[0].size) fwd[0][initial] = true
         for (i in 0 until n) {
-            var p = layerStarts[i]
-            val end = layerStarts[i + 1]
-            while (p < end) {
+            forEachRecord(i) { p ->
                 val from = transitions[p].toInt()
                 val to = transitions[p + 2].toInt()
                 if (from < fwd[i].size && fwd[i][from] &&
@@ -471,7 +437,6 @@ internal class MddInvariant(
                 ) {
                     fwd[i + 1][to] = true
                 }
-                p += recordStride
             }
         }
         var target = -1
@@ -526,64 +491,7 @@ internal class MddInvariant(
     }
 }
 
-private fun mddRecordHi(transitions: LongArray, symbolHi: LongArray?, recordStride: Int, p: Int): Long =
-    symbolHi?.get(p / recordStride) ?: transitions[p + 1]
-
-// The first record of layer [i] leaving [from] on [symbol], or -1.
-private inline fun mddRecordOf(
-    layerStarts: IntArray,
-    transitions: LongArray,
-    recordStride: Int,
-    from: Int,
-    symbol: Long,
-    i: Int,
-    symbolHi: LongArray?,
-    poll: () -> Unit,
-): Int {
-    var p = layerStarts[i]
-    val end = layerStarts[i + 1]
-    while (p < end) {
-        poll()
-        if (transitions[p].toInt() == from &&
-            symbol in transitions[p + 1]..mddRecordHi(transitions, symbolHi, recordStride, p)
-        ) {
-            return p
-        }
-        p += recordStride
-    }
-    return -1
-}
-
-internal fun mddStep(
-    layerStarts: IntArray,
-    transitions: LongArray,
-    recordStride: Int,
-    from: Int,
-    symbol: Long,
-    i: Int,
-    symbolHi: LongArray? = null,
-    poll: () -> Unit = {},
-): Int {
-    val record = mddRecordOf(layerStarts, transitions, recordStride, from, symbol, i, symbolHi, poll)
-    return if (record < 0) -1 else transitions[record + 2].toInt()
-}
-
-internal fun mddRecordWeight(
-    layerStarts: IntArray,
-    transitions: LongArray,
-    recordStride: Int,
-    from: Int,
-    symbol: Long,
-    i: Int,
-    symbolHi: LongArray? = null,
-    poll: () -> Unit = {},
-): Long {
-    if (recordStride < 4) return 0L
-    val record = mddRecordOf(layerStarts, transitions, recordStride, from, symbol, i, symbolHi, poll)
-    return if (record < 0) 0L else transitions[record + 3]
-}
-
-internal fun mddPickAllowed(
+private fun mddPickAllowed(
     state: LocalSearchState,
     seq: IntArray,
     i: Int,
