@@ -268,7 +268,11 @@ class IndependentOpenComponentsTest {
             ),
             openIntHi = booleanArrayOf(true, false, false, false, false),
         )
-        val request = OpenTheoryRequest(source, componentPlan = source.componentPlan(), presolveConfig = PresolveConfig.NONE)
+        val request = OpenTheoryRequest(
+            source,
+            componentPlan = source.componentPlan(),
+            presolveConfig = PresolveConfig.NONE,
+        )
 
         val execution = OpenTheoryPipeline.execute(
             request,
