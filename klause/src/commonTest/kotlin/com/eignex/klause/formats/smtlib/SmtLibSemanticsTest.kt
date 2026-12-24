@@ -10,8 +10,8 @@ import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.pipelineRequest
-import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.bigIntOf

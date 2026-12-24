@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.bnb.linear.linearValue

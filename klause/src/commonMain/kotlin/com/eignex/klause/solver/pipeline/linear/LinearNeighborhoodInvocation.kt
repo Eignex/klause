@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.Problem

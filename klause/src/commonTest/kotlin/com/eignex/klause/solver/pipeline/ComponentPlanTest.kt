@@ -22,6 +22,7 @@ import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.pipeline.linear.search
 import com.eignex.klause.solver.plan.FactorOwner
 import com.eignex.klause.solver.plan.IntVariableOwner
 import com.eignex.klause.solver.plan.ProblemPipeline

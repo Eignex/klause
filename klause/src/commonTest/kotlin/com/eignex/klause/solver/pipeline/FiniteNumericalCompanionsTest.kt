@@ -34,6 +34,8 @@ import com.eignex.klause.solver.pipeline.finite.finiteNumericalCompletion
 import com.eignex.klause.solver.pipeline.finite.numericalJointRepairEligibility
 import com.eignex.klause.solver.pipeline.finite.portfolioExecutor
 import com.eignex.klause.solver.pipeline.finite.requestsFiniteNumericalCompanions
+import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.linear.optimizeLinear
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.prepareExecutionPlan

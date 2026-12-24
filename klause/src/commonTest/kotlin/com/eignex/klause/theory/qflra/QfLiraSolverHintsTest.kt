@@ -19,7 +19,7 @@ import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
-import com.eignex.klause.solver.pipeline.search
+import com.eignex.klause.solver.pipeline.linear.search
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ClauseSearchComponent
 import com.eignex.klause.solver.search.ComponentResult

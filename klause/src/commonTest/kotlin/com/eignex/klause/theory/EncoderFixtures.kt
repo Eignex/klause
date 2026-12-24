@@ -8,8 +8,8 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
-import com.eignex.klause.solver.pipeline.OpenExactNeighborhood
-import com.eignex.klause.solver.pipeline.search
+import com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood
+import com.eignex.klause.solver.pipeline.linear.search
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchResult

@@ -2,7 +2,7 @@ package com.eignex.klause.solver.search
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.solver.open.bindOpenTheoryWork
-import com.eignex.klause.solver.pipeline.observedCandidateHints
+import com.eignex.klause.solver.pipeline.linear.observedCandidateHints
 import com.eignex.klause.stats.OpenHintUsageSink
 import com.eignex.klause.stats.OpenTheoryWorkSink
 import kotlin.test.Test

@@ -64,17 +64,17 @@ class CliProfileTest {
     @Test
     fun `context markers should recognize concrete entry frames`() {
         for ((frame, expected) in listOf(
-            "solver.pipeline.ResumableOpenTheory.runSlice" to "open-theory entry",
-            "solver.pipeline.OpenTheoryEngine\$OpenTheoryRun.advance" to "open-theory entry",
-            "solver.pipeline.RetainedLinearQueries.check" to "retained-query entry",
-            "solver.pipeline.RetainedLinearQueries.decide" to "retained-query entry",
-            "solver.pipeline.RetainedLinearQueries.prepared" to "retained-query entry",
-            "solver.pipeline.RetainedLinearQueries.prepareBooleanCenter" to "retained-query entry",
+            "solver.pipeline.linear.ResumableOpenTheory.runSlice" to "open-theory entry",
+            "solver.pipeline.linear.OpenTheoryEngine\$OpenTheoryRun.advance" to "open-theory entry",
+            "solver.pipeline.linear.RetainedLinearQueries.check" to "retained-query entry",
+            "solver.pipeline.linear.RetainedLinearQueries.decide" to "retained-query entry",
+            "solver.pipeline.linear.RetainedLinearQueries.prepared" to "retained-query entry",
+            "solver.pipeline.linear.RetainedLinearQueries.prepareBooleanCenter" to "retained-query entry",
             "solver.neighborhood.ExactNeighborhood.advance" to "neighborhood entry",
-            "solver.pipeline.OpenExactNeighborhood.check" to "neighborhood entry",
+            "solver.pipeline.linear.OpenExactNeighborhood.check" to "neighborhood entry",
             "lp.LpProbeSolver.probe" to "presolve probe entry",
             CliProfile.EXACT_LIRA_SOURCE_PREPARATION.removePrefix("com.eignex.klause.") to "source preparation entry",
-            "solver.pipeline.PreparedSearchComponents.prepareSource" to "source preparation entry",
+            "solver.pipeline.linear.PreparedSearchComponents.prepareSource" to "source preparation entry",
         )) {
             val markers = CliProfile.cliContextMarkers(listOf("com.eignex.klause.$frame"))
 
@@ -118,9 +118,9 @@ class CliProfileTest {
     @Test
     fun `repeated context frames should contribute one marker`() {
         val markers = CliProfile.cliContextMarkers(listOf(
-            "com.eignex.klause.solver.pipeline.RetainedLinearQueries.check",
-            "com.eignex.klause.solver.pipeline.RetainedLinearQueries.decide",
-            "com.eignex.klause.solver.pipeline.RetainedLinearQueries.check",
+            "com.eignex.klause.solver.pipeline.linear.RetainedLinearQueries.check",
+            "com.eignex.klause.solver.pipeline.linear.RetainedLinearQueries.decide",
+            "com.eignex.klause.solver.pipeline.linear.RetainedLinearQueries.check",
         ))
 
         assertEquals("observed: retained-query entry", markers)
@@ -130,8 +130,8 @@ class CliProfileTest {
     fun `common engine ancestors should preserve multiple captured contexts`() {
         val stack = listOf(
             "com.eignex.klause.solver.neighborhood.ExactNeighborhood.advance",
-            "com.eignex.klause.solver.pipeline.RetainedLinearQueries.decide",
-            "com.eignex.klause.solver.pipeline.ResumableOpenTheory.runSlice",
+            "com.eignex.klause.solver.pipeline.linear.RetainedLinearQueries.decide",
+            "com.eignex.klause.solver.pipeline.linear.ResumableOpenTheory.runSlice",
         )
 
         for (frames in listOf(stack, stack.reversed())) {
@@ -148,7 +148,7 @@ class CliProfileTest {
             "com.eignex.klause.solver.neighborhood.ExactNeighborhoodExtra.advance",
             "com.eignex.klause.solver.neighborhood.ExactNeighborhood.advanceExtra",
             "com.eignex.klause.solver.neighborhood.OtherExactNeighborhood.advance",
-            "com.eignex.klause.solver.pipeline.OpenTheoryEngine\$OpenTheoryRun.advanceExtra",
+            "com.eignex.klause.solver.pipeline.linear.OpenTheoryEngine\$OpenTheoryRun.advanceExtra",
             "com.eignex.klause.lp.LpProbeSolver.probeExtra",
         )) {
             val markers = CliProfile.cliContextMarkers(listOf(frame))

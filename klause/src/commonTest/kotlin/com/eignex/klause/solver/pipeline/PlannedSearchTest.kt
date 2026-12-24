@@ -18,6 +18,8 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.propagation.CpIntId
 import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.solver.pipeline.linear.PreparedSearchComponents
+import com.eignex.klause.solver.pipeline.linear.search
 import com.eignex.klause.solver.plan.FactorOwner
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan

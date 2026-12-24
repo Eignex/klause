@@ -10,7 +10,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
-import com.eignex.klause.solver.pipeline.prepareOpenSource
+import com.eignex.klause.solver.pipeline.linear.prepareOpenSource
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl

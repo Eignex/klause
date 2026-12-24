@@ -13,6 +13,8 @@ import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.solver.pipeline.linear.PreparedSearchRegistration
+import com.eignex.klause.solver.pipeline.linear.PreparedSearchRegistrations
 import com.eignex.klause.solver.plan.ComponentResponsibility
 import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
 import com.eignex.klause.solver.search.AssembledSearchModel

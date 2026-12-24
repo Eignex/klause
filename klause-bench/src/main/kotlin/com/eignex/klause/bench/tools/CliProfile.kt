@@ -31,25 +31,25 @@ internal object CliProfile {
 
     private val contextEntries = linkedMapOf(
         "open-theory entry" to listOf(
-            "com.eignex.klause.solver.pipeline.ResumableOpenTheory.runSlice",
-            "com.eignex.klause.solver.pipeline.OpenTheoryEngine.OpenTheoryRun.advance",
+            "com.eignex.klause.solver.pipeline.linear.ResumableOpenTheory.runSlice",
+            "com.eignex.klause.solver.pipeline.linear.OpenTheoryEngine.OpenTheoryRun.advance",
         ),
         "retained-query entry" to listOf(
-            "com.eignex.klause.solver.pipeline.RetainedLinearQueries.check",
-            "com.eignex.klause.solver.pipeline.RetainedLinearQueries.decide",
-            "com.eignex.klause.solver.pipeline.RetainedLinearQueries.prepared",
-            "com.eignex.klause.solver.pipeline.RetainedLinearQueries.prepareBooleanCenter",
+            "com.eignex.klause.solver.pipeline.linear.RetainedLinearQueries.check",
+            "com.eignex.klause.solver.pipeline.linear.RetainedLinearQueries.decide",
+            "com.eignex.klause.solver.pipeline.linear.RetainedLinearQueries.prepared",
+            "com.eignex.klause.solver.pipeline.linear.RetainedLinearQueries.prepareBooleanCenter",
         ),
         "neighborhood entry" to listOf(
             "com.eignex.klause.solver.neighborhood.ExactNeighborhood.advance",
-            "com.eignex.klause.solver.pipeline.OpenExactNeighborhood.check",
+            "com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood.check",
         ),
         "presolve probe entry" to listOf(
             "com.eignex.klause.lp.LpProbeSolver.probe",
         ),
         "source preparation entry" to listOf(
             EXACT_LIRA_SOURCE_PREPARATION,
-            "com.eignex.klause.solver.pipeline.PreparedSearchComponents.prepareSource",
+            "com.eignex.klause.solver.pipeline.linear.PreparedSearchComponents.prepareSource",
         ),
     )
 

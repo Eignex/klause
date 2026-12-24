@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.result.MinimizeResult
