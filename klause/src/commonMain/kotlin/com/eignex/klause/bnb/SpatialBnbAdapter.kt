@@ -251,11 +251,7 @@ internal class SpatialBnbAdapter(
         }
 
         // 2. Sync LP driver via LCA (restores parent bounds and pops sibling local rows).
-        val synced = driver.syncTo(node, stop = stop)
-            ?: return BnbPropagationOutcome.Indeterminate(
-                if (stop()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted,
-            )
-        if (!synced) return BnbPropagationOutcome.Infeasible()
+        driver.syncTo(node, stop = stop).lpRejection(stop)?.let { return it }
 
         // 3. Populate current node boxes and build premise log from path decisions.
         val premiseLog = SpatialPremiseLog(graph.numColumns, graph)
@@ -314,13 +310,7 @@ internal class SpatialBnbAdapter(
             }
         }
         if (extraBounds.isNotEmpty()) {
-            when (driver.applyNodeEdits(extraBounds, emptyList(), stop)) {
-                true -> Unit
-                false -> return BnbPropagationOutcome.Infeasible()
-                null -> return BnbPropagationOutcome.Indeterminate(
-                    if (stop()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted,
-                )
-            }
+            driver.applyNodeEdits(extraBounds, emptyList(), stop).lpRejection(stop)?.let { return it }
         }
 
         // 6. Build fresh linear estimators from NonlinearFunctionTable over the tightened boxes,
@@ -329,13 +319,7 @@ internal class SpatialBnbAdapter(
         if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
 
         if (estimatorRows.isNotEmpty()) {
-            when (driver.applyNodeEdits(emptyList(), estimatorRows, stop)) {
-                true -> Unit
-                false -> return BnbPropagationOutcome.Infeasible()
-                null -> return BnbPropagationOutcome.Indeterminate(
-                    if (stop()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted,
-                )
-            }
+            driver.applyNodeEdits(emptyList(), estimatorRows, stop).lpRejection(stop)?.let { return it }
         }
 
         return BnbPropagationOutcome.Consistent(extraBounds, estimatorRows)
@@ -356,13 +340,7 @@ internal class SpatialBnbAdapter(
             return solveExactNodeLp(node, warm, stop.includingStop(ExecutionControl { shouldPause() }))
         }
         val outcome = driver.solveNodeFloat(node, warm, stop, sink.lp, shouldPause)
-        if (outcome.paused) {
-            return BnbNodeLpResult.Indeterminate(
-                reason = TerminationReason.Cancelled,
-                iterations = outcome.pivots,
-                paused = true,
-            )
-        }
+        if (outcome.paused) return cancelledNodeLp(outcome.pivots, paused = true)
         return interpretNumericalLpResult(node, outcome.termination, outcome.result, outcome.pivots, stop)
     }
 
@@ -383,7 +361,7 @@ internal class SpatialBnbAdapter(
                     sink.lp.observeInfeasiblePrune()
                     BnbNodeLpResult.Infeasible(exactCertified = false, iterations = iters)
                 }
-                stop() -> BnbNodeLpResult.Indeterminate(reason = TerminationReason.Cancelled, iterations = iters)
+                stop() -> cancelledNodeLp(iters)
                 else -> fallbackNodeResult(node, null, iters, boxMidpointPrimal())
             }
             LpFloatTermination.OPTIMAL_CANDIDATE -> {
@@ -405,12 +383,9 @@ internal class SpatialBnbAdapter(
                 val ray = recession?.direction ?: DoubleArray(numColumns)
                 BnbNodeLpResult.Unbounded(primal, ray, iters)
             }
-            LpFloatTermination.CANCELLED -> BnbNodeLpResult.Indeterminate(
-                reason = TerminationReason.Cancelled,
-                iterations = iters,
-            )
+            LpFloatTermination.CANCELLED -> cancelledNodeLp(iters)
             else -> if (stop()) {
-                BnbNodeLpResult.Indeterminate(reason = TerminationReason.Cancelled, iterations = iters)
+                cancelledNodeLp(iters)
             } else {
                 fallbackNodeResult(node, floatRes, iters)
             }
@@ -445,7 +420,7 @@ internal class SpatialBnbAdapter(
         sink.lp.observeEngineCost(LpRoute.NODE, driver.solver.lastMetrics)
         if (certified == null) {
             return if (stop()) {
-                BnbNodeLpResult.Indeterminate(reason = TerminationReason.Cancelled, iterations = iters)
+                cancelledNodeLp(iters)
             } else {
                 fallbackNodeResult(node, null, iters)
             }
