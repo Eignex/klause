@@ -99,12 +99,11 @@ internal class AlnsWorkerConfig private constructor(
         val problem = site.problem
         val definitionalSweep = site.definitionalSweep
         val seed = site.seed + site.index
-        val floatLp = numericalLp || problem.semantics.relaxesFeasibility
         val evidenceModel = ModelIdentity.of(problem, objective)
         val matchedPools = site.poolsFor(evidenceModel)
         val meter = SharingMeter()
         val completion = if (problem.numRealVars > 0) {
-            LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = floatLp)
+            LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = numericalLp)
         } else null
         val destroyOperators = buildList {
             addAll(DestroyOperator.Defaults)
@@ -125,7 +124,7 @@ internal class AlnsWorkerConfig private constructor(
             destroyOperators = destroyOperators,
             repairOperators = BacktrackRepair.Defaults,
             backtrack = BacktrackSolver(
-                problem, LpSolveContext.forProblem(problem, floatLp), matchedPools?.nativeProjection,
+                problem, LpSolveContext.forProblem(problem, numericalLp), matchedPools?.nativeProjection,
             ).apply {
                 sharedPropagationIndexes = matchedPools?.propagationIndexes
             },
@@ -199,9 +198,8 @@ internal class AlnsWorkerConfig private constructor(
             pools?.localSearchProjection?.let { engine.projection = it }
             pools?.localSearchInvariants?.let { engine.invariantNetwork = it }
         }
-        val floatLp = numericalLp || problem.semantics.relaxesFeasibility
         val repair = BacktrackSolver(
-            problem, LpSolveContext.forProblem(problem, floatLp), pools?.nativeProjection,
+            problem, LpSolveContext.forProblem(problem, numericalLp), pools?.nativeProjection,
         ).apply {
             sharedPropagationIndexes = pools?.propagationIndexes
         }

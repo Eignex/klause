@@ -134,8 +134,9 @@ data class PortfolioScenario(
     val explicitArms: Boolean = false,
     /** Apply bounded root defaults to eligible curated satisfaction recipes. */
     val rootMaintenance: Boolean = true,
-    /** Whether the LP deductions of the backtrack, core-guided and neighbourhood-repair arms accept float results
-     *  within tolerances. */
+    /** Whether the LP deductions of the backtrack, core-guided, local-search and neighbourhood-repair arms accept
+     *  float results within tolerances. A model with a positive feasibility tolerance sets it for a pool built
+     *  without a solve request. */
     val numericalLp: Boolean = false,
     /** Gap within which the backtrack arms and the run end minimization; see [BacktrackParams.optimalityGap]. */
     val optimalityGap: OptimalityGap? = null,
@@ -221,6 +222,17 @@ internal fun WorkerConfig.rejectScore(): Nothing = pipelineConfigError(
     "$label minimizes only a LinearObjective and cannot join a portfolio over another Objective",
 )
 
+// This arm deciding its LPs in one arithmetic and accepting real points by [check], when there is one.
+internal fun WorkerConfig.deciding(numericalLp: Boolean, check: ((Sample) -> Boolean)?): WorkerConfig {
+    val decided = if (numericalLp) withNumericalLp() else this
+    return if (check == null) decided else when (decided) {
+        is BacktrackWorkerConfig -> decided.withToleranceCheck(check)
+        is LocalSearchWorkerConfig -> decided.withToleranceCheck(check)
+        is AlnsWorkerConfig -> decided.withToleranceCheck(check)
+        else -> decided
+    }
+}
+
 internal class PortfolioArmPlan(
     val arms: List<WorkerConfig>,
     val firstSolutionCount: Int,
@@ -260,21 +272,13 @@ internal object PortfolioComposition {
                 SeatedArm(it, ArmRole.NeighbourhoodImprovement)
             }
         }
-        val check = scenario.toleranceCheck
+        val gap = scenario.optimalityGap
         return arms.map { arm ->
-            val numerical = arm.config.let {
-                if (scenario.numericalLp) it.withNumericalLp() else it
-            }.let {
-                val gap = scenario.optimalityGap
-                if (gap != null && it is BacktrackWorkerConfig) it.withOptimalityGap(gap) else it
-            }
-            val checked = if (check == null) numerical else when (numerical) {
-                is BacktrackWorkerConfig -> numerical.withToleranceCheck(check)
-                is LocalSearchWorkerConfig -> numerical.withToleranceCheck(check)
-                is AlnsWorkerConfig -> numerical.withToleranceCheck(check)
-                else -> numerical
-            }
-            SeatedArm(checked, arm.role, arm.needed)
+            val decided = arm.config.deciding(scenario.numericalLp, scenario.toleranceCheck)
+            SeatedArm(
+                if (gap != null && decided is BacktrackWorkerConfig) decided.withOptimalityGap(gap) else decided,
+                arm.role, arm.needed,
+            )
         }
     }
 
