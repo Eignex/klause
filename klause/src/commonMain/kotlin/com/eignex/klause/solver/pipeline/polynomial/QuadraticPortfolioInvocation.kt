@@ -10,7 +10,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.portfolio.AcceptedPortfolioIncumbent
-import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioIncumbents
@@ -21,6 +20,7 @@ import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioTerminalPublication
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
+import com.eignex.klause.portfolio.completeShares
 import com.eignex.klause.portfolio.family
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
@@ -129,12 +129,7 @@ internal class QuadraticPortfolioInvocation(
                     is SourceEvidenceCheck.Rejected -> Verification.Rejected(checked.reason)
                     is SourceEvidenceCheck.Unavailable -> Verification.Indeterminate(checked.reason)
                 }
-            })) { workers ->
-            val complete = workers.indices.filter { workers[it].family == ArmFamily.Backtrack }
-            PortfolioInvocationPolicy(shares = DoubleArray(workers.size) {
-                if (it in complete) 0.5 / complete.size else 0.0
-            })
-        }
+            })) { PortfolioInvocationPolicy(shares = completeShares(it, 0.5)) }
         val scalar = invocation.use {
             it.minimize(native.polynomial, null, incumbents,
                 PortfolioTerminalCheck { worker, search ->

@@ -1,12 +1,12 @@
 package com.eignex.klause.solver.pipeline.integer
 
-import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.completeShares
 import com.eignex.klause.portfolio.family
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -72,11 +72,8 @@ internal class NonlinearIntegerPortfolio(
                 seed = seed ?: 1L, cancellation = scope.polynomial,
                 nodeBudget = budget, reseedStaleThreshold = 0),
             PortfolioEvidence(identity, polynomialWitnessVerifier(binding, scope.polynomial))
-                .bindInvocation(binding, scope.polynomial)) { materialized ->
-            val complete = materialized.indices.filter { materialized[it].family == ArmFamily.Backtrack }
-            PortfolioInvocationPolicy(shares = DoubleArray(materialized.size) {
-                if (it in complete) 0.75 / complete.size else 0.0
-            })
+                .bindInvocation(binding, scope.polynomial)) {
+            PortfolioInvocationPolicy(shares = completeShares(it, 0.75))
         }
         val result = invocation.use { it.solve(scope.polynomial) }
         val published = when (result) {

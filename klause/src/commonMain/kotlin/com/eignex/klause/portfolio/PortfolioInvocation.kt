@@ -41,6 +41,12 @@ internal data class PortfolioInvocationControls(
     val reproducible: Boolean = false,
 )
 
+// Reserves `share` of the schedule for the backtrack arms, which divide it evenly.
+internal fun completeShares(workers: List<PortfolioWorker>, share: Double): DoubleArray {
+    val complete = workers.indices.filter { workers[it].family == ArmFamily.Backtrack }
+    return DoubleArray(workers.size) { if (it in complete) share / complete.size else 0.0 }
+}
+
 internal class PortfolioInvocationPolicy(
     val profile: ProblemProfile? = null,
     shares: DoubleArray = doubleArrayOf(),
