@@ -796,11 +796,11 @@ private fun containsQuotedSymbol(root: SExpr, cancellation: ExecutionControl): B
     }
     fun scanShallow(node: SExpr, depth: Int): Int {
         visited++
-        if (visited >= 64L) flush()
+        if (visited >= QUOTED_SYMBOL_SCAN_POLL_CADENCE) flush()
         return when (node) {
             is SExpr.Atom -> if (isQuotedSymbol(node.text)) 1 else 0
             is SExpr.SList -> {
-                if (depth >= 8) return -1
+                if (depth >= QUOTED_SYMBOL_SHALLOW_SCAN_DEPTH) return -1
                 val items = node.items
                 for (index in items.indices) {
                     val found = scanShallow(items[index], depth + 1)
@@ -817,7 +817,7 @@ private fun containsQuotedSymbol(root: SExpr, cancellation: ExecutionControl): B
     pending.addLast(root)
     while (pending.isNotEmpty()) {
         visited++
-        if (visited >= 64L) flush()
+        if (visited >= QUOTED_SYMBOL_SCAN_POLL_CADENCE) flush()
         when (val node = pending.removeLast()) {
             is SExpr.Atom -> if (isQuotedSymbol(node.text)) {
                 flush()

@@ -440,7 +440,11 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
 
     private fun recordCaptureEquality(freshName: String, rhs: SExpr) {
         val freshKey = polynomialSymbol(freshName)
-        smtLiteralKey(rhs)?.let { assignLiteral(freshKey, it); return }
+        val literal = smtLiteralKey(rhs)
+        if (literal != null) {
+            assignLiteral(freshKey, literal)
+            return
+        }
         val rhsAtom = (rhs as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral) ?: return
         unionSymbols(freshKey, polynomialSymbol(rhsAtom))
     }
@@ -484,9 +488,19 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             val a = left[i]
             val b = right[j]
             when {
-                a < b -> { merged.add(a); i++ }
-                b < a -> { merged.add(b); j++ }
-                else -> { merged.add(a); i++; j++ }
+                a < b -> {
+                    merged.add(a)
+                    i++
+                }
+                b < a -> {
+                    merged.add(b)
+                    j++
+                }
+                else -> {
+                    merged.add(a)
+                    i++
+                    j++
+                }
             }
         }
         while (i < left.size) merged.add(left[i++])
