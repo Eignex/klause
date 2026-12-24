@@ -245,12 +245,7 @@ internal class FiniteBnbAdapter(
         // Also handle adapter-specific CP decisions for variables outside the LP (e.g., domain holes).
         val extra = step.adapterState as? CpBranchAction ?: return true
         val res = when (extra) {
-            is CpBranchAction.BoolPin -> {
-                val cur = session.boolValue(extra.varId)
-                if (cur != null) {
-                    if (cur == extra.value) PropagationResult.Implied.EMPTY else PropagationResult.Unsat()
-                } else session.pinBool(extra.varId, extra.value)
-            }
+            is CpBranchAction.BoolPin -> assumeBool(extra.varId, extra.value)
             is CpBranchAction.IntAtMost -> session.pinIntAtMost(extra.varId, extra.bound)
             is CpBranchAction.IntAtLeast -> session.pinIntAtLeast(extra.varId, extra.bound)
         }
@@ -259,6 +254,12 @@ internal class FiniteBnbAdapter(
             session.fixpointCancelled -> null
             else -> true
         }
+    }
+
+    private fun assumeBool(id: Int, value: Boolean): PropagationResult = when (session.boolValue(id)) {
+        null -> session.pinBool(id, value)
+        value -> PropagationResult.Implied.EMPTY
+        else -> PropagationResult.Unsat()
     }
 
     private fun newlyBindingRows(): List<Int> = conditionalRows.rows.indices.filter { index ->
@@ -579,6 +580,17 @@ internal class FiniteBnbAdapter(
         val tightened = ArrayList<BnbBoundChange>()
         val savedLevel = session.decisionLevel
 
+        // Whether the pinned side stands without a conflict.
+        fun fix(col: Int, upper: Boolean, bound: Long, pinned: PropagationResult): Boolean {
+            if (pinned is PropagationResult.Unsat) {
+                session.popToLevel(savedLevel)
+                return false
+            }
+            tightened.add(BnbBoundChange(col, upper, ExactLpNumber.of(bound)))
+            sink.lp.observeFix()
+            return true
+        }
+
         for (col in 0 until n) {
             // An interrupted pin leaves an unfinished domain mutation, which admits no further pin.
             if (session.fixpointCancelled) break
@@ -592,43 +604,23 @@ internal class FiniteBnbAdapter(
             if (intMove < 0L) continue
             if (relaxation.colIsBool[col]) {
                 if (session.boolValue(v) != null) continue
-                if (rc > 0.0 && intMove == 0L) {
-                    if (session.pinBool(v, false) is PropagationResult.Unsat) {
-                        session.popToLevel(savedLevel)
-                        return BnbPropagationOutcome.Infeasible()
-                    }
-                    tightened.add(BnbBoundChange(col, upper = true, ExactLpNumber.of(0L)))
-                    sink.lp.observeFix()
-                } else if (rc < 0.0 && intMove == 0L) {
-                    if (session.pinBool(v, true) is PropagationResult.Unsat) {
-                        session.popToLevel(savedLevel)
-                        return BnbPropagationOutcome.Infeasible()
-                    }
-                    tightened.add(BnbBoundChange(col, upper = false, ExactLpNumber.of(1L)))
-                    sink.lp.observeFix()
+                if (intMove != 0L) continue
+                val value = rc < 0.0
+                if (!fix(col, upper = !value, if (value) 1L else 0L, session.pinBool(v, value))) {
+                    return BnbPropagationOutcome.Infeasible()
                 }
             } else {
                 val dom = session.intDomain(v)
                 if (dom.isFixed) continue
                 if (rc > 0.0) {
                     val newMax = if (dom.min > Long.MAX_VALUE - intMove) Long.MAX_VALUE else dom.min + intMove
-                    if (newMax < dom.max) {
-                        if (session.pinIntAtMost(v, newMax) is PropagationResult.Unsat) {
-                            session.popToLevel(savedLevel)
-                            return BnbPropagationOutcome.Infeasible()
-                        }
-                        tightened.add(BnbBoundChange(col, upper = true, ExactLpNumber.of(newMax)))
-                        sink.lp.observeFix()
+                    if (newMax < dom.max && !fix(col, upper = true, newMax, session.pinIntAtMost(v, newMax))) {
+                        return BnbPropagationOutcome.Infeasible()
                     }
-                } else if (rc < 0.0) {
+                } else {
                     val newMin = if (dom.max < Long.MIN_VALUE + intMove) Long.MIN_VALUE else dom.max - intMove
-                    if (newMin > dom.min) {
-                        if (session.pinIntAtLeast(v, newMin) is PropagationResult.Unsat) {
-                            session.popToLevel(savedLevel)
-                            return BnbPropagationOutcome.Infeasible()
-                        }
-                        tightened.add(BnbBoundChange(col, upper = false, ExactLpNumber.of(newMin)))
-                        sink.lp.observeFix()
+                    if (newMin > dom.min && !fix(col, upper = false, newMin, session.pinIntAtLeast(v, newMin))) {
+                        return BnbPropagationOutcome.Infeasible()
                     }
                 }
             }
@@ -672,24 +664,13 @@ internal class FiniteBnbAdapter(
         if (result.isFallback) {
             if (stop()) return BnbIncumbentCheck.Paused
             findUnfixedCpBranch()?.let { return BnbIncumbentCheck.NeedsBranching(it) }
-            return when (val outcome = completeAndScoreSample(stop)) {
-                is LeafOutcome.Feasible -> outcome.check.copy(canCloseLeaf = outcome.optimalCompletion)
-                LeafOutcome.Infeasible -> BnbIncumbentCheck.Infeasible
-                LeafOutcome.Paused -> BnbIncumbentCheck.Paused
-                is LeafOutcome.Indeterminate -> BnbIncumbentCheck.Indeterminate(outcome.reason)
-            }
+            return checkFixedLeaf(stop)
         }
 
         // Propagation or reduced-cost fixing may already have fixed every discrete variable in session,
         // even when the pre-fixing LP primal vector still has fractional entries.
         if (allDiscreteFixed()) {
-            val verifyStop = if (hasReals) stop else params.cancellation
-            return when (val outcome = completeAndScoreSample(verifyStop)) {
-                is LeafOutcome.Feasible -> outcome.check.copy(canCloseLeaf = outcome.optimalCompletion)
-                LeafOutcome.Infeasible -> BnbIncumbentCheck.Infeasible
-                LeafOutcome.Paused -> BnbIncumbentCheck.Paused
-                is LeafOutcome.Indeterminate -> BnbIncumbentCheck.Indeterminate(outcome.reason)
-            }
+            return checkFixedLeaf(if (hasReals) stop else params.cancellation)
         }
 
         val allLpDiscreteIntegral = isLpDiscreteIntegral(result.primal)
@@ -761,6 +742,14 @@ internal class FiniteBnbAdapter(
         return null
     }
 
+    private fun checkFixedLeaf(stop: ExecutionControl): BnbIncumbentCheck =
+        when (val outcome = completeAndScoreSample(stop)) {
+            is LeafOutcome.Feasible -> outcome.check.copy(canCloseLeaf = outcome.optimalCompletion)
+            LeafOutcome.Infeasible -> BnbIncumbentCheck.Infeasible
+            LeafOutcome.Paused -> BnbIncumbentCheck.Paused
+            is LeafOutcome.Indeterminate -> BnbIncumbentCheck.Indeterminate(outcome.reason)
+        }
+
     private sealed interface LeafOutcome {
         data class Feasible(
             val check: BnbIncumbentCheck.Feasible,
@@ -793,11 +782,7 @@ internal class FiniteBnbAdapter(
                 if (v < 0 || relaxation.colRealId[col] >= 0) continue
                 val rounded = round(primal[col]).toLong()
                 val res = if (relaxation.colIsBool[col]) {
-                    val b = rounded != 0L
-                    val cur = session.boolValue(v)
-                    if (cur != null) {
-                        if (cur == b) PropagationResult.Implied.EMPTY else PropagationResult.Unsat()
-                    } else session.pinBool(v, b)
+                    assumeBool(v, rounded != 0L)
                 } else {
                     val dom = session.intDomain(v)
                     if (!dom.contains(rounded)) PropagationResult.Unsat()
@@ -1011,19 +996,17 @@ internal class FiniteBnbAdapter(
             if (!dom.isFixed) {
                 val mid = dom.min + (dom.max - dom.min) / 2L
                 val col = relaxation.intColOf[i]
-                val cDown = BnbBranchChild(
-                    boundChanges = if (col >=
-                        0) listOf(BnbBoundChange(col, upper = true, ExactLpNumber.of(mid))) else emptyList(),
-                    adapterState = CpBranchAction.IntAtMost(i, mid),
-                    preferred = true,
-                )
-                val cUp = BnbBranchChild(
-                    boundChanges = if (col >=
-                        0) listOf(BnbBoundChange(col, upper = false, ExactLpNumber.of(mid + 1L))) else emptyList(),
-                    adapterState = CpBranchAction.IntAtLeast(i, mid + 1L),
-                    preferred = false,
-                )
-                return BnbBranch(listOf(cDown, cUp), BnbBranchSource.ADAPTER, col)
+                fun child(upper: Boolean): BnbBranchChild {
+                    val bound = if (upper) mid else mid + 1L
+                    return BnbBranchChild(
+                        boundChanges = if (col < 0) emptyList()
+                        else listOf(BnbBoundChange(col, upper, ExactLpNumber.of(bound))),
+                        adapterState = if (upper) CpBranchAction.IntAtMost(i, bound)
+                        else CpBranchAction.IntAtLeast(i, bound),
+                        preferred = upper,
+                    )
+                }
+                return BnbBranch(listOf(child(upper = true), child(upper = false)), BnbBranchSource.ADAPTER, col)
             }
         }
         return null
@@ -1049,8 +1032,7 @@ internal class FiniteBnbAdapter(
 
     override fun externalIncumbentCutoff(): Double {
         val ext = boundSupplier()
-        if (!ext.isFinite()) return Double.POSITIVE_INFINITY
-        return if (integralObjective) ext else ext
+        return if (ext.isFinite()) ext else Double.POSITIVE_INFINITY
     }
 
     override fun onDualBoundImproved(bound: Double, exactBound: BigFraction?) {
