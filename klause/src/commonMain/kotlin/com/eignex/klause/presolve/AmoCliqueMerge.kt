@@ -46,52 +46,41 @@ internal object AmoCliqueMerge {
         val amoSlots = IntArrayList()
         val aloSlots = IntArrayList()
         val slotCount = matrix.slotCount
+
+        // Reads one live slot, and returns false when [fund] declines its literals.
+        fun collect(slot: Int, fund: (Long) -> Boolean): Boolean {
+            val clause = matrix.factorOrNull(slot) as? Clause
+            if (clause != null) {
+                val lits = clause.literals
+                if (lits.size == 2) {
+                    if (!fund(2L * AMO_FOOTPRINT_WORK_PER_LITERAL)) return false
+                    baseCliques.add(hashSetOf(Lit.negate(lits[0]), Lit.negate(lits[1])))
+                    amoSlots.add(slot)
+                } else if (lits.size >= MIN_CLIQUE_SIZE) {
+                    aloSlots.add(slot)
+                }
+                return true
+            }
+            val base = matrixRowAmoBase(matrix, slot) ?: return true
+            if (!fund(base.size.toLong() * AMO_FOOTPRINT_WORK_PER_LITERAL)) return false
+            baseCliques.add(base)
+            amoSlots.add(slot)
+            return true
+        }
         val collectOk = if (source) {
             ScanMeter(control).use { scan ->
+                val fund: (Long) -> Boolean = { scan.visit(it) }
                 for (slot in 0 until slotCount) {
                     if (!matrix.isLive(slot)) continue
-                    if (!scan.visit(AMO_COLLECT_WORK_PER_SLOT)) return@use false
-                    val c = matrix.factorOrNull(slot) as? Clause
-                    if (c != null) {
-                        if (c.literals.size == 2) {
-                            if (!scan.visit(2L * AMO_FOOTPRINT_WORK_PER_LITERAL)) return@use false
-                            baseCliques.add(hashSetOf(Lit.negate(c.literals[0]), Lit.negate(c.literals[1])))
-                            amoSlots.add(slot)
-                        } else if (c.literals.size >= MIN_CLIQUE_SIZE) {
-                            aloSlots.add(slot)
-                        }
-                        continue
-                    }
-                    val base = matrixRowAmoBase(matrix, slot) ?: continue
-                    if (!scan.visit(base.size.toLong() * AMO_FOOTPRINT_WORK_PER_LITERAL)) return@use false
-                    baseCliques.add(base)
-                    amoSlots.add(slot)
+                    if (!fund(AMO_COLLECT_WORK_PER_SLOT) || !collect(slot, fund)) return@use false
                 }
                 scan.check()
             }
         } else {
-            var ok = true
-            for (slot in 0 until slotCount) {
-                if ((slot and 0x3F) == 0 && control()) {
-                    ok = false
-                    break
-                }
-                if (!matrix.isLive(slot)) continue
-                val c = matrix.factorOrNull(slot) as? Clause
-                if (c != null) {
-                    if (c.literals.size == 2) {
-                        baseCliques.add(hashSetOf(Lit.negate(c.literals[0]), Lit.negate(c.literals[1])))
-                        amoSlots.add(slot)
-                    } else if (c.literals.size >= MIN_CLIQUE_SIZE) {
-                        aloSlots.add(slot)
-                    }
-                    continue
-                }
-                val base = matrixRowAmoBase(matrix, slot) ?: continue
-                baseCliques.add(base)
-                amoSlots.add(slot)
+            (0 until slotCount).all { slot ->
+                val stopped = (slot and 0x3F) == 0 && control()
+                !stopped && (!matrix.isLive(slot) || collect(slot) { true })
             }
-            ok
         }
         if (!collectOk || control()) {
             control.presolveBudget()?.activeInvocation?.interrupted = true
