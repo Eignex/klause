@@ -56,11 +56,6 @@ internal const val PB_POSTING_REDUCE_DIVISOR: Long = 2L
 // MaxSAT rows), partition heavy terms ahead of the uniform tail instead of sorting the full array.
 internal const val PB_HEAVY_SORT_RATIO: Int = 4
 
-// Non-falsified degree floor multiplier on cutoff-derived PB resolvents: keep at most this multiple of the largest
-// falsified weight (capped at total falsified weight) in non-falsified degree so dense-objective rows stay compact
-// without starving small or weighted PB rows of unassigned counting partners.
-internal const val PB_CUTOFF_NON_FALSE_DEGREE_FACTOR: Long = 2L
-
 // Learned row reclamation: the work charged per row, and per unit of a step that cannot be interrupted.
 internal const val CAP_ROW_INSPECTION_WORK: Long = 4L
 internal const val CAP_ROW_POLICY_WORK: Long = 32L - CAP_ROW_INSPECTION_WORK

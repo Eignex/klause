@@ -341,7 +341,7 @@ class NativeObjectiveCutoffTest {
     }
 
     @Test
-    fun `weakening satisfied non-falsified terms should drop satisfied noise without collapsing active weighted rows`() {
+    fun `weakening satisfied non-falsified terms should collapse when no active partners remain`() {
         val session = nativeSession(
             6,
             Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),

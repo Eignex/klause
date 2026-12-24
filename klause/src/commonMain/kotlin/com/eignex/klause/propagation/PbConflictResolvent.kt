@@ -623,7 +623,11 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             bjMaxWeight
         }
         val assertionExcess = assertingWeight - 1L - bjSlack
-        val maxFalseDrop = if (deficit > 0L) minOf(assertionExcess, deficit - 1L) else minOf(assertionExcess, degree - 1L)
+        val maxFalseDrop = if (deficit > 0L) {
+            minOf(assertionExcess, deficit - 1L)
+        } else {
+            minOf(assertionExcess, degree - 1L)
+        }
         if (maxFalseDrop > 0L) {
             candVars.clear()
             ensureCandWeightCapacity(activeCount)
@@ -640,7 +644,9 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 }
             }
             if (count > 0) {
-                val order = if (count > 1) argsortBy(count) { a, b -> candWeights[a].compareTo(candWeights[b]) } else null
+                val order = if (count > 1) {
+                    argsortBy(count) { a, b -> candWeights[a].compareTo(candWeights[b]) }
+                } else null
                 var remaining = maxFalseDrop
                 var changed = false
                 for (i in 0 until count) {
@@ -716,8 +722,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             }
         } else null
         val halfMinFalse = minFalseWeight / 2L
-        val scaledFloor = mulExactOrNull(keepMinDegree, PB_CUTOFF_NON_FALSE_DEGREE_FACTOR) ?: Long.MAX_VALUE
-        val excessFloor = maxOf(keepMinDegree, minOf(falseSum, scaledFloor))
+        val excessFloor = maxOf(falseSum, keepMinDegree)
         var changed = false
         for (i in 0 until count) {
             val idx = order?.get(i) ?: i
@@ -884,8 +889,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 if (pCmp != 0) pCmp else weights[nfIdx[a]].compareTo(weights[nfIdx[b]])
             }
         } else null
-        val scaledFloor = keepMinDegree * bigIntOf(PB_CUTOFF_NON_FALSE_DEGREE_FACTOR)
-        val excessFloor = maxOf(keepMinDegree, minOf(falseSum, scaledFloor))
+        val excessFloor = maxOf(falseSum, keepMinDegree)
         for (k in 0 until nfIdx.size) {
             val pos = nfOrder?.get(k) ?: k
             val i = nfIdx[pos]
