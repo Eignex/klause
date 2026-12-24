@@ -760,23 +760,11 @@ internal class CpSatisfactionTraversal(
         if (!rebindable) close()
     }
 
-    override fun close() {
-        if (closed) return
-        closed = true
-        seedConflict = null
-        initialization = null
-        run = null
-        sharedSession = null
-        try {
-            resources.close()
-        } finally {
-            learningSession?.releaseLearning()
-            learningSession = null
-            traversal.releaseRetainedState()
-        }
-    }
+    override fun close() = closeWith { resources.close() }
 
-    fun closeAfter(failure: Throwable) {
+    fun closeAfter(failure: Throwable) = closeWith { resources.closeAfter(failure) }
+
+    private inline fun closeWith(closeResources: () -> Unit) {
         if (closed) return
         closed = true
         seedConflict = null
@@ -784,7 +772,7 @@ internal class CpSatisfactionTraversal(
         run = null
         sharedSession = null
         try {
-            resources.closeAfter(failure)
+            closeResources()
         } finally {
             learningSession?.releaseLearning()
             learningSession = null

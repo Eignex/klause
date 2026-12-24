@@ -171,48 +171,33 @@ internal class ParityInprocessingPass : InprocessingPass {
             if ((scanned and 63) == 0 && !budget.visit(64)) return false
             val lit = literals[i]
             val v = Lit.variable(lit)
-            if (v >= numBoolVars) {
-                val rem = scanned and 63
-                return rem == 0 || budget.visit(rem)
-            }
+            if (v >= numBoolVars) return budget.visitRemainder(scanned)
             val value = session.boolValue(v)
             if (value != null) {
-                if (Lit.evaluate(lit, value)) {
-                    val rem = scanned and 63
-                    return rem == 0 || budget.visit(rem)
-                }
+                if (Lit.evaluate(lit, value)) return budget.visitRemainder(scanned)
                 continue
             }
             when (width) {
                 0 -> a = lit
                 1 -> b = lit
                 2 -> c = lit
-                else -> {
-                    val rem = scanned and 63
-                    return rem == 0 || budget.visit(rem)
-                }
+                else -> return budget.visitRemainder(scanned)
             }
             width++
         }
-        val rem = scanned and 63
-        if (rem > 0 && !budget.visit(rem)) return false
+        if (!budget.visitRemainder(scanned)) return false
         if (width < 2) return true
+        if (Lit.variable(a) > Lit.variable(b)) {
+            val tmp = a
+            a = b
+            b = tmp
+        }
         if (width == 2) {
-            if (Lit.variable(a) > Lit.variable(b)) {
-                val tmp = a
-                a = b
-                b = tmp
-            }
             val c0 = Lit.variable(a)
             val c1 = Lit.variable(b)
             if (c0 == c1) return true
             val forbidden = (if (Lit.isPositive(a)) 0 else 1) or (if (Lit.isPositive(b)) 0 else 2)
             return table.record(c0, c1, BINARY_SENTINEL, forbidden, budget)
-        }
-        if (Lit.variable(a) > Lit.variable(b)) {
-            val tmp = a
-            a = b
-            b = tmp
         }
         if (Lit.variable(b) > Lit.variable(c)) {
             val tmp = b
@@ -232,6 +217,12 @@ internal class ParityInprocessingPass : InprocessingPass {
             (if (Lit.isPositive(b)) 0 else 2) or
             (if (Lit.isPositive(c)) 0 else 4)
         return table.record(c0, c1, c2, forbidden, budget)
+    }
+
+    // The scan charges full blocks of 64 literals as it goes, and the rest of the last block when it ends.
+    private fun InprocessingBudget.visitRemainder(scanned: Int): Boolean {
+        val rem = scanned and 63
+        return rem == 0 || visit(rem)
     }
 
     private fun extractRows(table: ParityCubeTable, budget: InprocessingBudget): ExtractedRows? {
