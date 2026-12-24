@@ -7,6 +7,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.SearchDecision
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -43,6 +44,14 @@ internal fun clauseSession(numBoolVars: Int, vararg clauses: Clause, nativeSat: 
     val session = PropagationSession(Problem(numBoolVars, 0, emptyArray(), clauses.toList()), nativeSat = nativeSat)
     assertEquals(nativeSat, session.usesNativeSat)
     return session
+}
+
+// A state over [problem] without assumptions that records undo entries and stands at decision [level].
+internal fun recordingState(problem: Problem, level: Int = 0): PropagationState {
+    val state = PropagationState(problem, Assumptions.None)
+    state.undoLogging = true
+    if (level > 0) state.currentLevel = level
+    return state
 }
 
 internal fun twoIntVars(): Problem = Problem(
