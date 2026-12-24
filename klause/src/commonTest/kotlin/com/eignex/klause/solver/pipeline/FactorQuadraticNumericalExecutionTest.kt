@@ -458,6 +458,46 @@ class FactorQuadraticNumericalExecutionTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `quadratic objective scaling should preserve original source row tolerance scales`() {
+        val bounded = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(0.5), LinearOp.GE, 0.75e-6),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(0.0),
+        ).numerical()
+        val openBounds = IntBounds.fromModelBounds(
+            lowerBounds = longArrayOf(0L),
+            upperBounds = longArrayOf(0L),
+            openLo = null,
+            openHi = Bits(1).apply { set(0) },
+        )
+        val open = Problem.of(
+            numBoolVars = 0,
+            intBounds = openBounds,
+            factors = arrayOf(realRow(intArrayOf(0), doubleArrayOf(0.5), LinearOp.GE, 0.75e-6)),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(0.0),
+        ).numerical()
+        val x = QuadraticVariable.Real(SourceRealId(0))
+        val i = QuadraticVariable.Int(SourceIntId(0))
+        val boundedObjective = QuadraticObjectiveSpec(
+            listOf(QuadraticObjectiveTerm(SemanticRational.ofLong(100), x, x)),
+        )
+        val openObjective = QuadraticObjectiveSpec(
+            listOf(
+                QuadraticObjectiveTerm(SemanticRational.ofLong(100), x, x),
+                QuadraticObjectiveTerm(SemanticRational.ONE, i, i),
+            ),
+        )
+
+        val boundedAnswer = assertIs<SourceAnswer.Optimal>(runQuadratic(bounded, boundedObjective).answer)
+        val openAnswer = assertIs<SourceAnswer.Optimal>(runQuadratic(open, openObjective).answer)
+
+        assertEquals(BigFraction.ZERO, rationalValue(boundedAnswer.value))
+        assertEquals(BigFraction.ZERO, rationalValue(openAnswer.value))
+    }
+
+    @Test
     fun `local search on numerical quadratic objective should decline as unsupported`() {
         val problem = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0)).numerical()
         val x = QuadraticVariable.Real(SourceRealId(0))

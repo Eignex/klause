@@ -163,7 +163,7 @@ private class NumericalPolynomialExecution(
             quadratic = quadraticSource?.quadratic,
             functionReals = quadraticSource?.functionReals,
             stop = stop,
-            sourceFactorCount = factorQuadratic?.sourceFactorCount ?: model.source.numFactors,
+            toleranceSource = factorQuadratic?.original ?: model.source,
         )) {
             SpatialBnbGraphResult.Infeasible -> return true
             is SpatialBnbGraphResult.Ready -> {

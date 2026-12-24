@@ -24,8 +24,6 @@ internal class PreparedFactorQuadratic(
     val linearObjective: LinearObjective,
     private val auxiliaries: ObjectiveAuxiliaries,
 ) {
-    val sourceFactorCount: Int get() = original.numFactors
-
     fun projectSample(sample: Sample): Sample {
         if (sample.numRealVars == original.numRealVars) return sample
         return Sample(
