@@ -8,18 +8,16 @@ import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.DecoratedLpEngineFactory
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.lp.engine.PersistentLpSolver
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
+import com.eignex.klause.lp.engine.SolverRequest
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.toLinearObjective
@@ -41,7 +39,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private class TerminalRecordingFactory : LpEngineFactory by ProductionLpEngineFactory {
+private class TerminalRecordingFactory : DecoratedLpEngineFactory() {
     var generalSolvers = 0
         private set
     var solves = 0
@@ -56,18 +54,10 @@ private class TerminalRecordingFactory : LpEngineFactory by ProductionLpEngineFa
         private set
     val cancellations = ArrayList<ExecutionControl>()
 
-    override fun newGeneralSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        workLimit: Long,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): LpSolver {
+    override fun generalSolver(request: SolverRequest, create: () -> LpSolver): LpSolver {
         generalSolvers++
-        cancellations += cancellation
-        val delegate = ProductionLpEngineFactory.newGeneralSolver(
-            model, cancellation, workLimit, pricing, feasibilityTolerance,
-        )
+        cancellations += request.cancellation
+        val delegate = create()
         return object : LpSolver by delegate {
             override fun solve(warm: Basis?): FloatLpResult? {
                 solves++
@@ -82,29 +72,11 @@ private class TerminalRecordingFactory : LpEngineFactory by ProductionLpEngineFa
         }
     }
 
-    override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): PersistentLpSolver {
+    override fun persistentSolver(request: SolverRequest, create: () -> PersistentLpSolver): PersistentLpSolver {
         persistentSolversCreated++
-        cancellations += cancellation
-        val leaf = iterationLimit == 0 && workLimit == 0L
-        val delegate = ProductionLpEngineFactory.newPersistentSolver(
-            model,
-            cancellation,
-            refactorUpdateLimit,
-            iterationLimit,
-            workLimit,
-            trackDegeneracy,
-            pricing,
-            feasibilityTolerance,
-        )
+        cancellations += request.cancellation
+        val leaf = request.iterationLimit == 0 && request.workLimit == 0L
+        val delegate = create()
         return object : PersistentLpSolver by delegate {
             private var closed = false
 
