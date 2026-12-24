@@ -42,7 +42,9 @@ class TableTest {
         val xs = intArrayOf(2, 0, 2)
         val rows = longArrayOf(3, -1, 3, 1, Long.MIN_VALUE, 1, 3, -1, 3)
         val upper = longArrayOf(4, 0, 4, 1, Long.MAX_VALUE, 1, 3, -1, 3)
-        for (table in listOf(Table(xs, rows), Table(xs, rows, upper))) assertStreamedKeyMatches(table)
+        for (table in listOf(Table(xs, rows), Table(xs, rows, upper))) {
+            assertStreamedKeyMatches(table, table::writeStructuralKey)
+        }
     }
 
     @Test
