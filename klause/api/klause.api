@@ -12662,6 +12662,7 @@ public final class com/eignex/klause/solver/open/OpenTheoryOptimum$Unbounded : c
 public final class com/eignex/klause/solver/open/OpenTheoryRequest {
 	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;Z)V
 	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/solver/objective/LinearObjective;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCanMinimize ()Z
 	public final fun getMaximize ()Z
 	public final fun getModel ()Lcom/eignex/klause/ir/Problem;
 	public final fun getObjective ()Lcom/eignex/klause/solver/objective/LinearObjective;
@@ -13094,7 +13095,7 @@ public final class com/eignex/klause/solver/pipeline/SourceExecutionKind : java/
 public final class com/eignex/klause/solver/pipeline/SourceExecutionKt {
 	public static final fun execute (Lcom/eignex/klause/solver/source/SourceSetup;Lcom/eignex/klause/solver/pipeline/SourceExecutionRequest;Lcom/eignex/klause/solver/pipeline/SourceExecutionCallbacks;)Lcom/eignex/klause/solver/pipeline/SourceExecutionResult;
 	public static synthetic fun execute$default (Lcom/eignex/klause/solver/source/SourceSetup;Lcom/eignex/klause/solver/pipeline/SourceExecutionRequest;Lcom/eignex/klause/solver/pipeline/SourceExecutionCallbacks;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SourceExecutionResult;
-	public static final fun executionKind (Lcom/eignex/klause/solver/source/SourceSetup;Lcom/eignex/klause/solver/source/PreparedSourceInvocation;)Lcom/eignex/klause/solver/pipeline/SourceExecutionKind;
+	public static final fun getExecutionKind (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;)Lcom/eignex/klause/solver/pipeline/SourceExecutionKind;
 }
 
 public final class com/eignex/klause/solver/pipeline/SourceExecutionPolicy {
@@ -13363,7 +13364,6 @@ public final class com/eignex/klause/solver/pipeline/linear/OpenTheoryMinimizer 
 
 public final class com/eignex/klause/solver/pipeline/linear/OpenTheoryPipeline {
 	public static final field INSTANCE Lcom/eignex/klause/solver/pipeline/linear/OpenTheoryPipeline;
-	public final fun canMinimize (Lcom/eignex/klause/solver/open/OpenTheoryRequest;)Z
 	public final fun execute (Lcom/eignex/klause/solver/open/OpenTheoryRequest;Lcom/eignex/klause/solver/open/TheoryParams;)Lcom/eignex/klause/solver/open/OpenTheoryExecution;
 	public final fun execute (Lcom/eignex/klause/solver/open/OpenTheoryRequest;Lcom/eignex/klause/solver/open/TheoryParams;Lcom/eignex/klause/solver/plan/FiniteEngine;I)Lcom/eignex/klause/solver/open/OpenTheoryExecution;
 	public final fun execute (Lcom/eignex/klause/solver/open/OpenTheoryRequest;Lcom/eignex/klause/solver/open/TheoryParams;Lcom/eignex/klause/solver/plan/FiniteEngine;ILkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solver/open/OpenTheoryExecution;

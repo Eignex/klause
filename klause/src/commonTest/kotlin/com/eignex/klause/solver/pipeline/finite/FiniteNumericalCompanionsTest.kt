@@ -33,6 +33,7 @@ import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.autoArms
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

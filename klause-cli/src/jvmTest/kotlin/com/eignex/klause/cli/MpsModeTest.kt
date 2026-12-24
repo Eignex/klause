@@ -10,7 +10,6 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.executionKind
-import com.eignex.klause.solver.source.SourceSetup
 import org.junit.BeforeClass
 import java.io.File
 import kotlin.test.Test
@@ -305,7 +304,7 @@ class MpsModeTest {
             val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
             val kind = if (exact) SourceExecutionKind.LINEAR else SourceExecutionKind.FINITE
             val verdict = if (exact) "s UNKNOWN" else "s UNSATISFIABLE"
-            assertEquals(kind, SourceSetup.executionKind(invocation))
+            assertEquals(kind, invocation.executionKind)
             assertPrints(text, verdict, "c solvePipeline=linear-source")
             assertFalse("declaredTheoryRoute=" in text, text)
             assertFalse(text.lines().any { it.startsWith("v ") }, text)
@@ -370,7 +369,7 @@ class MpsModeTest {
             val text = acceptedCli("-e", "cp", "-p", "1", *flags, source.absolutePath)
 
             val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
-            assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(invocation))
+            assertEquals(SourceExecutionKind.FINITE, invocation.executionKind)
             assertPrints(text, "s OPTIMUM FOUND", "o 0")
         }
     }
@@ -388,7 +387,7 @@ class MpsModeTest {
             )
 
             val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
-            assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(invocation))
+            assertEquals(SourceExecutionKind.FINITE, invocation.executionKind)
             assertTrue("s SATISFIABLE" in text.lines(), text)
             assertEquals(0.0, text.lines().single { it.startsWith("v ") }.substringAfter("X=").toDouble())
             assertFalse("exact-neighborhood" in text, text)
@@ -452,7 +451,7 @@ class MpsModeTest {
         val text = acceptedCli("-e", "cp", "-p", "1", "--exact", source.absolutePath)
 
         val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
-        assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(invocation))
+        assertEquals(SourceExecutionKind.FINITE, invocation.executionKind)
         assertEquals(SourceTolerance(), invocation.source.semantics.effective.feasibilityTolerance)
         assertPrints(text, "s OPTIMUM FOUND", "o 1/30")
         assertTrue("exact original MPS source witness" in text, text)

@@ -175,11 +175,11 @@ internal object FinitePortfolioLpCapture {
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(original, settings),
             ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED,
             maximize = original.objective?.sense == ObjectiveSense.MAXIMIZE, cancellation = stop))
-        if (SourceSetup.executionKind(invocation) != SourceExecutionKind.FINITE) {
+        if (invocation.executionKind != SourceExecutionKind.FINITE) {
             out.resolve("result.json").writeText(buildJsonObject {
                 put("captureDeclined", "finite source route unavailable after preparation")
                 put("sourceInputByteLimit", sourceByteLimit(options))
-                put("executionKind", SourceSetup.executionKind(invocation).name)
+                put("executionKind", invocation.executionKind.name)
                 put("portfolioPolicy", options["portfolio-policy"] ?: "retained")
                 put("finiteEngine", FiniteEngine.MIXED.id)
                 put("parameters", JsonArray(pairs.map(::JsonPrimitive)))

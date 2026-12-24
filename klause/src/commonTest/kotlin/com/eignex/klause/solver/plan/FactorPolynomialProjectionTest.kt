@@ -270,7 +270,7 @@ class FactorPolynomialProjectionTest {
             val execution = assertIs<PreparedExecution.NonlinearInteger>(plan.execution)
             val projection = assertNotNull(execution.projection)
 
-            assertEquals(SourceExecutionKind.NONLINEAR_INTEGER, SourceSetup.executionKind(invocation))
+            assertEquals(SourceExecutionKind.NONLINEAR_INTEGER, invocation.executionKind)
             assertSame(source, plan.originalSource)
             assertSame(product, projection.model.factors.single())
             assertEquals(0, plan.integerCoordinate(0))

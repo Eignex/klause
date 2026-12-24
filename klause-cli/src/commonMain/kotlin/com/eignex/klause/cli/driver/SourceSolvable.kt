@@ -15,7 +15,6 @@ import com.eignex.klause.solver.pipeline.executionKind
 import com.eignex.klause.solver.source.DeferredSource
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceAttachment
-import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.sourceObjective
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
@@ -96,7 +95,7 @@ internal fun preparedSourceSolvable(
         linear.evaluateExact(sample).toDouble()
     },
 ): Solvable {
-    if (SourceSetup.executionKind(invocation) != SourceExecutionKind.FINITE) {
+    if (invocation.executionKind != SourceExecutionKind.FINITE) {
         return Solvable(
             finite = null,
             render = { error("source arithmetic retains its exact coordinate renderer") },

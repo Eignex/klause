@@ -42,8 +42,6 @@ import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.pipeline.finite.leafToleranceModel
-import com.eignex.klause.solver.pipeline.finite.requestsFiniteNumericalCompanions
-import com.eignex.klause.solver.pipeline.finite.requestsNumericalJointRepair
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.DeferredSource
@@ -55,6 +53,8 @@ import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
+import com.eignex.klause.solver.source.requestsNumericalJointRepair
 import com.eignex.klause.solver.source.sourceLinearObjective
 import com.eignex.klause.solver.source.sourceObjective
 import com.eignex.klause.solver.validation.LinearSourceCheck
@@ -564,7 +564,7 @@ class LinearSourceExecutionTest {
 
             val result = invocation.solveFinite { error("a wide source row cannot construct a finite consumer") }
 
-            assertEquals(SourceExecutionKind.LINEAR, SourceSetup.executionKind(invocation))
+            assertEquals(SourceExecutionKind.LINEAR, invocation.executionKind)
             assertEquals(TerminationReason.Unsupported, assertIs<SourceExecutionResult.Declined>(result).reason)
             assertEquals(LinearSourceConclusion.UNKNOWN, assertNotNull(result.linearSource).conclusion)
         }

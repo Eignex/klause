@@ -205,7 +205,7 @@ class MpsLinearSourceTest {
                     SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, engine,
                 )
 
-                assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(invocation))
+                assertEquals(SourceExecutionKind.FINITE, invocation.executionKind)
             }
         }
     }

@@ -7,7 +7,6 @@ import com.eignex.klause.solver.pipeline.executionKind
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceProblemRoute
-import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 
@@ -32,7 +31,7 @@ internal data class CliInvocationStats(
 
 internal fun cliInvocationStats(context: RunContext, rendering: SourceRendering): CliInvocationStats {
     val invocation = (rendering as? SourceRendering.ExactSource)?.invocation
-    val kind = invocation?.let { SourceSetup.executionKind(it) }
+    val kind = invocation?.executionKind
     val numericalPolynomial = invocation != null && invocation.route is SourceProblemRoute.PolynomialTheory &&
         invocation.arithmetic == SourceArithmetic.NUMERICAL
     return CliInvocationStats(
