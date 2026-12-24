@@ -31,6 +31,7 @@ import com.eignex.klause.solver.pipeline.polynomial.integerProblem
 import com.eignex.klause.solver.pipeline.polynomial.integerVariable
 import com.eignex.klause.solver.pipeline.polynomial.realVariable
 import com.eignex.klause.solver.pipeline.polynomial.squares
+import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.util.ExecutionControl
@@ -252,7 +253,7 @@ class QuadraticIntegerOptimizationTest {
             request.preparedPlan,
         )
         val handle = assertIs<QuadraticPortfolioSearch>(
-            adapter.worker(0).newResumableSearch { Double.POSITIVE_INFINITY },
+            adapter.worker(ExecutionStrategy.COMPLETE).newResumableSearch { Double.POSITIVE_INFINITY },
         )
         var slices = 0
 

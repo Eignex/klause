@@ -7,6 +7,7 @@ import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.family
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -16,12 +17,12 @@ import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryStats
-import com.eignex.klause.solver.pipeline.polynomial.NonlinearRealWorkerAdapter
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.arm
+import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.stats.SolveStats
 
@@ -41,29 +42,22 @@ internal class NonlinearIntegerPortfolio(
         val binding = EngineInvocation(plan, identity, sourceAssumptions = polynomial.strategy.assumptions)
         val workers = ArrayList<NonlinearIntegerInvocation>()
         val factories = plan.capabilities.admission(engine).portfolioArms(engine).map { strategy ->
-            val arm = strategy.arm
-            val family = NonlinearRealWorkerAdapter.armFamily(arm)
-            PortfolioArmFactory(plan, arm, family, binding = {
+            PortfolioArmFactory(plan, strategy.arm, strategy.family, binding = {
                 SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs)
             }) { slot ->
                 val native = scope.worker(slot.index, polynomial.maximumWork?.let(slot::nativeAllowance))
-                val strategy = polynomial.strategy
+                val strategyParams = polynomial.strategy
                 val controls = params.copy(
                     polynomial = polynomial.copy(cancellation = native.polynomial, maximumWork = null,
-                        strategy = strategy.copy(backtrack = slot.backtrack(strategy.backtrack),
-                            localSearch = slot.localSearch(strategy.localSearch))),
+                        strategy = strategyParams.copy(backtrack = slot.backtrack(strategyParams.backtrack),
+                            localSearch = slot.localSearch(strategyParams.localSearch))),
                     maximumCandidates = slot.nativeAllowance(params.maximumCandidates),
                     maximumMoves = slot.heuristicAllowance(params.maximumMoves), nodeBudget = slot.nodeBudget,
                 )
-                val selected = when (arm) {
-                    0 -> FiniteEngine.BACKTRACK
-                    1 -> FiniteEngine.LOCAL_SEARCH
-                    else -> FiniteEngine.ALNS
-                }
-                val worker = NonlinearIntegerInvocation(request, controls, selected, binding)
+                val worker = NonlinearIntegerInvocation(request, controls, strategy.engine, binding)
                 workers += worker
                 slot.own(AutoCloseable { native.observe(worker.nativeStats) })
-                worker.worker(arm, slot)
+                worker.worker(strategy, slot)
             }
         }
         val strategy = polynomial.strategy

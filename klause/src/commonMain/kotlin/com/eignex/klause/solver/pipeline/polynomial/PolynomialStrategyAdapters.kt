@@ -7,6 +7,7 @@ import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationResources
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.family
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
@@ -119,18 +120,16 @@ internal class PolynomialStrategyAdapters(
             admission.arms
         } else admission.portfolioArms(engine)
         val factories = selected.map { strategy ->
-            val arm = strategy.arm
-            val family = NonlinearRealWorkerAdapter.armFamily(arm)
-            val executionAssumptions = if (arm == 0) {
+            val executionAssumptions = if (strategy == ExecutionStrategy.COMPLETE) {
                 params.backtrack.withAssumptions(params.assumptions).assumptions
             } else params.localSearch.withAssumptions(params.assumptions).assumptions
             val workerBinding = EngineInvocation(plan, identity, objective, params.assumptions, executionAssumptions)
-            PortfolioArmFactory(plan, arm, family, binding = {
+            PortfolioArmFactory(plan, strategy.arm, strategy.family, binding = {
                 SourceWorkerBinding(workerBinding, provesResults = it.permitsSourceProofs)
             }) { slot ->
                 val controls = workerParams(slot)
                 NonlinearRealWorkerAdapter.Polynomial(model, scope.worker(slot), controls, workerBinding,
-                    scope.workerCancellation(slot)).worker(arm, objective, slot)
+                    scope.workerCancellation(slot)).worker(strategy, objective, slot)
             }
         }
         val complete = engine == FiniteEngine.BACKTRACK

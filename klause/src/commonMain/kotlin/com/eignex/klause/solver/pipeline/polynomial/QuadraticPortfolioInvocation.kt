@@ -21,6 +21,7 @@ import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioTerminalPublication
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
+import com.eignex.klause.portfolio.family
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
@@ -34,6 +35,7 @@ import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.objective.evaluateExact
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.admission
@@ -90,7 +92,9 @@ internal class QuadraticPortfolioInvocation(
 
     fun execute(
         onAccepted: ((AcceptedPortfolioIncumbent<QuadraticIncumbent>) -> Unit)? = null,
-        create: (Int, PortfolioWorkerSlot, QuadraticNativeScope, () -> QuadraticIncumbent?) -> PortfolioWorker,
+        create: (
+            ExecutionStrategy, PortfolioWorkerSlot, QuadraticNativeScope, () -> QuadraticIncumbent?,
+        ) -> PortfolioWorker,
     ): QuadraticOptimizationResult {
         val admission = plan.capabilities.admission(engine, ExecutionOperation.OPTIMIZE)
         if (!admission.runnable || expected == null || !expected.matchesModel(identity) || expected.sense != sense) {
@@ -98,11 +102,9 @@ internal class QuadraticPortfolioInvocation(
                 null, TerminationReason.Unsupported, sense, SolveStats.EMPTY)
         }
         val factories = admission.portfolioArms(engine).map { strategy ->
-            val arm = strategy.arm
-            val family = NonlinearRealWorkerAdapter.armFamily(arm)
-            PortfolioArmFactory(plan, arm, family) { slot ->
+            PortfolioArmFactory(plan, strategy.arm, strategy.family) { slot ->
                 val scope = native.worker(slot.index, params.maximumWork?.let(slot::nativeAllowance))
-                create(arm, slot, scope) {
+                create(strategy, slot, scope) {
                     incumbents.exchange.current()?.let {
                         QuadraticIncumbent(it.assignment, it.objective.source)
                     }

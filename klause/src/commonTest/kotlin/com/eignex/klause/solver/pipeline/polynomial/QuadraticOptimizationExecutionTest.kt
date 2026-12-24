@@ -27,6 +27,7 @@ import com.eignex.klause.solver.open.QuadraticIncumbentPublication
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
@@ -256,7 +257,7 @@ class QuadraticOptimizationExecutionTest {
         val whole = OpenTheoryPipeline.minimize(request, objective, params, FiniteEngine.BACKTRACK)
         val native = QuadraticNativeScope(params)
         val adapter = minimizingAdapter(request, objective, params, native, FiniteEngine.BACKTRACK)
-        val worker = adapter.worker(0)
+        val worker = adapter.worker(ExecutionStrategy.COMPLETE)
         val handle = assertIs<QuadraticPortfolioSearch>(worker.newResumableSearch { Double.POSITIVE_INFINITY })
         var slices = 0
 
@@ -279,7 +280,9 @@ class QuadraticOptimizationExecutionTest {
         val params = PolynomialTheoryParams()
         val native = QuadraticNativeScope(params)
         val adapter = minimizingAdapter(request, objective, params, native, FiniteEngine.BACKTRACK)
-        val handle = assertNotNull(adapter.worker(0).newResumableSearch { Double.POSITIVE_INFINITY })
+        val handle = assertNotNull(
+            adapter.worker(ExecutionStrategy.COMPLETE).newResumableSearch { Double.POSITIVE_INFINITY },
+        )
 
         handle.close()
 
@@ -294,7 +297,7 @@ class QuadraticOptimizationExecutionTest {
         val native = QuadraticNativeScope(params)
         val adapter = minimizingAdapter(request, objective, params, native, FiniteEngine.LOCAL_SEARCH)
         val handle = assertIs<InstructionSlicedSearch>(
-            adapter.worker(1).newResumableSearch { Double.POSITIVE_INFINITY },
+            adapter.worker(ExecutionStrategy.LOCAL_SEARCH).newResumableSearch { Double.POSITIVE_INFINITY },
         )
 
         handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 0) { }

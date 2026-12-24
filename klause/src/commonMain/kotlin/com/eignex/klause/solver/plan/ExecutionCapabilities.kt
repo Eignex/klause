@@ -262,3 +262,11 @@ internal val ExecutionStrategy.arm: Int
         ExecutionStrategy.ALNS -> 2
         ExecutionStrategy.MIXED -> error("admission supplies participating arms")
     }
+
+internal val ExecutionStrategy.engine: FiniteEngine
+    get() = when (this) {
+        ExecutionStrategy.COMPLETE -> FiniteEngine.BACKTRACK
+        ExecutionStrategy.LOCAL_SEARCH -> FiniteEngine.LOCAL_SEARCH
+        ExecutionStrategy.ALNS -> FiniteEngine.ALNS
+        ExecutionStrategy.MIXED -> error("admission supplies participating arms")
+    }
