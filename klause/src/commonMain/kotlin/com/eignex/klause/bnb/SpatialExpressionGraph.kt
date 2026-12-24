@@ -313,7 +313,7 @@ internal class SpatialExpressionGraph(
             slackBounds: ExactLpBounds,
             strict: Boolean,
             sourceRow: SpatialLinearRow?,
-        ): Boolean {
+        ) {
             val merged = MutableIntObjectMap<BigFraction>(cols.size)
             for (k in cols.indices) {
                 val c = cols[k]
@@ -323,7 +323,7 @@ internal class SpatialExpressionGraph(
                 val next = if (prev == null) v else prev + v
                 if (next.isZero) merged.remove(c) else merged.put(c, next)
             }
-            if (merged.isEmpty()) return true
+            if (merged.isEmpty()) return
             val rowIdx = rhsList.size
             val sortedCols = IntArray(merged.size)
             var idx = 0
@@ -336,72 +336,25 @@ internal class SpatialExpressionGraph(
             rowMeta.add(ExactLpRow(global = true, strict = strict))
             slackCols.add(ExactLpColumn(slackBounds, integral = false))
             rowSources.add(sourceRow)
-            return true
+        }
+
+        fun appendOneSided(row: SpatialLinearRow, coeffs: List<BigFraction>, rhs: BigFraction, strict: Boolean) {
+            appendRow(row.columns, coeffs, rhs, ExactLpBounds(lower = ExactLpSide(zero, strict), upper = null), strict,
+                row.takeIf { it.readsSlack && !strict })
         }
 
         for (row in linearRows) {
-            val sourceRow = row.takeIf { it.readsSlack }
             val coeffs = List(row.columns.size) { row.exactCoeff(it) }
             val lo = row.exactLower
             val hi = row.exactUpper
-            when {
-                lo != null && hi != null && lo == hi -> {
-                    appendRow(row.columns, coeffs, hi, ExactLpBounds(zeroSide, zeroSide), strict = false, sourceRow)
-                }
-                lo != null && hi != null -> {
-                    val span = hi - lo
-                    if (span.signum() < 0) return null
-                    if (row.strictLower || row.strictUpper) {
-                        appendRow(
-                            row.columns,
-                            coeffs,
-                            hi,
-                            ExactLpBounds(lower = ExactLpSide(zero, row.strictUpper), upper = null),
-                            strict = row.strictUpper,
-                            sourceRow = sourceRow?.takeUnless { row.strictUpper },
-                        )
-                        val negCoeffs = coeffs.map { it.negated() }
-                        appendRow(
-                            row.columns,
-                            negCoeffs,
-                            lo.negated(),
-                            ExactLpBounds(lower = ExactLpSide(zero, row.strictLower), upper = null),
-                            strict = row.strictLower,
-                            sourceRow = sourceRow?.takeUnless { row.strictLower },
-                        )
-                    } else {
-                        appendRow(
-                            row.columns,
-                            coeffs,
-                            hi,
-                            ExactLpBounds(lower = zeroSide, upper = ExactLpSide(ExactLpNumber.of(span))),
-                            strict = false,
-                            sourceRow,
-                        )
-                    }
-                }
-                hi != null -> {
-                    appendRow(
-                        row.columns,
-                        coeffs,
-                        hi,
-                        ExactLpBounds(lower = ExactLpSide(zero, row.strictUpper), upper = null),
-                        strict = row.strictUpper,
-                        sourceRow = sourceRow?.takeUnless { row.strictUpper },
-                    )
-                }
-                lo != null -> {
-                    val negCoeffs = coeffs.map { it.negated() }
-                    appendRow(
-                        row.columns,
-                        negCoeffs,
-                        lo.negated(),
-                        ExactLpBounds(lower = ExactLpSide(zero, row.strictLower), upper = null),
-                        strict = row.strictLower,
-                        sourceRow = sourceRow?.takeUnless { row.strictLower },
-                    )
-                }
+            if (lo != null && hi != null && hi < lo) return null
+            if (lo != null && hi != null && (lo == hi || !(row.strictLower || row.strictUpper))) {
+                val range = ExactLpBounds(lower = zeroSide, upper = ExactLpSide(ExactLpNumber.of(hi - lo)))
+                appendRow(row.columns, coeffs, hi, range, strict = false, row.takeIf { it.readsSlack })
+                continue
             }
+            if (hi != null) appendOneSided(row, coeffs, hi, row.strictUpper)
+            if (lo != null) appendOneSided(row, coeffs.map { it.negated() }, lo.negated(), row.strictLower)
         }
 
         // ExactLpModel requires m >= 1; if there are no linear rows yet, add a trivial non-binding row 0 <= 0 on col 0.

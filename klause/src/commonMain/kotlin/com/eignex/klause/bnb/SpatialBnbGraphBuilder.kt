@@ -19,6 +19,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.absoluteRowSlack
+import com.eignex.klause.ir.mapBounds
 import com.eignex.klause.lowering.LinearSourceView
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -187,7 +188,22 @@ internal object SpatialBnbGraphBuilder {
         val linearRows = ArrayList<SpatialLinearRow>()
         val guardedRows = ArrayList<SpatialGuardedRow>()
         val ops = ArrayList<SpatialOpNode>()
-        var nextOpId = 0
+
+        fun addOp(operator: NonlinearOperator, arguments: IntArray, result: Int) {
+            ops += SpatialOpNode(ops.size, operator, arguments, result)
+        }
+
+        fun termColumn(ref: Int): Int? = when {
+            Term.isBool(ref) && Lit.isPositive(Term.lit(ref)) -> boolOffset + Lit.variable(Term.lit(ref))
+            Term.isInt(ref) -> intOffset + Term.intVar(ref)
+            Term.isReal(ref) -> realOffset + Term.realVar(ref)
+            else -> null
+        }
+
+        fun powerColumn(coordinate: Power.Coordinate): Int = when (coordinate) {
+            is Power.Coordinate.Integer -> intOffset + coordinate.id.index
+            is Power.Coordinate.Real -> realOffset + coordinate.id.index
+        }
 
         fun addAuxBool(): Int {
             val id = columns.size
@@ -382,52 +398,31 @@ internal object SpatialBnbGraphBuilder {
                             return SpatialBnbGraphResult.Unsupported
                         }
                         val other = if (choices.operand == factor.a) factor.b else factor.a
-                        ops += SpatialOpNode(nextOpId++, NonlinearOperator.Product,
-                            intArrayOf(member, realOffset + other), realOffset + factor.result)
+                        addOp(NonlinearOperator.Product, intArrayOf(member, realOffset + other),
+                            realOffset + factor.result)
                         continue
                     }
-                    val colA = termToCol(factor.aRef, boolOffset, intOffset, realOffset)
-                        ?: return SpatialBnbGraphResult.Unsupported
-                    val colB = termToCol(factor.bRef, boolOffset, intOffset, realOffset)
-                        ?: return SpatialBnbGraphResult.Unsupported
-                    val colR = termToCol(factor.resultRef, boolOffset, intOffset, realOffset)
-                        ?: return SpatialBnbGraphResult.Unsupported
-                    if (colA == colB) {
-                        ops.add(SpatialOpNode(nextOpId++, NonlinearOperator.Square, intArrayOf(colA), colR))
-                    } else {
-                        ops.add(SpatialOpNode(nextOpId++, NonlinearOperator.Product, intArrayOf(colA, colB), colR))
-                    }
+                    val colA = termColumn(factor.aRef) ?: return SpatialBnbGraphResult.Unsupported
+                    val colB = termColumn(factor.bRef) ?: return SpatialBnbGraphResult.Unsupported
+                    val colR = termColumn(factor.resultRef) ?: return SpatialBnbGraphResult.Unsupported
+                    if (colA == colB) addOp(NonlinearOperator.Square, intArrayOf(colA), colR)
+                    else addOp(NonlinearOperator.Product, intArrayOf(colA, colB), colR)
                 }
                 is Power -> {
-                    val baseCol = when (val b = factor.base) {
-                        is Power.Coordinate.Integer -> intOffset + b.id.index
-                        is Power.Coordinate.Real -> realOffset + b.id.index
-                    }
-                    val resCol = when (val r = factor.result) {
-                        is Power.Coordinate.Integer -> intOffset + r.id.index
-                        is Power.Coordinate.Real -> realOffset + r.id.index
-                    }
                     val op = if (factor.exponent == 2) NonlinearOperator.Square
                     else NonlinearOperator.IntPower(factor.exponent)
-                    ops.add(SpatialOpNode(nextOpId++, op, intArrayOf(baseCol), resCol))
+                    addOp(op, intArrayOf(powerColumn(factor.base)), powerColumn(factor.result))
                 }
                 is RealFunction -> {
                     val argCols = IntArray(factor.arguments.size) { realOffset + factor.arguments[it] }
-                    ops.add(
-                        SpatialOpNode(
-                            nextOpId++,
-                            factor.toNonlinearOperator(),
-                            argCols,
-                            realOffset + factor.result,
-                        ),
-                    )
+                    addOp(factor.toNonlinearOperator(), argCols, realOffset + factor.result)
                 }
                 is Abs -> {
                     val coords = factor.storage as? com.eignex.klause.factor.arithmetic.AbsStorage.Coordinates
                     if (coords != null) {
                         val xCol = if (coords.isReal) realOffset + coords.operand else intOffset + coords.operand
                         val yCol = if (coords.isReal) realOffset + coords.result else intOffset + coords.result
-                        ops.add(SpatialOpNode(nextOpId++, NonlinearOperator.Abs, intArrayOf(xCol), yCol))
+                        addOp(NonlinearOperator.Abs, intArrayOf(xCol), yCol)
                     } else if (factor.variables.reals.isNotEmpty()) {
                         return SpatialBnbGraphResult.Unsupported
                     }
@@ -449,33 +444,19 @@ internal object SpatialBnbGraphBuilder {
                         val resCol = realOffset + factor.result
                         val op = if (factor.max) NonlinearOperator.Maximum(argCols.size)
                         else NonlinearOperator.Minimum(argCols.size)
-                        ops.add(SpatialOpNode(nextOpId++, op, argCols, resCol))
+                        addOp(op, argCols, resCol)
                     } else {
                         // Integer ArrayMinMax stays enforced by CP PropagationSession; add valid LP inequalities.
                         val resCol = intOffset + factor.result
                         for (v in factor.xs) {
-                            val vCol = intOffset + v
-                            if (factor.max) {
-                                linearRows.add(
-                                    SpatialLinearRow(
-                                        intArrayOf(resCol, vCol),
-                                        doubleArrayOf(1.0, -1.0),
-                                        listOf(BigFraction.ONE, BigFraction.MINUS_ONE),
-                                        lower = 0.0,
-                                        exactLower = BigFraction.ZERO,
-                                    ),
-                                )
-                            } else {
-                                linearRows.add(
-                                    SpatialLinearRow(
-                                        intArrayOf(resCol, vCol),
-                                        doubleArrayOf(1.0, -1.0),
-                                        listOf(BigFraction.ONE, BigFraction.MINUS_ONE),
-                                        upper = 0.0,
-                                        exactUpper = BigFraction.ZERO,
-                                    ),
-                                )
-                            }
+                            // The maximum lies above every operand and the minimum below.
+                            linearRows += SpatialLinearRow(
+                                intArrayOf(resCol, intOffset + v),
+                                doubleArrayOf(1.0, -1.0),
+                                listOf(BigFraction.ONE, BigFraction.MINUS_ONE),
+                                lower = if (factor.max) 0.0 else Double.NEGATIVE_INFINITY,
+                                upper = if (factor.max) Double.POSITIVE_INFINITY else 0.0,
+                            )
                         }
                     }
                 }
@@ -490,14 +471,7 @@ internal object SpatialBnbGraphBuilder {
         // Attach nonlinear analytic operators from the linear source.
         if (view != null) {
             for (expDef in view.exponentialCoordinates) {
-                ops.add(
-                    SpatialOpNode(
-                        nextOpId++,
-                        NonlinearOperator.Exp,
-                        intArrayOf(realOffset + expDef.argument),
-                        realOffset + expDef.result,
-                    ),
-                )
+                addOp(NonlinearOperator.Exp, intArrayOf(realOffset + expDef.argument), realOffset + expDef.result)
             }
             for (circDef in view.circularCoordinates) {
                 val op = when (circDef.function) {
@@ -508,86 +482,56 @@ internal object SpatialBnbGraphBuilder {
                     CircularFunction.ACOS -> NonlinearOperator.Acos
                     CircularFunction.ATAN -> NonlinearOperator.Atan
                 }
-                ops.add(
-                    SpatialOpNode(
-                        nextOpId++,
-                        op,
-                        intArrayOf(realOffset + circDef.argument),
-                        realOffset + circDef.result,
-                    ),
-                )
+                addOp(op, intArrayOf(realOffset + circDef.argument), realOffset + circDef.result)
+            }
+
+            // Null while the bounds leave the zero's sign open.
+            fun negativeZero(flag: Int?): Boolean? = when {
+                flag == null -> false
+                problem.realLower[flag] > 0.5 -> true
+                problem.realUpper[flag] < 0.5 -> false
+                else -> null
             }
             for (angDef in view.atan2Coordinates) {
-                val negOrd = if (angDef.negativeZeroOrdinate == null) {
-                    false
-                } else {
-                    val id = angDef.negativeZeroOrdinate
-                    if (problem.realLower[id] > 0.5) true else if (problem.realUpper[id] < 0.5) false else null
-                }
-                val negAbs = if (angDef.negativeZeroAbscissa == null) {
-                    false
-                } else {
-                    val id = angDef.negativeZeroAbscissa
-                    if (problem.realLower[id] > 0.5) true else if (problem.realUpper[id] < 0.5) false else null
-                }
-                ops.add(
-                    SpatialOpNode(
-                        nextOpId++,
-                        NonlinearOperator.Atan2(negativeZeroOrdinate = negOrd, negativeZeroAbscissa = negAbs),
-                        intArrayOf(realOffset + angDef.ordinate, realOffset + angDef.abscissa),
-                        realOffset + angDef.result,
+                addOp(
+                    NonlinearOperator.Atan2(
+                        negativeZeroOrdinate = negativeZero(angDef.negativeZeroOrdinate),
+                        negativeZeroAbscissa = negativeZero(angDef.negativeZeroAbscissa),
                     ),
+                    intArrayOf(realOffset + angDef.ordinate, realOffset + angDef.abscissa),
+                    realOffset + angDef.result,
                 )
             }
             for (elemDef in view.elementaryCoordinates) {
-                ops.add(
-                    SpatialOpNode(
-                        nextOpId++,
-                        elemDef.function.toNonlinearOperator(),
-                        intArrayOf(realOffset + elemDef.argument),
-                        realOffset + elemDef.result,
-                    ),
-                )
+                addOp(elemDef.function.toNonlinearOperator(), intArrayOf(realOffset + elemDef.argument),
+                    realOffset + elemDef.result)
             }
             // Add direct Logistic / EuclideanNorm operators when present on the quadratic source
             // so FBBT and S-curve estimators tighten them directly without waiting for auxiliary chains.
             val expectedByResult = functionReals.orEmpty().toMap()
+            val terms = view.columns
+
+            fun resultColumn(result: Int, expected: Int): Int? {
+                val term = terms[result]
+                val real = if (Term.isReal(term)) expectedByResult[Term.realVar(term)] else null
+                return if (real != null) realOffset + real
+                else if (expected in terms.indices) termColumn(terms[expected])
+                else null
+            }
             for (fn in quadratic?.functions.orEmpty()) {
                 when (fn) {
                     is com.eignex.klause.ir.SourceLogisticFunction -> {
-                        if (fn.input !in view.columns.indices || fn.result !in view.columns.indices) continue
-                        val inCol = termToCol(view.columns[fn.input], boolOffset, intOffset, realOffset) ?: continue
-                        val resTerm = view.columns[fn.result]
-                        val expReal = if (Term.isReal(resTerm)) expectedByResult[Term.realVar(resTerm)] else null
-                        val outCol = expReal?.let { realOffset + it }
-                            ?: if (fn.expected in view.columns.indices) {
-                                termToCol(view.columns[fn.expected], boolOffset, intOffset, realOffset)
-                            } else null
-                        if (outCol != null) {
-                            ops.add(SpatialOpNode(nextOpId++, NonlinearOperator.Logistic, intArrayOf(inCol), outCol))
-                        }
+                        if (fn.input !in terms.indices || fn.result !in terms.indices) continue
+                        val inCol = termColumn(terms[fn.input]) ?: continue
+                        val outCol = resultColumn(fn.result, fn.expected)
+                        if (outCol != null) addOp(NonlinearOperator.Logistic, intArrayOf(inCol), outCol)
                     }
                     is com.eignex.klause.ir.SourceEuclideanNorm -> {
-                        if (fn.result !in view.columns.indices ||
-                            fn.inputs.any { it !in view.columns.indices }) continue
-                        val inCols = fn.inputs.mapNotNull {
-                            termToCol(view.columns[it], boolOffset, intOffset, realOffset)
-                        }
-                        val resTerm = view.columns[fn.result]
-                        val expReal = if (Term.isReal(resTerm)) expectedByResult[Term.realVar(resTerm)] else null
-                        val outCol = expReal?.let { realOffset + it }
-                            ?: if (fn.expected in view.columns.indices) {
-                                termToCol(view.columns[fn.expected], boolOffset, intOffset, realOffset)
-                            } else null
+                        if (fn.result !in terms.indices || fn.inputs.any { it !in terms.indices }) continue
+                        val inCols = fn.inputs.mapNotNull { termColumn(terms[it]) }
+                        val outCol = resultColumn(fn.result, fn.expected)
                         if (inCols.size == fn.inputs.size && inCols.isNotEmpty() && outCol != null) {
-                            ops.add(
-                                SpatialOpNode(
-                                    nextOpId++,
-                                    NonlinearOperator.EuclideanNorm(inCols.size),
-                                    inCols.toIntArray(),
-                                    outCol,
-                                ),
-                            )
+                            addOp(NonlinearOperator.EuclideanNorm(inCols.size), inCols.toIntArray(), outCol)
                         }
                     }
                     else -> Unit
@@ -654,75 +598,41 @@ internal object SpatialBnbGraphBuilder {
 
         fun fillTerms(readCoeff: (Int) -> BigFraction?): Boolean {
             var idx = 0
-            for (k in factor.boolLits.indices) {
-                val lit = factor.boolLits[k]
+            fun addTerm(column: Int, exact: BigFraction, value: Double): Boolean {
+                cols[idx] = column
+                exactCoeffs.add(exact)
+                dblCoeffs[idx++] = value
+                return value.isFinite()
+            }
+            for (lit in factor.boolLits) {
                 val c = readCoeff(idx) ?: return false
-                cols[idx] = boolOffset + Lit.variable(lit)
-                if (Lit.isPositive(lit)) {
-                    exactCoeffs.add(c)
-                    dblCoeffs[idx] = c.toDouble()
-                } else {
+                val column = boolOffset + Lit.variable(lit)
+                val finite = if (Lit.isPositive(lit)) addTerm(column, c, c.toDouble()) else {
                     // c * (1 - b) = c - c*b -> move c to RHS (subtract c from lower & upper)
-                    exactCoeffs.add(c.negated())
-                    dblCoeffs[idx] = -c.toDouble()
                     rhsShiftExact += c
+                    addTerm(column, c.negated(), -c.toDouble())
                 }
-                if (!dblCoeffs[idx].isFinite()) return false
-                idx++
+                if (!finite) return false
             }
-            for (k in factor.vars.indices) {
+            for (variable in factor.vars) {
                 val c = readCoeff(idx) ?: return false
-                cols[idx] = intOffset + factor.vars[k]
-                exactCoeffs.add(c)
-                dblCoeffs[idx] = c.toDouble()
-                if (!dblCoeffs[idx].isFinite()) return false
-                idx++
+                if (!addTerm(intOffset + variable, c, c.toDouble())) return false
             }
-            for (k in factor.realVars.indices) {
+            for (variable in factor.realVars) {
                 val c = readCoeff(idx) ?: return false
-                cols[idx] = realOffset + factor.realVars[k]
-                exactCoeffs.add(c)
-                dblCoeffs[idx] = c.toDouble()
-                if (!dblCoeffs[idx].isFinite()) return false
-                idx++
+                if (!addTerm(realOffset + variable, c, c.toDouble())) return false
             }
             return true
         }
 
-        var loExact: BigFraction? = null
-        var hiExact: BigFraction? = null
-        var loStrict = false
-        var hiStrict = false
-        var excludedPoint: BigFraction? = null
-
-        when (val storage = factor.storage) {
+        val accepted = when (val storage = factor.storage) {
             is LinearStorage.Int64 -> {
                 if (!fillTerms { BigFraction.ofLong(storage.coefficients.at(it)) }) return false
-                when (val acc = storage.accepted) {
-                    is LinearRowSet.Interval -> {
-                        loExact = acc.lower?.let { BigFraction.ofLong(it) - rhsShiftExact }
-                        hiExact = acc.upper?.let { BigFraction.ofLong(it) - rhsShiftExact }
-                        loStrict = acc.lowerStrict
-                        hiStrict = acc.upperStrict
-                    }
-                    is LinearRowSet.Excluded -> {
-                        excludedPoint = BigFraction.ofLong(acc.point) - rhsShiftExact
-                    }
-                }
+                storage.accepted.mapBounds { BigFraction.ofLong(it) - rhsShiftExact }
             }
             is LinearStorage.Wide -> {
                 if (!fillTerms { BigFraction.of(storage.coefficients.at(it), BIG_ONE) }) return false
-                when (val acc = storage.accepted) {
-                    is LinearRowSet.Interval -> {
-                        loExact = acc.lower?.let { BigFraction.of(it, BIG_ONE) - rhsShiftExact }
-                        hiExact = acc.upper?.let { BigFraction.of(it, BIG_ONE) - rhsShiftExact }
-                        loStrict = acc.lowerStrict
-                        hiStrict = acc.upperStrict
-                    }
-                    is LinearRowSet.Excluded -> {
-                        excludedPoint = BigFraction.of(acc.point, BIG_ONE) - rhsShiftExact
-                    }
-                }
+                storage.accepted.mapBounds { BigFraction.of(it, BIG_ONE) - rhsShiftExact }
             }
             is LinearStorage.Float64 -> {
                 val discCount = factor.boolLits.size + factor.vars.size
@@ -731,17 +641,7 @@ internal object SpatialBnbGraphBuilder {
                         else storage.realCoefficients.exactAt(k - discCount)
                     }
                 ) return false
-                when (val acc = storage.accepted) {
-                    is LinearRowSet.Interval -> {
-                        loExact = acc.lower?.let { (BigFraction.ofDouble(it) ?: return false) - rhsShiftExact }
-                        hiExact = acc.upper?.let { (BigFraction.ofDouble(it) ?: return false) - rhsShiftExact }
-                        loStrict = acc.lowerStrict
-                        hiStrict = acc.upperStrict
-                    }
-                    is LinearRowSet.Excluded -> {
-                        excludedPoint = (BigFraction.ofDouble(acc.point) ?: return false) - rhsShiftExact
-                    }
-                }
+                storage.accepted.mapBounds { (BigFraction.ofDouble(it) ?: return false) - rhsShiftExact }
             }
         }
 
@@ -752,14 +652,12 @@ internal object SpatialBnbGraphBuilder {
             rowAbsTol
         }
         val integerActivity = factor.realVars.isEmpty() && exactCoeffs.all { it.isInteger }
-        fun complementMargin(bound: BigFraction, complementIsStrict: Boolean): BigFraction =
-            if (complementIsStrict && integerActivity && bound.isInteger) BigFraction.ONE else BigFraction.ZERO
 
         fun makeRow(
             lo: BigFraction?,
             hi: BigFraction?,
-            lStrict: Boolean,
-            uStrict: Boolean,
+            lStrict: Boolean = false,
+            uStrict: Boolean = false,
             withSlack: Boolean = false,
         ): SpatialLinearRow {
             val loD = lo?.toOutwardLowerDouble() ?: Double.NEGATIVE_INFINITY
@@ -780,136 +678,75 @@ internal object SpatialBnbGraphBuilder {
             )
         }
 
-        if (excludedPoint != null) {
-            // `a^T x != p` -> disjunction via auxiliary Boolean selector (left: < p, right: > p).
-            val margin = complementMargin(excludedPoint, complementIsStrict = true)
-            val leftRow = makeRow(null, excludedPoint - margin, lStrict = false, uStrict = margin.isZero)
-            val rightRow = makeRow(excludedPoint + margin, null, lStrict = margin.isZero, uStrict = false)
+        fun complementMargin(bound: BigFraction, strict: Boolean): BigFraction =
+            if (strict && integerActivity && bound.isInteger) BigFraction.ONE else BigFraction.ZERO
 
-            // An active guard forces one of two indicators: aL + aR >= act, or >= 1 - act for a negative guard.
-            fun guardSides(actCol: Int, actPos: Boolean) {
-                val aL = addAuxBool()
-                val aR = addAuxBool()
-                linearRows.add(
-                    SpatialLinearRow(
-                        intArrayOf(aL, aR, actCol),
-                        doubleArrayOf(1.0, 1.0, if (actPos) -1.0 else 1.0),
-                        listOf(
-                            BigFraction.ONE,
-                            BigFraction.ONE,
-                            if (actPos) BigFraction.MINUS_ONE else BigFraction.ONE,
-                        ),
-                        lower = if (actPos) 0.0 else 1.0,
-                        exactLower = if (actPos) BigFraction.ZERO else BigFraction.ONE,
-                    ),
-                )
-                guardedRows.add(SpatialGuardedRow(aL, activeWhenTrue = true, leftRow))
-                guardedRows.add(SpatialGuardedRow(aR, activeWhenTrue = true, rightRow))
-            }
-            when (factor.reification) {
-                Linear.Reification.NONE -> {
-                    val sel = addAuxBool()
-                    guardedRows.add(SpatialGuardedRow(sel, activeWhenTrue = true, leftRow))
-                    guardedRows.add(SpatialGuardedRow(sel, activeWhenTrue = false, rightRow))
-                }
-                Linear.Reification.IMPLIED ->
-                    guardSides(boolOffset + Lit.variable(factor.activatorLit), Lit.isPositive(factor.activatorLit))
-                Linear.Reification.EQUIVALENT -> {
-                    val actCol = boolOffset + Lit.variable(factor.activatorLit)
-                    val actPos = Lit.isPositive(factor.activatorLit)
-                    val eqRow = makeRow(excludedPoint, excludedPoint, lStrict = false, uStrict = false)
-                    guardedRows.add(SpatialGuardedRow(actCol, activeWhenTrue = !actPos, eqRow))
-                    guardSides(actCol, actPos)
-                }
-            }
-            return true
+        fun below(bound: BigFraction, strict: Boolean): SpatialLinearRow {
+            val margin = complementMargin(bound, strict)
+            return makeRow(null, bound - margin, uStrict = strict && margin.isZero)
         }
 
-        val row = makeRow(loExact, hiExact, loStrict, hiStrict, withSlack = readsSlack)
-        when (factor.reification) {
-            Linear.Reification.NONE -> linearRows.add(row)
-            Linear.Reification.IMPLIED -> {
-                val actCol = boolOffset + Lit.variable(factor.activatorLit)
-                guardedRows.add(SpatialGuardedRow(actCol, Lit.isPositive(factor.activatorLit), row))
+        fun above(bound: BigFraction, strict: Boolean): SpatialLinearRow {
+            val margin = complementMargin(bound, strict)
+            return makeRow(bound + margin, null, lStrict = strict && margin.isZero)
+        }
+
+        fun guard(lit: Int, row: SpatialLinearRow) {
+            guardedRows.add(SpatialGuardedRow(boolOffset + Lit.variable(lit), Lit.isPositive(lit), row))
+        }
+
+        // A true `lit` forces one of two indicators: aL + aR >= act, or >= 1 - act for a negative literal.
+        fun guardSides(lit: Int, left: SpatialLinearRow, right: SpatialLinearRow) {
+            val positive = Lit.isPositive(lit)
+            val aL = addAuxBool()
+            val aR = addAuxBool()
+            linearRows.add(
+                SpatialLinearRow(
+                    intArrayOf(aL, aR, boolOffset + Lit.variable(lit)),
+                    doubleArrayOf(1.0, 1.0, if (positive) -1.0 else 1.0),
+                    listOf(BigFraction.ONE, BigFraction.ONE, if (positive) BigFraction.MINUS_ONE else BigFraction.ONE),
+                    lower = if (positive) 0.0 else 1.0,
+                    exactLower = if (positive) BigFraction.ZERO else BigFraction.ONE,
+                ),
+            )
+            guardedRows.add(SpatialGuardedRow(aL, activeWhenTrue = true, left))
+            guardedRows.add(SpatialGuardedRow(aR, activeWhenTrue = true, right))
+        }
+
+        val activator = factor.activatorLit
+        when (accepted) {
+            is LinearRowSet.Excluded -> {
+                // `a^T x != p` -> disjunction via auxiliary Boolean selector (left: < p, right: > p).
+                val left = below(accepted.point, strict = true)
+                val right = above(accepted.point, strict = true)
+                when (factor.reification) {
+                    Linear.Reification.NONE -> {
+                        val sel = addAuxBool()
+                        guardedRows.add(SpatialGuardedRow(sel, activeWhenTrue = true, left))
+                        guardedRows.add(SpatialGuardedRow(sel, activeWhenTrue = false, right))
+                    }
+                    Linear.Reification.IMPLIED -> guardSides(activator, left, right)
+                    Linear.Reification.EQUIVALENT -> {
+                        guard(Lit.negate(activator), makeRow(accepted.point, accepted.point))
+                        guardSides(activator, left, right)
+                    }
+                }
             }
-            Linear.Reification.EQUIVALENT -> {
-                val actCol = boolOffset + Lit.variable(factor.activatorLit)
-                val actPos = Lit.isPositive(factor.activatorLit)
-                guardedRows.add(SpatialGuardedRow(actCol, actPos, row))
-                // Opposite direction when activator is false.
-                if (loExact != null && hiExact == null) {
-                    val loMargin = complementMargin(loExact, complementIsStrict = !loStrict)
-                    val neg = makeRow(
-                        null,
-                        loExact - loMargin,
-                        lStrict = false,
-                        uStrict = !loStrict && loMargin.isZero,
-                    )
-                    guardedRows.add(SpatialGuardedRow(actCol, !actPos, neg))
-                } else if (hiExact != null && loExact == null) {
-                    val hiMargin = complementMargin(hiExact, complementIsStrict = !hiStrict)
-                    val neg = makeRow(
-                        hiExact + hiMargin,
-                        null,
-                        lStrict = !hiStrict && hiMargin.isZero,
-                        uStrict = false,
-                    )
-                    guardedRows.add(SpatialGuardedRow(actCol, !actPos, neg))
-                } else if (loExact != null && hiExact != null) {
+            is LinearRowSet.Interval -> {
+                val lo = accepted.lower
+                val hi = accepted.upper
+                val row = makeRow(lo, hi, accepted.lowerStrict, accepted.upperStrict, withSlack = readsSlack)
+                if (factor.reification == Linear.Reification.NONE) linearRows.add(row) else guard(activator, row)
+                if (factor.reification == Linear.Reification.EQUIVALENT) {
                     // !(lo <= a^T x <= hi) <=> a^T x < lo OR a^T x > hi
-                    val loMargin = complementMargin(loExact, complementIsStrict = !loStrict)
-                    val hiMargin = complementMargin(hiExact, complementIsStrict = !hiStrict)
-                    val aL = addAuxBool()
-                    val aR = addAuxBool()
-                    val cAct = if (actPos) 1.0 else -1.0
-                    val rhs = if (actPos) 1.0 else 0.0
-                    linearRows.add(
-                        SpatialLinearRow(
-                            intArrayOf(aL, aR, actCol),
-                            doubleArrayOf(1.0, 1.0, cAct),
-                            listOf(
-                                BigFraction.ONE,
-                                BigFraction.ONE,
-                                if (actPos) BigFraction.ONE else BigFraction.MINUS_ONE,
-                            ),
-                            lower = rhs,
-                            exactLower = if (actPos) BigFraction.ONE else BigFraction.ZERO,
-                        ),
-                    )
-                    guardedRows.add(
-                        SpatialGuardedRow(
-                            aL,
-                            true,
-                            makeRow(
-                                null,
-                                loExact - loMargin,
-                                lStrict = false,
-                                uStrict = !loStrict && loMargin.isZero,
-                            ),
-                        ),
-                    )
-                    guardedRows.add(
-                        SpatialGuardedRow(
-                            aR,
-                            true,
-                            makeRow(
-                                hiExact + hiMargin,
-                                null,
-                                lStrict = !hiStrict && hiMargin.isZero,
-                                uStrict = false,
-                            ),
-                        ),
-                    )
+                    val left = lo?.let { below(it, strict = !accepted.lowerStrict) }
+                    val right = hi?.let { above(it, strict = !accepted.upperStrict) }
+                    val inactive = Lit.negate(activator)
+                    if (left != null && right != null) guardSides(inactive, left, right)
+                    else (left ?: right)?.let { guard(inactive, it) }
                 }
             }
         }
         return true
-    }
-
-    private fun termToCol(ref: Int, boolOffset: Int, intOffset: Int, realOffset: Int): Int? = when {
-        Term.isBool(ref) && Lit.isPositive(Term.lit(ref)) -> boolOffset + Lit.variable(Term.lit(ref))
-        Term.isInt(ref) -> intOffset + Term.intVar(ref)
-        Term.isReal(ref) -> realOffset + Term.realVar(ref)
-        else -> null
     }
 }
