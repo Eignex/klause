@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.plus
@@ -373,5 +374,81 @@ class NativePbRowsTest {
         assertIs<PropagationResult.Implied>(session.pinBool(1, false))
         assertEquals(true, session.boolValue(2))
         assertEquals(true, session.boolValue(3))
+    }
+
+    @Test
+    fun `pending native PB row remains checkable after an earlier pending row conflicts`() {
+        val scale = bigIntOf(Long.MAX_VALUE) + bigIntOf(1)
+        val session = nativeSession(7)
+        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+        assertIs<PropagationResult.Implied>(session.pinBool(6, true))
+        assertIs<PropagationResult.Implied>(session.pinBool(1, false))
+        // Admit row 1 (compact) before row 0 (wide) so LIFO undo queues row 0 ahead of row 1.
+        assertIs<PropagationResult.Implied>(
+            session.addLearnedPb(
+                longArrayOf(2, 1, 1, 1),
+                intArrayOf(Lit.make(4, true), Lit.make(0, true), Lit.make(1, true), Lit.make(5, true)),
+                degree = 3,
+                lbd = 2,
+            ),
+        )
+        assertIs<PropagationResult.Implied>(
+            session.addLearnedPb(
+                arrayOf(scale * bigIntOf(2), scale, scale, scale),
+                intArrayOf(Lit.make(2, true), Lit.make(0, true), Lit.make(1, true), Lit.make(3, true)),
+                degree = scale * bigIntOf(3),
+                lbd = 2,
+            ),
+        )
+
+        // Retracting to level 2 queues both rows for pending checks; falsifying x2 makes row 0 conflict first.
+        session.popToLevel(2)
+        assertIs<PropagationResult.Unsat>(session.pinBool(2, false))
+
+        // Retracting below level 2 must be able to re-queue row 1 so it still forces x4=true when x0=false.
+        session.popToLevel(1)
+        assertIs<PropagationResult.Implied>(session.pinBool(6, false))
+        assertEquals(true, session.boolValue(2))
+        assertEquals(true, session.boolValue(4))
+    }
+
+    @Test
+    fun `cancelled native PB pending check preserves remaining pending rows for the next pass`() {
+        var cancel = false
+        val session = PropagationSession(
+            Problem(7, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false))))),
+            cancellation = ExecutionControl { cancel },
+            nativeSat = true,
+            pbLearning = true,
+        )
+        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+        assertIs<PropagationResult.Implied>(session.pinBool(1, false))
+        assertIs<PropagationResult.Implied>(
+            session.addLearnedPb(
+                longArrayOf(2, 1, 1, 1),
+                intArrayOf(Lit.make(2, true), Lit.make(0, true), Lit.make(1, true), Lit.make(3, true)),
+                degree = 3,
+                lbd = 2,
+            ),
+        )
+        assertIs<PropagationResult.Implied>(
+            session.addLearnedPb(
+                longArrayOf(2, 1, 1, 1),
+                intArrayOf(Lit.make(4, true), Lit.make(0, true), Lit.make(1, true), Lit.make(5, true)),
+                degree = 3,
+                lbd = 2,
+            ),
+        )
+
+        session.popToLevel(1)
+        cancel = true
+        session.pinBool(6, true)
+        assertNull(session.boolValue(2))
+        assertNull(session.boolValue(4))
+
+        cancel = false
+        assertIs<PropagationResult.Implied>(session.pinBool(3, true))
+        assertEquals(true, session.boolValue(2))
+        assertEquals(true, session.boolValue(4))
     }
 }
