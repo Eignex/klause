@@ -189,14 +189,6 @@ class SearchSession(
     override fun imply(literal: Int, explanation: SearchExplanation): ComponentResult =
         assignImplied(literal, explanation)
 
-    private fun implyFrom(source: SearchComponent?, literal: Int, explanation: SearchExplanation): ComponentResult {
-        val previous = activeComponent
-        activeComponent = source
-        val result = assignImplied(literal, explanation)
-        activeComponent = previous
-        return result
-    }
-
     override fun publish(literal: Int): ComponentResult = publish(SearchDecision.Bool(literal))
 
     override fun publish(decision: SearchDecision): ComponentResult = when (decision) {
