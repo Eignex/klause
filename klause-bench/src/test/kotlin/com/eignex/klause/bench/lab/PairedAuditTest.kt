@@ -361,12 +361,12 @@ class PairedAuditTest {
     @Test
     fun `paired audit should classify rows as treated identical or unobserved from component signatures`() {
         val identicalPair = row(seed = 1, first = 0).map {
-            it.signed("presolvedModel" to "a", "presolveOutcomes" to "b")
+            it.withComponentSignatures("presolvedModel" to "a", "presolveOutcomes" to "b")
         }
         val (tBase, tCand) = row(seed = 2, first = 2)
         val treatedPair = listOf(
-            tBase.signed("presolvedModel" to "a", "presolveOutcomes" to "b"),
-            tCand.signed("presolvedModel" to "f", "presolveOutcomes" to "b"),
+            tBase.withComponentSignatures("presolvedModel" to "a", "presolveOutcomes" to "b"),
+            tCand.withComponentSignatures("presolvedModel" to "f", "presolveOutcomes" to "b"),
         )
         val unobservedPair = row(seed = 3, first = 4)
 
@@ -386,13 +386,13 @@ class PairedAuditTest {
         val signatures = arrayOf("presolvedModel" to "a", "presolve.pass.bve" to "b")
         val (idBase, idCand) = row(seed = 1, first = 0)
         val identicalDifferingOutcome = listOf(
-            idBase.signed(*signatures),
-            idCand.signed(*signatures).with("record.proven", false),
+            idBase.withComponentSignatures(*signatures),
+            idCand.withComponentSignatures(*signatures).with("record.proven", false),
         )
         val (trBase, trCand) = row(seed = 2, first = 2)
         val treatedDifferingOutcome = listOf(
-            trBase.signed(*signatures),
-            trCand.signed("presolvedModel" to "a", "presolve.pass.bve" to "c").with("record.proven", false),
+            trBase.withComponentSignatures(*signatures),
+            trCand.withComponentSignatures("presolvedModel" to "a", "presolve.pass.bve" to "c").with("record.proven", false),
         )
 
         val report = audit(
@@ -573,8 +573,7 @@ class PairedAuditTest {
         }
     }
 
-    // This case with a signature per component, each its hex digit repeated.
-    private fun JsonObject.signed(vararg components: Pair<String, String>): JsonObject = with(
+    private fun JsonObject.withComponentSignatures(vararg components: Pair<String, String>): JsonObject = with(
         "record.componentSignatures",
         buildJsonObject { for ((name, digit) in components) put(name, digit.repeat(64)) },
     )
