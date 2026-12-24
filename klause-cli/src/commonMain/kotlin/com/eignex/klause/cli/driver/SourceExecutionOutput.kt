@@ -8,6 +8,7 @@ import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.asArithmetic
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
@@ -61,10 +62,13 @@ internal fun solveCapturedSource(
         statement, output, publication, context.statistics, solvable.routingLpStats, solvable.routingElapsedMs,
         budgetSpent,
     )
-    if (statement.kind.logsPreparationWork) controls.presolveBudget?.let { budget ->
-        cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
-            "presolve [open]: work ${budget.spent()} of ${budget.allowance}"
-        }
+    logPreparationWork(context, controls.presolveBudget)
+}
+
+internal fun logPreparationWork(context: RunContext, budget: PresolveBudget?) {
+    if (budget == null) return
+    cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
+        "presolve: work ${budget.spent()} of ${budget.allowance}"
     }
 }
 
@@ -91,9 +95,9 @@ internal fun reportResult(
         ?: if (statement.optimizes) publication.solutions else publication.witnesses
     output.onComplete(statement.verdict(published, solutions))
     if (!statistics) return
-    if (kind.printsCountersFirst) output.onAllowanceStatistics(statement.counters)
+    // A structured output writes its record with the common statistics, so counters sent later would be lost.
+    output.onAllowanceStatistics(statement.counters)
     reportStatistics(statement, output, routingLpStats, routingElapsedMs, solutions)
-    if (!kind.printsCountersFirst) output.onAllowanceStatistics(statement.counters)
 }
 
 private fun sendVerdictContext(
@@ -101,16 +105,11 @@ private fun sendVerdictContext(
     output: OutputProtocol,
     budgetSpent: (timedOut: Boolean) -> Boolean,
 ) {
-    val kind = statement.kind
     val timedOut = statement.stats.run.timedOut
     output.onVerdictContext(
         VerdictContext(
-            budgetExhausted = when (kind.budget) {
-                BudgetFlag.NEVER -> false
-                BudgetFlag.ENGINE -> timedOut
-                BudgetFlag.DEADLINE -> budgetSpent(timedOut)
-            },
-            terminationReason = when (kind.cause) {
+            budgetExhausted = budgetSpent(timedOut),
+            terminationReason = when (statement.kind.cause) {
                 StatedCause.INCOMPLETE -> statement.reason
                 StatedCause.PROOF -> statement.linearOptimum?.reason
                 StatedCause.TIMEOUT -> TerminationReason.Timeout.takeIf { timedOut }
@@ -155,15 +154,14 @@ private fun reportStatistics(
     routingElapsedMs: Long,
     solutions: Long,
 ) {
-    val kind = statement.kind
     val engine = statement.stats
     val stats = engine.copy(
         ls = statement.incumbentObjective?.let { engine.ls.copy(incumbentObjective = it) } ?: engine.ls,
-        lp = if (kind.countsRoutingLp) engine.lp.mergedWith(routingLpStats) else engine.lp,
-        presolve = statement.preparation.takeIf { kind.statesPreparation } ?: engine.presolve,
+        lp = engine.lp.mergedWith(routingLpStats),
+        presolve = statement.preparation ?: engine.presolve,
     )
     val solveMs = statement.finite?.elapsedMs ?: engine.run.wallMs
-    val preparationMs = if (!kind.countsPreparationTime) 0L
+    val preparationMs = if (!statement.kind.countsPreparationTime) 0L
     else statement.preparation?.effort?.elapsed?.inWholeMilliseconds ?: 0L
     output.onStatistics(stats, solveMs + routingElapsedMs + preparationMs, solutions)
 }
