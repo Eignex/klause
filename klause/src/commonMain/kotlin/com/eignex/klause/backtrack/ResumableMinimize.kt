@@ -1247,9 +1247,9 @@ internal class ResumableMinimize(
     private fun traversalEvent(): StepEvent {
         val e = run.next()
         if (run.hasUnresolvedModels) sawIndeterminateLeaf = true
+        unboundedLeaf?.let { return terminal(terminalUnbounded(it)) }
         return when (e) {
             is SearchRunEvent.Satisfied -> {
-                unboundedLeaf?.let { return terminal(terminalUnbounded(it)) }
                 val incumbent = checkNotNull(pendingIncumbent)
                 pendingIncumbent = null
                 StepEvent.Incumbent(incumbent.withSourceSemantics(problem.semantics))

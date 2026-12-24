@@ -255,7 +255,12 @@ internal class FiniteBnbSearch(
                 MinimizeResult.Infeasible(stats = snapshot)
             }
             is BnbTerminal.Unbounded -> {
-                MinimizeResult.Unknown(TerminationReason.Unsupported, snapshot)
+                val witness = terminal.witness as? FiniteBnbUnboundedWitness
+                if (witness != null) {
+                    MinimizeResult.Unbounded(witness.sample, witness.objective, witness.direction, snapshot)
+                } else {
+                    MinimizeResult.Unknown(TerminationReason.Unsupported, snapshot)
+                }
             }
             is BnbTerminal.Stopped -> {
                 val reason = if (terminal.reason == TerminationReason.Cancelled) stopReason(stop) else terminal.reason
