@@ -115,31 +115,22 @@ internal class OpenExactNeighborhood(
     ): ExactNeighborhoodResult {
         val result = queries.check(condition, cancellation)
         if (result !is ExactNeighborhoodResult.Witness) return result
-        if ((params.timeout.withAccounting(
-                cancellation,
-            ) or params.cancellation or cancellation)()) return ExactNeighborhoodResult.Undecided
-        val sample = result.sample
         val stop = params.timeout.withAccounting(cancellation) or params.cancellation or cancellation
+        if (stop()) return ExactNeighborhoodResult.Undecided
+        val sample = result.sample
         val checked = try {
             if (sample.exactInts?.any { !it.fitsLong() } == true ||
                 model.factors.any { it is ExactSearchRow || it is EncodedTheoryFactor }
             ) {
-                verifyRealCoordinates(model, sample,
-                    params.timeout.withAccounting(cancellation) or params.cancellation or cancellation)
+                verifyRealCoordinates(model, sample, stop)
             } else {
-                verifyOpenWitness(model, sample,
-                    params.timeout.withAccounting(cancellation) or params.cancellation or cancellation,
-                    witnessProjection)
+                verifyOpenWitness(model, sample, stop, witnessProjection)
             }
         } catch (_: CancellationException) {
             return ExactNeighborhoodResult.Undecided
         }
         val authoritative = if (checked is Verification.Indeterminate && !stop()) checkPoint(sample, stop) else checked
-        if (authoritative !is Verification.Accepted || (params.timeout.withAccounting(
-                cancellation,
-            ) or params.cancellation or cancellation)()) {
-            return ExactNeighborhoodResult.Undecided
-        }
+        if (authoritative !is Verification.Accepted || stop()) return ExactNeighborhoodResult.Undecided
         sample.witnessCertificate = invocation()?.let { binding ->
             require(binding.model.matches(ModelIdentity.of(model, objective)) &&
                 (binding.sourceModel.sameModel(ModelIdentity.of(model)) || binding.preparedPlan.model === model)) {

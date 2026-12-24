@@ -146,17 +146,9 @@ internal class OpenPortfolio(
         if (factories.isEmpty()) return OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY)
         val identity = ModelIdentity.of(sourceModel)
         val binding = EngineInvocation(preparedPlan, identity)
-        val boundFactories = factories.map { factory ->
-            PortfolioArmFactory(
-                preparedPlan,
-                factory.armId,
-                factory.family,
-                binding = { SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs) },
-            ) { slot -> factory.materialize(preparedPlan, slot) }
-        }
         val portfolio = PortfolioInvocation(
             preparedPlan,
-            boundFactories,
+            factories.boundTo(binding),
             PortfolioInvocationControls(
                 parallelism = lanes,
                 seed = seed,
@@ -285,14 +277,7 @@ internal class OpenPortfolio(
                 SolveStats.EMPTY,
             )
         }
-        val boundFactories = factories.map { factory ->
-            PortfolioArmFactory(
-                preparedPlan,
-                factory.armId,
-                factory.family,
-                binding = { SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs) },
-            ) { slot -> factory.materialize(preparedPlan, slot) }
-        }
+        val boundFactories = factories.boundTo(binding)
         val verifier = openWitnessVerifier(sourceModel, objective, context, stop,
             preparedPlan, theoryParams.nodeBudget) { witnessProjection }
         val evidence = PortfolioEvidence(identity, verifier).bindInvocation(binding, stop)
@@ -355,6 +340,16 @@ internal class OpenPortfolio(
     // The theory exactly as the default open route decides it.
     private fun decide(request: OpenTheoryRequest, params: TheoryParams): OpenTheoryResult =
         (OpenTheoryPipeline.execute(request, params) as OpenTheoryExecution.Satisfy).result
+
+    private fun List<PortfolioArmFactory>.boundTo(binding: EngineInvocation): List<PortfolioArmFactory> =
+        map { factory ->
+            PortfolioArmFactory(
+                preparedPlan,
+                factory.armId,
+                factory.family,
+                binding = { SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs) },
+            ) { slot -> factory.materialize(preparedPlan, slot) }
+        }
 
     private fun theoryWorker(request: OpenTheoryRequest, slot: PortfolioWorkerSlot): PortfolioWorker {
         lateinit var worker: PortfolioWorker
