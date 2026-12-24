@@ -9,29 +9,21 @@ private fun expandDefinedRowSupports(
     selected: BooleanArray,
     meter: MixedCertificateMeter,
 ) {
-    selectDefinedRowConsumers(state, continuousCounts, selected, meter)
-    for (column in 0 until state.model.n) {
-        meter.step()
-        if (state.model.column(column).integral) continue
-        val entries = state.model.columnEntries(column)
-        if (entries.none {
-                meter.step()
-                continuousCounts[it.row] > 1 && selected[it.row] && state.rows.row(it.row).active
-            }) continue
-        for (entry in entries) {
-            meter.step()
-            if (continuousCounts[entry.row] == 1 && fixedLogicalRow(state, entry.row) &&
-                !entry.number.value.isZero
-            ) selected[entry.row] = true
-        }
-    }
+    spreadSelection(state, selected, meter,
+        from = { continuousCounts[it] == 1 && fixedLogicalRow(state, it) },
+        to = { continuousCounts[it.row] > 1 && state.rows.row(it.row).active })
+    spreadSelection(state, selected, meter,
+        from = { continuousCounts[it] > 1 && state.rows.row(it).active },
+        to = { continuousCounts[it.row] == 1 && fixedLogicalRow(state, it.row) && !it.number.value.isZero })
 }
 
-private fun selectDefinedRowConsumers(
+// Selects the `to` entries of every continuous column that meets a selected row of `from`.
+private inline fun spreadSelection(
     state: LpExactState,
-    continuousCounts: IntArray,
     selected: BooleanArray,
     meter: MixedCertificateMeter,
+    from: (Int) -> Boolean,
+    to: (ExactLpEntry) -> Boolean,
 ) {
     for (column in 0 until state.model.n) {
         meter.step()
@@ -39,11 +31,11 @@ private fun selectDefinedRowConsumers(
         val entries = state.model.columnEntries(column)
         if (entries.none {
                 meter.step()
-                continuousCounts[it.row] == 1 && selected[it.row] && fixedLogicalRow(state, it.row)
+                selected[it.row] && from(it.row)
             }) continue
         for (entry in entries) {
             meter.step()
-            if (continuousCounts[entry.row] > 1 && state.rows.row(entry.row).active) selected[entry.row] = true
+            if (to(entry)) selected[entry.row] = true
         }
     }
 }

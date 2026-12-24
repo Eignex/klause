@@ -14,7 +14,6 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.FloatNodeView
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpComponentRefutation
 import com.eignex.klause.lp.engine.LpDeductionCertificate
@@ -650,13 +649,7 @@ internal fun LpEngine.sparseSafePrune(
         }
         numerical
     } else if ((learn && canPropagate) || canFix) {
-        val observer = sink.lp.certificationObserver(LpRoute.NODE)
-        val componentObserver = object : LpCertificationObserver by observer {
-            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-                observer.observe(certifier, success, cost)
-                if (cost is LpCertifierCost.Metered) noteNodeOverhead(cost.work)
-            }
-        }
+        val componentObserver = sink.lp.certificationObserver(LpRoute.NODE).charging { noteNodeOverhead(it) }
         val component = (simplex as? ComponentLpSolverCapability)?.nodeDeductions(
             boundRes.duals, componentObserver, solveContext.certificationPolicy, cancellation,
             withAlternatives = canFix, sharedMeter = rowMeter,
@@ -852,13 +845,7 @@ private fun LpEngine.pruneWithComponentBound(
     if (!cutoff.isFinite() || cancellation.pollStop() || numericalDeductions) return false
     noteNodeOverhead(relaxation.model.extent() * LpNodeOverhead.EXACT)
     if (lpWorkAllowanceSpent() || cancellation.pollStop()) return false
-    val observer = sink.lp.certificationObserver(LpRoute.NODE)
-    val charged = object : LpCertificationObserver by observer {
-        override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-            observer.observe(certifier, success, cost)
-            if (cost is LpCertifierCost.Metered) noteNodeOverhead(cost.work)
-        }
-    }
+    val charged = sink.lp.certificationObserver(LpRoute.NODE).charging { noteNodeOverhead(it) }
     val checked = observeLpClaim(LpClaim.BOUND, charged) {
         component.exactBound(it, solveContext.certificationPolicy)
     } ?: return false
