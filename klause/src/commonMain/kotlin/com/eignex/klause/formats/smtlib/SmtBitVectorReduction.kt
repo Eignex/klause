@@ -96,6 +96,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
     private val gateCache = HashMap<SExpr, SExpr>()
     private val negated = HashMap<SExpr, SExpr>()
     private val wordOpCache = HashMap<WordOpKey, Value>()
+    private val divRemCache = HashMap<Pair<List<SExpr>, List<SExpr>>, Pair<List<SExpr>, List<SExpr>>>()
     private val zero = atom("false")
     private val one = atom("true")
     private val gates = object : BitVectorGates<SExpr> {
@@ -224,11 +225,20 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                     output.add(form("assert", form("=", scalar(left), scalar(right))))
                     return
                 }
-                "=>" -> if (expression.items.size == 3) {
-                    val consequent = expression.items[2] as? SExpr.SList
+                "=>" -> if (expression.items.size >= 3) {
+                    val consequent = expression.items.last() as? SExpr.SList
                     if (consequent != null && head(consequent) == "=" && consequent.items.size == 3) {
-                        val condValue = evaluate(expression.items[1], environment)
-                        val guard = scalar(condValue)
+                        val premiseGuards = ArrayList<SExpr>(expression.items.size - 2)
+                        var guard: SExpr = one
+                        for (index in 1 until expression.items.lastIndex) {
+                            val premise = scalar(evaluate(expression.items[index], environment))
+                            if (premise == zero) return
+                            if (premise != one) {
+                                premiseGuards.add(premise)
+                                guard = if (guard == one) premise else gates.and(guard, premise)
+                                if (guard == zero) return
+                            }
+                        }
                         val left = evaluate(consequent.items[1], environment)
                         val right = evaluate(consequent.items[2], environment)
                         if (left is Value.Bits || right is Value.Bits) {
@@ -242,7 +252,12 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                             }
                             return
                         }
-                        output.add(form("assert", form("=>", guard, form("=", scalar(left), scalar(right)))))
+                        val eq = form("=", scalar(left), scalar(right))
+                        if (premiseGuards.isEmpty()) {
+                            output.add(form("assert", eq))
+                        } else {
+                            output.add(form("assert", form("=>", *(premiseGuards + eq).toTypedArray())))
+                        }
                         return
                     }
                 }
@@ -586,8 +601,8 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             "bvadd" -> operands.reduce(circuit::add)
             "bvsub" -> circuit.subtract(left, right)
             "bvmul" -> operands.reduce(circuit::multiply)
-            "bvudiv" -> circuit.unsignedDivRem(left, right).first
-            "bvurem" -> circuit.unsignedDivRem(left, right).second
+            "bvudiv" -> unsignedDivRemCached(left, right).first
+            "bvurem" -> unsignedDivRemCached(left, right).second
             "bvsdiv" -> circuit.signedDivide(left, right)
             "bvsrem" -> circuit.signedRemainder(left, right)
             "bvsmod" -> circuit.signedModulo(left, right)
@@ -627,6 +642,9 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             wordOpCache[cacheKey] = it
         }
     }
+
+    private fun unsignedDivRemCached(left: List<SExpr>, right: List<SExpr>): Pair<List<SExpr>, List<SExpr>> =
+        divRemCache.getOrPut(left to right) { circuit.unsignedDivRem(left, right) }
 
     private fun indexedOperation(indexed: SExpr.SList, arguments: List<Value>, activation: SExpr?): Value {
         if (head(indexed) != "_") smtUnsupported("malformed indexed operator")

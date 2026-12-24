@@ -62,6 +62,10 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         val macro: Macro? = null, val passthrough: SmtSourceDeclaration? = null)
     private class Function(val id: Int, val declaration: SmtSourceDeclaration, val declarationIndex: Int) {
         val applications = ArrayList<Application>()
+        val activeApplications = ArrayList<Application>()
+        val canonicalApplications = HashMap<List<String>, Application>()
+        val literalBuckets = Array(declaration.parameters.size) { HashMap<String, MutableList<Application>>() }
+        val symbolicByPos = Array(declaration.parameters.size) { ArrayList<Application>() }
     }
     private class Macro(val parameters: List<String>, val sorts: List<SmtSort>, val result: SmtSort,
         val body: SExpr, val environment: Environment, val usage: SmtBindingUsage)
@@ -104,8 +108,12 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
     private val coordinateSorts = HashMap<Int, SmtSort>()
     private val capturedTerms = HashMap<Pair<Int, SmtSort>, Term>()
     private val nullaryMacroCache = HashMap<Macro, Term>()
-    private val literalValues = HashMap<String, String>()
+    private val ufParent = HashMap<String, String>()
+    private val ufLiteral = HashMap<String, String>()
     private val distinctPairs = HashSet<Pair<String, String>>()
+    private val distinctGroups = HashMap<String, MutableList<Int>>()
+    private val distinctFromLiteral = HashMap<String, MutableSet<String>>()
+    private var nextDistinctGroup = 0
     private val applications = HashMap<ApplicationKey, Term>()
     private val applicationOrder = ArrayList<Application>()
     private val identities = LinkedHashMap<SmtSort.Uninterpreted, MutableList<String>>()
@@ -395,9 +403,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         return capturedTerms.getOrPut(term.id to sort) {
             val captured = freshValue(sort)
             output += groundCommand("assert", expression("=", captured.expression, term.expression))
-            smtLiteralKey(term.expression)?.let {
-                literalValues[polynomialSymbol((captured.expression as SExpr.Atom).text)] = it
-            }
+            if (!hasScopes) recordCaptureEquality((captured.expression as SExpr.Atom).text, term.expression)
             captured
         }
     }
@@ -419,9 +425,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             val captured = capturedTerms.getOrPut(argument.id to parameter) {
                 val fresh = freshValue(parameter)
                 output += groundCommand("assert", expression("=", fresh.expression, argument.expression))
-                smtLiteralKey(argument.expression)?.let {
-                    literalValues[polynomialSymbol((fresh.expression as SExpr.Atom).text)] = it
-                }
+                if (!hasScopes) recordCaptureEquality((fresh.expression as SExpr.Atom).text, argument.expression)
                 fresh
             }
             (captured.expression as SExpr.Atom).text
@@ -433,6 +437,38 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         function.applications += application
         applications[key] = result
         return result
+    }
+
+    private fun recordCaptureEquality(freshName: String, rhs: SExpr) {
+        val freshKey = polynomialSymbol(freshName)
+        smtLiteralKey(rhs)?.let { assignLiteral(freshKey, it); return }
+        val rhsAtom = (rhs as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral) ?: return
+        unionSymbols(freshKey, polynomialSymbol(rhsAtom))
+    }
+
+    private fun ufFind(key: String): String {
+        var cur = key
+        while (true) {
+            val parent = ufParent[cur] ?: return cur
+            if (parent == cur) return cur
+            val grand = ufParent[parent]
+            if (grand != null && grand != parent) ufParent[cur] = grand
+            cur = parent
+        }
+    }
+
+    private fun unionSymbols(a: String, b: String) {
+        val ra = ufFind(a)
+        val rb = ufFind(b)
+        if (ra == rb) return
+        ufParent[rb] = ra
+        val litB = ufLiteral[rb]
+        if (litB != null && ra !in ufLiteral) ufLiteral[ra] = litB
+    }
+
+    private fun assignLiteral(key: String, literal: String) {
+        val root = ufFind(key)
+        if (root !in ufLiteral) ufLiteral[root] = literal
     }
 
     private fun recordTopLevelFacts(root: SExpr) {
@@ -448,91 +484,200 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                     for (index in list.items.lastIndex downTo 1) pending.addLast(list.items[index])
                 }
                 head == "=" && list.items.size >= 3 -> {
-                    val literal = list.items.drop(1).firstNotNullOfOrNull(::smtLiteralKey) ?: continue
-                    step()
-                    for (item in list.items.drop(1)) {
+                    var literal: String? = null
+                    var firstSym: String? = null
+                    for (index in 1 until list.items.size) {
+                        val item = list.items[index]
+                        if (literal == null) literal = smtLiteralKey(item)
                         val name = (item as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral) ?: continue
                         val key = polynomialSymbol(name)
-                        if (key !in literalValues) literalValues[key] = literal
+                        step()
+                        if (firstSym == null) firstSym = key else unionSymbols(firstSym, key)
                     }
+                    if (literal != null && firstSym != null) assignLiteral(firstSym, literal)
                 }
-                head == "distinct" && list.items.size in 3..64 -> {
-                    val names = list.items.drop(1).mapNotNull {
-                        (it as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral)?.let(::polynomialSymbol)
+                head == "distinct" && list.items.size >= 3 -> {
+                    var groupId = -1
+                    var literals: MutableList<String>? = null
+                    val symbols = ArrayList<String>()
+                    for (index in 1 until list.items.size) {
+                        val item = list.items[index]
+                        val lit = smtLiteralKey(item)
+                        if (lit != null) {
+                            if (literals == null) literals = ArrayList()
+                            literals.add(lit)
+                            continue
+                        }
+                        val name = (item as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral) ?: continue
+                        symbols.add(polynomialSymbol(name))
                     }
-                    for (i in names.indices) {
-                        for (j in i + 1 until names.size) {
+                    if (symbols.size >= 2) {
+                        groupId = nextDistinctGroup++
+                        for (sym in symbols) {
                             step()
-                            distinctPairs += canonicalPair(names[i], names[j])
+                            distinctGroups.getOrPut(sym) { ArrayList() }.add(groupId)
+                        }
+                    }
+                    if (literals != null && symbols.isNotEmpty()) {
+                        for (sym in symbols) {
+                            val set = distinctFromLiteral.getOrPut(sym) { HashSet() }
+                            for (lit in literals) {
+                                step()
+                                set.add(lit)
+                            }
                         }
                     }
                 }
                 head == "not" && list.items.size == 2 -> {
                     val inner = list.items[1] as? SExpr.SList ?: continue
                     if ((inner.items.firstOrNull() as? SExpr.Atom)?.text == "=" && inner.items.size == 3) {
-                        val left = (inner.items[1] as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral)
-                            ?.let(::polynomialSymbol) ?: continue
-                        val right = (inner.items[2] as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral)
-                            ?.let(::polynomialSymbol) ?: continue
-                        step()
-                        distinctPairs += canonicalPair(left, right)
+                        recordInequality(inner.items[1], inner.items[2])
+                    }
+                }
+                head in STRICT_ORDER_OPS && list.items.size >= 3 -> {
+                    for (index in 1 until list.items.lastIndex) {
+                        recordInequality(list.items[index], list.items[index + 1])
                     }
                 }
             }
         }
     }
 
+    private fun recordInequality(leftExpr: SExpr, rightExpr: SExpr) {
+        val leftLit = smtLiteralKey(leftExpr)
+        val rightLit = smtLiteralKey(rightExpr)
+        val leftSym = (leftExpr as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral)?.let(::polynomialSymbol)
+        val rightSym = (rightExpr as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral)?.let(::polynomialSymbol)
+        when {
+            leftSym != null && rightSym != null -> {
+                step()
+                distinctPairs += canonicalPair(leftSym, rightSym)
+            }
+            leftSym != null && rightLit != null -> {
+                step()
+                distinctFromLiteral.getOrPut(leftSym) { HashSet() }.add(rightLit)
+            }
+            rightSym != null && leftLit != null -> {
+                step()
+                distinctFromLiteral.getOrPut(rightSym) { HashSet() }.add(leftLit)
+            }
+        }
+    }
+
     private fun canonicalPair(a: String, b: String): Pair<String, String> = if (a <= b) a to b else b to a
 
+    private fun literalOf(symbolKey: String): String? = ufLiteral[ufFind(symbolKey)]
+
+    private fun canonicalArgKey(name: String): String {
+        val root = ufFind(polynomialSymbol(name))
+        return ufLiteral[root] ?: "s:$root"
+    }
+
+    private fun shareDistinctGroup(leftKey: String, rightKey: String): Boolean {
+        val leftGroups = distinctGroups[leftKey] ?: return false
+        val rightGroups = distinctGroups[rightKey] ?: return false
+        var i = 0
+        var j = 0
+        while (i < leftGroups.size && j < rightGroups.size) {
+            val a = leftGroups[i]
+            val b = rightGroups[j]
+            if (a == b) return true
+            if (a < b) i++ else j++
+        }
+        return false
+    }
+
     private fun provablyDistinct(left: String, right: String): Boolean {
-        val leftKey = polynomialSymbol(left)
-        val rightKey = polynomialSymbol(right)
-        if (leftKey == rightKey) return false
-        val leftLit = literalValues[leftKey]
-        val rightLit = literalValues[rightKey]
+        val leftRaw = polynomialSymbol(left)
+        val rightRaw = polynomialSymbol(right)
+        val leftRoot = ufFind(leftRaw)
+        val rightRoot = ufFind(rightRaw)
+        if (leftRoot == rightRoot) return false
+        val leftLit = ufLiteral[leftRoot]
+        val rightLit = ufLiteral[rightRoot]
         if (leftLit != null && rightLit != null && leftLit != rightLit) return true
-        return canonicalPair(leftKey, rightKey) in distinctPairs
+        if (leftLit != null && distinctFromLiteral[rightRaw]?.contains(leftLit) == true) return true
+        if (rightLit != null && distinctFromLiteral[leftRaw]?.contains(rightLit) == true) return true
+        if (canonicalPair(leftRaw, rightRaw) in distinctPairs) return true
+        if ((leftRoot != leftRaw || rightRoot != rightRaw) && canonicalPair(leftRoot, rightRoot) in distinctPairs) return true
+        if (shareDistinctGroup(leftRaw, rightRaw)) return true
+        return false
     }
 
     private fun provablyEqual(left: String, right: String): Boolean {
-        val leftKey = polynomialSymbol(left)
-        val rightKey = polynomialSymbol(right)
-        if (leftKey == rightKey) return true
-        val leftLit = literalValues[leftKey]
-        return leftLit != null && leftLit == literalValues[rightKey]
+        val leftRoot = ufFind(polynomialSymbol(left))
+        val rightRoot = ufFind(polynomialSymbol(right))
+        if (leftRoot == rightRoot) return true
+        val leftLit = ufLiteral[leftRoot]
+        return leftLit != null && leftLit == ufLiteral[rightRoot]
     }
 
     private fun emitPairwiseCongruence(application: Application) {
+        val function = application.function
         val argumentNames = application.arguments
         val result = SExpr.Atom(application.result)
-        for (previousIndex in 0 until application.index) {
+        val canonicalKey = List(argumentNames.size) { index -> canonicalArgKey(argumentNames[index]) }
+        val existing = function.canonicalApplications[canonicalKey]
+        if (existing != null) {
+            if (!provablyEqual(existing.result, application.result)) {
+                output += groundCommand("assert", expression("=", SExpr.Atom(existing.result), result))
+                if (!hasScopes) {
+                    unionSymbols(polynomialSymbol(existing.result), polynomialSymbol(application.result))
+                }
+            }
+            return
+        }
+        function.canonicalApplications[canonicalKey] = application
+        var bestPos = -1
+        var bestCount = function.activeApplications.size
+        var bestLit: String? = null
+        for (pos in argumentNames.indices) {
+            val lit = literalOf(polynomialSymbol(argumentNames[pos])) ?: continue
+            val bucketSize = function.literalBuckets[pos][lit]?.size ?: 0
+            val count = bucketSize + function.symbolicByPos[pos].size
+            if (count < bestCount) {
+                bestCount = count
+                bestPos = pos
+                bestLit = lit
+            }
+        }
+        fun compareWith(previous: Application) {
             step()
-            val previous = application.function.applications[previousIndex]
-            if (provablyEqual(previous.result, application.result)) continue
-            var disjoint = false
+            if (provablyEqual(previous.result, application.result)) return
             val equalArguments = ArrayList<SExpr>(argumentNames.size)
             for (index in argumentNames.indices) {
                 step()
                 val left = previous.arguments[index]
                 val right = argumentNames[index]
-                if (provablyDistinct(left, right)) {
-                    disjoint = true
-                    break
-                }
+                if (provablyDistinct(left, right)) return
                 if (!provablyEqual(left, right)) {
                     equalArguments += expression("=", SExpr.Atom(left), SExpr.Atom(right))
                 }
             }
-            if (disjoint) continue
             val consequent = expression("=", SExpr.Atom(previous.result), result)
             output += groundCommand(
                 "assert",
                 when (equalArguments.size) {
                     0 -> consequent
                     1 -> expression("=>", equalArguments[0], consequent)
-                    else -> expression("=>", expression("and", *equalArguments.toTypedArray()), consequent)
+                    else -> expression("=>", *(equalArguments + consequent).toTypedArray())
                 },
             )
+        }
+        if (bestPos < 0) {
+            for (previous in function.activeApplications) compareWith(previous)
+        } else {
+            function.literalBuckets[bestPos][bestLit!!]?.forEach(::compareWith)
+            for (previous in function.symbolicByPos[bestPos]) compareWith(previous)
+        }
+        function.activeApplications += application
+        for (pos in argumentNames.indices) {
+            val lit = literalOf(polynomialSymbol(argumentNames[pos]))
+            if (lit != null) {
+                function.literalBuckets[pos].getOrPut(lit) { ArrayList() }.add(application)
+            } else {
+                function.symbolicByPos[pos].add(application)
+            }
         }
     }
 
@@ -647,6 +792,8 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
 
     private fun step() = cancellation.polynomialSourceCheckpoint(1)
 }
+
+private val STRICT_ORDER_OPS = setOf("<", ">", "bvult", "bvugt", "bvslt", "bvsgt")
 
 private fun lexicalLiteral(text: String): Boolean = text in setOf("true", "false") ||
     (text.isNotEmpty() && text[0] in '0'..'9') || text.startsWith('#')

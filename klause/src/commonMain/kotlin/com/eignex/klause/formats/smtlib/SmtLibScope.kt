@@ -767,6 +767,7 @@ internal fun factorSourceSymbol(text: String): String {
 }
 
 internal fun SExpr.factorSourceSymbols(cancellation: ExecutionControl): SExpr {
+    if (!containsQuotedSymbol(this, cancellation)) return this
     val step = { cancellation.polynomialSourceCheckpoint(1) }
     return foldTree(this, step, { (it as? SExpr.SList)?.items.orEmpty() }) { node, operands ->
         when (node) {
@@ -780,4 +781,51 @@ internal fun SExpr.factorSourceSymbols(cancellation: ExecutionControl): SExpr {
             }
         }
     }
+}
+
+private fun containsQuotedSymbol(root: SExpr, cancellation: ExecutionControl): Boolean {
+    var visited = 0L
+    fun flush() {
+        if (visited > 0L) {
+            cancellation.polynomialSourceCheckpoint(visited)
+            visited = 0L
+        }
+    }
+    fun scanShallow(node: SExpr, depth: Int): Int {
+        visited++
+        if (visited >= 64L) flush()
+        return when (node) {
+            is SExpr.Atom -> if (node.text.length >= 2 && node.text[0] == '|' && node.text[node.text.lastIndex] == '|') 1 else 0
+            is SExpr.SList -> {
+                if (depth >= 8) return -1
+                val items = node.items
+                for (index in items.indices) {
+                    val found = scanShallow(items[index], depth + 1)
+                    if (found != 0) return found
+                }
+                0
+            }
+        }
+    }
+    val shallow = scanShallow(root, 0)
+    flush()
+    if (shallow >= 0) return shallow == 1
+    val pending = ArrayDeque<SExpr>()
+    pending.addLast(root)
+    while (pending.isNotEmpty()) {
+        visited++
+        if (visited >= 64L) flush()
+        when (val node = pending.removeLast()) {
+            is SExpr.Atom -> if (node.text.length >= 2 && node.text[0] == '|' && node.text[node.text.lastIndex] == '|') {
+                flush()
+                return true
+            }
+            is SExpr.SList -> {
+                val items = node.items
+                for (index in items.indices) pending.addLast(items[index])
+            }
+        }
+    }
+    flush()
+    return false
 }

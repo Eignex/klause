@@ -119,16 +119,86 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
 
     fun unsignedDivRem(left: List<T>, right: List<T>): Pair<List<T>, List<T>> {
         requireSameWidth(left, right)
-        var remainder = List(left.size + 1) { zero }
-        val divisor = right + zero
-        val quotient = MutableList(left.size) { zero }
-        for (i in left.indices.reversed()) {
-            val shifted = listOf(left[i]) + remainder.dropLast(1)
-            val take = gates.not(unsignedLess(shifted, divisor))
-            remainder = ite(take, subtract(shifted, divisor), shifted)
-            quotient[i] = take
+        val width = left.size
+        if (right.all { settled(it) == zero }) {
+            return List(width) { one } to left
         }
-        return quotient to remainder.dropLast(1)
+        var oneBit = -1
+        var allConstRight = true
+        for (i in 0 until width) {
+            val bit = right[i]
+            if (bit == one) {
+                if (oneBit == -1) oneBit = i else oneBit = -2
+            } else if (bit != zero) {
+                allConstRight = false
+            }
+        }
+        if (allConstRight && oneBit >= 0) {
+            val quotient = List(width) { i -> if (i + oneBit < width) left[i + oneBit] else zero }
+            val remainder = List(width) { i -> if (i < oneBit) left[i] else zero }
+            return quotient to remainder
+        }
+        var trailingZeros = 0
+        if (oneBit != -1) {
+            // Right has at least one constant `1` bit, so it cannot be zero at runtime.
+            while (trailingZeros < width && right[trailingZeros] == zero) trailingZeros++
+        }
+        if (trailingZeros > 0) {
+            val (qHigh, rHigh) = unsignedDivRem(left.drop(trailingZeros), right.drop(trailingZeros))
+            val quotient = List(width) { i -> if (i < qHigh.size) qHigh[i] else zero }
+            val remainder = List(width) { i -> if (i < trailingZeros) left[i] else rHigh[i - trailingZeros] }
+            return quotient to remainder
+        }
+        val notDivisor = List(width + 1) { i -> if (i < width) notBit(right[i]) else one }
+        val divisorSuffixOr = MutableList(width + 2) { zero }
+        for (i in width - 1 downTo 0) {
+            divisorSuffixOr[i] = orBit(right[i], divisorSuffixOr[i + 1])
+        }
+        val remainder = MutableList(width) { zero }
+        var remHigh = -1
+        val quotient = MutableList(width) { zero }
+        for (i in width - 1 downTo 0) {
+            val bitIn = left[i]
+            val shiftedHigh = when {
+                remHigh >= 0 -> remHigh + 1
+                bitIn != zero -> 0
+                else -> -1
+            }
+            if (shiftedHigh < 0) {
+                quotient[i] = notBit(divisorSuffixOr[0])
+                continue
+            }
+            val activeLen = shiftedHigh + 1
+            val upperDivNonZero = divisorSuffixOr[activeLen]
+            if (upperDivNonZero == one) {
+                quotient[i] = zero
+                val nextHigh = minOf(shiftedHigh, width - 1)
+                for (j in nextHigh downTo 1) remainder[j] = remainder[j - 1]
+                remainder[0] = bitIn
+                remHigh = nextHigh
+                gates.step()
+                continue
+            }
+            val shiftedSlice = List(activeLen) { j -> if (j == 0) bitIn else remainder[j - 1] }
+            val (diff, carryOut) = addWithCarry(
+                shiftedSlice,
+                notDivisor.subList(0, activeLen),
+                initialCarry = one,
+                needCarryOut = true,
+            )
+            val take = andBit(notBit(upperDivNonZero), carryOut)
+            quotient[i] = take
+            val keepLen = minOf(activeLen, width)
+            var nextHigh = -1
+            for (j in 0 until keepLen) {
+                val updated = iteBit(take, diff[j], shiftedSlice[j])
+                remainder[j] = updated
+                if (updated != zero) nextHigh = j
+            }
+            for (j in keepLen until width) remainder[j] = zero
+            remHigh = nextHigh
+        }
+        return quotient to remainder
     }
 
     fun signedDivide(left: List<T>, right: List<T>): List<T> {
@@ -309,6 +379,19 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
     private fun <V> settled(value: V): V {
         gates.step()
         return value
+    }
+
+    private fun notBit(value: T): T = when (value) {
+        zero -> settled(one)
+        one -> settled(zero)
+        else -> gates.not(value)
+    }
+
+    private fun iteBit(condition: T, yes: T, no: T): T = when {
+        condition == one -> settled(yes)
+        condition == zero -> settled(no)
+        yes == no -> settled(yes)
+        else -> gates.ite(condition, yes, no)
     }
 
     private fun andBit(left: T, right: T): T = when {
