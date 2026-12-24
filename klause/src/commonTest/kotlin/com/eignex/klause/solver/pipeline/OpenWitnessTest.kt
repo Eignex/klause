@@ -15,6 +15,8 @@ import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
@@ -24,8 +26,6 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.klause.util.ExecutionControl

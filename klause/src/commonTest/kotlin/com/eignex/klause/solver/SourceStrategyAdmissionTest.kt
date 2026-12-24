@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.realProblem
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.schema.times
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
@@ -20,7 +21,6 @@ import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.PolynomialStrategyParams
 import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.TerminationReason
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

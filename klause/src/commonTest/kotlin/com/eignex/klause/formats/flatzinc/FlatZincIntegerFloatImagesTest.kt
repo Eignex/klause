@@ -7,7 +7,7 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.solveSample
 import kotlin.test.Test

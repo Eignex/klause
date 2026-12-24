@@ -27,9 +27,9 @@ import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.stats.SolveStats

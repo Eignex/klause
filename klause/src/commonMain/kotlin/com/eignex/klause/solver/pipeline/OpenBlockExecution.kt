@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.closesGap
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.includingStop

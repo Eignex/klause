@@ -13,10 +13,10 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE

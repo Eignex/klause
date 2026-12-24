@@ -13,11 +13,11 @@ import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchComponent

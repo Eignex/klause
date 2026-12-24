@@ -43,7 +43,7 @@ internal fun mergeDepthMean(a: WeightedMeanResult, b: WeightedMeanResult): Weigh
 
 /**
  * Snapshot of solver-side counters and distributions from a single solve. Carried as a sidecar on
- * [com.eignex.klause.solver.SolveResult] and the `MinimizeResult` variants; backends that don't
+ * [com.eignex.klause.result.SolveResult] and the `MinimizeResult` variants; backends that don't
  * populate it leave the empty defaults.
  *
  * Each per-concern record owns its fields and merge, so snapshots from portfolio workers or parallel

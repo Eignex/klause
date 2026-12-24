@@ -20,9 +20,9 @@ import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE

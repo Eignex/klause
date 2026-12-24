@@ -12,7 +12,7 @@ import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.ir.*
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.theory.*
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
@@ -99,7 +99,7 @@ internal fun prepareExactRealSource(request: SourceSetupRequest,
     if (request.operation != ExecutionOperation.SATISFY && request.operation != ExecutionOperation.OPTIMIZE) {
         return SourceProblemRoute.NativeFormula(
             null,
-            com.eignex.klause.solver.result.TerminationReason.Unsupported,
+            com.eignex.klause.result.TerminationReason.Unsupported,
         )
     }
     val source = request.source.problem

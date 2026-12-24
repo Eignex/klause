@@ -28,9 +28,9 @@ import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider

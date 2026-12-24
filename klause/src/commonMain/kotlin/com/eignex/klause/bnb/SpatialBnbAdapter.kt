@@ -38,7 +38,7 @@ import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl

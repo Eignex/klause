@@ -19,6 +19,9 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.optimization.linearCoordinatesSupported
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
@@ -29,9 +32,6 @@ import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.floorDouble
-import com.eignex.klause.solver.result.LinearOptimizationResult
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.suppressing

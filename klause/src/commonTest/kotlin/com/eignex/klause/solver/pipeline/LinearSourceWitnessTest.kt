@@ -8,11 +8,11 @@ import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.premise
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.realProblem
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

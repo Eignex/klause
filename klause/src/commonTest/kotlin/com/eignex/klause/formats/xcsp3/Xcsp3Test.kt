@@ -10,9 +10,9 @@ import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource

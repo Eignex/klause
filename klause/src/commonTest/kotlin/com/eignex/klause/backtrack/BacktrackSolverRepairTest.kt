@@ -18,11 +18,11 @@ import com.eignex.klause.lp.engine.LpQueryRoute
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.RepairSearch
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomPremise

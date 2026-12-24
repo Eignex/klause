@@ -25,9 +25,9 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.random.Random

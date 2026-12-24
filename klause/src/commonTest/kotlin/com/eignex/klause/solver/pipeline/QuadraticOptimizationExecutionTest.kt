@@ -30,12 +30,12 @@ import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.realProblem
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.InstructionSlicedSearch
 import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction

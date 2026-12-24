@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.result
 
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceDerivation

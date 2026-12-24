@@ -6,7 +6,7 @@ import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.smtlib.smtSymbolicTerm
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.solver.result.LinearOptimizationResult
+import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 
 internal fun smtStatus(verdict: Verdict): String = when (verdict) {

@@ -5,13 +5,13 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.WeightedUnitCosts
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.objective.hasUniformWeights
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyLongArray

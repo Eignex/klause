@@ -8,13 +8,13 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.StatelessSession
 import com.eignex.klause.solver.incumbent.IncumbentSource
-import com.eignex.klause.solver.result.TerminationReason
-import com.eignex.klause.solver.withSourceSemantics
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.runAll

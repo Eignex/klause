@@ -191,7 +191,7 @@ class PreparedSourcePlanTest {
         val route = assertIs<SourceProblemRoute.Finite>(source.pipelineRoute())
         val result = BacktrackSolver(route.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
-        val assignment = assertIs<com.eignex.klause.solver.SolveResult.Sat>(result).assignment
+        val assignment = assertIs<com.eignex.klause.result.SolveResult.Sat>(result).assignment
         assertEquals(1L, assignment.intValue(0))
         assertEquals(0, route.preparedPlan.finiteIntegerCoordinate(0))
         assertEquals(1, route.preparedPlan.finiteIntegerCoordinate(1))

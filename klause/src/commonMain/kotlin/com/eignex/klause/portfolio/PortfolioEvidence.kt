@@ -1,8 +1,8 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.CompletedEngineResult

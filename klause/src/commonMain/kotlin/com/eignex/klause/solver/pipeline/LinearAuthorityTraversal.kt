@@ -42,10 +42,10 @@ import com.eignex.klause.lp.optimization.LinearAuthorityResult
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.strongerLinearBound
 import com.eignex.klause.lp.optimization.withLinearAuthority
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.closesDeclaredGap
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.floor

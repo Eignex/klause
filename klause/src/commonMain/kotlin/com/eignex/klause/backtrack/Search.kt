@@ -17,10 +17,10 @@ import com.eignex.klause.propagation.VarKind
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.projectSeedCore
 import com.eignex.klause.propagation.projectTreeCore
+import com.eignex.klause.result.UnsatCore
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
-import com.eignex.klause.solver.result.UnsatCore
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult

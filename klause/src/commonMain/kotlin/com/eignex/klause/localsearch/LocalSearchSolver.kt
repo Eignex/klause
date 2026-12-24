@@ -13,6 +13,9 @@ import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.ProbSat
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SampleResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableOptimizer
@@ -20,14 +23,11 @@ import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.ResumableSolver
 import com.eignex.klause.solver.SearchStream
-import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.Solver
 import com.eignex.klause.solver.SourceStrategy
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.pipeline.FiniteEngine
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SampleResult
 
 /**
  * Local-search [Solver]. The solver carries only strategy and restart policy, which searches share, so searches run

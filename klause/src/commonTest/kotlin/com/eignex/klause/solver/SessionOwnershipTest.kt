@@ -1,5 +1,6 @@
 package com.eignex.klause.solver
 
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test

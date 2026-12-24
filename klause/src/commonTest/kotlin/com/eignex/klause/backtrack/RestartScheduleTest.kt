@@ -6,7 +6,7 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertIs

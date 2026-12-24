@@ -10,7 +10,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import org.junit.runner.RunWith

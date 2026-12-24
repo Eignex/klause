@@ -7,11 +7,11 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioTerminalPublication
 import com.eignex.klause.portfolio.PortfolioWorker
+import com.eignex.klause.result.LinearOptimizationResult
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.result.LinearOptimizationResult
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.suppressing
 import kotlin.concurrent.atomics.AtomicReference

@@ -1,9 +1,9 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats

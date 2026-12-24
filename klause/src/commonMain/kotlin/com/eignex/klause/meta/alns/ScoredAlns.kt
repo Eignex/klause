@@ -2,11 +2,11 @@ package com.eignex.klause.meta.alns
 
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.ObjectiveSupport
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.util.collections.IntHashSet
 
 // What an Alns needs to minimize an objective known only by its score: the scorer, the values of the points the run

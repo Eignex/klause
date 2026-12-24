@@ -9,6 +9,8 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.FiniteEngine
@@ -17,7 +19,6 @@ import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
 import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.TranscendentalAssignment
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals

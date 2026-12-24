@@ -32,6 +32,7 @@ import com.eignex.klause.model.SymmetricAllDifferent
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.IntHandle
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.abs
@@ -45,7 +46,6 @@ import com.eignex.klause.schema.rem
 import com.eignex.klause.schema.times
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
-import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceProblemRoute

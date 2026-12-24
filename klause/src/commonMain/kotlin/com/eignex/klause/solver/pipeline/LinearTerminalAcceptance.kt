@@ -9,11 +9,11 @@ import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.optimization.withLinearAuthority
+import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.closesDeclaredGap
-import com.eignex.klause.solver.result.LinearOptimizationResult
 import com.eignex.klause.util.ExecutionControl
 
 internal fun LinearOptimizationResult.verifyTerminal(

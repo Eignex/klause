@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.result
 
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.search.SearchStopCause
 
 internal fun SearchStopCause?.terminationReason(): TerminationReason = when (this) {

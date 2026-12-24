@@ -338,7 +338,7 @@ internal fun executeLinearSource(
     fun sample(sample: Sample?): LinearSourceWitness? = sample?.let { checked(prepared.check(it, stop)) }
     fun assignment(assignment: OpenTheoryAssignment?): LinearSourceWitness? =
         assignment?.let { checked(prepared.check(it, stop)) }
-    fun linear(result: com.eignex.klause.solver.result.LinearOptimizationResult) {
+    fun linear(result: com.eignex.klause.result.LinearOptimizationResult) {
         val point = sample(result.incumbent)
         if (result.gapClosed) {
             native = LinearSourceConclusion.OPTIMAL

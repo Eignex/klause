@@ -280,7 +280,7 @@ data class BacktrackParams(
     /**
      * Gap within which minimization ends: nodes are pruned against its cutoff of the incumbent, and an exhausted
      * search reports the incumbent optimal with the bound it proved
-     * ([com.eignex.klause.solver.result.MinimizeResult.Optimal.gapBound]). `null` closes the bound completely. A
+     * ([com.eignex.klause.result.MinimizeResult.Optimal.gapBound]). `null` closes the bound completely. A
      * repairing search ignores it, and a problem whose source declares an exact tolerance rejects it.
      */
     val optimalityGap: OptimalityGap? = null,

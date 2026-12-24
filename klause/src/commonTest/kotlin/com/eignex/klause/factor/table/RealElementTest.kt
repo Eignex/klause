@@ -7,9 +7,9 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals

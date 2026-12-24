@@ -38,6 +38,7 @@ import com.eignex.klause.lp.engine.exactModel
 import com.eignex.klause.portfolio.isLinearBnbModel
 import com.eignex.klause.propagation.atomIdOf
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionOperation
@@ -49,7 +50,6 @@ import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.prepareSource
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
@@ -1119,7 +1119,7 @@ class BnbEngineTest {
             readExternalBound = { 3.0 },
         ).use { search ->
             val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
-            val opt = assertIs<com.eignex.klause.solver.result.MinimizeResult.Optimal>(
+            val opt = assertIs<com.eignex.klause.result.MinimizeResult.Optimal>(
                 result,
                 "Expected Optimal after RC fixing propagated all fractional columns, got $result",
             )
@@ -1203,7 +1203,7 @@ class BnbEngineTest {
             when (driver.syncTo(node, stop = stop)) {
                 true -> BnbPropagationOutcome.Consistent()
                 false -> BnbPropagationOutcome.Infeasible()
-                null -> BnbPropagationOutcome.Indeterminate(com.eignex.klause.solver.result.TerminationReason.Cancelled)
+                null -> BnbPropagationOutcome.Indeterminate(com.eignex.klause.result.TerminationReason.Cancelled)
             }
 
         override fun solveNodeLp(

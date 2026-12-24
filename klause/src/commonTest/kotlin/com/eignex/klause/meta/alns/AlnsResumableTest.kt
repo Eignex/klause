@@ -21,6 +21,8 @@ import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.TrackingResumableSearch
 import com.eignex.klause.portfolio.fixedBandit
 import com.eignex.klause.portfolio.trackingWorker
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.IncumbentBootstrapSearch
@@ -32,8 +34,6 @@ import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.LocalSearchStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats

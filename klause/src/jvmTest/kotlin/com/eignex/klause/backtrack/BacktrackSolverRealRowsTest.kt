@@ -2,7 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
 import org.junit.BeforeClass
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized

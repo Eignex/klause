@@ -14,13 +14,15 @@ import com.eignex.klause.count.scopedExactCount
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SampleResult
+import com.eignex.klause.result.SatisfyResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SampleResult
-import com.eignex.klause.solver.result.SatisfyResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.result.satisfyUnderAssumptionsInSession
 
 /**

@@ -13,6 +13,7 @@ import com.eignex.klause.lowering.WeightedUnitCosts
 import com.eignex.klause.lowering.appendClauseViolationDefinition
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.ExecutionOperation
@@ -23,7 +24,6 @@ import com.eignex.klause.solver.pipeline.FinitePipelineRequest
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.heuristicHints
 import com.eignex.klause.solver.pipeline.prepareSource
-import com.eignex.klause.solver.result.MinimizeResult
 import com.eignex.klause.util.ExecutionControl
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized

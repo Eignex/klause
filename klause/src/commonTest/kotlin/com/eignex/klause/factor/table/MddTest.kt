@@ -16,8 +16,8 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.restrictIntToSurvivors
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.solveSample
 import kotlin.test.Test
 import kotlin.test.assertEquals

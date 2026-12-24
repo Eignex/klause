@@ -2,8 +2,8 @@ package com.eignex.klause.bench
 
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
 import java.io.File
 import kotlin.io.path.createTempFile
 import kotlin.test.Test

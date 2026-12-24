@@ -6,7 +6,7 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
