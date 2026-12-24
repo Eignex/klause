@@ -182,10 +182,9 @@ class GuardedIntegerSourceTest {
 
     @Test
     fun `a guard pinned after the historical boundary should withhold the source row`() {
-        val state = PropagationState(Problem(1, 1, arrayOf(IntDomain(0, 6)), arrayOf(
+        val state = recordingState(Problem(1, 1, arrayOf(IntDomain(0, 6)), arrayOf(
             Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
-        )), Assumptions.None)
-        state.undoLogging = true
+        )))
         val before = state.undo.size
         assertTrue(state.pinBool(0, true))
 

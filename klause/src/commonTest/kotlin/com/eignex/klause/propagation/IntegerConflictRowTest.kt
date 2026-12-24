@@ -365,9 +365,7 @@ class IntegerConflictRowTest {
     @Test
     fun `an assertion whose raw target is a historical hole should decline`() {
         val row = atMostRow(intArrayOf(0), longArrayOf(1), 3)
-        val state = PropagationState(Problem(0, 1, arrayOf(IntDomain(0, 6).excludeValue(3)), emptyArray()),
-            Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(Problem(0, 1, arrayOf(IntDomain(0, 6).excludeValue(3)), emptyArray()))
         assertTrue(state.tightenIntMax(0, 2))
 
         assertFalse(row.assertsAt(state, 0))
@@ -376,8 +374,7 @@ class IntegerConflictRowTest {
     @Test
     fun `a later interior carve should not remove an earlier raw assertion target`() {
         val row = atMostRow(intArrayOf(0), longArrayOf(1), 3)
-        val state = PropagationState(Problem(0, 1, arrayOf(IntDomain(0, 6)), emptyArray()), Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(Problem(0, 1, arrayOf(IntDomain(0, 6)), emptyArray()))
         assertTrue(state.tightenIntMin(0, 1))
         val trail = state.undo.size
         assertTrue(state.excludeIntValue(0, 3))

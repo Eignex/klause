@@ -105,8 +105,7 @@ class BoolWatcherIndexTest {
     fun `blocker lists should stay aligned with watcher lists across watch moves`() {
         val clause = Clause(IntArray(4) { Lit.make(it, true) })
         val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(clause))
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
 
         assertTrue(state.pinBoolAsDecision(0, false))
         assertEquals(null, state.runToFixpoint(allFactors = false))

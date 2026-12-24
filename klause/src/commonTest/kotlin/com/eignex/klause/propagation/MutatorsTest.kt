@@ -7,7 +7,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -82,10 +81,7 @@ class MutatorsTest {
         assertEquals(false, state.holeHistHas(0, 16))
     }
 
-    private fun freshState(hi: Int): PropagationState {
-        val problem = intColumns(IntDomain(0, hi.toLong()))
-        return PropagationState(problem, Assumptions.None).also { it.undoLogging = true }
-    }
+    private fun freshState(hi: Int): PropagationState = recordingState(intColumns(IntDomain(0, hi.toLong())))
 
     @Test
     fun `an equality decision should be its eq literal and explain both bounds by it`() {
@@ -129,8 +125,7 @@ class MutatorsTest {
     fun `a bound across many holes should defer work until its reason is requested`() {
         val source = Problem(0, 2, Array(2) { IntDomain(0, 5000) },
             arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0)))
-        val state = PropagationState(source, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(source)
         check(state.excludeInteriorIntValues(0, LongArray(4097) { it.toLong() + 1 }) { null })
         check(state.setIntMinAsDecision(1, 1))
         state.currentFactor = 0

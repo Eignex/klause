@@ -3,7 +3,6 @@ package com.eignex.klause.propagation
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -42,8 +41,6 @@ class WatchesTest {
         assertEquals(listOf(NO_BLOCKER, Lit.make(3, true)), listOf(blockers[0], blockers[1]))
     }
 
-    private fun freshState(): PropagationState = PropagationState(
-        intProblem(arrayOf(IntDomain(0, 10)), numBoolVars = 64),
-        Assumptions.None,
-    ).also { it.undoLogging = true }
+    private fun freshState(): PropagationState =
+        recordingState(intProblem(arrayOf(IntDomain(0, 10)), numBoolVars = 64))
 }

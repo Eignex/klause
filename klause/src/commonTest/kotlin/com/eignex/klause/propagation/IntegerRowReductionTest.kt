@@ -141,8 +141,7 @@ class IntegerRowReductionTest {
     fun `a reason divided to a unit pivot should keep every feasible tight point`() {
         for (fixedAtDeclaredMinimum in listOf(false, true)) {
             val row = atMostRow(intArrayOf(0, 1), longArrayOf(3, -2), 7)
-            val state = PropagationState(intColumns(IntDomain(0, 3), IntDomain(-3, 0)), Assumptions.None)
-            state.undoLogging = true
+            val state = recordingState(intColumns(IntDomain(0, 3), IntDomain(-3, 0)))
             if (fixedAtDeclaredMinimum) assertTrue(state.tightenIntMax(1, -3))
 
             val divided = assertNotNull(row.dividedAtPivot(state, 0))

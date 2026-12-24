@@ -130,10 +130,8 @@ class AtomsTest {
         assertEquals(true, state.boolValues[0])
     }
 
-    private fun freshState(numVars: Int, hi: Int, numBoolVars: Int = 0): PropagationState {
-        val problem = intProblem(Array(numVars) { IntDomain(0, hi.toLong()) }, numBoolVars = numBoolVars)
-        return PropagationState(problem, Assumptions.None).also { it.undoLogging = true }
-    }
+    private fun freshState(numVars: Int, hi: Int, numBoolVars: Int = 0): PropagationState =
+        recordingState(intProblem(Array(numVars) { IntDomain(0, hi.toLong()) }, numBoolVars = numBoolVars))
 
     private fun PropagationState.beginLevel(v: Int, fid: Int) {
         levelToDecisionVar.add(problem.numBoolVars + v)
