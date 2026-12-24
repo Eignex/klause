@@ -15,7 +15,6 @@ import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.BACKTRACK_OVERRIDE_KEYS
-import com.eignex.klause.solver.source.EngineParams
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.autoArms
 import com.eignex.klause.solver.source.backtrackOverride
@@ -40,7 +39,7 @@ class PortfolioPlanTest {
     private val continuousObjective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
 
     private fun mixedOptimization(params: List<String>, seed: Long = 1L, cores: Int = 1) =
-        buildPortfolioScenario(EngineParams(params).reader(), seed, cores, Kind.COP, EngineMix.MIXED, 6)
+        buildPortfolioScenario(ExecutionOptions.parse(params).reader(), seed, cores, Kind.COP, EngineMix.MIXED, 6)
 
     // Scenarios that the automatic policy of a sequential clausal satisfaction leaves alone.
     private fun requestedScenarios() = listOf(
@@ -221,8 +220,8 @@ class PortfolioPlanTest {
 
     @Test
     fun `root LP overrides should preserve independent node techniques`() {
-        val params = EngineParams(listOf("lp-root-cuts=false"))
-        val edit = checkNotNull(backtrackOverride(params.reader(), allowSelectors = true))
+        val params = ExecutionOptions.parse(listOf("lp-root-cuts=false")).reader()
+        val edit = checkNotNull(backtrackOverride(params, allowSelectors = true))
         val base = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true, cuts = true))
 
         val edited = edit(base)

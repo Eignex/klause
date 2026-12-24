@@ -230,16 +230,12 @@ class ExecutionOptionsTest {
 
     @Test
     fun `frontend values should keep route diagnostic precedence`() {
-        val controls = listOf(
-            listOf("malformed"),
-            listOf("seed=bad", "arms=bad"),
-            listOf("slice-work=0", "unrecognized=1"),
-        )
-        for (pairs in controls) {
-            val legacy = assertFailsWith<PipelineConfigException> {
-                buildPortfolioScenario(EngineParams(pairs).reader(), null, 1, Kind.CSP, EngineMix.BACKTRACK, 6)
-            }
-            val typed = assertFailsWith<PipelineConfigException> {
+        for ((pairs, reported, masked) in listOf(
+            Triple(listOf("seed=bad", "malformed"), "malformed", "seed"),
+            Triple(listOf("arms=bad", "seed=bad"), "seed", "arms"),
+            Triple(listOf("unrecognized=1", "slice-work=0"), "slice-work", "unrecognized"),
+        )) {
+            val failure = assertFailsWith<PipelineConfigException> {
                 buildPortfolioScenario(
                     ExecutionOptions.parse(pairs).reader(),
                     null,
@@ -249,22 +245,22 @@ class ExecutionOptionsTest {
                     6,
                 )
             }
-            assertEquals(legacy.message, typed.message)
+
+            assertTrue(reported in failure.message.orEmpty())
+            assertFalse(masked in failure.message.orEmpty())
         }
     }
 
     @Test
     fun `fixed annotated search should reject selector overrides without decoding them`() {
-        for (pairs in listOf(listOf("var-selector=invalid"), listOf("var-selector=vsids"))) {
-            val legacy = assertFailsWith<PipelineConfigException> {
-                applyFixedBacktrackParams(BacktrackParams(randomSeed = 0L), EngineParams(pairs).reader(), false)
-            }
-            val typed = assertFailsWith<PipelineConfigException> {
+        val failures = listOf("var-selector=invalid", "var-selector=vsids").map { pair ->
+            assertFailsWith<PipelineConfigException> {
                 applyFixedBacktrackParams(
-                    BacktrackParams(randomSeed = 0L), ExecutionOptions.parse(pairs).reader(), false)
+                    BacktrackParams(randomSeed = 0L), ExecutionOptions.parse(listOf(pair)).reader(), false)
             }
-            assertEquals(legacy.message, typed.message)
         }
+
+        assertEquals(failures[1].message, failures[0].message)
     }
 
     @Test

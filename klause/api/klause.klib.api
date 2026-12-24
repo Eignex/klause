@@ -16638,26 +16638,6 @@ final class com.eignex.klause.solver.search/Vsids : com.eignex.klause.solver.sea
     final fun pick(com.eignex.klause.solver.search/BranchingState, kotlin.random/Random): com.eignex.klause.solver.search/VarRef? // com.eignex.klause.solver.search/Vsids.pick|pick(com.eignex.klause.solver.search.BranchingState;kotlin.random.Random){}[0]
 }
 
-final class com.eignex.klause.solver.source/BtResolution { // com.eignex.klause.solver.source/BtResolution|null[0]
-    constructor <init>(kotlin.collections/List<kotlin/Function0<com.eignex.klause.backtrack/BacktrackRecipe>>?, kotlin/Function1<com.eignex.klause.backtrack/BacktrackParams, com.eignex.klause.backtrack/BacktrackParams>?) // com.eignex.klause.solver.source/BtResolution.<init>|<init>(kotlin.collections.List<kotlin.Function0<com.eignex.klause.backtrack.BacktrackRecipe>>?;kotlin.Function1<com.eignex.klause.backtrack.BacktrackParams,com.eignex.klause.backtrack.BacktrackParams>?){}[0]
-
-    final val edit // com.eignex.klause.solver.source/BtResolution.edit|{}edit[0]
-        final fun <get-edit>(): kotlin/Function1<com.eignex.klause.backtrack/BacktrackParams, com.eignex.klause.backtrack/BacktrackParams>? // com.eignex.klause.solver.source/BtResolution.edit.<get-edit>|<get-edit>(){}[0]
-    final val pool // com.eignex.klause.solver.source/BtResolution.pool|{}pool[0]
-        final fun <get-pool>(): kotlin.collections/List<kotlin/Function0<com.eignex.klause.backtrack/BacktrackRecipe>>? // com.eignex.klause.solver.source/BtResolution.pool.<get-pool>|<get-pool>(){}[0]
-}
-
-final class com.eignex.klause.solver.source/EngineParams { // com.eignex.klause.solver.source/EngineParams|null[0]
-    constructor <init>(kotlin.collections/List<kotlin/String>) // com.eignex.klause.solver.source/EngineParams.<init>|<init>(kotlin.collections.List<kotlin.String>){}[0]
-
-    final fun bool(kotlin/String): kotlin/Boolean? // com.eignex.klause.solver.source/EngineParams.bool|bool(kotlin.String){}[0]
-    final fun double(kotlin/String): kotlin/Double? // com.eignex.klause.solver.source/EngineParams.double|double(kotlin.String){}[0]
-    final fun finish(kotlin/String, kotlin/String) // com.eignex.klause.solver.source/EngineParams.finish|finish(kotlin.String;kotlin.String){}[0]
-    final fun int(kotlin/String): kotlin/Int? // com.eignex.klause.solver.source/EngineParams.int|int(kotlin.String){}[0]
-    final fun long(kotlin/String): kotlin/Long? // com.eignex.klause.solver.source/EngineParams.long|long(kotlin.String){}[0]
-    final fun string(kotlin/String): kotlin/String? // com.eignex.klause.solver.source/EngineParams.string|string(kotlin.String){}[0]
-}
-
 final class com.eignex.klause.solver.source/ExecutionOptions { // com.eignex.klause.solver.source/ExecutionOptions|null[0]
     constructor <init>(kotlin/Array<out com.eignex.klause.solver.source/ExecutionSetting<*>>...) // com.eignex.klause.solver.source/ExecutionOptions.<init>|<init>(kotlin.Array<out|com.eignex.klause.solver.source.ExecutionSetting<*>>...){}[0]
 
@@ -16694,15 +16674,6 @@ final class com.eignex.klause.solver.source/FiniteSolveShape { // com.eignex.kla
         final fun <get-searchHints>(): com.eignex.klause.ir/SearchHints? // com.eignex.klause.solver.source/FiniteSolveShape.searchHints.<get-searchHints>|<get-searchHints>(){}[0]
     final val sourceInvocation // com.eignex.klause.solver.source/FiniteSolveShape.sourceInvocation|{}sourceInvocation[0]
         final fun <get-sourceInvocation>(): com.eignex.klause.solver.source/PreparedSourceInvocation? // com.eignex.klause.solver.source/FiniteSolveShape.sourceInvocation.<get-sourceInvocation>|<get-sourceInvocation>(){}[0]
-}
-
-final class com.eignex.klause.solver.source/LsResolution { // com.eignex.klause.solver.source/LsResolution|null[0]
-    constructor <init>(kotlin.collections/List<kotlin/Function0<com.eignex.klause.localsearch.strategy/LocalSearchRecipe>>?, kotlin/Boolean) // com.eignex.klause.solver.source/LsResolution.<init>|<init>(kotlin.collections.List<kotlin.Function0<com.eignex.klause.localsearch.strategy.LocalSearchRecipe>>?;kotlin.Boolean){}[0]
-
-    final val dryRunSolver // com.eignex.klause.solver.source/LsResolution.dryRunSolver|{}dryRunSolver[0]
-        final fun <get-dryRunSolver>(): kotlin/Boolean // com.eignex.klause.solver.source/LsResolution.dryRunSolver.<get-dryRunSolver>|<get-dryRunSolver>(){}[0]
-    final val pool // com.eignex.klause.solver.source/LsResolution.pool|{}pool[0]
-        final fun <get-pool>(): kotlin.collections/List<kotlin/Function0<com.eignex.klause.localsearch.strategy/LocalSearchRecipe>>? // com.eignex.klause.solver.source/LsResolution.pool.<get-pool>|<get-pool>(){}[0]
 }
 
 final class com.eignex.klause.solver.source/PreparedSourceInvocation { // com.eignex.klause.solver.source/PreparedSourceInvocation|null[0]
@@ -20244,7 +20215,5 @@ final fun com.eignex.klause.schema/valuePrecede(kotlin/Long, kotlin/Long, kotlin
 final fun com.eignex.klause.schema/xor(kotlin/Array<out com.eignex.klause.model/BoolTerm>...): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/xor|xor(kotlin.Array<out|com.eignex.klause.model.BoolTerm>...){}[0]
 final fun com.eignex.klause.solver.source/autoArms(kotlin/Int): kotlin/Int // com.eignex.klause.solver.source/autoArms|autoArms(kotlin.Int){}[0]
 final fun com.eignex.klause.solver.source/ineffectiveNumerics(kotlin/String, kotlin.collections/Set<kotlin/String>, kotlin.collections/List<kotlin/String>): kotlin.collections/List<kotlin/String> // com.eignex.klause.solver.source/ineffectiveNumerics|ineffectiveNumerics(kotlin.String;kotlin.collections.Set<kotlin.String>;kotlin.collections.List<kotlin.String>){}[0]
-final fun com.eignex.klause.solver.source/resolveBtRecipes(com.eignex.klause.solver.source/EngineParams, com.eignex.klause.portfolio/Kind): com.eignex.klause.solver.source/BtResolution // com.eignex.klause.solver.source/resolveBtRecipes|resolveBtRecipes(com.eignex.klause.solver.source.EngineParams;com.eignex.klause.portfolio.Kind){}[0]
-final fun com.eignex.klause.solver.source/resolveLocalSearchRecipes(com.eignex.klause.solver.source/EngineParams): com.eignex.klause.solver.source/LsResolution // com.eignex.klause.solver.source/resolveLocalSearchRecipes|resolveLocalSearchRecipes(com.eignex.klause.solver.source.EngineParams){}[0]
 final fun com.eignex.klause.util/ExecutionControl(kotlin/Function0<kotlin/Boolean>): com.eignex.klause.util/ExecutionControl // com.eignex.klause.util/ExecutionControl|ExecutionControl(kotlin.Function0<kotlin.Boolean>){}[0]
 final inline fun <#A: reified com.eignex.klause.ir/Factor, #B: reified kotlin/Any> com.eignex.klause.factor.codec/factorCodec(kotlin/String, noinline kotlin/Function1<#A, #B>, noinline kotlin/Function1<#B, #A>): com.eignex.klause.factor.codec/FactorCodec<#A, #B> // com.eignex.klause.factor.codec/factorCodec|factorCodec(kotlin.String;kotlin.Function1<0:0,0:1>;kotlin.Function1<0:1,0:0>){0§<com.eignex.klause.ir.Factor>;1§<kotlin.Any>}[0]
