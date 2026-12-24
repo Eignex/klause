@@ -964,8 +964,8 @@ internal class RevisedSimplex(
         for (f in 0 until count) {
             val column = columns[f]
             val delta = when (status[column]) {
-                VarStatus.AT_LOWER -> numerical.lowerD(column) - numerical.upperD(column)
-                VarStatus.AT_UPPER -> numerical.upperD(column) - numerical.lowerD(column)
+                VarStatus.AT_LOWER -> lowerAt(column) - upperAt(column)
+                VarStatus.AT_UPPER -> upperAt(column) - lowerAt(column)
                 else -> return null
             }
             if (!delta.isFinite()) return null
@@ -2085,11 +2085,7 @@ internal class RevisedSimplex(
     }
 
     // Reads an artificial side where one is installed.
-    private fun currentSeat(side: VarStatus, column: Int): Double = when (side) {
-        VarStatus.AT_UPPER -> upperAt(column)
-        VarStatus.AT_LOWER, VarStatus.FIXED -> lowerAt(column)
-        VarStatus.FREE, VarStatus.BASIC -> 0.0
-    }
+    private fun currentSeat(side: VarStatus, column: Int): Double = artificialBounds.seat(numerical, side, column)
 
     private fun defaultStatus(column: Int, columnCost: Double = cost(column)): VarStatus = when {
         model.exactState != null && model.fixed(column) -> VarStatus.FIXED

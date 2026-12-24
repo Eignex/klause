@@ -15,15 +15,18 @@ internal class DualLeavingPricing(
     private var collect = false
     private var storage: DualLeavingRows? = null
     private var active: DualLeavingRows? = null
+    private var candidates: DualLeavingCandidates? = null
     private var selectedViolation = 0.0
     val violation: Double get() = abs(selectedViolation)
     val belowLower: Boolean get() = selectedViolation < 0.0
 
-    fun begin(carryValues: Boolean) {
+    fun begin(carryValues: Boolean = true) {
         collect = carryValues && admitsIndex(basicVar.size)
         active = null
+        candidates?.clear()
     }
 
+    @Suppress("ReturnCount")
     fun select(
         numerical: LpScalingView,
         beta: DoubleArray,
@@ -41,7 +44,14 @@ internal class DualLeavingPricing(
             selectedViolation = index.violationAt(best)
             return index.rowAt(best)
         }
-        return scan(numerical, beta, enforced, finiteLower, finiteUpper, refresh && collect)
+        val retry = candidates
+        if (!refresh && retry != null && retry.valid) {
+            observations.dualLeavingRowsInspected += retry.selectBest()
+            if (retry.size == 0) return -1
+            selectedViolation = retry.selectedViolation
+            return retry.selectedRow
+        }
+        return scan(numerical, beta, enforced, finiteLower, finiteUpper, collect)
     }
 
     fun update(
@@ -52,6 +62,7 @@ internal class DualLeavingPricing(
         finiteLower: BooleanArray?,
         finiteUpper: BooleanArray?,
     ) {
+        candidates?.clear()
         val index = active ?: return
         if (spike.count > sparseLimit) {
             active = null
@@ -71,13 +82,21 @@ internal class DualLeavingPricing(
     }
 
     fun correctWeight(row: Int) {
-        val index = active ?: return
-        val position = index.positionOf(row)
-        val score = score(row, index.violationAt(position))
-        observations.dualLeavingRowsInspected++
-        if (score.isNaN()) active = null else index.setScore(position, score)
+        val index = active
+        if (index != null) {
+            val position = index.positionOf(row)
+            val score = score(row, index.violationAt(position))
+            observations.dualLeavingRowsInspected++
+            if (score.isNaN()) active = null else index.setScore(position, score)
+            return
+        }
+        val retry = candidates
+        if (retry != null && retry.valid) {
+            observations.dualLeavingRowsInspected += retry.updateScore(row, gamma[row])
+        }
     }
 
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
     private fun scan(
         numerical: LpScalingView,
         beta: DoubleArray,
@@ -87,29 +106,57 @@ internal class DualLeavingPricing(
         rebuild: Boolean,
     ): Int {
         var index = if (rebuild) storage?.also { it.clear() } else null
-        var capture = rebuild
+        var captureIndex = rebuild
+        var retry: DualLeavingCandidates? = null
+        var captureRetry = !rebuild
+        candidates?.clear()
         var best = -1
         var bestScore = 0.0
+        var bestPosition = -1
+        var violatedCount = 0
         observations.dualLeavingRowsInspected += basicVar.size
         for (row in basicVar.indices) {
             val violation = violation(row, numerical, beta, enforced, finiteLower, finiteUpper)
             if (violation == 0.0) continue
             val score = score(row, violation)
+            val position = violatedCount++
             if (best == -1 || score > bestScore) {
                 best = row
                 bestScore = score
                 selectedViolation = violation
+                bestPosition = position
             }
-            if (capture) {
+            if (captureIndex) {
                 val target = index ?: DualLeavingRows(basicVar.size, sparseLimit).also {
                     storage = it
                     index = it
                 }
-                capture = target.append(row, violation, score)
+                if (!target.append(row, violation, score)) {
+                    captureIndex = false
+                    if (!score.isNaN()) {
+                        retry = prepareCandidates(target)
+                        captureRetry = retry.append(row, violation, score)
+                    }
+                }
+            } else if (captureRetry) {
+                val target = retry ?: prepareCandidates(null).also { retry = it }
+                captureRetry = target.append(row, violation, score)
             }
         }
-        active = if (capture) index else null
+        active = if (captureIndex) index else null
+        if (!captureIndex && captureRetry && violatedCount > 0) {
+            checkNotNull(retry).finishScan(bestPosition)
+        } else {
+            retry?.clear()
+        }
         return best
+    }
+
+    private fun prepareCandidates(overflowed: DualLeavingRows?): DualLeavingCandidates {
+        val target = candidates ?: DualLeavingCandidates(basicVar.size).also { candidates = it }
+        target.clear()
+        if (overflowed != null) target.copyFrom(overflowed)
+        return target
     }
 
     private fun violation(
@@ -124,12 +171,12 @@ internal class DualLeavingPricing(
         val column = basicVar[row]
         if (enforced != null && column >= model.n && !enforced[column - model.n]) return 0.0
         val value = beta[row]
-        val below = if (finiteLower?.get(column) ?: model.hasFiniteLower(column)) {
+        val below = if (finiteLower?.get(column) ?: artificialBounds.finiteLowerAt(model, column)) {
             artificialBounds.lowerAt(numerical, column) - value
         } else {
             Double.NEGATIVE_INFINITY
         }
-        val above = if (finiteUpper?.get(column) ?: model.hasFiniteUpper(column)) {
+        val above = if (finiteUpper?.get(column) ?: artificialBounds.finiteUpperAt(model, column)) {
             value - artificialBounds.upperAt(numerical, column)
         } else {
             Double.NEGATIVE_INFINITY
@@ -167,6 +214,12 @@ private class DualLeavingRows(rows: Int, capacity: Int) {
 
     fun clear() {
         size = 0
+    }
+
+    fun copyInto(targetRows: IntArray, targetViolations: DoubleArray, targetScores: DoubleArray) {
+        members.copyInto(targetRows, endIndex = size)
+        violations.copyInto(targetViolations, endIndex = size)
+        scores.copyInto(targetScores, endIndex = size)
     }
 
     fun append(row: Int, violation: Double, score: Double): Boolean {
@@ -214,5 +267,146 @@ private class DualLeavingRows(rows: Int, capacity: Int) {
             if (score > bestScore || (score == bestScore && members[position] < members[best])) best = position
         }
         return best
+    }
+}
+
+// Packed violated rows retained within one iteration so Devex weight retries avoid rescanning all m rows.
+// Heapifies lazily on the first retry so zero-retry iterations pay no heap cost.
+private class DualLeavingCandidates(capacity: Int) {
+    private val rows = IntArray(capacity)
+    private val violations = DoubleArray(capacity)
+    private val scores = DoubleArray(capacity)
+    var size = 0
+        private set
+    private var selected = -1
+    private var heapified = false
+    var valid = false
+        private set
+
+    fun clear() {
+        size = 0
+        selected = -1
+        heapified = false
+        valid = false
+    }
+
+    fun copyFrom(source: DualLeavingRows) {
+        size = source.size
+        source.copyInto(rows, violations, scores)
+        heapified = false
+    }
+
+    fun append(row: Int, violation: Double, score: Double): Boolean {
+        if (score.isNaN()) {
+            clear()
+            return false
+        }
+        val at = size++
+        rows[at] = row
+        violations[at] = violation
+        scores[at] = score
+        return true
+    }
+
+    fun finishScan(bestPosition: Int) {
+        valid = size > 0 && bestPosition in 0 until size
+        heapified = false
+        selected = if (valid) bestPosition else -1
+    }
+
+    val selectedRow: Int get() = rows[selected]
+    val selectedViolation: Double get() = violations[selected]
+
+    fun updateScore(row: Int, weight: Double): Int {
+        val position = if (valid) positionOf(row) else -1
+        val violation = if (position >= 0) violations[position] else Double.NaN
+        val score = violation * violation / weight
+        if (score.isNaN()) {
+            clear()
+            return 0
+        }
+        val previous = scores[position]
+        scores[position] = score
+        return when {
+            !heapified -> 1
+            score < previous -> siftDown(position)
+            else -> siftUp(position)
+        }
+    }
+
+    fun selectBest(): Int = when {
+        size == 0 -> {
+            selected = -1
+            0
+        }
+        !heapified -> {
+            for (position in (size ushr 1) - 1 downTo 0) siftDown(position)
+            heapified = true
+            selected = 0
+            size
+        }
+        else -> {
+            selected = 0
+            1
+        }
+    }
+
+    private fun positionOf(row: Int): Int {
+        if (selected in 0 until size && rows[selected] == row) return selected
+        for (i in 0 until size) {
+            if (rows[i] == row) return i
+        }
+        return -1
+    }
+
+    private fun better(a: Int, b: Int): Boolean {
+        val sa = scores[a]
+        val sb = scores[b]
+        return sa > sb || (sa == sb && rows[a] < rows[b])
+    }
+
+    private fun swap(a: Int, b: Int) {
+        val row = rows[a]
+        rows[a] = rows[b]
+        rows[b] = row
+        val violation = violations[a]
+        violations[a] = violations[b]
+        violations[b] = violation
+        val score = scores[a]
+        scores[a] = scores[b]
+        scores[b] = score
+    }
+
+    private fun siftDown(start: Int): Int {
+        var pos = start
+        var inspected = 1
+        while (true) {
+            val left = (pos shl 1) + 1
+            if (left >= size) break
+            val right = left + 1
+            var best = left
+            inspected++
+            if (right < size) {
+                inspected++
+                if (better(right, left)) best = right
+            }
+            if (!better(best, pos)) break
+            swap(pos, best)
+            pos = best
+        }
+        return inspected
+    }
+
+    private fun siftUp(start: Int): Int {
+        var pos = start
+        var inspected = 1
+        while (pos > 0) {
+            val parent = (pos - 1) ushr 1
+            inspected++
+            if (!better(pos, parent)) break
+            swap(pos, parent)
+            pos = parent
+        }
+        return inspected
     }
 }
