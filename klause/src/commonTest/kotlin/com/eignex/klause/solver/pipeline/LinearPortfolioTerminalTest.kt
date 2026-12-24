@@ -12,7 +12,6 @@ import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
@@ -37,7 +36,6 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -72,31 +70,15 @@ class LinearPortfolioTerminalTest {
     fun `weaker execution pins should not erase the retained source query`() {
         val pinnedModel = Problem(
             numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(0),
-                Bits(1),
-                Bits(1).also { it.set(0) },
-            ),
+            intBounds = nonnegativeInteger(),
             factors = emptyArray(),
         )
         val cost = LinearObjective(intCoefficients = longArrayOf(1))
         val pinnedRequest = OpenTheoryRequest(pinnedModel, cost)
         val captured = assertNotNull(pinnedRequest.linearAuthorityContext(ExecutionControl.Never))
         val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val original = SourceProofContext(
-            captured.scope.copy(
-                condition = SourceCondition(
-                    lower = mapOf(integer to BigFraction.ONE),
-                    upper = mapOf(integer to BigFraction.ONE),
-                ),
-            ),
-            captured.coordinates,
-            captured.premises,
-            captured.objective,
-            captured.objectiveConstant,
-            captured.semanticsChecker,
-        )
+        val pin = mapOf(integer to BigFraction.ONE)
+        val original = captured.restrictedTo(SourceCondition(lower = pin, upper = pin))
         val runtime = EngineInvocation(
             pinnedRequest.preparedPlan,
             ModelIdentity.of(pinnedModel, cost),
@@ -140,12 +122,7 @@ class LinearPortfolioTerminalTest {
                 LinearOp.GE,
                 0.0,
             ),
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(0),
-                Bits(1),
-                Bits(1).also { it.set(0) },
-            ),
+            intBounds = nonnegativeInteger(),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -232,18 +209,9 @@ class LinearPortfolioTerminalTest {
     fun `a witness only arm should not publish its private linear terminal`() {
         val accepted = ArrayList<LinearOptimizationResult>()
         val factory = PortfolioArmFactory(request.preparedPlan, 0, ArmFamily.LocalSearch) { slot ->
-            PortfolioWorker.ofMinimize("repair", 0, resumable = {
-                LinearPortfolioSearch(
-                    RationalTheoryDescent(
-                        model,
-                        objective,
-                        TheoryParams(cancellation = slot.cancellation),
-                        source,
-                    ),
-                    binding,
-                )
-            }) { _, _, _, _ -> error("linear search is retained") }
-                .bindSource(SourceWorkerBinding(binding, provesResults = false))
+            retainedWorker("repair", binding) {
+                RationalTheoryDescent(model, objective, TheoryParams(cancellation = slot.cancellation), source)
+            }.bindSource(SourceWorkerBinding(binding, provesResults = false))
         }
         val terminal = LinearPortfolioTerminal(binding, source, ExecutionControl.Never) { accepted += it }
         val invocation = PortfolioInvocation(
@@ -266,17 +234,9 @@ class LinearPortfolioTerminalTest {
     fun `a different prepared invocation should not publish matching source labels`() {
         val foreign = EngineInvocation(model.prepareExecutionPlan(objective), identity, scope = source.scope)
         val factory = PortfolioArmFactory(request.preparedPlan, 0, ArmFamily.Backtrack) { slot ->
-            PortfolioWorker.ofMinimize("foreign", 0, resumable = {
-                LinearPortfolioSearch(
-                    RationalTheoryDescent(
-                        model,
-                        objective,
-                        TheoryParams(cancellation = slot.cancellation),
-                        source,
-                    ),
-                    foreign,
-                )
-            }) { _, _, _, _ -> error("linear search is retained") }.bindSource(SourceWorkerBinding(foreign))
+            retainedWorker("foreign", foreign) {
+                RationalTheoryDescent(model, objective, TheoryParams(cancellation = slot.cancellation), source)
+            }.bindSource(SourceWorkerBinding(foreign))
         }
         assertFailsWith<IllegalArgumentException> {
             PortfolioInvocation(
@@ -290,6 +250,11 @@ class LinearPortfolioTerminalTest {
         }
     }
 
+    private fun retainedWorker(label: String, runtime: EngineInvocation, descent: () -> RationalTheoryDescent) =
+        PortfolioWorker.ofMinimize(label, 0, resumable = { LinearPortfolioSearch(descent(), runtime) }) { _, _, _, _ ->
+            error("linear search is retained")
+        }
+
     private fun acceptedTerminals(
         request: OpenTheoryRequest,
         model: Problem,
@@ -301,17 +266,9 @@ class LinearPortfolioTerminalTest {
     ): List<LinearOptimizationResult> {
         val accepted = ArrayList<LinearOptimizationResult>()
         val factory = PortfolioArmFactory(request.preparedPlan, 0, ArmFamily.Backtrack) { slot ->
-            PortfolioWorker.ofMinimize("linear", 0, resumable = {
-                LinearPortfolioSearch(
-                    RationalTheoryDescent(
-                        model,
-                        cost,
-                        TheoryParams(cancellation = slot.cancellation),
-                        original,
-                    ),
-                    runtime,
-                )
-            }) { _, _, _, _ -> error("linear search is retained") }.bindSource(SourceWorkerBinding(runtime))
+            retainedWorker("linear", runtime) {
+                RationalTheoryDescent(model, cost, TheoryParams(cancellation = slot.cancellation), original)
+            }.bindSource(SourceWorkerBinding(runtime))
         }
         val terminal = LinearPortfolioTerminal(runtime, original, ExecutionControl.Never) { accepted += it }
         val invocation = PortfolioInvocation(

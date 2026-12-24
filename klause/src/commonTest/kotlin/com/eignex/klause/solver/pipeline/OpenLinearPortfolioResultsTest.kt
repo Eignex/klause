@@ -21,7 +21,6 @@ import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.TheoryParams
@@ -55,14 +54,7 @@ class OpenLinearPortfolioResultsTest {
         val request = OpenTheoryRequest(model, objective).withLinearAuthority(context)
 
         for ((engine, cores) in listOf(FiniteEngine.MIXED to 1, FiniteEngine.BACKTRACK to 4)) {
-            val result = assertIs<OpenTheoryExecution.Optimize>(
-                OpenTheoryPipeline.execute(
-                    request,
-                    TheoryParams(openWorkLimit = 100_000, maxFlips = 0),
-                    engine,
-                    cores,
-                ),
-            )
+            val result = request.optimize(TheoryParams(openWorkLimit = 100_000, maxFlips = 0), engine, cores)
 
             val optimum = assertIs<OpenTheoryOptimum.Optimal>(result.result)
             assertEquals(third, optimum.value)
@@ -86,15 +78,8 @@ class OpenLinearPortfolioResultsTest {
         for (maximize in listOf(false, true)) {
             for (cores in listOf(1, 2)) {
                 val request = OpenTheoryRequest(model, objective, maximize)
-                val result = assertIs<OpenTheoryExecution.Optimize>(
-                    OpenTheoryPipeline.execute(
-                        request,
-                        TheoryParams(openWorkLimit = 1000, maxFlips = 0),
-                        FiniteEngine.MIXED,
-                        cores,
-                        null,
-                    ),
-                )
+                val params = TheoryParams(openWorkLimit = 1000, maxFlips = 0)
+                val result = request.optimize(params, FiniteEngine.MIXED, cores)
 
                 val bounded = assertIs<OpenTheoryOptimum.Bounded>(result.result)
                 val authority = assertNotNull(bounded.linearResult)

@@ -61,16 +61,7 @@ class LinearTerminalAcceptanceTest {
 
     @Test
     fun `a restricted invocation should not terminate its weaker parent`() {
-        val restricted = SourceProofContext(
-            scope.copy(
-                condition = SourceCondition(
-                    lower = mapOf(real to BigFraction.ONE),
-                ),
-            ),
-            source.coordinates,
-            source.premises,
-            source.objective,
-        )
+        val restricted = source.restrictedTo(SourceCondition(lower = mapOf(real to BigFraction.ONE)))
         val result = OpenTheoryPipeline.optimizeLinear(restricted)
 
         val checked = result.verifyTerminal(source, ExecutionControl.Never)
@@ -109,16 +100,7 @@ class LinearTerminalAcceptanceTest {
 
     @Test
     fun `a conditional refutation should not terminate a feasible parent`() {
-        val restricted = SourceProofContext(
-            scope.copy(
-                condition = SourceCondition(
-                    upper = mapOf(real to BigFraction.ZERO),
-                ),
-            ),
-            source.coordinates,
-            source.premises,
-            source.objective,
-        )
+        val restricted = source.restrictedTo(SourceCondition(upper = mapOf(real to BigFraction.ZERO)))
         val result = OpenTheoryPipeline.optimizeLinear(restricted)
 
         val checked = result.verifyTerminal(source, ExecutionControl.Never)

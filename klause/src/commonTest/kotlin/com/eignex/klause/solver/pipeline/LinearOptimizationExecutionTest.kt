@@ -13,7 +13,6 @@ import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.evidence.premise
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Term
@@ -21,7 +20,6 @@ import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.SourceIncumbentPublication
@@ -29,7 +27,6 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -48,25 +45,14 @@ class LinearOptimizationExecutionTest {
         SourceRevision("public-linear", "exact-affine"),
         objective = SourceObjective("x", ObjectiveSense.MINIMIZE),
     )
+    private val third = BigFraction.of(BIG_ONE, parseBigInt("3"))
 
     @Test
     fun `cancelling a scoped portfolio should keep its checked incumbent and conditional root bound`() {
         val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
         val request = OpenTheoryRequest(model, LinearObjective(realCoefficients = doubleArrayOf(1.0)))
         val original = assertNotNull(request.linearAuthorityContext(ExecutionControl.Never))
-        val third = BigFraction.of(BIG_ONE, parseBigInt("3"))
-        val context = SourceProofContext(
-            original.scope.copy(
-                condition = SourceCondition(
-                    lower = mapOf(real to third),
-                ),
-            ),
-            original.coordinates,
-            original.premises,
-            original.objective,
-            original.objectiveConstant,
-            original.semanticsChecker,
-        )
+        val context = original.restrictedTo(SourceCondition(lower = mapOf(real to third)))
 
         for (lanes in listOf(1, 4)) {
             var cancelled = false
@@ -77,17 +63,10 @@ class LinearOptimizationExecutionTest {
                 cancellation = ExecutionControl { cancelled },
             )
 
-            val execution = assertIs<OpenTheoryExecution.Optimize>(
-                OpenTheoryPipeline.execute(
-                    request.withLinearAuthority(context),
-                    params,
-                    FiniteEngine.MIXED,
-                    lanes,
-                ) {
-                    observed = it
-                    cancelled = true
-                },
-            )
+            val execution = request.withLinearAuthority(context).optimize(params, FiniteEngine.MIXED, lanes) {
+                observed = it
+                cancelled = true
+            }
 
             val bounded = assertIs<OpenTheoryOptimum.Bounded>(execution.result)
             val authority = assertNotNull(bounded.linearResult)
@@ -110,12 +89,7 @@ class LinearOptimizationExecutionTest {
     fun `ordinary complete routes should preserve captured exact coordinate pins and source receipts`() {
         val model = realProblem(
             numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(0),
-                Bits(1),
-                Bits(1).also { it.set(0) },
-            ),
+            intBounds = nonnegativeInteger(),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
@@ -126,29 +100,15 @@ class LinearOptimizationExecutionTest {
         val original = assertNotNull(request.linearAuthorityContext(ExecutionControl.Never))
         val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val wide = BigFraction.of(parseBigInt("18446744073709551616"), BIG_ONE)
-        val third = BigFraction.of(BIG_ONE, parseBigInt("3"))
         val pins = mapOf(integer to wide, real to third)
-        val context = SourceProofContext(
-            original.scope.copy(condition = SourceCondition(mapOf(0 to true), pins, pins)),
-            original.coordinates,
-            original.premises,
-            original.objective,
-            original.objectiveConstant,
-            original.semanticsChecker,
-        )
+        val context = original.restrictedTo(SourceCondition(mapOf(0 to true), pins, pins))
         val params = TheoryParams(maxLeaves = 32, openWorkLimit = 100_000, maxFlips = 0)
 
         for ((engine, lanes) in listOf(FiniteEngine.BACKTRACK to 1, FiniteEngine.MIXED to 4)) {
             val publications = ArrayList<SourceIncumbentPublication>()
 
-            val execution = assertIs<OpenTheoryExecution.Optimize>(
-                OpenTheoryPipeline.execute(
-                    request.withLinearAuthority(context),
-                    params,
-                    engine,
-                    lanes,
-                ) { publications += it },
-            )
+            val execution = request.withLinearAuthority(context)
+                .optimize(params, engine, lanes) { publications += it }
 
             val authority = assertNotNull(assertIs<OpenTheoryOptimum.Optimal>(execution.result).linearResult)
             val optimal = assertIs<SourceClaim.Optimal>(assertNotNull(authority.terminal).claim)
@@ -168,7 +128,6 @@ class LinearOptimizationExecutionTest {
 
     @Test
     fun `ordinary witness only routes should keep exact scoped receipts without terminal claims`() {
-        val third = BigFraction.of(BIG_ONE, parseBigInt("3"))
         val model = realProblem(
             ExactSearchRow.of(
                 intArrayOf(Term.ofRealVar(0)),
@@ -179,32 +138,15 @@ class LinearOptimizationExecutionTest {
         )
         val request = OpenTheoryRequest(model, LinearObjective(realCoefficients = doubleArrayOf(1.0)))
         val original = assertNotNull(request.linearAuthorityContext(ExecutionControl.Never))
-        val context = SourceProofContext(
-            original.scope.copy(
-                condition = SourceCondition(
-                    lower = mapOf(real to third),
-                    upper = mapOf(real to third),
-                ),
-            ),
-            original.coordinates,
-            original.premises,
-            original.objective,
-            original.objectiveConstant,
-            original.semanticsChecker,
+        val context = original.restrictedTo(
+            SourceCondition(lower = mapOf(real to third), upper = mapOf(real to third)),
         )
         val params = TheoryParams(openWorkLimit = 100_000, maxFlips = 12, alnsIterations = 1)
 
         for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
             val publications = ArrayList<SourceIncumbentPublication>()
 
-            val execution = assertIs<OpenTheoryExecution.Optimize>(
-                OpenTheoryPipeline.execute(
-                    request.withLinearAuthority(context),
-                    params,
-                    engine,
-                    1,
-                ) { publications += it },
-            )
+            val execution = request.withLinearAuthority(context).optimize(params, engine) { publications += it }
 
             val bounded = assertIs<OpenTheoryOptimum.Bounded>(execution.result)
             assertNull(bounded.linearResult?.terminal)
@@ -221,7 +163,6 @@ class LinearOptimizationExecutionTest {
         val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
         val bool = SourceCoordinate(SourceCoordinate.Kind.Boolean, 0)
         val wide = BigFraction.of(parseBigInt("18446744073709551616"), BIG_ONE)
-        val third = BigFraction.of(BIG_ONE, parseBigInt("3"))
         val pins = mapOf(integer to wide, real to third)
         val context = SourceProofContext(
             scope.copy(condition = SourceCondition(mapOf(0 to true), pins, pins)),
@@ -243,16 +184,7 @@ class LinearOptimizationExecutionTest {
     @Test
     fun `a conditional source optimum and bound should not be reused in the parent scope`() {
         val parent = SourceProofContext(scope, setOf(real), emptyMap(), mapOf(real to BigFraction.ONE))
-        val restricted = SourceProofContext(
-            scope.copy(
-                condition = SourceCondition(
-                    lower = mapOf(real to BigFraction.ONE),
-                ),
-            ),
-            parent.coordinates,
-            parent.premises,
-            parent.objective,
-        )
+        val restricted = parent.restrictedTo(SourceCondition(lower = mapOf(real to BigFraction.ONE)))
         val result = OpenTheoryPipeline.optimizeLinear(restricted)
 
         for (evidence in listOf(assertNotNull(result.terminal), assertNotNull(result.bound))) {
