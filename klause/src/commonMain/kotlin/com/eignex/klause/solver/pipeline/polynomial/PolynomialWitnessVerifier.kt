@@ -7,6 +7,7 @@ import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelEvidence
 import com.eignex.klause.solver.incumbent.ModelEvidenceVerifier
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.util.ExecutionControl
 
@@ -20,11 +21,7 @@ internal fun polynomialWitnessVerifier(
         if (certificate?.publication !is CompletedEnginePublication.Witness) {
             return@CandidateVerifier Verification.Indeterminate("polynomial witness has no native publication")
         }
-        when (val checked = verifier.verify(ModelEvidence.Witness(binding.model, candidate, certificate),
-            binding.scope, binding, cancellation)) {
-            is Verification.Accepted -> Verification.Accepted(candidate)
-            is Verification.Rejected -> checked
-            is Verification.Indeterminate -> checked
-        }
+        verifier.verify(ModelEvidence.Witness(binding.model, candidate, certificate), binding.scope, binding,
+            cancellation).refusal() ?: Verification.Accepted(candidate)
     }
 }

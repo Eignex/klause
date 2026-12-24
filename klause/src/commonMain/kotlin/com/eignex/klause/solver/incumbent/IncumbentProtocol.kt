@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.incumbent
 
+import com.eignex.klause.evidence.SourceEvidenceCheck
+
 /**
  * An **untrusted** proposal for a new incumbent: an [assignment] with the [objective] value its producer
  * claims for it. Assignment and objective payloads must be immutable through verification and
@@ -23,6 +25,20 @@ sealed interface Verification<out A, out V> {
     /** The verifier could neither confirm nor refute the candidate; [reason] says why (budget, missing
      *  information). */
     data class Indeterminate(val reason: String) : Verification<Nothing, Nothing>
+}
+
+// The verdict when it withholds acceptance, or null when it accepts.
+internal fun Verification<*, *>.refusal(): Verification<Nothing, Nothing>? = when (this) {
+    is Verification.Accepted -> null
+    is Verification.Rejected -> this
+    is Verification.Indeterminate -> this
+}
+
+// The verdict a failed evidence check gives a candidate, or null when the check succeeded.
+internal fun SourceEvidenceCheck.refusal(): Verification<Nothing, Nothing>? = when (this) {
+    SourceEvidenceCheck.Checked -> null
+    is SourceEvidenceCheck.Rejected -> Verification.Rejected(reason)
+    is SourceEvidenceCheck.Unavailable -> Verification.Indeterminate(reason)
 }
 
 /** Decides whether a [Candidate] may become an incumbent. Total: every candidate gets one [Verification]. */

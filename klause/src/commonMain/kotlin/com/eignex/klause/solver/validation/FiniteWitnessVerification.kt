@@ -9,6 +9,7 @@ import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EvidenceKind
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -87,21 +88,13 @@ private fun checkSourceObligations(
     toleranceCheck: ((Sample) -> Boolean)?,
     points: FinitePointCheck,
 ): Verification<Nothing, Nothing>? {
-    when (val verdict = points.check(Candidate(sample, Unit), cancellation, assumptions)) {
-        is Verification.Rejected -> return verdict
-        is Verification.Indeterminate -> return verdict
-        is Verification.Accepted -> Unit
-    }
+    points.check(Candidate(sample, Unit), cancellation, assumptions).refusal()?.let { return it }
     if (problem.numRealVars > 0 && toleranceCheck != null) {
         val admitted = toleranceCheck(sample)
         if (cancellation()) return Verification.Indeterminate("source tolerance check cancelled")
         if (!admitted) return Verification.Rejected("source tolerance check refutes the assignment")
     } else {
-        when (val verdict = verifyRealCoordinates(problem, sample)) {
-            is Verification.Rejected -> return verdict
-            is Verification.Indeterminate -> return verdict
-            is Verification.Accepted -> Unit
-        }
+        verifyRealCoordinates(problem, sample).refusal()?.let { return it }
     }
     return null
 }

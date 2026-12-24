@@ -280,17 +280,9 @@ internal class ModelEvidenceVerifier<A, V>(
             // The producer enforced its own pins; a private invocation may lack some of the consumer's.
             val consumer = invocation
             if (witnessPublication != null && consumer != null && !witnessPublication.invocation.enforces(consumer)) {
-                when (val checked = consumer.checkWitness(witnessPublication.sample, cancellation)) {
-                    SourceEvidenceCheck.Checked -> Unit
-                    is SourceEvidenceCheck.Rejected -> return Verification.Rejected(checked.reason)
-                    is SourceEvidenceCheck.Unavailable -> return Verification.Indeterminate(checked.reason)
-                }
+                consumer.checkWitness(witnessPublication.sample, cancellation).refusal()?.let { return it }
             }
-            when (val verdict = witnessVerifier.verify(candidate)) {
-                is Verification.Rejected -> return verdict
-                is Verification.Indeterminate -> return verdict
-                is Verification.Accepted -> Unit
-            }
+            witnessVerifier.verify(candidate).refusal()?.let { return it }
         }
         return Verification.Accepted(Candidate(evidence, Unit))
     }
