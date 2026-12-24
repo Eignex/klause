@@ -22,6 +22,7 @@ import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
@@ -111,9 +112,7 @@ class TablePropagatorTest {
             0, 2, Array(2) { IntDomain(0, 3) },
             arrayOf<Factor>(Table(intArrayOf(0, 1), LongArray(512) { (it / 2 % 4).toLong() })),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         val root = state.mark()
         state.currentLevel = 1
         check(state.excludeIntValue(0, 1))
@@ -156,10 +155,7 @@ class TablePropagatorTest {
             0, 2, Array(2) { IntDomain(0, 255) },
             arrayOf<Factor>(Table(intArrayOf(0, 1), LongArray(512) { (it / 2).toLong() })),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.beginRootFixpoint().forEach { }
-        while (state.rootFixpointPending) assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
-        state.undoLogging = true
+        val state = rootPropagatedState(problem, resumable = true)
         val root = state.mark()
         state.currentLevel = 1
         check(state.tightenIntMax(0, 63))
@@ -190,9 +186,7 @@ class TablePropagatorTest {
                 }
             })),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         state.levelToDecisionVar.add(0)
         state.currentLevel = 1
         check(state.setInt(0, 0))
@@ -430,9 +424,7 @@ class TablePropagatorTest {
     fun `one ground deduction should cite two distinct holes in the same column`() {
         val table = Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1, 1, 2, 2, 3))
         val problem = Problem(0, 2, arrayOf(IntDomain(0, 2), IntDomain(0, 3)), listOf(table))
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         state.levelToDecisionVar.add(problem.numBoolVars + 1)
         state.currentLevel = 1
         check(state.excludeIntValue(1, 1) && state.excludeIntValue(1, 2))
@@ -451,9 +443,7 @@ class TablePropagatorTest {
                 Table(intArrayOf(0, 1, 2), tuples, hi = if (shortSupport) tuples else null),
                 *Array(3) { IntDomain(0, 3) },
             )
-            val state = PropagationState(problem, Assumptions.None)
-            assertNull(state.runToFixpoint(allFactors = true))
-            state.undoLogging = true
+            val state = rootPropagatedState(problem)
             state.levelToDecisionVar.add(0)
             state.currentLevel = 1
             check(state.excludeIntValue(0, 1))
@@ -476,9 +466,7 @@ class TablePropagatorTest {
                 Table(xs = intArrayOf(0, 1), tuples = values.flatMap { listOf(it, it) }.toLongArray()),
                 *Array<IntDomain>(2) { SurvivorsDomain(0, base + 3, values) },
             )
-            val state = PropagationState(problem, Assumptions.None)
-            assertNull(state.runToFixpoint(allFactors = true))
-            state.undoLogging = true
+            val state = rootPropagatedState(problem)
             val mark = state.mark()
             state.levelToDecisionVar.add(problem.numBoolVars)
             state.currentLevel = 1

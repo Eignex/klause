@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.pinBoolAsDecision
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
@@ -19,9 +20,7 @@ import kotlin.test.assertTrue
 class RootedTreePropagatorTest {
     @Test
     fun `a required bridge should cite the disconnected alternative and retract with it`() {
-        val state = PropagationState(triangle(IntDomain(1, 1)), Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
+        val state = rootPropagatedState(triangle(IntDomain(1, 1)))
         val mark = state.mark()
         check(state.pinBoolAsDecision(2, true) && state.pinBoolAsDecision(5, false))
 
@@ -38,9 +37,7 @@ class RootedTreePropagatorTest {
 
     @Test
     fun `a bridge reason should exclude a vertex pinned after the deduction`() {
-        val state = PropagationState(triangle(IntDomain(1, 1)), Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
+        val state = rootPropagatedState(triangle(IntDomain(1, 1)))
         check(state.pinBoolAsDecision(1, true) && state.pinBoolAsDecision(4, false))
         assertNull(state.runToFixpoint(allFactors = false))
         assertEquals(true, state.boolValues[3])

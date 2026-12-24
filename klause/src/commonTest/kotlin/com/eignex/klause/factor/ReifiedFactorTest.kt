@@ -22,81 +22,66 @@ import kotlin.test.assertTrue
 class ReifiedFactorTest {
     @Test
     fun `reified filtering should retain every independently satisfying assignment`() {
-        for ((family, variants) in cases()) {
-            for ((index, variant) in variants.withIndex()) {
-                val (problem, degree) = variant
-                FactorPropagationOracle.assertSound(problem, "$family/$index") { degree(it) == 0 }
-            }
+        forEachCase(cases()) { label, problem, degree ->
+            FactorPropagationOracle.assertSound(problem, label) { degree(it) == 0 }
         }
     }
 
     @Test
     fun `complete reified CP checks should agree with both truth directions`() {
-        for ((family, variants) in cases()) {
-            for ((index, variant) in variants.withIndex()) {
-                val (problem, degree) = variant
-                FactorPropagationOracle.assertCompleteChecks(problem, "$family/$index") { degree(it) == 0 }
-            }
+        forEachCase(cases()) { label, problem, degree ->
+            FactorPropagationOracle.assertCompleteChecks(problem, label) { degree(it) == 0 }
         }
     }
 
     @Test
     fun `reified invariant checks and scores should agree with independent source degrees`() {
-        for ((family, variants) in cases()) {
-            for ((index, variant) in variants.withIndex()) {
-                val (problem, degree) = variant
-                FactorPropagationOracle.assertScoring(problem, "$family/$index", degree)
-            }
+        forEachCase(cases()) { label, problem, degree ->
+            FactorPropagationOracle.assertScoring(problem, label, degree)
         }
     }
 
     @Test
     fun `reified move scores should agree with independent source degrees`() {
-        for ((family, variants) in cases()) {
-            for ((index, variant) in variants.withIndex()) {
-                val (problem, degree) = variant
-                FactorPropagationOracle.assertMoveScoring(problem, "$family/$index", degree)
-            }
+        forEachCase(cases()) { label, problem, degree ->
+            FactorPropagationOracle.assertMoveScoring(problem, label, degree)
         }
     }
 
     @Test
     fun `reified LP rows should retain every independently satisfying assignment`() {
-        for ((family, variants) in cases()) {
-            for ((index, variant) in variants.withIndex()) {
-                val (problem, degree) = variant
-                val relaxation = CpToLpRelaxation(problem, null).build(RootDomains(problem))
-                val model = relaxation.model
-                assertTrue(model.m > 0, "$family/$index: reification rows must be exercised")
-                assertTrue(relaxation.colVarId.all { it >= 0 }, "$family/$index: source-backed columns")
-                val witnesses = FactorPropagationOracle.sourceAssignments(problem).filter { degree(it) == 0 }.toList()
-                val aux = if (problem.numBoolVars == 1) 0 else 2
-                assertTrue(witnesses.any { it.bools[aux] }, "$family/$index: true witnesses")
-                assertTrue(witnesses.any { !it.bools[aux] }, "$family/$index: false witnesses")
-                for (sample in witnesses) {
-                    val point = LongArray(model.n) { col ->
-                        val v = relaxation.colVarId[col]
-                        val value = if (relaxation.colIsBool[col]) {
-                            if (sample.bools[v]) 1L else 0L
-                        } else {
-                            sample.ints[v]
-                        }
-                        value - model.loShift[col]
+        forEachCase(cases()) { label, problem, degree ->
+            val relaxation = CpToLpRelaxation(problem, null).build(RootDomains(problem))
+            val model = relaxation.model
+            assertTrue(model.m > 0, "$label: reification rows must be exercised")
+            assertTrue(relaxation.colVarId.all { it >= 0 }, "$label: source-backed columns")
+            val witnesses = FactorPropagationOracle.sourceAssignments(problem).filter { degree(it) == 0 }.toList()
+            val aux = if (problem.numBoolVars == 1) 0 else 2
+            assertTrue(witnesses.any { it.bools[aux] }, "$label: true witnesses")
+            assertTrue(witnesses.any { !it.bools[aux] }, "$label: false witnesses")
+            for (sample in witnesses) {
+                val point = LongArray(model.n) { col ->
+                    val v = relaxation.colVarId[col]
+                    val value = if (relaxation.colIsBool[col]) {
+                        if (sample.bools[v]) 1L else 0L
+                    } else {
+                        sample.ints[v]
                     }
-                    val sums = LongArray(model.m)
-                    for (col in point.indices) {
-                        if (model.hasLower[col]) {
-                            assertTrue(point[col] >= model.lower[col], "$family/$index: column lower bound")
-                        }
-                        if (model.hasUpper[col]) assertTrue(point[col] <= model.upper[col])
-                        model.forEachInColumn(col) { row, coefficient -> sums[row] += coefficient * point[col] }
+                    value - model.loShift[col]
+                }
+                val sums = LongArray(model.m)
+                for (col in point.indices) {
+                    if (model.hasLower[col]) {
+                        assertTrue(point[col] >= model.lower[col], "$label: column lower bound")
                     }
-                    for (row in sums.indices) {
-                        val slack = model.rhs[row] - sums[row]
-                        assertTrue(slack >= 0, "$family/$index: row $row lower slack")
-                        if (model.hasUpper[model.n + row]) {
-                            assertTrue(slack <= model.upper[model.n + row], "$family/$index: row $row upper slack")
-                        }
+                    if (model.hasUpper[col]) assertTrue(point[col] <= model.upper[col])
+                    model.forEachInColumn(col) { row, coefficient -> sums[row] += coefficient * point[col] }
+                }
+                for (row in sums.indices) {
+                    val slack = model.rhs[row] - sums[row]
+                    assertTrue(slack >= 0, "$label: row $row lower slack")
+                    if (model.hasUpper[model.n + row]) {
+                        assertTrue(slack <= model.upper[model.n + row], "$label: row $row upper slack")
                     }
                 }
             }
@@ -130,13 +115,7 @@ class ReifiedFactorTest {
             Problem(3, 0, emptyArray(), arrayOf<Factor>(factor)) to { s: Sample ->
                 val count = (if (s.bools[0]) 2 else 0) + if (!s.bools[1]) 1 else 0
                 val residual = maxOf(0, lo - count, count - hi)
-                if (s.bools[2]) {
-                    residual
-                } else if (residual == 0) {
-                    1
-                } else {
-                    0
-                }
+                reifiedDegree(s.bools[2], residual)
             }
         }
 
@@ -149,13 +128,7 @@ class ReifiedFactorTest {
                 PbOp.GE -> maxOf(0, 3 - sum)
                 PbOp.EQ -> abs(sum - 3)
             }
-            if (s.bools[2]) {
-                residual
-            } else if (residual == 0) {
-                1
-            } else {
-                0
-            }
+            reifiedDegree(s.bools[2], residual)
         }
     }
 
@@ -169,14 +142,14 @@ class ReifiedFactorTest {
                 LinearOp.EQ -> abs(sum - 1)
                 LinearOp.NE -> if (sum == 1) 1 else 0
             }
-            if (s.bools[0]) {
-                residual
-            } else if (residual == 0) {
-                1
-            } else {
-                0
-            }
+            reifiedDegree(s.bools[0], residual)
         }
+    }
+
+    private fun reifiedDegree(holds: Boolean, residual: Int): Int = when {
+        holds -> residual
+        residual == 0 -> 1
+        else -> 0
     }
 
     private fun signedLiterals(): IntArray = intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(0, true))

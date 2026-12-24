@@ -8,13 +8,12 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.AtomKind
-import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,10 +40,7 @@ class MddPropagatorTest {
     @Test
     fun `interrupted incremental mdd filtering should resume and restore sibling reachability`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) }, arrayOf<Factor>(diagonal))
-        val state = PropagationState(problem, Assumptions.None)
-        state.beginRootFixpoint().forEach { }
-        while (state.rootFixpointPending) assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
-        state.undoLogging = true
+        val state = rootPropagatedState(problem, resumable = true)
         val root = state.mark()
         state.currentLevel = 1
         check(state.excludeIntValue(0, 1))
@@ -69,9 +65,7 @@ class MddPropagatorTest {
     fun `interior removals should propagate in both directions without moving bounds`() {
         for (source in 0..1) {
             val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) }, arrayOf<Factor>(diagonal))
-            val state = PropagationState(problem, Assumptions.None)
-            assertNull(state.runToFixpoint(allFactors = true))
-            state.undoLogging = true
+            val state = rootPropagatedState(problem)
             state.currentLevel = 1
             check(state.excludeIntValue(source, 1))
 
@@ -86,9 +80,7 @@ class MddPropagatorTest {
     @Test
     fun `delayed mdd reasons should retain historical holes across sibling branches`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) }, arrayOf<Factor>(diagonal))
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         val mark = state.mark()
         state.levelToDecisionVar.add(0)
         state.currentLevel = 1
@@ -123,9 +115,7 @@ class MddPropagatorTest {
             cost = 1,
         )
         val problem = Problem(0, 2, arrayOf(IntDomain(0, 2), IntDomain(0, 9)), arrayOf<Factor>(factor))
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         state.levelToDecisionVar.add(0)
         state.currentLevel = 1
         check(state.excludeIntValue(0, 1))

@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
+import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
@@ -121,9 +122,7 @@ class XorPropagatorTest {
     fun `restored parity terms should be reconsidered before a sibling deduction`() {
         val literals = IntArray(4) { Lit.make(it, true) }
         val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(Xor(literals, 1)))
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         val root = state.mark()
         val propagator = XorPropagator(intArrayOf(0, 1, 2, 3), literals, 1)
         assertTrue(state.pinBool(0, false))

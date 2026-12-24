@@ -20,41 +20,29 @@ import kotlin.test.assertTrue
 class OptionalFactorTest {
     @Test
     fun `optional filtering should retain every independently satisfying assignment`() {
-        for ((family, variants) in cases()) {
-            for ((index, variant) in variants.withIndex()) {
-                val (problem, degree) = variant
-                FactorPropagationOracle.assertSound(problem, "$family/$index") { degree(it) == 0 }
-            }
+        forEachCase(cases()) { label, problem, degree ->
+            FactorPropagationOracle.assertSound(problem, label) { degree(it) == 0 }
         }
     }
 
     @Test
     fun `complete optional CP checks should agree with independent source semantics`() {
-        for ((family, variants) in cases()) {
-            for ((index, variant) in variants.withIndex()) {
-                val (problem, degree) = variant
-                FactorPropagationOracle.assertCompleteChecks(problem, "$family/$index") { degree(it) == 0 }
-            }
+        forEachCase(cases()) { label, problem, degree ->
+            FactorPropagationOracle.assertCompleteChecks(problem, label) { degree(it) == 0 }
         }
     }
 
     @Test
     fun `optional invariant checks and scores should agree with independent source degrees`() {
-        for ((family, variants) in cases()) {
-            for ((index, variant) in variants.withIndex()) {
-                val (problem, degree) = variant
-                FactorPropagationOracle.assertScoring(problem, "$family/$index", degree)
-            }
+        forEachCase(cases()) { label, problem, degree ->
+            FactorPropagationOracle.assertScoring(problem, label, degree)
         }
     }
 
     @Test
     fun `optional move scores should agree with independent source degrees`() {
-        for ((family, variants) in cases()) {
-            for ((index, variant) in variants.withIndex()) {
-                val (problem, degree) = variant
-                FactorPropagationOracle.assertMoveScoring(problem, "$family/$index", degree)
-            }
+        forEachCase(cases()) { label, problem, degree ->
+            FactorPropagationOracle.assertMoveScoring(problem, label, degree)
         }
     }
 

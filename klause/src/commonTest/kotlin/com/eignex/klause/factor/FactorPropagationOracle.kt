@@ -15,6 +15,18 @@ import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+internal inline fun forEachCase(
+    families: Map<String, List<Pair<Problem, (Sample) -> Int>>>,
+    check: (label: String, problem: Problem, degree: (Sample) -> Int) -> Unit,
+) {
+    for ((family, variants) in families) {
+        for ((index, variant) in variants.withIndex()) {
+            val (problem, degree) = variant
+            check("$family/$index", problem, degree)
+        }
+    }
+}
+
 object FactorPropagationOracle {
 
     fun assertSound(problem: Problem, label: String = "factor", satisfies: ((Sample) -> Boolean)? = null) {

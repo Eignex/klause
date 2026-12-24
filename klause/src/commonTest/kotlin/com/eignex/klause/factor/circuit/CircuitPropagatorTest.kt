@@ -11,7 +11,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationResult.Implied
 import com.eignex.klause.propagation.PropagationResult.Unsat
-import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.boundEstablishment
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
@@ -19,6 +18,7 @@ import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.setIntAsDecision
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
@@ -33,9 +33,7 @@ class CircuitPropagatorTest {
     @Test
     fun `a fixed incoming edge should exclude an interior competing edge with its premise`() {
         val problem = intProblem(Circuit(IntArray(5) { it }), *Array(5) { IntDomain(0, 4) })
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         val mark = state.mark()
         assertTrue(state.setIntAsDecision(4, 2))
 
@@ -51,9 +49,7 @@ class CircuitPropagatorTest {
     @Test
     fun `an interior premature closure should cite every edge in its fixed chain`() {
         val problem = intProblem(Circuit(IntArray(5) { it }), *Array(5) { IntDomain(0, 4) })
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         assertTrue(state.setIntAsDecision(1, 3) && state.setIntAsDecision(3, 2))
 
         assertNull(state.runToFixpoint(allFactors = false))

@@ -18,6 +18,7 @@ import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.setIntAsDecision
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
@@ -33,9 +34,7 @@ class SubcircuitPropagatorTest {
 
     @Test
     fun `a fixed incoming edge should exclude interior alternatives and retract with its premise`() {
-        val state = PropagationState(problem(5), Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
+        val state = rootPropagatedState(problem(5))
         val mark = state.mark()
         assertTrue(state.setIntAsDecision(4, 2))
 
