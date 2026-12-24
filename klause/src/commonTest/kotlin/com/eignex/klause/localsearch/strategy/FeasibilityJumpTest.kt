@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch.strategy
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
@@ -41,12 +42,7 @@ class FeasibilityJumpTest {
     @Test
     fun `stall kicks should preserve maintained Boolean outputs`() {
         for (defined in listOf(false, true)) {
-            val problem = Problem(
-                1,
-                0,
-                emptyArray(),
-                arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, false)))),
-            )
+            val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, false))))
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             if (defined) {
                 val folds = listOf(BoolFoldDefinition(0, intArrayOf(), true))

@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -25,15 +26,12 @@ class GreedyInitTest {
 
     @Test
     fun `a greedy pass should preserve a comparison output defined by a frozen input`() {
-        val problem = Problem(
-            3,
-            1,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-            ),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
+            numBoolVars = 3,
         )
         val state = freshState(problem, 7L)
         state.invariants = DefinitionalSweep(
@@ -74,15 +72,12 @@ class GreedyInitTest {
 
     @Test
     fun `a greedy pass should preserve an implicitly seeded permutation`() {
-        val problem = Problem(
-            1,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 2) },
-            arrayOf<Factor>(
-                AllDifferent(intArrayOf(0, 1, 2), 0, 3),
-                Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-            ),
+            AllDifferent(intArrayOf(0, 1, 2), 0, 3),
+            Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            numBoolVars = 1,
         )
         val state = freshState(problem, 7L)
         state.seedImplicitFeasible()
@@ -95,11 +90,9 @@ class GreedyInitTest {
         assertEquals(seeded, state.assignment.snapshot())
     }
 
-    private fun problem(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 2,
-        intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-        factors = arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 6)),
+    private fun problem(): Problem = intProblem(
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 6),
+        IntDomain(0, 5), IntDomain(0, 5),
     )
 
     @Test

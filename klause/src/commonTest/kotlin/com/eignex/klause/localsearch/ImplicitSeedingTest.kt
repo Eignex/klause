@@ -1,6 +1,7 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -17,15 +18,11 @@ class ImplicitSeedingTest {
 
     @Test
     fun `suspended implicit seeding should preserve pins and publish owners after every global`() {
-        val problem = Problem(
-            0,
-            5,
+        val problem = intProblem(
             Array(5) { IntDomain(0, 2) },
-            arrayOf<Factor>(
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-                AllDifferent(intArrayOf(0, 1, 2), 0, 3),
-                AllDifferent(intArrayOf(3, 4), 0, 3),
-            ),
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            AllDifferent(intArrayOf(0, 1, 2), 0, 3),
+            AllDifferent(intArrayOf(3, 4), 0, 3),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(7), Assumptions(ints = mapOf(0 to 2L)))
         state.randomizeAssignment()
@@ -68,11 +65,9 @@ class ImplicitSeedingTest {
 
     @Test
     fun `only the owner should move an owned var`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
-            factors = arrayOf<Factor>(AllDifferent(intArrayOf(0, 1, 2), 0, 3)),
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1, 2), 0, 3),
+            IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
         )
         val state = LocalSearchState(problem.bake(), Random(5))
         state.assignAndRecompute(0, 0, 0)

@@ -1,7 +1,7 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
@@ -17,12 +17,7 @@ class MoveTest {
 
     private fun setupAllDifferentConflict(): Pair<Problem, LocalSearchState> {
         val factor = AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 10)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9)),
-            factors = arrayOf<Factor>(factor),
-        )
+        val problem = intProblem(factor, IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9))
         val state = LocalSearchState(problem.bake(), Random(0))
         state.assignAndRecompute(5, 5, 0)
         return problem to state

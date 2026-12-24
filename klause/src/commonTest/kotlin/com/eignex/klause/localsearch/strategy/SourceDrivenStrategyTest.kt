@@ -1,9 +1,12 @@
 package com.eignex.klause.localsearch.strategy
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -63,15 +66,11 @@ class SourceDrivenStrategyTest {
 
     @Test
     fun `self owned feasible walks should rank feasible maintained objective moves`() {
-        val problem = Problem(
+        val problem = boolProblem(
             3,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, false))),
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, false))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
         state.assignment.setBool(2, true)
@@ -100,11 +99,9 @@ class SourceDrivenStrategyTest {
     fun `equal Element alternatives should preserve primary choices and random draws`() {
         for (noise in listOf(0.0, 1.0)) {
             val states = listOf(1L, 3L).map { maximum ->
-                val problem = Problem(
-                    0,
-                    2,
-                    arrayOf(IntDomain(0, maximum), IntDomain(1, 1)),
-                    arrayOf<Factor>(Element(0, 1, longArrayOf(0, 1, 1, 1), false, 0)),
+                val problem = intProblem(
+                    Element(0, 1, longArrayOf(0, 1, 1, 1), false, 0),
+                    IntDomain(0, maximum), IntDomain(1, 1),
                 )
                 LocalSearchState(LocalSearchModel.open(problem), Random(3)).also {
                     it.assignAndRecompute(0, 1)
@@ -131,14 +128,10 @@ class SourceDrivenStrategyTest {
 
     @Test
     fun `productive primary Element repairs should retain priority across strategy copies`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 3).excludeValue(2), IntDomain(9, 9)),
-            arrayOf<Factor>(
-                Element(0, 1, longArrayOf(0, 9, 0, 9), false, 0),
-                Linear(longArrayOf(1), intArrayOf(0), LinearOp.NE, 1),
-            ),
+            Element(0, 1, longArrayOf(0, 9, 0, 9), false, 0),
+            Linear(longArrayOf(1), intArrayOf(0), LinearOp.NE, 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.assignAndRecompute(0, 9)
@@ -157,14 +150,10 @@ class SourceDrivenStrategyTest {
 
     @Test
     fun `a better Element alternative should repair the complete assignment`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 3).excludeValue(2), IntDomain(1, 1)),
-            arrayOf<Factor>(
-                Element(0, 1, longArrayOf(0, 1, 1, 1), false, 0),
-                Linear(longArrayOf(1), intArrayOf(0), LinearOp.NE, 1),
-            ),
+            Element(0, 1, longArrayOf(0, 1, 1, 1), false, 0),
+            Linear(longArrayOf(1), intArrayOf(0), LinearOp.NE, 1),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.assignAndRecompute(0, 1)
@@ -185,19 +174,15 @@ class SourceDrivenStrategyTest {
     @Test
     fun `refined overload reductions should postpone weight bumps and plateau noise`() {
         for (scoring in MoveScoring.entries) {
-            val problem = Problem(
-                0,
-                4,
-                arrayOf(IntDomain(0, 0), IntDomain(0, 0), IntDomain(82, 84), IntDomain(84, 84)),
-                arrayOf<Factor>(
-                    Cumulative(
-                        intArrayOf(0, 1),
-                        longArrayOf(84, 84),
-                        longArrayOf(1, 1),
-                        1,
-                        durationVars = intArrayOf(2, 3),
-                    ),
+            val problem = intProblem(
+                Cumulative(
+                    intArrayOf(0, 1),
+                    longArrayOf(84, 84),
+                    longArrayOf(1, 1),
+                    1,
+                    durationVars = intArrayOf(2, 3),
                 ),
+                IntDomain(0, 0), IntDomain(0, 0), IntDomain(82, 84), IntDomain(84, 84),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.assignment.setInt(2, 84)
@@ -250,11 +235,9 @@ class SourceDrivenStrategyTest {
         assertTrue(stall.stalled)
     }
 
-    private fun satisfiableProblem(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 2,
-        intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-        factors = arrayOf<Factor>(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2)),
+    private fun satisfiableProblem(): Problem = intProblem(
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2),
+        IntDomain(0, 3), IntDomain(0, 3),
     )
 
     @Test
@@ -279,14 +262,10 @@ class SourceDrivenStrategyTest {
         )
     }
 
-    private fun infeasibleRing(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 2,
-        intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-        factors = arrayOf<Factor>(
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 3),
-            Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
-        ),
+    private fun infeasibleRing(): Problem = intProblem(
+        arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
+        Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 3),
+        Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
     )
 
     @Test
@@ -324,12 +303,7 @@ class SourceDrivenStrategyTest {
                 sink.addIntSet(1, 1)
             }
         }
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(),
-        )
+        val problem = intColumns(IntDomain(0, 3), IntDomain(0, 3))
         val strategy = SourceDrivenStrategy(
             listOf(ConfiguredSource(twoMoves)),
             configurationChecking = true,

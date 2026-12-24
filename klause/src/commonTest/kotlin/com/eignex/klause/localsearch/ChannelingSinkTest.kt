@@ -1,11 +1,10 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
@@ -39,11 +38,10 @@ class ChannelingSinkTest {
     @Test
     fun `binary channels should track the final parity of repeated indicator flips`() {
         for (flips in listOf(1, 2, 3)) {
-            val problem = Problem(
-                1,
-                2,
+            val problem = intProblem(
                 arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
-                arrayOf<Factor>(Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1)),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+                numBoolVars = 1,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.assignment.setInt(1, 0)

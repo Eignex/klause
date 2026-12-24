@@ -1,12 +1,13 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.BoolFoldDefinition
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -29,16 +30,12 @@ import kotlin.test.assertTrue
 class LocalSearchStateTest {
     @Test
     fun `feasible objective grades should include every maintained compound output`() {
-        val problem = Problem(
+        val problem = boolProblem(
             4,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(3, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(3, false))),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
         state.assignment.setBool(2, true)
@@ -64,15 +61,11 @@ class LocalSearchStateTest {
 
     @Test
     fun `feasible objective grades should reject hard violations from maintained inputs`() {
-        val problem = Problem(
+        val problem = boolProblem(
             2,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(0, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, false))),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
         state.assignment.setBool(1, true)
@@ -140,14 +133,10 @@ class LocalSearchStateTest {
     @Test
     fun `defined output writes should preserve the source tabu window`() {
         for (positive in listOf(false, true)) {
-            val problem = Problem(
+            val problem = boolProblem(
                 2,
-                0,
-                emptyArray(),
-                arrayOf<Factor>(
-                    Clause(intArrayOf(Lit.make(0, !positive), Lit.make(1, true))),
-                    Clause(intArrayOf(Lit.make(0, positive), Lit.make(1, false))),
-                ),
+                Clause(intArrayOf(Lit.make(0, !positive), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, positive), Lit.make(1, false))),
             )
             val sweep = assertNotNull(
                 DefinitionalSweep.infer(
@@ -188,15 +177,12 @@ class LocalSearchStateTest {
         }
     }
 
-    private fun reifiedChannelingProblem(): Problem = Problem(
+    private fun reifiedChannelingProblem(): Problem = intProblem(
+        arrayOf(IntDomain(0, 2)),
+        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+        Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+        Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2),
         numBoolVars = 3,
-        numIntVars = 1,
-        intDomains = arrayOf(IntDomain(0, 2)),
-        factors = arrayOf<Factor>(
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2),
-        ),
     )
 
     @Test
@@ -219,11 +205,9 @@ class LocalSearchStateTest {
         assertEquals(delta, second.netDelta(Move.IntSet(0, 1)))
     }
 
-    private fun foldedProblem() = Problem(
-        numBoolVars = 0,
-        numIntVars = 1,
-        intDomains = arrayOf(IntDomain(0, 10)),
-        factors = arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3)),
+    private fun foldedProblem() = intProblem(
+        Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
+        IntDomain(0, 10),
     ).bake()
 
     @Test

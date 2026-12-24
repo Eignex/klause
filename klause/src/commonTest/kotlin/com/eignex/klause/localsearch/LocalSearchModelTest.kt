@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.internals.CumulativeEventProfile
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -32,12 +33,7 @@ class LocalSearchModelTest {
 
     @Test
     fun `a finite model refuted at the root should be reported unsatisfiable`() {
-        val contradiction = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 3)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 5)),
-        ).bake()
+        val contradiction = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 5), IntDomain(0, 3)).bake()
 
         val model = LocalSearchModel.of(contradiction)
 

@@ -1,9 +1,11 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -23,10 +25,7 @@ import kotlin.test.assertNotNull
 class LocalSearchMoveInspectionTest {
     @Test
     fun `inspection preserves violated factor sampling order`() {
-        val problem = Problem(2, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(0, true))),
-            Clause(intArrayOf(Lit.make(1, true))),
-        ))
+        val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(1, true))))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
         state.recompute()
         val before = state.violated.toIntArray()
@@ -70,9 +69,7 @@ class LocalSearchMoveInspectionTest {
 
     @Test
     fun `inspection includes maintained compound outputs and restores them`() {
-        val problem = Problem(
-            0, 3, arrayOf(IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 16)), arrayOf(Product(0, 1, 2)),
-        )
+        val problem = intProblem(Product(0, 1, 2), IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 16))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(1))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem)).network(3, 0)
         state.recompute()
@@ -90,9 +87,7 @@ class LocalSearchMoveInspectionTest {
 
     @Test
     fun `inspection preserves the walk across instruction slices`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 4)), arrayOf(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
-        ))
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10), IntDomain(0, 4))
         fun trace(inspect: Boolean, slice: Long): List<Long> {
             val values = ArrayList<Long>()
             val strategy = SourceDrivenStrategy(

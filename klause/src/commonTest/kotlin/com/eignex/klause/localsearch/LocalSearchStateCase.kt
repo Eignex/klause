@@ -8,6 +8,7 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.reifiedIntCompare
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -36,15 +37,12 @@ internal fun indicatorChannelProblem(
     source: Int,
     channel: Int,
     vararg extra: Factor,
-): Problem = Problem(
-    1,
-    domains.size,
+): Problem = intProblem(
     domains,
-    arrayOf<Factor>(
-        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, source),
-        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, channel),
-        *extra,
-    ),
+    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, source),
+    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, channel),
+    *extra,
+    numBoolVars = 1,
 )
 
 internal fun randomPrimitiveLocalSearchMove(problem: Problem, state: LocalSearchState, rng: Random): Move? {

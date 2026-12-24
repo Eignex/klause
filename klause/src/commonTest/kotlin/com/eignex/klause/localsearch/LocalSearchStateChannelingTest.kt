@@ -3,12 +3,10 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.intProblem
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
@@ -127,15 +125,12 @@ class LocalSearchStateChannelingTest {
 
     @Test
     fun `duplicate equality rows should maintain the indicator and its binary channel`() {
-        val problem = Problem(
-            1,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-            ),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+            numBoolVars = 1,
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.assignAndRecompute(0, 0, bools = booleanArrayOf(false))
@@ -271,20 +266,10 @@ class LocalSearchStateChannelingTest {
     @Test
     fun `Linear EQ channeling should skip protected partners`() {
         for (protection in listOf("pin", "owner", "definition")) {
-            val problem = Problem(
-                0,
-                5,
-                arrayOf(
-                    IntDomain(0, 1),
-                    IntDomain(0, 1),
-                    IntDomain(0, 1),
-                    IntDomain(1, 1),
-                    IntDomain(1, 1),
-                ),
-                arrayOf<Factor>(
-                    Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 2),
-                    Product(3, 4, 1),
-                ),
+            val problem = intProblem(
+                arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(1, 1), IntDomain(1, 1)),
+                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 2),
+                Product(3, 4, 1),
             )
             val assumptions = if (protection == "pin") Assumptions.None.withInt(1, 1) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)

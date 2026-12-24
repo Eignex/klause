@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -55,8 +56,7 @@ class LocalSearchOperationTest {
 
     @Test
     fun `interrupted compound scoring should restore completed primitive edits before returning`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            arrayOf<Factor>(Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1))))
+        val problem = intProblem(Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1)), *Array(2) { IntDomain(0, 1) })
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
         state.assignment.setInt(0, 0)
         state.assignment.setInt(1, 0)
@@ -153,8 +153,7 @@ class LocalSearchOperationTest {
     @Test
     fun `satisfaction should retain a selected compound through a suspended table update`() {
         val tuples = LongArray(2048) { (it / 2 % 2).toLong() }
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 2) },
-            arrayOf<Factor>(Table(intArrayOf(0, 1), tuples)))
+        val problem = intProblem(Table(intArrayOf(0, 1), tuples), *Array(2) { IntDomain(0, 2) })
         var selected = false
         var picks = 0
         var polls = 0

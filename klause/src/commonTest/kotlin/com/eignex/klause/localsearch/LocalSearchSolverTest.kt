@@ -42,11 +42,9 @@ class LocalSearchSolverTest {
 
     @Test
     fun `slice boundaries should preserve the seeded satisfaction walk`() {
-        val problem = Problem(
+        val problem = boolProblem(
             4,
-            0,
-            emptyArray(),
-            Array<Factor>(2) { i -> Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true))) },
+            *Array<Factor>(2) { i -> Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true))) },
         ).bake()
         val params = LocalSearchParams(
             maxFlips = 20L,
@@ -73,11 +71,9 @@ class LocalSearchSolverTest {
 
     @Test
     fun `cancellation should pause the walk without exhausting it`() {
-        val problem = Problem(
+        val problem = boolProblem(
             80,
-            0,
-            emptyArray(),
-            Array<Factor>(40) { i -> Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true))) },
+            *Array<Factor>(40) { i -> Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true))) },
         ).bake()
         val params = LocalSearchParams(
             maxFlips = 200L,
@@ -102,11 +98,9 @@ class LocalSearchSolverTest {
 
     @Test
     fun `cancellation during a slice should preserve the remaining work allowance`() {
-        val problem = Problem(
+        val problem = boolProblem(
             3,
-            0,
-            emptyArray(),
-            Array<Factor>(8) { mask -> Clause(IntArray(3) { v -> Lit.make(v, mask and (1 shl v) != 0) }) },
+            *Array<Factor>(8) { mask -> Clause(IntArray(3) { v -> Lit.make(v, mask and (1 shl v) != 0) }) },
         ).bake()
         val params = LocalSearchParams(maxFlips = 2_000L, randomSeed = 3L)
         val solver = LocalSearchSolver(
@@ -134,11 +128,9 @@ class LocalSearchSolverTest {
 
     @Test
     fun `an exhausted resumed walk should keep its terminal verdict`() {
-        val problem = Problem(
+        val problem = boolProblem(
             4,
-            0,
-            emptyArray(),
-            Array<Factor>(2) { i -> Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true))) },
+            *Array<Factor>(2) { i -> Clause(intArrayOf(Lit.make(2 * i, true), Lit.make(2 * i + 1, true))) },
         ).bake()
         val params = LocalSearchParams(
             maxFlips = 1L,
@@ -191,14 +183,10 @@ class LocalSearchSolverTest {
 
     @Test
     fun `a satisfy run should start from a supplied assignment`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 20), IntDomain(0, 20)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 7),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 7),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
         )
         val start = Sample(BooleanArray(0), longArrayOf(4, 3))
 

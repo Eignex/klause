@@ -1,10 +1,12 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -28,11 +30,10 @@ import kotlin.test.assertTrue
 class LocalSearchEngineRestartTest {
     @Test
     fun `a pause during restart preparation should charge completed moves`() {
-        val problem = Problem(
-            32,
-            1,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 9)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
+            numBoolVars = 32,
         )
         var pause = false
         val restart = object : RestartPolicy {
@@ -65,12 +66,7 @@ class LocalSearchEngineRestartTest {
     @Test
     fun `a paused repair after a restart should resume to the uninterrupted result`() {
         fun run(pausing: Boolean): MinimizeResult.BestFound {
-            val problem = Problem(
-                0,
-                32,
-                Array(32) { IntDomain(0, if (it < 2) 1 else 0) },
-                arrayOf<Factor>(AllDifferent(intArrayOf(0, 1))),
-            )
+            val problem = intProblem(AllDifferent(intArrayOf(0, 1)), *Array(32) { IntDomain(0, if (it < 2) 1 else 0) })
             val policy = IteratedLocalSearchRestart(initialPerturbationStrength = 1)
             val strategy = SourceDrivenStrategy(
                 sources = emptyList(),
@@ -104,11 +100,10 @@ class LocalSearchEngineRestartTest {
     @Test
     fun `satisfaction custom restarts should preserve the exact best anchor across pauses and policy mutation`() {
         for (sliced in listOf(false, true)) {
-            val problem = Problem(
-                65,
-                1,
+            val problem = intProblem(
                 arrayOf(IntDomain(0, 9)),
-                arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10)),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
+                numBoolVars = 65,
             )
             val anchors = mutableListOf<Sample>()
             val policy = object : RestartPolicy {
@@ -167,12 +162,7 @@ class LocalSearchEngineRestartTest {
             IteratedLocalSearchRestart(maxFlipsBeforeRestart = 2, initialPerturbationStrength = 0),
         )
         for (policy in policies) {
-            val problem = Problem(
-                0,
-                1,
-                arrayOf(IntDomain(0, 9)),
-                arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10)),
-            )
+            val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10), IntDomain(0, 9))
             val visited = mutableListOf<Long>()
             val strategy = SourceDrivenStrategy(
                 sources = emptyList(),
@@ -197,12 +187,7 @@ class LocalSearchEngineRestartTest {
 
     @Test
     fun `satisfaction should reset its anchor after each published sample`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 3)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2), IntDomain(0, 3))
         val anchors = mutableListOf<Sample?>()
         val policy = object : RestartPolicy {
             override fun shouldRestart(stepsSinceLastRestart: Int): Boolean = false
@@ -232,11 +217,10 @@ class LocalSearchEngineRestartTest {
     fun `random satisfaction restarts should preserve seeded moves and RNG draws through assignment preparation`() {
         for (luby in listOf(false, true)) {
             val traces = listOf(false, true).map { custom ->
-                val problem = Problem(
-                    65,
-                    1,
+                val problem = intProblem(
                     arrayOf(IntDomain(0, 9)),
-                    arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10)),
+                    Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 10),
+                    numBoolVars = 65,
                 )
                 val randomPolicy = if (luby) LubyRestart(unit = 2) else FixedCadenceRestart(maxFlipsBeforeRestart = 2)
                 val policy = if (!custom) {
@@ -281,12 +265,7 @@ class LocalSearchEngineRestartTest {
 
     @Test
     fun `custom restarts should retain independent feasible incumbent anchors`() {
-        val problem = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 3)),
-            arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)),
-        )
+        val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2), IntDomain(0, 3))
         val anchors = mutableListOf<Sample>()
         val restart = object : RestartPolicy {
             override fun shouldRestart(stepsSinceLastRestart: Int): Boolean = stepsSinceLastRestart >= 2
@@ -324,12 +303,7 @@ class LocalSearchEngineRestartTest {
 
     @Test
     fun `optimization should restart without an anchor before finding a feasible incumbent`() {
-        val problem = Problem(
-            2,
-            0,
-            emptyArray(),
-            arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(1, true)))),
-        )
+        val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(1, true))))
         val anchors = mutableListOf<Sample?>()
         val policy = object : RestartPolicy {
             override fun shouldRestart(stepsSinceLastRestart: Int): Boolean = stepsSinceLastRestart >= 1

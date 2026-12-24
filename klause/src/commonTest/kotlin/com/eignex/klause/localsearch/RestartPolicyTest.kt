@@ -1,7 +1,9 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -27,13 +29,10 @@ import kotlin.test.assertTrue
 class RestartPolicyTest {
     @Test
     fun `anchored perturbations should preserve Boolean and integer pins`() {
-        val problem = Problem(
-            1,
-            1,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 1)),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            ),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            numBoolVars = 1,
         )
         val pins = Assumptions.None.withBool(0, true).withInt(0, 1)
         val anchor = Sample(booleanArrayOf(true), longArrayOf(1))
@@ -192,15 +191,11 @@ class RestartPolicyTest {
             }
             override fun restart(state: LocalSearchState, bestSoFar: Sample?) = state.restart()
         }
-        val problem = Problem(
-            numBoolVars = 6,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Cardinality.exactlyOne(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-                Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-            ),
+        val problem = boolProblem(
+            6,
+            Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Cardinality.exactlyOne(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+            Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
         )
         val strategy = SourceDrivenStrategy(
             sources = listOf(ConfiguredSource(ViolatedRepairs(sampleCount = 1))),
