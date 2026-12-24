@@ -84,9 +84,9 @@ internal class EngineParams(private val key: String, val value: String) {
 }
 
 /** The backtrack override keys an arm edit consumes; `seed` is owned by the caller. */
-val BACKTRACK_OVERRIDE_KEYS: List<String> = ExecutionOptionScope.BACKTRACK.keys.toList()
+val BACKTRACK_OVERRIDE_KEYS: List<String> get() = ExecutionOptionScope.BACKTRACK.keys.toList()
 
-private val BACKTRACK_SELECTOR_KEYS = ExecutionOptionScope.BACKTRACK_SELECTORS.keys
+private val BACKTRACK_SELECTOR_KEYS get() = ExecutionOptionScope.BACKTRACK_SELECTORS.keys
 
 // Reads the overrides once into an edit applied to each arm of a pool; arms keep their own seed and diversity.
 // Selectors are rebuilt per worker, so parallel arms never share mutable heuristic state. `allowSelectors` is false
