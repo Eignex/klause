@@ -10,6 +10,9 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.FiniteSolveShape
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

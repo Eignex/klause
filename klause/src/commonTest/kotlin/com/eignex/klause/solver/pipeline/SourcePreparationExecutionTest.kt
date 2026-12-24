@@ -6,6 +6,10 @@ import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.SourceSetup
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

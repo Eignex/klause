@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.source
 
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.factor.arithmetic.Linear

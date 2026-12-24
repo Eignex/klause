@@ -17,6 +17,11 @@ import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.source.PreparedLinearSource
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.check
+import com.eignex.klause.solver.source.linearRational
+import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.capturedSourceSlack

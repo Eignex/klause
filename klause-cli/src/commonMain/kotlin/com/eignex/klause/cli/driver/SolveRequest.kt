@@ -3,10 +3,10 @@ package com.eignex.klause.cli.driver
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.pipeline.FiniteSolveShape
-import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
-import com.eignex.klause.solver.pipeline.maximizeSourceObjective
 import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.source.FiniteSolveShape
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.stats.LpStats
 import com.eignex.util.numbers.BigFraction
 

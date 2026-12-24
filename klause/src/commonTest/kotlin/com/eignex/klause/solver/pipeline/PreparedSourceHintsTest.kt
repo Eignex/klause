@@ -21,6 +21,10 @@ import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.objective
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.projectBlocks
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.heuristicHints
+import com.eignex.klause.solver.source.partitionBlockHints
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

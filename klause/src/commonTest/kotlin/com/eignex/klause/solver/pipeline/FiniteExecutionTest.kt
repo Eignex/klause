@@ -33,6 +33,13 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.FiniteSolveShape
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.util.ExecutionControl

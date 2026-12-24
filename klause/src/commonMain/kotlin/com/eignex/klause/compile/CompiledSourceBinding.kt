@@ -11,7 +11,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
-import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE

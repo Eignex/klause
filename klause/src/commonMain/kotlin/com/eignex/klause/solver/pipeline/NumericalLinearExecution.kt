@@ -27,6 +27,9 @@ import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.objective
 import com.eignex.klause.solver.plan.projectBlocks
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.check
+import com.eignex.klause.solver.source.workingGapTolerance
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.solver.validation.verifyCapturedRealTolerance

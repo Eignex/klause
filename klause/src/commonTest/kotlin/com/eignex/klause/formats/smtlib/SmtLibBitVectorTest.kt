@@ -8,7 +8,6 @@ import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.pipelineRequest
-import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
@@ -19,9 +18,10 @@ import com.eignex.klause.solver.pipeline.SourceFiniteControls
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.pipeline.solve
-import com.eignex.klause.solver.pipeline.sourceRoute
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source
+import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.klause.solver.source.sourceRoute
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter

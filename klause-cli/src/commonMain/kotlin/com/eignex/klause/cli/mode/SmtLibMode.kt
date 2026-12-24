@@ -28,8 +28,8 @@ import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.withBoundedPolling

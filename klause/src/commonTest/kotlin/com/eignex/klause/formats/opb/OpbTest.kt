@@ -8,7 +8,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
+import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource

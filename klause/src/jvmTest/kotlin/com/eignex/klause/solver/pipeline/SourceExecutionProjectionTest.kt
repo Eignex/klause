@@ -4,6 +4,7 @@ import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.SourceSetup
 import org.junit.Test
 import kotlin.test.assertIs
 

@@ -2,16 +2,16 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.pipeline.ExecutionOption
-import com.eignex.klause.solver.pipeline.ExecutionOptions
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.SourceSetupRequest
 import kotlin.test.Test
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull

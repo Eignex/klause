@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider

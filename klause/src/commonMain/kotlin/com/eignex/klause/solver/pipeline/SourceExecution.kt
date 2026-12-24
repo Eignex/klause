@@ -36,6 +36,17 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.linearWorkingPlan
+import com.eignex.klause.solver.source.AttachedSourceFormula
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.FiniteSolveShape
+import com.eignex.klause.solver.source.NativeSourceExecution
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.maximizeSourceObjective
+import com.eignex.klause.solver.source.workingGapTolerance
+import com.eignex.klause.solver.source.workingLinearObjective
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop

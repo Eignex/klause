@@ -14,6 +14,12 @@ import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.BACKTRACK_OVERRIDE_KEYS
+import com.eignex.klause.solver.source.EngineParams
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.autoArms
+import com.eignex.klause.solver.source.backtrackOverride
+import com.eignex.klause.solver.source.buildPortfolioScenario
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ExecutionControl

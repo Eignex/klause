@@ -22,6 +22,7 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.FactorOwner
 import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.source.sourceRoute
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncodedTheoryFactor
 import com.eignex.klause.theory.Encoder

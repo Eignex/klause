@@ -23,6 +23,10 @@ import com.eignex.klause.solver.plan.PreparedExecutionKind
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.pipelineRoute
+import com.eignex.klause.solver.source.sourceRoute
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

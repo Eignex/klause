@@ -6,7 +6,7 @@ import com.eignex.klause.cli.driver.cliInvocationStats
 import com.eignex.klause.cli.driver.sourceSolvable
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.pipeline.SourceProblemRoute
+import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SolveStats
 import kotlin.test.Test

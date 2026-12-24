@@ -4,8 +4,8 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.solver.pipeline.DeferredSource
-import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
+import com.eignex.klause.solver.source.DeferredSource
+import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigInt
 

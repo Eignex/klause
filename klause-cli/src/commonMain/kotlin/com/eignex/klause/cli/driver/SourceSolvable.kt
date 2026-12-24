@@ -10,13 +10,13 @@ import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.pipeline.DeferredSource
-import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
-import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
-import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.executionKind
-import com.eignex.klause.solver.pipeline.sourceObjective
+import com.eignex.klause.solver.source.DeferredSource
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.sourceObjective
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
 

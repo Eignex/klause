@@ -3,7 +3,7 @@ package com.eignex.klause.bench.catalog
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
+import com.eignex.klause.solver.source.DeferredSourceOutcome
 import kotlin.random.Random
 
 internal object SatGenerators {

@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.solver.open.OpenPreparation
 import com.eignex.klause.solver.plan.independentLayout
+import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.stats.PresolveStats
 import kotlin.time.TimeSource
 

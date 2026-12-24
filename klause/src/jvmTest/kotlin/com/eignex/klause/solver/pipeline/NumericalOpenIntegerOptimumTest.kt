@@ -4,6 +4,7 @@ import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.source.SourceSetup
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test

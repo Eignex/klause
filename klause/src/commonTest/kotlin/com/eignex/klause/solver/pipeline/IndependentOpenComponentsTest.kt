@@ -30,6 +30,10 @@ import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.projectBlocks
+import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.independentOpenComponents
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats

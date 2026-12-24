@@ -3,11 +3,11 @@ package com.eignex.klause.formats.mps
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.pipeline.SourceProblemRoute
-import com.eignex.klause.solver.pipeline.pipelineRoute
-import com.eignex.klause.solver.pipeline.sourceRoute
 import com.eignex.klause.solver.plan.IntVariableOwner
 import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.pipelineRoute
+import com.eignex.klause.solver.source.sourceRoute
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

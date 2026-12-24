@@ -15,6 +15,13 @@ import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.source.NativeSourceExecution
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.maximizeSourceObjective
+import com.eignex.klause.solver.source.sourceObjective
+import com.eignex.klause.solver.source.sourceQuadraticObjective
+import com.eignex.klause.solver.source.workingLinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 

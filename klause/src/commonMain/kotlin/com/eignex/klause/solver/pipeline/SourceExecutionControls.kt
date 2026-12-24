@@ -13,6 +13,15 @@ import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.source.AttachedSourceFormula
+import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.ExecutionOptionReader
+import com.eignex.klause.solver.source.ExecutionOptionScope
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.FiniteSolveShape
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.presolve
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.asWorkScheduled
 import com.eignex.klause.util.includingStop

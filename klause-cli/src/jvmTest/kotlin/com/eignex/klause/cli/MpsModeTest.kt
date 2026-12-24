@@ -9,8 +9,8 @@ import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
-import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.executionKind
+import com.eignex.klause.solver.source.SourceSetup
 import org.junit.BeforeClass
 import java.io.File
 import kotlin.test.Test

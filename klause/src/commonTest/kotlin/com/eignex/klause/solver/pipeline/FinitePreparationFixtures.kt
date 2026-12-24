@@ -3,6 +3,8 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.portfolio.PreparedSourceHints
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.heuristicHints
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.assertNotNull
 

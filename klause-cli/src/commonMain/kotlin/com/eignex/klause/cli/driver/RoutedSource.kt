@@ -3,11 +3,11 @@ package com.eignex.klause.cli.driver
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
-import com.eignex.klause.solver.pipeline.SourceAttachment
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.time.TimeMark

@@ -5,7 +5,7 @@
     "UndocumentedPublicProperty",
 )
 
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.source
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe

@@ -8,6 +8,11 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerLinearSource
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.source.PreparedLinearSource
+import com.eignex.klause.solver.source.check
+import com.eignex.klause.solver.source.hasLinearTextTolerance
+import com.eignex.klause.solver.source.isAffineMipSource
+import com.eignex.klause.solver.source.withinBinaryDomain
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.ExecutionControl
