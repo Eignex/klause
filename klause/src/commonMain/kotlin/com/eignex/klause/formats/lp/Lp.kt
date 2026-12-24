@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.lp
 
 import com.eignex.klause.formats.FormatException
+import com.eignex.klause.formats.MipExactSource
 import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipFunctionalConstraint
 import com.eignex.klause.formats.MipGeneralRelation
@@ -9,8 +10,6 @@ import com.eignex.klause.formats.MipPreparedMetadata
 import com.eignex.klause.formats.MipQuadraticTerms
 import com.eignex.klause.formats.captureMipQuadratics
 import com.eignex.klause.formats.captureSemiRange
-import com.eignex.klause.formats.mapMipColumns
-import com.eignex.klause.formats.mipFunctionSource
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
@@ -32,10 +31,7 @@ import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.ir.numericalOptimalityTolerance
 import com.eignex.klause.ir.numericalSourceTolerance
 import com.eignex.klause.lowering.QuadraticSourceTerm
-import com.eignex.klause.lowering.lowerLinearSource
-import com.eignex.klause.lowering.lowerQuadraticSource
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.pipeline.DeferredSource
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.SourceAttachment
@@ -142,74 +138,37 @@ class LpModel internal constructor(
         if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
         val captured = captureSource(cancellation)
             ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        val names = rowNames
         return when {
             semantics.relaxesFeasibility && (hasFunctionConstraints || captured.isQuadratic) -> {
                 val source = captureQuadraticSource(captured, cancellation, functions, expressions)
                     ?: return DeferredSourceOutcome.Declined(
                         if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
                     )
-                DeferredSourceOutcome.Ready(SourceAttachment(source, settings), metadata = MipPreparedMetadata(names))
+                DeferredSourceOutcome.Ready(
+                    SourceAttachment(source, settings), metadata = MipPreparedMetadata(rowNames),
+                )
             }
-            hasFunctionConstraints -> prepareFunctions(captured, names, settings, cancellation)
-            captured.isQuadratic -> prepareQuadratic(captured, names, settings, cancellation)
+            hasFunctionConstraints || captured.isQuadratic -> prepareExact(captured, settings, cancellation)
             else -> DeferredSourceOutcome.Ready(
                 attachment = SourceAttachment(captured.affine, settings),
-                metadata = MipPreparedMetadata(names),
+                metadata = MipPreparedMetadata(rowNames),
             )
         }
     }
 
-    private fun prepareFunctions(
+    private fun prepareExact(
         captured: CapturedLpSource,
-        names: List<String>,
         settings: ProblemSettings,
         cancellation: ExecutionControl,
     ): DeferredSourceOutcome {
-        val view = if (captured.isQuadratic) {
-            val source = captureQuadraticSource(captured, cancellation, foldDeclarations = true)
+        val quadratic = if (captured.isQuadratic) {
+            captureQuadraticSource(captured, cancellation, foldDeclarations = true)
                 ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-            lowerQuadraticSource(source, source.linearized, settings, cancellation, allowBooleanIndicators = false)
-        } else {
-            lowerLinearSource(
-                captured.affine, settings, numerical = false, cancellation,
-                allowIntegralRealBounds = false, allowBooleanIndicators = false,
-            )
-        } ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        val originalCols = originalColumns(captured.affine, view.columns, cancellation)
-            ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        val functionSource = mipFunctionSource(
-            view.model, originalCols, captured.affine, functions, view.objective,
-            view.objectiveScale, embeddedObjectiveSense ?: ObjectiveSense.MINIMIZE, cancellation, expressions,
-        )?.takeUnless { cancellation() } ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        return DeferredSourceOutcome.Ready(
-            attachment = SourceAttachment(functionSource.problem, settings),
-            metadata = MipPreparedMetadata(
-                rowNames = names,
-                functionColumnNames = functionSource.columnNames,
-                analytic = true,
-            ),
-        )
-    }
-
-    private fun prepareQuadratic(
-        captured: CapturedLpSource,
-        names: List<String>,
-        settings: ProblemSettings,
-        cancellation: ExecutionControl,
-    ): DeferredSourceOutcome {
-        val source = captureQuadraticSource(captured, cancellation, foldDeclarations = true)
-            ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        val view = lowerQuadraticSource(source, source.linearized, settings, cancellation)
-            ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        val originalCols = originalColumns(captured.affine, view.columns, cancellation)
-            ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        return DeferredSourceOutcome.Ready(
-            attachment = SourceAttachment(view.model),
-            quadraticObjective = view.objective?.toQuadraticObjectiveSpec(),
-            sense = embeddedObjectiveSense,
-            metadata = MipPreparedMetadata(rowNames = names, exactColumns = originalCols),
-        )
+        } else null
+        val source = MipExactSource(captured.affine, quadratic, rowNames, settings, cancellation)
+        return if (hasFunctionConstraints) {
+            source.prepareFunctions(functions, expressions, embeddedObjectiveSense ?: ObjectiveSense.MINIMIZE)
+        } else source.prepareQuadratics(embeddedObjectiveSense)
     }
 
     private fun captureSource(cancellation: ExecutionControl): CapturedLpSource? {
@@ -402,13 +361,6 @@ class LpModel internal constructor(
 
     private fun project(value: BigFraction): BigFraction = if (!semantics.relaxesFeasibility) value else
         BigFraction.ofDouble(value.toDouble()) ?: lpError("a sum of LP terms exceeds the finite numerical range")
-
-    private fun originalColumns(
-        affineSource: LinearSourceProblem,
-        coordinates: IntArray,
-        stop: ExecutionControl,
-    ): Map<String, Int>? =
-        affineSource.variableValues.mapMipColumns(coordinates, stop) { name, term -> name to term }?.toMap()
 
     private fun captureQuadraticSource(
         captured: CapturedLpSource,

@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.mps
 
+import com.eignex.klause.formats.MipExactSource
 import com.eignex.klause.formats.MipPreparedMetadata
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.NumericAuthority
@@ -9,7 +10,6 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.pipeline.DeferredSource
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.pipeline.SourceAttachment
@@ -333,8 +333,7 @@ class MpsModel internal constructor(
                     metadata = MipPreparedMetadata(rowNames, droppedCoefficients = captured.droppedCoefficients),
                 )
             }
-            hasFunctionConstraints -> prepareFunctions(sections, settings, cancellation)
-            sections != null -> prepareQuadratics(sections, settings, cancellation)
+            hasFunctionConstraints || sections != null -> prepareExact(sections, settings, cancellation)
             else -> {
                 val captured = captureLinearSource(semantics, cancellation)
                     ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
@@ -346,41 +345,26 @@ class MpsModel internal constructor(
         }
     }
 
-    private fun prepareFunctions(
+    private fun prepareExact(
         sections: MpsQuadraticSections?,
         settings: ProblemSettings,
         cancellation: ExecutionControl,
     ): DeferredSourceOutcome {
-        val prepared = prepareFunctionSource(sections, settings, captureOverrides, cancellation)
-            ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        return DeferredSourceOutcome.Ready(
-            attachment = SourceAttachment(prepared.source.problem, settings),
-            metadata = MipPreparedMetadata(
-                rowNames = rowNames,
-                functionColumnNames = prepared.source.columnNames,
-                droppedCoefficients = prepared.droppedCoefficients,
-                analytic = true,
-            ),
-        )
-    }
-
-    private fun prepareQuadratics(
-        sections: MpsQuadraticSections,
-        settings: ProblemSettings,
-        cancellation: ExecutionControl,
-    ): DeferredSourceOutcome {
-        val prepared = prepareExactQuadratics(sections, settings, captureOverrides, cancellation)
-            ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        return DeferredSourceOutcome.Ready(
-            attachment = SourceAttachment(prepared.model),
-            quadraticObjective = prepared.objective?.toQuadraticObjectiveSpec(),
-            sense = embeddedObjectiveSense,
-            metadata = MipPreparedMetadata(
-                rowNames = rowNames,
-                exactColumns = prepared.columns,
-                droppedCoefficients = prepared.droppedCoefficients,
-            ),
-        )
+        val policy = resolveCapture(captureOverrides)
+        val source = if (sections != null) {
+            captureQuadraticSource(sections, policy, cancellation, foldDeclarations = true)?.let {
+                MipExactSource(
+                    it.source.affine, it.source, rowNames, settings, cancellation, it.droppedCoefficients,
+                )
+            }
+        } else {
+            captureLinearSource(policy, cancellation)?.let {
+                MipExactSource(it.source, null, rowNames, settings, cancellation, it.droppedCoefficients)
+            }
+        } ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        return if (hasFunctionConstraints) {
+            source.prepareFunctions(extensions?.functions.orEmpty(), extensions?.expressions, sense)
+        } else source.prepareQuadratics(embeddedObjectiveSense)
     }
 
     internal fun sourceNumbers(): MpsSourceNumbers? {

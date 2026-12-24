@@ -1,9 +1,7 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.config.KlauseConfig
-import com.eignex.klause.formats.MipFunctionSource
 import com.eignex.klause.formats.mapMipColumns
-import com.eignex.klause.formats.mipFunctionSource
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.LinearSourceProblem
@@ -54,7 +52,6 @@ class MpsCompiled(
     override val semantics: EffectiveSourceSemantics get() = model.semantics
     private var sourceModel: LinearSourceProblem? = null
     private var sourceMismatch: String? = null
-    internal val declarations: LinearSourceProblem get() = checkNotNull(sourceModel)
 
     /** Whether lowered rows, bounds and objective retain the source under its effective declaration policy. */
     val sourceExact: Boolean get() = sourceModel != null && sourceMismatch == null
@@ -98,7 +95,7 @@ fun MpsModel.toProblem(
             return compileQuadratics(resolved.sections, settings, semanticOverrides, cancellation)
     }
     val source = captureLinearSource(resolveCapture(semanticOverrides), cancellation)?.source ?: return null
-    return compileMpsView(source, settings, cancellation, allowProjection = source.semantics.relaxesFeasibility)
+    return compileMpsView(source, settings, cancellation)
 }
 
 internal fun List<LinearSourceVariable>.mapMpsColumns(
@@ -116,17 +113,11 @@ private fun MpsModel.compileMpsView(
     source: LinearSourceProblem,
     settings: ProblemSettings,
     stop: ExecutionControl,
-    allowProjection: Boolean,
-    allowIntegralRealBounds: Boolean = true,
-    allowBooleanIndicators: Boolean = true,
 ): MpsCompiled? {
     val declarations = source.variableValues
     // Rational zero has one value; the fresh compatibility view retains explicit binary64 bound signs.
     val negativeZero = (-0.0).toRawBits()
-    val view = lowerLinearSource(
-        source, settings, allowProjection, stop, allowIntegralRealBounds,
-        allowBooleanIndicators = allowBooleanIndicators,
-    ) { index, upper ->
+    val view = lowerLinearSource(source, settings, source.semantics.relaxesFeasibility, stop) { index, upper ->
         val declaration = declarations[index]
         val literal = variables[index]
         if (upper) declaration.upper == SemanticRational.ZERO && literal.upper?.toRawBits() == negativeZero
@@ -178,40 +169,4 @@ private fun MpsModel.projectionDifference(source: LinearSourceProblem, stop: Exe
 private fun SemanticRational.projectsExactly(): Boolean {
     val value = BigFraction.of(numerator, denominator)
     return BigFraction.ofDouble(value.toDouble()) == value
-}
-
-internal class PreparedMpsFunctionSource(
-    val source: MipFunctionSource,
-    val droppedCoefficients: Long,
-)
-
-internal fun MpsModel.prepareFunctionSource(
-    sections: MpsQuadraticSections?,
-    settings: ProblemSettings,
-    overrides: SemanticOverrides,
-    cancellation: ExecutionControl,
-): PreparedMpsFunctionSource? {
-    val functions = extensions?.functions.orEmpty()
-    if (!hasFunctionConstraints) return null
-    val policy = resolveCapture(overrides)
-    if (policy.relaxesFeasibility) throw MpsLoweringException("function constraints require zero feasibility tolerance")
-    val (compiled, dropped) = if (sections != null) {
-        compileQuadraticsWithCount(sections, settings, overrides, cancellation) ?: return null
-    } else {
-        val captured = captureLinearSource(policy, cancellation) ?: return null
-        val view = compileMpsView(
-            captured.source, settings, cancellation, allowProjection = false,
-            allowIntegralRealBounds = false, allowBooleanIndicators = false,
-        ) ?: return null
-        view to captured.droppedCoefficients
-    }
-    val columns = compiled.columns.associate { column ->
-        if (cancellation()) return null
-        column.name to (if (column.real) Term.ofRealVar(column.id) else Term.ofIntVar(column.id))
-    }
-    val source = mipFunctionSource(
-        compiled.model, columns, compiled.declarations, functions, compiled.objective,
-        BigFraction.ofLong(compiled.objectiveScale), sense, cancellation, extensions?.expressions,
-    )?.takeUnless { cancellation() } ?: return null
-    return PreparedMpsFunctionSource(source, dropped)
 }
