@@ -19,9 +19,6 @@ internal class LocalSearchOptimizeRun(
 ) : LocalSearchRun<MinimizeResult>(sink, control, release), InstructionSlicedSearch {
     private var started = false
 
-    override val work: Long get() = control.work
-    override val auxiliaryWork: Long get() = control.auxiliaryWork
-
     override fun runScheduledSlice(
         global: ExecutionControl,
         sliceMillis: Long,
@@ -96,8 +93,6 @@ internal class LocalSearchOptimizeRun(
         check(control.finished) { "the local-search stream ended without a verdict" }
         return verdict
     }
-
-    override fun close() = super<LocalSearchRun>.close()
 
     override fun discardCursor() {
         cursor = null

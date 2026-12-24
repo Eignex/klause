@@ -1329,6 +1329,22 @@ public final class com/eignex/klause/engine/PortfolioProgress {
 	public fun toString ()Ljava/lang/String;
 }
 
+public abstract interface class com/eignex/klause/engine/ResumableHandle : java/lang/AutoCloseable {
+	public fun close ()V
+	public fun getInitialWork ()J
+	public fun getPreparationPending ()Z
+	public abstract fun getStats ()Lcom/eignex/klause/stats/SolveStats;
+	public fun getWork ()J
+	public abstract fun isDone ()Z
+}
+
+public final class com/eignex/klause/engine/ResumableHandle$DefaultImpls {
+	public static fun close (Lcom/eignex/klause/engine/ResumableHandle;)V
+	public static fun getInitialWork (Lcom/eignex/klause/engine/ResumableHandle;)J
+	public static fun getPreparationPending (Lcom/eignex/klause/engine/ResumableHandle;)Z
+	public static fun getWork (Lcom/eignex/klause/engine/ResumableHandle;)J
+}
+
 public abstract interface class com/eignex/klause/engine/ResumableOptimizer : com/eignex/klause/engine/Optimizer {
 	public abstract fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSearch;
 }
@@ -1349,13 +1365,7 @@ public final class com/eignex/klause/engine/ResumableOptimizer$DefaultImpls {
 	public static fun session (Lcom/eignex/klause/engine/ResumableOptimizer;)Lcom/eignex/klause/engine/Session;
 }
 
-public abstract interface class com/eignex/klause/engine/ResumableSearch : java/lang/AutoCloseable {
-	public fun close ()V
-	public fun getInitialWork ()J
-	public fun getPreparationPending ()Z
-	public abstract fun getStats ()Lcom/eignex/klause/stats/SolveStats;
-	public fun getWork ()J
-	public abstract fun isDone ()Z
+public abstract interface class com/eignex/klause/engine/ResumableSearch : com/eignex/klause/engine/ResumableHandle {
 	public abstract fun runSlice (Lcom/eignex/klause/util/ExecutionControl;JJLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/result/MinimizeResult;
 	public fun runSlice (Lcom/eignex/klause/util/ExecutionControl;JLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/result/MinimizeResult;
 }
@@ -1368,18 +1378,14 @@ public final class com/eignex/klause/engine/ResumableSearch$DefaultImpls {
 	public static fun runSlice (Lcom/eignex/klause/engine/ResumableSearch;Lcom/eignex/klause/util/ExecutionControl;JLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/result/MinimizeResult;
 }
 
-public abstract interface class com/eignex/klause/engine/ResumableSolve : java/lang/AutoCloseable {
-	public fun close ()V
-	public fun getInitialWork ()J
-	public abstract fun getStats ()Lcom/eignex/klause/stats/SolveStats;
-	public fun getWork ()J
-	public abstract fun isDone ()Z
+public abstract interface class com/eignex/klause/engine/ResumableSolve : com/eignex/klause/engine/ResumableHandle {
 	public abstract fun runSlice (Lcom/eignex/klause/util/ExecutionControl;JJ)Lcom/eignex/klause/result/SolveResult;
 }
 
 public final class com/eignex/klause/engine/ResumableSolve$DefaultImpls {
 	public static fun close (Lcom/eignex/klause/engine/ResumableSolve;)V
 	public static fun getInitialWork (Lcom/eignex/klause/engine/ResumableSolve;)J
+	public static fun getPreparationPending (Lcom/eignex/klause/engine/ResumableSolve;)Z
 	public static fun getWork (Lcom/eignex/klause/engine/ResumableSolve;)J
 }
 

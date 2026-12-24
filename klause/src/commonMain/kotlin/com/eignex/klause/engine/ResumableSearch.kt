@@ -13,14 +13,50 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
+ * What every pause/resume handle reports about its search, whichever question the search answers. A handle is
+ * single-threaded and stateful. Closing is idempotent: a closed pending handle rejects slices, while a terminal
+ * verdict remains readable.
+ */
+interface ResumableHandle : AutoCloseable {
+    /** True once a slice has returned a terminal verdict; further slices return it without doing work. */
+    val isDone: Boolean
+
+    /**
+     * Counters accumulated so far, whether or not the search has finished. Cumulative for this handle, so fold
+     * each handle once rather than per slice. Readable after [close], including counters finalized while closing.
+     */
+    val stats: SolveStats
+
+    /**
+     * Work spent so far, in the units a slice's node allowance budgets: one per search node, plus LP work at the
+     * rate the search charges it per node, and propagation work at its measured rate. Cumulative for this handle.
+     */
+    val work: Long get() = stats.search.nodes.sum.toLong()
+
+    /** Work performed while opening this handle, included in [work]. */
+    val initialWork: Long get() = 0L
+
+    /** When true, another slice can continue private initialization before searching. */
+    val preparationPending: Boolean get() = false
+
+    override fun close() {}
+}
+
+// A handle that can also be driven by an allowance of scheduling instructions.
+internal interface InstructionSliced : ResumableHandle {
+    // Cumulative scheduling instructions; LNS allowances can differ from observed inner-engine work.
+    val chargedInstructions: Long get() = stats.ls.moves.sum.toLong()
+
+    // Work outside the charged instructions. Its balance can fall when a later offer repays an earlier overrun.
+    val auxiliaryWork: Long get() = 0L
+}
+
+/**
  * A pause/resume handle over an optimisation. Each [runSlice] advances the retained search state
  * (incumbent, heuristics, engine state) and returns at a checkpoint the next slice continues from.
- * Single-threaded and stateful: drive it from one thread, one [runSlice] at a time.
- *
- * Obtain one from a [ResumableOptimizer]. [close] releases per-search resources and is idempotent.
- * A closed pending handle rejects slices; a terminal verdict remains readable after close.
+ * Obtain one from a [ResumableOptimizer].
  */
-interface ResumableSearch : AutoCloseable {
+interface ResumableSearch : ResumableHandle {
     /**
      * Advance the search for up to [sliceMillis] more milliseconds, until [global] fires, or until it
      * completes. Each strictly improving incumbent is passed to [onIncumbent] as it lands.
@@ -47,29 +83,6 @@ interface ResumableSearch : AutoCloseable {
         sliceNodes: Long,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult?
-
-    /** True once [runSlice] has returned a terminal verdict; further calls are no-ops. */
-    val isDone: Boolean
-
-    /**
-     * Counters accumulated so far, whether or not the search has finished. Cumulative for this handle,
-     * so fold each handle once rather than per slice. Readable after [close].
-     */
-    val stats: SolveStats
-
-    /**
-     * Work spent so far, in the units [runSlice]'s `sliceNodes` budgets: one per search node, plus LP work at the
-     * rate the search charges it per node, and propagation work at its measured rate. Cumulative for this handle.
-     */
-    val work: Long get() = stats.search.nodes.sum.toLong()
-
-    /** Work performed while opening this handle, included in [work]. */
-    val initialWork: Long get() = 0L
-
-    /** When true, another slice can continue private initialization before searching. */
-    val preparationPending: Boolean get() = false
-
-    override fun close() {}
 }
 
 // A pause ends the current slice while preserving traversal and unfinished completions.
@@ -123,10 +136,9 @@ interface ResumableOptimizer<P : SolverParams> : Optimizer<P> {
 /**
  * A pause/resume handle over a satisfaction search: the [ResumableSearch] of a model with no objective. The
  * learned clauses, trail and heuristics persist across [runSlice] calls, so an arm scheduled in segments continues
- * its search rather than starting it over. Single-threaded and stateful; obtain one from a [ResumableSolver].
- * Closing is idempotent: a closed pending handle rejects slices, while a terminal verdict remains readable.
+ * its search rather than starting it over. Obtain one from a [ResumableSolver].
  */
-interface ResumableSolve : AutoCloseable {
+interface ResumableSolve : ResumableHandle {
     /**
      * Advance the search until it reaches a verdict, [global] fires, or the slice ends: after [sliceNodes]
      * work units when non-negative, or after [sliceMillis] of wall time, whichever comes first. Returns the
@@ -134,26 +146,9 @@ interface ResumableSolve : AutoCloseable {
      * [isDone] is true and further calls return that verdict without doing work.
      */
     fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult?
-
-    /** True once [runSlice] has returned a verdict. */
-    val isDone: Boolean
-
-    /** Counters accumulated so far, whether or not the search has finished; cumulative for this handle.
-     *  Remains readable after [close], including any counters finalized while closing. */
-    val stats: SolveStats
-
-    /** Work spent so far, in the units [runSlice]'s `sliceNodes` budgets; cumulative for this handle. */
-    val work: Long get() = stats.search.nodes.sum.toLong()
-
-    /** Work performed while opening this handle, included in [work]. */
-    val initialWork: Long get() = 0L
-
-    override fun close() {}
 }
 
-internal interface InstructionSlicedSolve : ResumableSolve {
-    val auxiliaryWork: Long get() = 0L
-
+internal interface InstructionSlicedSolve : ResumableSolve, InstructionSliced {
     fun runInstructionSlice(global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long): SolveResult?
 
     fun runScheduledSlice(
@@ -166,13 +161,7 @@ internal interface IncumbentBootstrapSearch : ResumableSearch {
     val bootstrapPending: Boolean
 }
 
-internal interface InstructionSlicedSearch : ResumableSearch {
-    /** Cumulative scheduling instructions; LNS allowances can differ from observed inner-engine work. */
-    val chargedInstructions: Long get() = stats.ls.moves.sum.toLong()
-
-    // Work outside the charged instructions. Its balance can fall when a later offer repays an earlier overrun.
-    val auxiliaryWork: Long get() = 0L
-
+internal interface InstructionSlicedSearch : ResumableSearch, InstructionSliced {
     fun runScheduledSlice(
         global: ExecutionControl,
         sliceMillis: Long,

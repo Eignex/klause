@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.engine.ResumableHandle
 import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
@@ -7,7 +8,7 @@ import com.eignex.klause.util.ExecutionControl
 // What satisfaction and minimization do differently in one segment, made for the claim it runs. Portfolio.runSegment
 // owns the order: it opens or resumes the arm's handle, or runs an arm without one to its end, then calls conclude,
 // settling, settled and retiring. The last three run under the run's lock.
-internal abstract class PortfolioSegment<H : AutoCloseable, R : Any> {
+internal abstract class PortfolioSegment<H : ResumableHandle, R : Any> {
     // The last result the engine returned, null while its search is only paused. An engine that throws leaves the
     // result it had returned before.
     var result: R? = null
@@ -17,13 +18,6 @@ internal abstract class PortfolioSegment<H : AutoCloseable, R : Any> {
 
     // Whether the result claims to settle the run's question. An arm whose claim cannot be verified is retired.
     abstract val claimsVerdict: Boolean
-
-    // The two handle types share no supertype, so each segment reads its own.
-    abstract fun statsOf(handle: H): SolveStats
-    abstract fun workOf(handle: H): Long
-    abstract fun initialWorkOf(handle: H): Long
-    abstract fun chargedInstructionsOf(handle: H): Long
-    abstract fun auxiliaryWorkOf(handle: H): Long
 
     // Null when the engine cannot pause.
     abstract fun open(token: ExecutionControl): H?
