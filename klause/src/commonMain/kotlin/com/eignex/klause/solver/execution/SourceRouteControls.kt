@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.execution
 
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.TheoryParams
@@ -11,6 +12,7 @@ import com.eignex.klause.solver.source.containingDeadline
 import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
+import com.eignex.util.numbers.BigFraction
 
 internal fun TheoryParams.boundTo(invocation: PreparedSourceInvocation): TheoryParams = copy(
     cancellation = cancellation.withAccounting(
@@ -45,3 +47,13 @@ internal val PreparedSourceInvocation.sourceSense: ObjectiveSense
 
 internal fun PreparedSourceInvocation.nativeDeadline(): ExecutionControl =
     cancellation.deadline()?.let { ExecutionControl.until(it) } ?: ExecutionControl.Never
+
+// A working objective value in the source's own units. The working objective is the source's times a positive scale.
+internal fun PreparedSourceInvocation.sourceUnits(working: BigFraction): BigFraction {
+    val scale = linearSource?.view?.objectiveScale ?: return working
+    return if (scale == BigFraction.ONE) working else working * scale.reciprocal()
+}
+
+// A minimized working value, as engines hold it, in the source's direction and units.
+internal fun PreparedSourceInvocation.sourceValue(minimized: BigFraction): SourceValue =
+    SourceValue.Rational(sourceUnits(if (maximizeSourceObjective) minimized.negated() else minimized))

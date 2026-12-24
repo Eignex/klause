@@ -27,6 +27,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -456,11 +457,11 @@ private class NumericalPolynomialExecution(
                 if (nonrationalBound == null) reason else TerminationReason.SearchExhausted, stats,
                 semantics = semantics)
         }
-        return NumericalPolynomialResult.Optimization(OpenTheoryExecution.Optimize(result).also {
-            it.retainPublication(publication.latest)
-            it.numericalNonrationalGapBound = nonrationalBound
-            it.numericalLogisticRay = recession?.second
-        })
+        return NumericalPolynomialResult.Optimization(OpenTheoryExecution.Optimize(result, OpenEvidence(
+            publication = publication.latest,
+            logisticRay = recession?.second,
+            nonrationalGapBound = nonrationalBound,
+        )))
     }
 }
 

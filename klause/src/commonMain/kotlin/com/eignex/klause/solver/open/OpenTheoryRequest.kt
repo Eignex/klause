@@ -18,11 +18,9 @@ import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.preparedWithComponents
 import com.eignex.klause.solver.plan.sourceSemantics
-import com.eignex.klause.solver.validation.CheckedLogisticSourceRay
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 
 /**
  * What the open lane's preparation made of a request, with no theory run.
@@ -153,28 +151,19 @@ sealed interface OpenTheoryExecution {
         val result: OpenTheoryOptimum,
         override val semantics: EffectiveSourceSemantics? = result.semantics,
     ) : OpenTheoryExecution {
-        private var retainedPublication: SourceIncumbentPublication? = null
-        internal var terminalValueMinimized: Boolean = false
-        internal var componentBound: BigFraction? = null
-        internal var numericalLogisticRay: CheckedLogisticSourceRay? = null
-        internal var numericalRecessionDirection: List<BigFraction>? = null
-        internal var numericalNonrationalGapBound: BigFraction? = null
+        internal constructor(
+            result: OpenTheoryOptimum,
+            evidence: OpenEvidence,
+            semantics: EffectiveSourceSemantics? = result.semantics,
+        ) : this(result, semantics) {
+            retainedEvidence = evidence
+        }
+
+        private var retainedEvidence = OpenEvidence()
+        internal val evidence: OpenEvidence get() = retainedEvidence
 
         /** Latest accepted source point and exact value, separate from a terminal's private witness. */
-        val acceptedIncumbent: SourceIncumbentPublication? get() = retainedPublication
-
-        internal fun retainPublication(publication: SourceIncumbentPublication?) {
-            retainedPublication = publication
-        }
-
-        internal fun retainResultMetadata(source: Optimize) {
-            retainPublication(source.acceptedIncumbent)
-            terminalValueMinimized = source.terminalValueMinimized
-            componentBound = source.componentBound
-            numericalLogisticRay = source.numericalLogisticRay
-            numericalRecessionDirection = source.numericalRecessionDirection
-            numericalNonrationalGapBound = source.numericalNonrationalGapBound
-        }
+        val acceptedIncumbent: SourceIncumbentPublication? get() = evidence.publication
     }
 }
 
