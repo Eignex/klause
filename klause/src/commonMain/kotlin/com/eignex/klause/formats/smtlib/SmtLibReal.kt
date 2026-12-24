@@ -133,6 +133,16 @@ private fun Compiler.Builder.assertRealRelation(op: String, a: RealComb, b: Real
 internal fun Compiler.Builder.realRow(d: RealComb, op: LinearOp, strict: Boolean = false): Linear =
     exactRealRow(d, op, strict)
 
+internal fun impliedRealRow(d: RealComb, op: LinearOp, activatorLit: Int): Linear = Linear.exact(
+    (d.intCoeffs.keys.map(Term::ofIntVar) + d.realCoeffs.keys.map(Term::ofRealVar)).toIntArray(),
+    d.intCoeffs.values.toList() + d.realCoeffs.values.toList(),
+    op,
+    d.constant.negated(),
+    strict = false,
+    reification = Linear.Reification.IMPLIED,
+    activatorLit = activatorLit,
+)
+
 private fun exactRealRow(
     d: RealComb,
     op: LinearOp,
