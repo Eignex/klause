@@ -6,6 +6,7 @@ import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
@@ -28,6 +29,7 @@ import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.LinearSourceOutcome
 import com.eignex.klause.solver.execution.SourceAnswer
+import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
@@ -267,7 +269,9 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     ): LinearSourceOutcome {
         val maximize = source.objective?.sense == ObjectiveSense.MAXIMIZE
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = maximize)
-        return assertNotNull(invocation.conclude(nativeOptimum(point, optimum), published).linearSource)
+        // An open optimum states its value in minimization direction.
+        val minimized = if (maximize) optimum.negated() else optimum
+        return assertNotNull(invocation.conclude(nativeOptimum(point, minimized), published).linearSource)
     }
 
     @Test
@@ -354,12 +358,15 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
             LinearSourceObjective(sourceTerms(0 to 1L), sense = sense), semantics())
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = maximize)
         val value = BigFraction.of(bigIntOf(3), bigIntOf(2))
-        val completed = FiniteSolveOutcome.Completed(FiniteSolveVerdict.OPTIMAL, SolveStats.EMPTY, 1L,
-            realSample(listOf(value, value)), 0L, gapBound = if (maximize) bound.negated() else bound)
+        val sample = realSample(listOf(value, value))
+        val completed = FiniteSolveOutcome.Completed(FiniteSolveVerdict.OPTIMAL, SolveStats.EMPTY, 1L, sample, 0L,
+            gapBound = if (maximize) bound.negated() else bound)
         val preparation = FinitePipelinePreparation(Problem(0, 0, emptyArray(), emptyArray()), null, { it }, null)
+        val answer = SourceAnswer.Optimal(OpenTheoryAssignment.Sampled(sample), SourceValue.Rational(value),
+            SourceBound(SourceValue.Rational(bound), strict = false))
         val result = executeLinearSource(SourceExecutionRequest(invocation), SourceExecutionCallbacks()) { _, _, _ ->
             SourceExecutionResult.Finite(
-                invocation, FiniteSolveResult(preparation, Duration.ZERO, completed), SourceAnswer.Undecided(),
+                invocation, FiniteSolveResult(preparation, Duration.ZERO, completed), answer,
             )
         }
         return assertNotNull(result.linearSource)

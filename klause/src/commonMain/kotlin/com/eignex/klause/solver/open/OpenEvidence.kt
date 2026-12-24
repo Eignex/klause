@@ -7,8 +7,6 @@ import com.eignex.util.numbers.BigFraction
 internal data class OpenEvidence(
     // The latest accepted source point and its value in source direction.
     val publication: SourceIncumbentPublication? = null,
-    // The optimum's own rational value is minimized even though it carries no linear result.
-    val terminalValueMinimized: Boolean = false,
     // The sum of the bounds of every independent block.
     val componentBound: BigFraction? = null,
     val logisticRay: CheckedLogisticSourceRay? = null,

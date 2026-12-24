@@ -7,6 +7,7 @@ import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceWitnessPublication
+import com.eignex.klause.solver.execution.point
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -31,33 +32,13 @@ internal fun SourceWitnessPublication.callbacks(original: SourceExecutionCallbac
 }
 
 internal fun SourceWitnessPublication.qualify(result: SourceExecutionResult): SourceExecutionResult {
-    fun check(verdict: OpenTheoryResult) {
-        if (verdict is OpenTheoryResult.Sat) accept(verdict.assignment)
-    }
     when (result) {
-        is SourceExecutionResult.Linear -> when (val execution = result.result) {
-            is OpenTheoryExecution.Satisfy -> check(execution.result)
-            is OpenTheoryExecution.Optimize -> {
-                execution.acceptedIncumbent?.sample?.let(::accept)
-                when (val optimum = execution.result) {
-                    is OpenTheoryOptimum.Optimal -> accept(optimum.assignment)
-                    is OpenTheoryOptimum.ExactOptimal -> accept(optimum.assignment)
-                    is OpenTheoryOptimum.Unbounded -> accept(optimum.witness)
-                    is OpenTheoryOptimum.Bounded -> optimum.incumbent?.let(::accept)
-                    is OpenTheoryOptimum.Infeasible -> Unit
-                }
-            }
-        }
-        is SourceExecutionResult.Polynomial -> check(result.result.result)
-        is SourceExecutionResult.Transcendental -> check(result.result.result)
-        is SourceExecutionResult.Quadratic -> {
-            result.result.acceptedIncumbent?.incumbent?.sample?.let(::accept)
-            (result.result.result as? QuadraticOptimizationResult.WithIncumbent)?.incumbent?.sample?.let(::accept)
-        }
-        is SourceExecutionResult.TranscendentalOptimization, is SourceExecutionResult.Finite,
-        is SourceExecutionResult.Declined,
-        is SourceExecutionResult.Prepared, is SourceExecutionResult.Refuted -> Unit
+        is SourceExecutionResult.Linear ->
+            (result.result as? OpenTheoryExecution.Optimize)?.acceptedIncumbent?.sample?.let(::accept)
+        is SourceExecutionResult.Quadratic -> result.result.acceptedIncumbent?.incumbent?.sample?.let(::accept)
+        else -> Unit
     }
+    result.answer.point?.let { accept(it) }
     return if (failed) withhold(result).also {
         it.preparationStats = result.preparationStats
     } else result

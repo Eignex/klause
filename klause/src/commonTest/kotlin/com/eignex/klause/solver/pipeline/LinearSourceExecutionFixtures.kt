@@ -1,14 +1,19 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
+import com.eignex.klause.ir.LinearSourceTerm
+import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.sourceRow
 import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.presolve.PresolveConfig
@@ -22,11 +27,16 @@ import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.pipeline.linear.sourceAnswer
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -70,3 +80,24 @@ internal fun PreparedSourceInvocation.conclude(
         published?.let { hooks.finite.onSample(it) }
         SourceExecutionResult.Linear(this, native, native.sourceAnswer(this))
     }
+
+// Maximizes a tenth of an open integer column that a row holds to 3. Nine selectors in one row keep the source from
+// binding a linear authority, so its proved optimum carries no linear result.
+internal fun exactOpenMaximumWithoutLinearResult(): PreparedSourceInvocation {
+    val selectors = 1..9
+    val limit = SemanticRational.ofLong(9)
+    val source = LinearSourceProblem(
+        listOf(sourceVariable("n", true, 0L)) + selectors.map { sourceVariable("b$it", true, 0L, 1L) },
+        listOf(sourceRow(0 to 2L, upper = 7L), LinearSourceRow(
+            selectors.map { LinearSourceTerm(it, SemanticRational.ONE) }, upper = SemanticRational.ofLong(5),
+        )) + selectors.map {
+            LinearSourceRow(sourceTerms(0 to 1L), upper = limit, indicator = LinearSourceIndicator(it, true))
+        },
+        LinearSourceObjective(listOf(LinearSourceTerm(0, oneOver(10))), sense = ObjectiveSense.MAXIMIZE),
+        mpsSemantics(),
+    )
+    return prepareSource(
+        SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
+        maximize = true, boundCancellation = ExecutionControl { true },
+    )
+}

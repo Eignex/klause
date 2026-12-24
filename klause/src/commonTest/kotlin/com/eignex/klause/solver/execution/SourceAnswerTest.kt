@@ -10,7 +10,6 @@ import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
@@ -25,12 +24,12 @@ import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.sourceRow
-import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.SUMMED_FACTORS
+import com.eignex.klause.solver.pipeline.exactOpenMaximumWithoutLinearResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.executeRoute
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
@@ -45,7 +44,6 @@ import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.solver.source.prepareSource
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.math.asinh
@@ -98,23 +96,7 @@ class SourceAnswerTest : RuntimeInitializedTest() {
 
     @Test
     fun `an exact open maximum without a linear result should be answered as the source states it`() {
-        // Nine selectors in one row keep the source from binding a linear authority.
-        val selectors = 1..9
-        val limit = SemanticRational.ofLong(9)
-        val source = LinearSourceProblem(
-            listOf(sourceVariable("n", true, 0L)) + selectors.map { sourceVariable("b$it", true, 0L, 1L) },
-            listOf(sourceRow(0 to 2L, upper = 7L), LinearSourceRow(
-                selectors.map { LinearSourceTerm(it, SemanticRational.ONE) }, upper = SemanticRational.ofLong(5),
-            )) + selectors.map {
-                LinearSourceRow(sourceTerms(0 to 1L), upper = limit, indicator = LinearSourceIndicator(it, true))
-            },
-            LinearSourceObjective(listOf(LinearSourceTerm(0, oneOver(10))), sense = ObjectiveSense.MAXIMIZE),
-            mpsSemantics(),
-        )
-        val invocation = prepareSource(
-            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
-            maximize = true, boundCancellation = ExecutionControl { true },
-        )
+        val invocation = exactOpenMaximumWithoutLinearResult()
 
         val result = assertIs<SourceExecutionResult.Linear>(invocation.executeRoute())
 

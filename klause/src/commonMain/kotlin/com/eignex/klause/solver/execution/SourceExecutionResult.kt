@@ -38,6 +38,9 @@ sealed class SourceExecutionResult protected constructor(
     /** Recorded cause of an incomplete answer, or null when the producing engine recorded none. */
     abstract val reason: TerminationReason?
 
+    // This result as the dispatcher concluded it over its linear source.
+    internal abstract fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult
+
     /** Source preparation observation, including unchanged and allowance-stopped phases. */
     var preparationStats: PresolveStats? = null
         internal set
@@ -54,6 +57,7 @@ sealed class SourceExecutionResult protected constructor(
     ) : SourceExecutionResult(invocation, null, SourceAnswer.Prepared) {
         override val stats: SolveStats get() = SolveStats.EMPTY
         override val reason: TerminationReason? get() = null
+        override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult = this
     }
 
     /** Resolved complete-search admission, independent of source witness and terminal qualification. */
@@ -79,6 +83,8 @@ sealed class SourceExecutionResult protected constructor(
         override val stats: SolveStats get() = completed?.stats ?: SolveStats.EMPTY
         override val reason: TerminationReason?
             get() = completed?.terminationReason ?: TerminationReason.Timeout.takeIf { stats.run.timedOut }
+        override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
+            Finite(invocation, result, answer, linearSource)
     }
 
     /** Linear search or source-checked heuristic result, including values, limits and rays. */
@@ -97,6 +103,8 @@ sealed class SourceExecutionResult protected constructor(
             is OpenTheoryExecution.Satisfy -> result.result.incompleteReason
             is OpenTheoryExecution.Optimize -> result.result.incompleteReason
         }
+        override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
+            Linear(invocation, result, answer, linearSource)
     }
 
     /** Polynomial source satisfaction and native resource telemetry. */
@@ -109,6 +117,8 @@ sealed class SourceExecutionResult protected constructor(
     ) : SourceExecutionResult(invocation, linearSource, answer) {
         override val stats: SolveStats get() = result.result.stats
         override val reason: TerminationReason? get() = result.result.incompleteReason
+        override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
+            Polynomial(invocation, result, answer, linearSource)
     }
 
     /** Source optimization with algebraic scores and completion attestations. */
@@ -125,6 +135,8 @@ sealed class SourceExecutionResult protected constructor(
             is QuadraticOptimizationResult.Unknown -> optimum.reason
             else -> null
         }
+        override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
+            Quadratic(invocation, result, answer, linearSource)
     }
 
     /** Exact function result with its complete native resource observations. */
@@ -136,6 +148,8 @@ sealed class SourceExecutionResult protected constructor(
     ) : SourceExecutionResult(invocation, null, answer) {
         override val stats: SolveStats get() = result.result.stats
         override val reason: TerminationReason? get() = result.result.incompleteReason
+        override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
+            error("linear source selected function execution")
     }
 
     /** Optimization with exact original-function incumbent checks. */
@@ -147,6 +161,8 @@ sealed class SourceExecutionResult protected constructor(
     ) : SourceExecutionResult(invocation, null, answer) {
         override val stats: SolveStats get() = result.result.result.stats
         override val reason: TerminationReason? get() = result.result.result.incompleteReason
+        override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
+            error("linear source selected function execution")
     }
 
     /** Required preparation declined before a native worker could execute. */
@@ -157,6 +173,8 @@ sealed class SourceExecutionResult protected constructor(
         linearSource: LinearSourceOutcome? = null,
     ) : SourceExecutionResult(invocation, linearSource, SourceAnswer.Undecided()) {
         override val stats: SolveStats get() = SolveStats.EMPTY
+        override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
+            Declined(invocation, reason, linearSource)
     }
 
     /** Source preparation refutation, without fabricating a producing engine's certificate. */
@@ -167,6 +185,8 @@ sealed class SourceExecutionResult protected constructor(
     ) : SourceExecutionResult(invocation, linearSource, answer) {
         override val stats: SolveStats get() = SolveStats.EMPTY
         override val reason: TerminationReason? get() = null
+        override fun concluded(answer: SourceAnswer, linearSource: LinearSourceOutcome): SourceExecutionResult =
+            Refuted(invocation, answer, linearSource)
     }
 }
 

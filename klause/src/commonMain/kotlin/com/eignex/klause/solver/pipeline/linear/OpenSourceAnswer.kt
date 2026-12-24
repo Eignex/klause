@@ -21,7 +21,8 @@ internal fun OpenTheoryExecution.sourceAnswer(invocation: PreparedSourceInvocati
     is OpenTheoryExecution.Satisfy -> result.sourceAnswer()
     is OpenTheoryExecution.Optimize -> when (val optimum = result) {
         is OpenTheoryOptimum.Optimal -> SourceAnswer.Optimal(
-            optimum.assignment, invocation.sourceValue(optimum.value),
+            optimum.assignment,
+            optimum.linearResult?.provedOptimum(invocation) ?: invocation.sourceValue(optimum.value),
             optimum.gapBound?.let {
                 val claim = optimum.linearResult?.bound?.claim as? SourceClaim.Bound
                 SourceBound(invocation.sourceValue(it), strict = claim?.strict == true)
@@ -34,6 +35,10 @@ internal fun OpenTheoryExecution.sourceAnswer(invocation: PreparedSourceInvocati
         is OpenTheoryOptimum.Bounded -> optimum.linearResult?.unattained(invocation) ?: unfinished(invocation, optimum)
     }
 }
+
+// The value an exact linear proof closed on, read from the claim rather than from the point beside it.
+private fun LinearOptimizationResult.provedOptimum(invocation: PreparedSourceInvocation): SourceValue? =
+    (terminal?.claim as? SourceClaim.Optimal)?.takeUnless { gapClosed }?.let { invocation.sourceValueOf(it.value) }
 
 // A linear result that completed without an attained optimum reaches the open optimum as a bounded one.
 private fun LinearOptimizationResult.unattained(invocation: PreparedSourceInvocation): SourceAnswer? {
