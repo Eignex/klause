@@ -3,11 +3,10 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.ElementResultDefinition
 import com.eignex.klause.localsearch.InvariantNetwork
 import com.eignex.klause.localsearch.LocalSearchModel
@@ -24,15 +23,12 @@ import kotlin.test.assertTrue
 class NValueClauseCompletionTest {
     @Test
     fun `retained completions should remain applicable after another proposal`() {
-        val p = Problem(
-            2,
-            2,
+        val p = intProblem(
             Array(2) { IntDomain(0, 1) },
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            ),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            numBoolVars = 2,
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.invariants = InvariantNetwork(
@@ -57,16 +53,13 @@ class NValueClauseCompletionTest {
 
     @Test
     fun `class completion should reconcile indicators reading a maintained integer output`() {
-        val p = Problem(
-            2,
-            4,
+        val p = intProblem(
             arrayOf(IntDomain(1, 2), IntDomain(0, 1), IntDomain(0, 1), IntDomain(1, 1)),
-            arrayOf<Factor>(
-                NValue(0, intArrayOf(1, 1, 3, 3)),
-                Element(1, 2, longArrayOf(0, 1), false, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
-            ),
+            NValue(0, intArrayOf(1, 1, 3, 3)),
+            Element(1, 2, longArrayOf(0, 1), false, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
+            numBoolVars = 2,
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.invariants = InvariantNetwork(listOf(ElementResultDefinition(p.factors[1] as Element)), 4, 2)
@@ -90,20 +83,16 @@ class NValueClauseCompletionTest {
     @Test
     fun `class absorption should reassign a recipient through its maintained result domain`() {
         for (protection in listOf("none", "pin", "owner", "domain")) {
-            val p = Problem(
-                0,
-                9,
+            val p = intProblem(
                 arrayOf(
                     IntDomain(2, 3), IntDomain(0, 2),
                     if (protection == "domain") IntDomain(0, 0) else IntDomain(0, 1),
                     IntDomain(1, 1), IntDomain(4, 5), IntDomain(3, 3), IntDomain(5, 5),
                     IntDomain(2, 5).excludeValue(3).excludeValue(4), IntDomain(3, 4),
                 ),
-                arrayOf<Factor>(
-                    NValue(0, intArrayOf(1, 2, 3)),
-                    Element(1, 7, longArrayOf(4, 5, 6), true, 0),
-                    Element(2, 8, longArrayOf(4, 5, 6), true, 0),
-                ),
+                NValue(0, intArrayOf(1, 2, 3)),
+                Element(1, 7, longArrayOf(4, 5, 6), true, 0),
+                Element(2, 8, longArrayOf(4, 5, 6), true, 0),
             )
             val pins = if (protection == "pin") Assumptions(ints = mapOf(2 to 0L)) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3), pins)

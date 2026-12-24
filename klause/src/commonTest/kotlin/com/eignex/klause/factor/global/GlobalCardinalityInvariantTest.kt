@@ -1,6 +1,6 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
@@ -25,18 +25,14 @@ class GlobalCardinalityInvariantTest {
         domainHi: Int = 5,
     ): Problem {
         val n = xs.size
-        return Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(0, domainHi.toLong()) },
-            factors = arrayOf<Factor>(
-                GlobalCardinality(
-                    xs,
-                    LongArray(cover.size) { cover[it].toLong() },
-                    countLow = countLow,
-                    countHigh = countHigh,
-                ),
+        return intProblem(
+            GlobalCardinality(
+                xs,
+                LongArray(cover.size) { cover[it].toLong() },
+                countLow = countLow,
+                countHigh = countHigh,
             ),
+            *Array(n) { IntDomain(0, domainHi.toLong()) },
         )
     }
 

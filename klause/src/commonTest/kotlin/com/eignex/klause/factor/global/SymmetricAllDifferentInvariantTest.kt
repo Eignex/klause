@@ -1,6 +1,6 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
@@ -16,11 +16,9 @@ import kotlin.test.assertTrue
 
 class SymmetricAllDifferentInvariantTest {
 
-    private fun problem(size: Int = 3, offset: Int = 0): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = size,
-        intDomains = Array(size) { IntDomain(offset.toLong(), offset.toLong() + size - 1) },
-        factors = arrayOf<Factor>(SymmetricAllDifferent(xs = IntArray(size) { it }, indexOffset = offset)),
+    private fun problem(size: Int = 3, offset: Int = 0): Problem = intProblem(
+        SymmetricAllDifferent(xs = IntArray(size) { it }, indexOffset = offset),
+        *Array(size) { IntDomain(offset.toLong(), offset.toLong() + size - 1) },
     )
 
     @Test

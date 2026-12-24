@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -116,12 +117,7 @@ class ProductInvariantTest {
 
     @Test
     fun `alias repairs should respect frozen coordinates and domain holes`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(1, 4).excludeValue(3), IntDomain(8, 8)),
-            arrayOf<Factor>(Product(0, 0, 1)),
-        )
+        val problem = intProblem(Product(0, 0, 1), IntDomain(1, 4).excludeValue(3), IntDomain(8, 8))
         for (frozen in listOf(false, true)) {
             val assumptions = if (frozen) Assumptions.None.withInt(0, 2L) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(1), assumptions)

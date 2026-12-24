@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
@@ -17,12 +18,7 @@ class ValuePrecedeInvariantTest {
     @Test
     fun `equal precedence values should count every occurrence as a violation`() {
         val state = LocalSearchState(
-            Problem(
-                numBoolVars = 0,
-                numIntVars = 3,
-                intDomains = Array(3) { IntDomain(0, 3) },
-                factors = emptyArray(),
-            ).bake(),
+            intColumns(*Array(3) { IntDomain(0, 3) }).bake(),
             Random(0),
         )
         state.assignment.setInt(0, 2)
@@ -54,10 +50,8 @@ class ValuePrecedeInvariantTest {
         assertEquals(0L, state.cost)
     }
 
-    private fun problem(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 3,
-        intDomains = Array(3) { IntDomain(0, 3) },
-        factors = arrayOf<Factor>(ValuePrecede(s = 1, t = 2, xs = intArrayOf(0, 1, 2))),
+    private fun problem(): Problem = intProblem(
+        ValuePrecede(s = 1, t = 2, xs = intArrayOf(0, 1, 2)),
+        *Array(3) { IntDomain(0, 3) },
     )
 }

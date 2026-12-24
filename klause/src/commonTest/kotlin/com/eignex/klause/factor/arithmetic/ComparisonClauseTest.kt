@@ -9,7 +9,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
@@ -123,24 +122,23 @@ class ComparisonClauseTest {
 
     @Test
     fun `conditional comparison alternatives should retain ordinary repairs within a two offer allowance`() {
-        val problem = Problem(
-            3,
-            11,
+        val problem = intProblem(
             arrayOf(
                 IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
                 IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(3, 3),
                 IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 1),
             ),
-            arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1),
-                Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
-                Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(5), LinearOp.EQ, 1),
-                Product(3, 6, 7), Product(4, 6, 8), Product(5, 6, 9),
-                ComparisonClause(intArrayOf(7, 8, 9, 10), Array(4) { LinearOp.EQ }, LongArray(4)),
-            ),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(4), LinearOp.EQ, 1),
+            Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 0),
+            Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(5), LinearOp.EQ, 1),
+            Product(3, 6, 7),
+            Product(4, 6, 8),
+            Product(5, 6, 9),
+            ComparisonClause(intArrayOf(7, 8, 9, 10), Array(4) { LinearOp.EQ }, LongArray(4)),
+            numBoolVars = 3,
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 11)).network(11, 3)
@@ -282,16 +280,13 @@ class ComparisonClauseTest {
     @Test
     fun `literal bound repairs should coordinate indicators and maintained products`() {
         for (bound in listOf(0, 1)) {
-            val problem = Problem(
-                1,
-                4,
+            val problem = intProblem(
                 arrayOf(IntDomain(0, 10), IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3)),
-                arrayOf<Factor>(
-                    ComparisonClause(intArrayOf(0), arrayOf(LinearOp.EQ), longArrayOf(8)),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 8),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
-                    Product(1, 2, 3),
-                ),
+                ComparisonClause(intArrayOf(0), arrayOf(LinearOp.EQ), longArrayOf(8)),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 8),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, bound),
+                Product(1, 2, 3),
+                numBoolVars = 1,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 4)).network(4, 1)
@@ -319,14 +314,11 @@ class ComparisonClauseTest {
     @Test
     fun `protected clause sources should not produce indicator only repairs`() {
         for (protection in listOf("pin", "owner")) {
-            val problem = Problem(
-                1,
-                1,
+            val problem = intProblem(
                 arrayOf(IntDomain(0, 10)),
-                arrayOf<Factor>(
-                    ComparisonClause(intArrayOf(0), arrayOf(LinearOp.EQ), longArrayOf(8)),
-                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 8),
-                ),
+                ComparisonClause(intArrayOf(0), arrayOf(LinearOp.EQ), longArrayOf(8)),
+                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 8),
+                numBoolVars = 1,
             )
             val assumptions = if (protection == "pin") Assumptions.None.withInt(0, 0) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0), assumptions)

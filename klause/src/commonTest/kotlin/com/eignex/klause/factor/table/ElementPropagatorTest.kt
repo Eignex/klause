@@ -9,7 +9,6 @@ import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.intProblem
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -45,16 +44,13 @@ class ElementPropagatorTest {
 
     @Test
     fun `a shorter variable array should ignore positions of the preceding element`() {
-        val problem = Problem(
-            0, 7,
+        val problem = intProblem(
             arrayOf(
                 IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 0), IntDomain(1, 1),
                 IntDomain(2, 2), IntDomain(5, 6), IntDomain(0, 2),
             ),
-            arrayOf<Factor>(
-                Element(0, 1, longArrayOf(2, 3, 4), true, 0),
-                Element(5, 6, longArrayOf(2, 4), true, 5),
-            ),
+            Element(0, 1, longArrayOf(2, 3, 4), true, 0),
+            Element(5, 6, longArrayOf(2, 4), true, 5),
         )
         val state = PropagationState(problem, Assumptions.None)
         check(state.factorAt(0).propagate(state, 0))
@@ -180,15 +176,11 @@ class ElementPropagatorTest {
     fun `const-array element narrowing should wake a bounds-subscribed linear summing its results`() {
         // The sum cap only wakes on bound events, so a narrowing that omits them emits r1 + r2 > 60 leaves.
         val arr = longArrayOf(50, 10)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(1, 2), IntDomain(1, 2), IntDomain(0, 100), IntDomain(0, 100)),
-            factors = arrayOf<Factor>(
-                Element(idx = 0, result = 2, arr = arr, arrIsVars = false, indexOffset = 1),
-                Element(idx = 1, result = 3, arr = arr, arrIsVars = false, indexOffset = 1),
-                Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.LE, 60),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(1, 2), IntDomain(1, 2), IntDomain(0, 100), IntDomain(0, 100)),
+            Element(idx = 0, result = 2, arr = arr, arrIsVars = false, indexOffset = 1),
+            Element(idx = 1, result = 3, arr = arr, arrIsVars = false, indexOffset = 1),
+            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.LE, 60),
         )
         val brute = HashSet<List<Int>>()
         for (i1 in 1..2) {

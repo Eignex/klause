@@ -1,6 +1,6 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
@@ -13,11 +13,9 @@ import kotlin.test.assertEquals
 
 class SortInvariantTest {
 
-    private fun problem(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 6,
-        intDomains = Array(6) { IntDomain(0, 4) },
-        factors = arrayOf<Factor>(Sort(xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5))),
+    private fun problem(): Problem = intProblem(
+        Sort(xs = intArrayOf(0, 1, 2), ys = intArrayOf(3, 4, 5)),
+        *Array(6) { IntDomain(0, 4) },
     )
 
     @Test

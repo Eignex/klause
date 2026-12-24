@@ -242,13 +242,12 @@ class DiffnPropagatorTest {
 
     @Test
     fun `a direct end floor should extend an obstacle compulsory part`() {
-        val problem = Problem(0, 5, arrayOf(
-            IntDomain(9, 13), IntDomain(0, 9), IntDomain(6, 13), IntDomain(1, 1), IntDomain(0, 0),
-        ), arrayOf(
+        val problem = intProblem(
+            arrayOf(IntDomain(9, 13), IntDomain(0, 9), IntDomain(6, 13), IntDomain(1, 1), IntDomain(0, 0)),
             Diffn(intArrayOf(1, 0), intArrayOf(4, 4), longArrayOf(), longArrayOf(1, 1),
                 widthVars = intArrayOf(2, 3)),
             Linear(intArrayOf(-1, -1), intArrayOf(1, 2), LinearOp.LE, -10),
-        ))
+        )
 
         val result = assertIs<PropagationResult.Implied>(problem.propagate())
 

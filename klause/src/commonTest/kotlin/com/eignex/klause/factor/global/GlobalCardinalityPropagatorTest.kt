@@ -5,7 +5,6 @@ import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.intProblem
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -403,14 +402,11 @@ class GlobalCardinalityPropagatorTest {
         }
     }
 
-    private fun optionalClosedCover(cover: LongArray, max: Long = 10000L): Problem = Problem(
+    private fun optionalClosedCover(cover: LongArray, max: Long = 10000L): Problem = intProblem(
+        arrayOf(IntDomain(0, max)),
+        GlobalCardinality(xs = intArrayOf(0), cover = cover, countLow = IntArray(cover.size),
+            countHigh = IntArray(cover.size) { 1 }, closed = true, presents = intArrayOf(Lit.make(0, true))),
         numBoolVars = 1,
-        numIntVars = 1,
-        intDomains = arrayOf(IntDomain(0, max)),
-        factors = arrayOf<Factor>(
-            GlobalCardinality(xs = intArrayOf(0), cover = cover, countLow = IntArray(cover.size),
-                countHigh = IntArray(cover.size) { 1 }, closed = true, presents = intArrayOf(Lit.make(0, true))),
-        ),
     )
 
     @Test
@@ -639,26 +635,23 @@ class GlobalCardinalityPropagatorTest {
         val closedPresence = Lit.make(1, true)
         val cover = longArrayOf(low, high, high + 1)
         val session = PropagationSession(
-            Problem(
-                numBoolVars = 2,
-                numIntVars = 3,
-                intDomains = arrayOf(
+            intProblem(
+                arrayOf(
                     IntDomain(low, high),
                     intDomainFromSurvivors(longArrayOf(low, high)),
                     intDomainFromSurvivors(cover),
                 ),
-                factors = arrayOf<Factor>(
-                    GlobalCardinality(
-                        xs = intArrayOf(0, 1, 2), cover = cover,
-                        countLow = IntArray(3), countHigh = IntArray(3) { 1 },
-                        presents = IntArray(3) { openPresence },
-                    ),
-                    GlobalCardinality(
-                        xs = intArrayOf(0), cover = longArrayOf(low, 0, high),
-                        countLow = IntArray(3), countHigh = IntArray(3) { 1 },
-                        closed = true, presents = intArrayOf(closedPresence),
-                    ),
+                GlobalCardinality(
+                    xs = intArrayOf(0, 1, 2), cover = cover,
+                    countLow = IntArray(3), countHigh = IntArray(3) { 1 },
+                    presents = IntArray(3) { openPresence },
                 ),
+                GlobalCardinality(
+                    xs = intArrayOf(0), cover = longArrayOf(low, 0, high),
+                    countLow = IntArray(3), countHigh = IntArray(3) { 1 },
+                    closed = true, presents = intArrayOf(closedPresence),
+                ),
+                numBoolVars = 2,
             ),
         )
         val state = session.explanationState
@@ -688,18 +681,13 @@ class GlobalCardinalityPropagatorTest {
         val survivors = longArrayOf(low, high)
         val cover = longArrayOf(low, high, high + 1)
         val session = PropagationSession(
-            Problem(
+            intProblem(
+                arrayOf(IntDomain(low, high), intDomainFromSurvivors(survivors), intDomainFromSurvivors(cover)),
+                GlobalCardinality(
+                    xs = intArrayOf(0, 1, 2), cover = cover, countLow = IntArray(3),
+                    countHigh = IntArray(3) { 1 }, presents = IntArray(3) { Lit.make(0, true) },
+                ),
                 numBoolVars = 1,
-                numIntVars = 3,
-                intDomains = arrayOf(
-                    IntDomain(low, high), intDomainFromSurvivors(survivors), intDomainFromSurvivors(cover),
-                ),
-                factors = arrayOf<Factor>(
-                    GlobalCardinality(
-                        xs = intArrayOf(0, 1, 2), cover = cover, countLow = IntArray(3),
-                        countHigh = IntArray(3) { 1 }, presents = IntArray(3) { Lit.make(0, true) },
-                    ),
-                ),
             ),
         )
         val seed = PropagationResult.Implied(

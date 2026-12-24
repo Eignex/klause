@@ -1,6 +1,6 @@
 package com.eignex.klause.factor.bool
 
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.boolProblem
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
@@ -42,12 +42,7 @@ class CardinalityPropagatorTest {
 
     @Test
     fun `at-least boundary should force remaining unassigned to true`() {
-        val problem = Problem(
-            numBoolVars = 4,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Cardinality(IntArray(4) { Lit.make(it, true) }, min = 2, max = 4)),
-        )
+        val problem = boolProblem(4, Cardinality(IntArray(4) { Lit.make(it, true) }, min = 2, max = 4))
         val session = PropagationSession(problem)
         assertIs<PropagationResult.Implied>(session.pinBool(0, false))
         assertIs<PropagationResult.Implied>(session.pinBool(1, false))

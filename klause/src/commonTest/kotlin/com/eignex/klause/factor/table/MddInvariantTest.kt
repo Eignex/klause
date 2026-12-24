@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.table
 
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -138,12 +139,7 @@ class MddInvariantTest {
 
     @Test
     fun `incremental degree and delta should match a full recompute over a stream of moves`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(1, 2), IntDomain(1, 2)),
-            factors = arrayOf(mddFactor()),
-        )
+        val problem = intProblem(mddFactor(), IntDomain(1, 2), IntDomain(1, 2))
         val state = LocalSearchState(problem.bake(), Random(7))
         state.assignAndRecompute(1, 1)
         val rng = Random(99)
