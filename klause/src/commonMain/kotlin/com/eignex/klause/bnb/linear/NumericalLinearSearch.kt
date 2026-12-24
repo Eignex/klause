@@ -218,9 +218,6 @@ internal class NumericalLinearSearch(
                 ?: return BnbIncumbentCheck.Indeterminate(TerminationReason.RepresentationDeclined)
         val point = result.primal
         val witness = offer(point, condition, ctx.box, ctx.rows, stop)
-        if (satisfactionComplete && witness != null) {
-            return BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, witness.sample)
-        }
         if (witness != null) {
             val valDouble = if (objective) witness.value.toDouble() else 0.0
             val valExact = if (objective) witness.value else BigFraction.ZERO
@@ -238,18 +235,14 @@ internal class NumericalLinearSearch(
             checkInterior(ctx.rows, ctx, condition, bound, stop)?.let { return it }
         }
         // Check if an incumbent was accepted during interior recovery.
-        val standing = best
-        if (satisfactionComplete && standing != null) {
-            return BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, standing.first)
-        }
-        if (standing != null && closes(bound, standing.second)) {
-            recordBoundClosure(bound)
-            return BnbIncumbentCheck.Infeasible
-        }
+        standingSatisfaction()?.let { return it }
         // Integral node could not produce a valid witness -> retire with bound.
         recordBoundClosure(bound)
         return BnbIncumbentCheck.Infeasible
     }
+
+    private fun standingSatisfaction(): BnbIncumbentCheck? =
+        best?.takeIf { !objective }?.let { BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, it.first) }
 
     // The verdict an interior search over [rows] settles, or null when it settles nothing.
     private fun checkInterior(
@@ -260,12 +253,7 @@ internal class NumericalLinearSearch(
         stop: ExecutionControl,
     ): BnbIncumbentCheck? =
         when (val step = interior(rows, ctx.solved, condition, ctx.box, bound, stop)) {
-            NumericalLinearStep.Closed -> {
-                val standing = best
-                if (satisfactionComplete && standing != null) {
-                    BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, standing.first)
-                } else BnbIncumbentCheck.Infeasible
-            }
+            NumericalLinearStep.Closed -> standingSatisfaction() ?: BnbIncumbentCheck.Infeasible
             is NumericalLinearStep.Split -> BnbIncumbentCheck.NeedsBranching(splitToBnbBranch(condition, step))
             is NumericalLinearStep.Stopped -> {
                 stopReason = step.reason
@@ -408,8 +396,7 @@ internal class NumericalLinearSearch(
         bound != null && (bound >= value || tolerance.closesDeclaredGap(value, bound, ObjectiveSense.MINIMIZE))
 
     private fun retire(bound: BigFraction?): NumericalLinearStep {
-        if (bound == null) retiredWithoutBound = true
-        else if (lowestRetiredBound?.let { bound < it } != false) lowestRetiredBound = bound
+        recordBoundClosure(bound)
         return NumericalLinearStep.Closed
     }
 
