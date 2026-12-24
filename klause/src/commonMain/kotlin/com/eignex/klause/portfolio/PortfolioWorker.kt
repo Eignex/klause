@@ -221,11 +221,11 @@ class PortfolioWorker private constructor(
             },
             samplesFn = { emptySequence() },
             resumableFn = resumableFn?.let { open ->
-                { bound, _, cancel, warm ->
+                { bound, shared, cancel, warm ->
                     projection.reset()
                     val seed = warm?.let { relaxation.extend(it, cancel ?: lifetime) }
-                    // Shared incumbents are in canonical coordinates, which the relaxation does not use.
-                    open(bound, null, cancel, seed)
+                    val sharedRelaxed = shared?.let { relaxation.sharedIncumbents(it, lifetime) }
+                    open(bound, sharedRelaxed, cancel, seed)
                         ?.let { WeightedClauseSearch(it, projection::project, projection::finish) }
                 }
             },

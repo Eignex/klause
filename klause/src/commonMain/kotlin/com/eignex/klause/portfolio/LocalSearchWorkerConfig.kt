@@ -22,6 +22,7 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
+import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
 import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.stats.ProblemClass
 
@@ -77,6 +78,8 @@ internal class LocalSearchWorkerConfig private constructor(
         objective: WeightedClauseObjective,
         occurrences: WeightedClauseOccurrences,
         projection: LocalSearchPreparation?,
+        relaxation: WeightedClauseRelaxation?,
+        pools: SharedPools?,
         index: Int,
         armId: Int,
         seed: Long,
@@ -98,9 +101,23 @@ internal class LocalSearchWorkerConfig private constructor(
             normalizeWeightsByClass = true,
             reportResiduals = reportResiduals,
             reportPhaseTimes = reportPhaseTimes,
+            pooledIncumbents = pools?.solutions,
             nodeBudget = nodeBudget,
         )
-        val preparedObjective = PreparedWeightedClauseObjective(objective, occurrences)
+        val preparedObjective = PreparedWeightedClauseObjective(
+            objective,
+            occurrences,
+            extendPooled = relaxation?.let { view -> { sample, cancel -> view.extend(sample, cancel) } },
+            projectPooled = relaxation?.let { view ->
+                { sample, cancel ->
+                    when {
+                        sample.numBoolVars == objective.source.numOriginalBoolVars -> sample
+                        sample.numBoolVars >= view.problem.numBoolVars -> view.sourceSample(sample, cancel)
+                        else -> null
+                    }
+                }
+            },
+        )
         return PortfolioWorker.ofWeightedMinimize(
             workerLabel,
             armId,

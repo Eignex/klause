@@ -13,6 +13,7 @@ import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation
@@ -68,6 +69,15 @@ internal class WeightedAlns(
 
     val destroyOperators: List<DestroyOperator> =
         listOf(DestroyOperator.Random, DestroyOperator { it.freeViolatedWeight() }, DestroyOperator.AdjacencyRelated)
+
+    fun extendPooled(sample: Sample, cancellation: ExecutionControl): Sample? =
+        relaxation.extend(sample, cancellation)
+
+    fun projectPooled(sample: Sample, cancellation: ExecutionControl): Sample? = when {
+        sample.numBoolVars == objective.source.numOriginalBoolVars -> sample
+        sample.numBoolVars >= relaxation.problem.numBoolVars -> relaxation.sourceSample(sample, cancellation)
+        else -> null
+    }
 
     private fun RepairSearchStep.project(cancellation: ExecutionControl): RepairSearchStep {
         val point = sample ?: return this

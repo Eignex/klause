@@ -145,8 +145,9 @@ internal class Alns(
             val fresh = exchange?.current()
             if (fresh != null && fresh.version > seenVersion) {
                 // Pooled incumbents are engine results; only this worker's own pins are a new obligation.
-                val point = fresh.assignment
-                if (point !== current && point.numBoolVars == problem.numBoolVars &&
+                val raw = fresh.assignment
+                val point = if (weighted != null) weighted.projectPooled(raw, cancellation) else raw
+                if (point != null && point !== current && point.numBoolVars == problem.numBoolVars &&
                     point.numIntVars == problem.numIntVars && fresh.objective.isFinite() &&
                     improves(point, best, cancellation) &&
                     checkPointRestrictions(point, assumptions, cancellation) == null
@@ -179,9 +180,15 @@ internal class Alns(
             return scoreOf(objective, sample) < (current?.let { scoreOf(objective, it) } ?: ObjectiveScore.NONE)
         }
 
-        fun publish(sample: Sample, value: Double) {
+        fun publish(sample: Sample, value: Double, cancellation: ExecutionControl) {
             val target = exchange ?: return
-            if (target.current()?.assignment !== sample) target.offer(sample, value)
+            if (weighted != null) {
+                if (target.current()?.let { value >= it.objective } == true) return
+                val extended = weighted.extendPooled(sample, cancellation) ?: return
+                target.offer(extended, value)
+            } else if (target.current()?.assignment !== sample) {
+                target.offer(sample, value)
+            }
         }
     }
 
@@ -248,6 +255,7 @@ internal class Alns(
         private val telemetry: AlnsStatsSink,
         private val pooled: IncumbentSeeds,
         initialCost: BigFraction?,
+        initialCancellation: ExecutionControl = params.cancellation,
     ) : AutoCloseable {
         var bestSample = initialSample
             private set
@@ -272,7 +280,7 @@ internal class Alns(
         private var iter = 0
 
         init {
-            pooled.publish(bestSample, bestObj)
+            pooled.publish(bestSample, bestObj, initialCancellation)
         }
 
         fun adopt(
@@ -284,7 +292,7 @@ internal class Alns(
             if (!improves(sample, exact)) return false
             bestSample = sample
             bestScore = exact?.let(ObjectiveScore::exact) ?: scoreOf(objective, sample)
-            if (publish) pooled.publish(sample, bestObj)
+            if (publish) pooled.publish(sample, bestObj, cancellation)
             return true
         }
 
@@ -435,7 +443,7 @@ internal class Alns(
                 if (isNewBest) {
                     bestSample = repaired
                     bestScore = repairedScore
-                    pooled.publish(repaired, repairedScore.value)
+                    pooled.publish(repaired, repairedScore.value, params.cancellation)
                     onIncumbent?.invoke(result())
                     useReservation()
                 }
@@ -770,7 +778,7 @@ internal class Alns(
             val search = neighborhood
             if (search == null) {
                 val exact = weighted?.let { it.objective.evaluateExact(sample, cancellation) ?: return }
-                neighborhood = NeighborhoodSearch(objective, params, sample, telemetry, seeds, exact)
+                neighborhood = NeighborhoodSearch(objective, params, sample, telemetry, seeds, exact, cancellation)
                 onIncumbent(checkNotNull(neighborhood).result().copy(stats = stats))
             } else if (search.adopt(sample, cancellation = cancellation)) {
                 onIncumbent(search.result().copy(stats = stats))

@@ -191,6 +191,7 @@ internal class AlnsWorkerConfig private constructor(
             }),
             minDestroyFraction = profile.minDestroyFraction,
             maxDestroyFraction = profile.maxDestroyFraction,
+            pooledIncumbents = pools?.solutions,
             rng = Random(seed),
             weighted = context,
         ).also { it.incumbentToleranceCheck = toleranceCheck }

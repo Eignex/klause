@@ -65,6 +65,8 @@ internal class WeightedClauseOccurrences private constructor(
 internal class PreparedWeightedClauseObjective(
     val objective: WeightedClauseObjective,
     val occurrences: WeightedClauseOccurrences,
+    val extendPooled: ((Sample, ExecutionControl) -> Sample?)? = null,
+    val projectPooled: ((Sample, ExecutionControl) -> Sample?)? = null,
 ) : Objective by objective
 
 internal class WeightedClauseScoring(

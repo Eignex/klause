@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalAtomicApi::class)
+
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.bool.Clause
@@ -8,6 +10,8 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.IncumbentSource
+import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.objective.hasUniformWeights
@@ -17,6 +21,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 internal class WeightedClauseRelaxation private constructor(
     val problem: BakedProblem,
@@ -120,6 +126,34 @@ internal class WeightedClauseRelaxation private constructor(
                 sourceObjective.violated(guardedClauses[index], cancellation, sample::boolValue) ?: return null
         }
         return Sample.fromOwned(values, emptyLongArray()).withSourceSemantics(problem.semantics)
+    }
+
+    fun sharedIncumbents(
+        source: IncumbentSource<Sample, *>,
+        cancellation: ExecutionControl,
+    ): IncumbentSource<Sample, Any?> {
+        val cached = AtomicReference<VerifiedIncumbent<Sample, Any?>?>(null)
+        return IncumbentSource {
+            val current = source.current() ?: return@IncumbentSource null
+            val previous = cached.load()
+            if (previous != null && previous.version == current.version) return@IncumbentSource previous
+            val extended = when (current.assignment.numBoolVars) {
+                problem.numBoolVars -> current.assignment
+                sourceWidth -> extend(current.assignment, cancellation)
+                else -> null
+            } ?: return@IncumbentSource previous
+            val next = VerifiedIncumbent<Sample, Any?>(extended, current.objective, current.version)
+            var published = next
+            while (true) {
+                val held = cached.load()
+                if (held != null && held.version >= next.version) {
+                    published = held
+                    break
+                }
+                if (cached.compareAndSet(held, next)) break
+            }
+            published
+        }
     }
 
     companion object {

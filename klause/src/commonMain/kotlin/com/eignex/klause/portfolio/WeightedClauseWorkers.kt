@@ -19,7 +19,8 @@ import com.eignex.util.concurrent.Mutex
 internal class WeightedClauseWorkers(
     private val source: WeightedClauseSource,
     private val hard: BakedProblem,
-    scenario: PortfolioScenario,
+    private val scenario: PortfolioScenario,
+    private val hasCompletePeers: Boolean,
     private val cancellation: ExecutionControl,
     completePools: (WeightedClauseRelaxation) -> SharedPools?,
 ) {
@@ -49,8 +50,12 @@ internal class WeightedClauseWorkers(
     ): PortfolioWorker {
         if (config is LocalSearchWorkerConfig && config.recipe.feasibleDescent != FeasibleDescent.RatchetAsConstraint) {
             val occurrences = scorer ?: return cancelled(config, armId)
+            val share = scenario.engine != EngineMix.LOCAL_SEARCH && hasCompletePeers
+            val relaxation = if (share) complete ?: return cancelled(config, armId) else null
+            val pools = if (share) privatePools else null
             return config.materializeWeighted(
-                hard, objective, occurrences, localProjection, index, armId, seed, lsLambda, onEvent, identity,
+                hard, objective, occurrences, localProjection, relaxation, pools, index, armId, seed, lsLambda, onEvent,
+                identity,
             )
         }
         val relaxation = complete ?: return cancelled(config, armId)

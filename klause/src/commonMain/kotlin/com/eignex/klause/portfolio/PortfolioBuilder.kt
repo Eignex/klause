@@ -7,6 +7,7 @@ import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.InvariantNetworkPreparation
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchPreparation
+import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.SharedRootLpPoint
 import com.eignex.klause.lp.engine.LpQueryObservation
@@ -160,8 +161,11 @@ object PortfolioBuilder {
         val count = maxOf(configs.size, scenario.cores)
         val deferCore = scenario.cores == 1 && scenario.engine == EngineMix.MIXED && scenario.btPool == null
         val clausePeers = (0 until count).count { configs[it % configs.size] is BacktrackWorkerConfig } > 1
+        val hasCompletePeers = configs.any {
+            it !is LocalSearchWorkerConfig || it.recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint
+        }
         val weighted = weightedSource?.let { source ->
-            WeightedClauseWorkers(source, problem, scenario, weightedCancellation) { view ->
+            WeightedClauseWorkers(source, problem, scenario, hasCompletePeers, weightedCancellation) { view ->
                 poolsFor(scenario, view.problem, null, view.objective, clausePeers)
             }
         }

@@ -65,21 +65,34 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
 
     // Publishes each improvement and, before a restart, adopts a fresher and better peer assignment as the
     // anchor. Skipped under assumption pins a foreign assignment may violate.
+    val weightedObjective = objective as? PreparedWeightedClauseObjective
     val pooled = PooledIncumbents(
-        exchange = params.pooledIncumbents.takeIf { weighted == null },
+        exchange = params.pooledIncumbents,
         importEnabled = effectiveAssumptions.isEmpty,
-        evaluate = {
-            if (scorer == null) objective.evaluate(it) else scorer.incumbentScore(it) ?: Double.POSITIVE_INFINITY
+        evaluate = { sample ->
+            when {
+                weightedObjective != null ->
+                    weightedObjective.objective.evaluateExact(sample, params.cancellation)?.toDouble()
+                        ?: Double.POSITIVE_INFINITY
+                scorer == null -> objective.evaluate(sample)
+                else -> scorer.incumbentScore(sample) ?: Double.POSITIVE_INFINITY
+            }
         },
         timing = timing,
+        extend = weightedObjective?.extendPooled?.let { f -> { sample -> f(sample, params.cancellation) } },
+        project = weightedObjective?.projectPooled?.let { f -> { sample -> f(sample, params.cancellation) } },
     )
 
     // Restart policies require a feasible anchor; residual violation cannot certify one.
     fun restartAnchor(): Sample? {
         pooled.poll(bestObj)?.let { (sample, obj) ->
-            bestObj = obj
-            bestSample = sample
-            scored?.incumbentScore = obj
+            val exact = weightedObjective?.objective?.evaluateExact(sample, params.cancellation)
+            if (weightedObjective == null || exact != null) {
+                bestObj = obj
+                bestSample = sample
+                bestWeightedCost = exact
+                scored?.incumbentScore = obj
+            }
         }
         // A refused point that scores below the incumbent still marks the region worth searching.
         return scored?.refusedAnchor() ?: bestSample
