@@ -3,6 +3,9 @@ package com.eignex.klause.meta.alns
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.Optimizer
+import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.scheduling.Diffn
@@ -38,9 +41,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.InstructionSlicedSearch
-import com.eignex.klause.solver.Optimizer
-import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.Verification

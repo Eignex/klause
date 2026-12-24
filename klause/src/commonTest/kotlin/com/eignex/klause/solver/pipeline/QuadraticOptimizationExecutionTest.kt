@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.selector.IndomainMin
+import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
@@ -32,7 +33,6 @@ import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.InstructionSlicedSearch
 import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.SearchEvent

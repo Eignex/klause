@@ -13,7 +13,7 @@ public final class com/eignex/klause/arithmetic/real/ExactRealValuesKt {
 	public static final fun toExactRealValue (Lcom/eignex/util/numbers/BigFraction;)Lcom/eignex/klause/util/ExactRealValue;
 }
 
-public final class com/eignex/klause/backtrack/BacktrackParams : com/eignex/klause/solver/SolverParams {
+public final class com/eignex/klause/backtrack/BacktrackParams : com/eignex/klause/engine/SolverParams {
 	public fun <init> ()V
 	public fun <init> (Lkotlin/jvm/functions/Function0;JLjava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Ljava/lang/Long;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/backtrack/selector/VariableSelector;Lcom/eignex/klause/backtrack/selector/ValueSelector;IILjava/lang/Long;ZZZZJZLjava/lang/Integer;Ljava/lang/Long;JJIZIZIZIIZIIJJJJJJJIJLkotlin/jvm/functions/Function0;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;ZLcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/objective/OptimalityGap;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Long;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/propagation/ClauseExchange;Lcom/eignex/klause/lp/cut/CutExchange;Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/lang/Boolean;ZZLcom/eignex/klause/solver/search/SearchBranchAttemptObserver;JZJZZJJZZZ)V
 	public synthetic fun <init> (Lkotlin/jvm/functions/Function0;JLjava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Ljava/lang/Long;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/backtrack/selector/VariableSelector;Lcom/eignex/klause/backtrack/selector/ValueSelector;IILjava/lang/Long;ZZZZJZLjava/lang/Integer;Ljava/lang/Long;JJIZIZIZIIZIIJJJJJJJIJLkotlin/jvm/functions/Function0;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/solver/incumbent/IncumbentSource;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpPlan;ZLcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/objective/OptimalityGap;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Long;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/propagation/ClauseExchange;Lcom/eignex/klause/lp/cut/CutExchange;Ljava/lang/Boolean;Ljava/lang/Boolean;Ljava/lang/Boolean;ZZLcom/eignex/klause/solver/search/SearchBranchAttemptObserver;JZJZZJJZZZIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -184,11 +184,11 @@ public final class com/eignex/klause/backtrack/BacktrackParams : com/eignex/klau
 	public final fun lpParams ()Lcom/eignex/klause/lp/bounding/LpParams;
 	public fun toString ()Ljava/lang/String;
 	public fun withAssumptions (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/backtrack/BacktrackParams;
-	public synthetic fun withAssumptions (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/solver/SolverParams;
+	public synthetic fun withAssumptions (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/engine/SolverParams;
 	public fun withCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/backtrack/BacktrackParams;
-	public synthetic fun withCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/SolverParams;
+	public synthetic fun withCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/engine/SolverParams;
 	public fun withLifetimeCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/backtrack/BacktrackParams;
-	public synthetic fun withLifetimeCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/SolverParams;
+	public synthetic fun withLifetimeCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/engine/SolverParams;
 }
 
 public final class com/eignex/klause/backtrack/BacktrackPresets {
@@ -205,60 +205,60 @@ public final class com/eignex/klause/backtrack/BacktrackRecipe {
 	public final fun getLabel ()Ljava/lang/String;
 }
 
-public final class com/eignex/klause/backtrack/BacktrackSession : com/eignex/klause/solver/StatelessSession {
+public final class com/eignex/klause/backtrack/BacktrackSession : com/eignex/klause/engine/StatelessSession {
 	public fun <init> (Lcom/eignex/klause/backtrack/BacktrackSolver;)V
 	public fun close ()V
 	public fun getSolver ()Lcom/eignex/klause/backtrack/BacktrackSolver;
-	public synthetic fun getSolver ()Lcom/eignex/klause/solver/Solver;
+	public synthetic fun getSolver ()Lcom/eignex/klause/engine/Solver;
 	public final fun reset ()V
 	public fun solve (Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/result/SolveResult;
-	public synthetic fun solve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SolveResult;
-	public synthetic fun solveScoped$com_eignex_klause (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SolveResult;
+	public synthetic fun solve (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SolveResult;
+	public synthetic fun solveScoped$com_eignex_klause (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SolveResult;
 }
 
-public final class com/eignex/klause/backtrack/BacktrackSolver : com/eignex/klause/solver/Optimizer, com/eignex/klause/solver/ResumableOptimizer, com/eignex/klause/solver/ResumableSolver, com/eignex/klause/solver/Solver {
+public final class com/eignex/klause/backtrack/BacktrackSolver : com/eignex/klause/engine/Optimizer, com/eignex/klause/engine/ResumableOptimizer, com/eignex/klause/engine/ResumableSolver, com/eignex/klause/engine/Solver {
 	public static final field Companion Lcom/eignex/klause/backtrack/BacktrackSolver$Companion;
 	public fun <init> (Lcom/eignex/klause/propagation/BakedProblem;)V
 	public fun approximateCount (Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
 	public fun count (Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
 	public fun describe (Lcom/eignex/klause/backtrack/BacktrackParams;)Ljava/lang/String;
-	public synthetic fun describe (Lcom/eignex/klause/solver/SolverParams;)Ljava/lang/String;
+	public synthetic fun describe (Lcom/eignex/klause/engine/SolverParams;)Ljava/lang/String;
 	public final fun enumerate ()Lkotlin/sequences/Sequence;
 	public fun enumerate (Lcom/eignex/klause/backtrack/BacktrackParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun enumerate (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun enumerate (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun exactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
 	public fun getProblem ()Lcom/eignex/klause/propagation/BakedProblem;
 	public fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/backtrack/BacktrackParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
 	public final fun minimize (Lcom/eignex/klause/solver/objective/Objective;)Lcom/eignex/klause/result/MinimizeResult;
 	public fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/result/MinimizeResult;
-	public synthetic fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
-	public fun openEnumerate (Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/solver/SearchStream;
-	public synthetic fun openEnumerate (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openExactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/solver/SearchStream;
-	public synthetic fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openSamples (Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/solver/SearchStream;
-	public synthetic fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public synthetic fun openSamples (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/solver/ResumableSearch;
-	public synthetic fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSearch;
-	public fun resumableSolve (Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/solver/ResumableSolve;
-	public synthetic fun resumableSolve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSolve;
+	public synthetic fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
+	public fun openEnumerate (Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/engine/SearchStream;
+	public synthetic fun openEnumerate (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openExactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/engine/SearchStream;
+	public synthetic fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openSamples (Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/engine/SearchStream;
+	public synthetic fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public synthetic fun openSamples (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/engine/ResumableSearch;
+	public synthetic fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSearch;
+	public fun resumableSolve (Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/engine/ResumableSolve;
+	public synthetic fun resumableSolve (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSolve;
 	public final fun sample ()Lcom/eignex/klause/result/SampleResult;
 	public fun sample (Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/result/SampleResult;
-	public synthetic fun sample (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SampleResult;
+	public synthetic fun sample (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SampleResult;
 	public final fun samples ()Lkotlin/sequences/Sequence;
 	public fun samples (Lcom/eignex/klause/backtrack/BacktrackParams;)Lkotlin/sequences/Sequence;
 	public fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/backtrack/BacktrackParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun samples (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun samples (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun session ()Lcom/eignex/klause/backtrack/BacktrackSession;
-	public synthetic fun session ()Lcom/eignex/klause/solver/Session;
+	public synthetic fun session ()Lcom/eignex/klause/engine/Session;
 	public final fun solve ()Lcom/eignex/klause/result/SolveResult;
 	public fun solve (Lcom/eignex/klause/backtrack/BacktrackParams;)Lcom/eignex/klause/result/SolveResult;
-	public synthetic fun solve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SolveResult;
+	public synthetic fun solve (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SolveResult;
 }
 
 public final class com/eignex/klause/backtrack/BacktrackSolver$Companion {
@@ -654,7 +654,7 @@ public final class com/eignex/klause/backtrack/selector/VariableSelector$Default
 	public static fun onUnassign (Lcom/eignex/klause/backtrack/selector/VariableSelector;Lcom/eignex/klause/solver/search/VarRef;)V
 }
 
-public final class com/eignex/klause/brute/BruteForceParams : com/eignex/klause/solver/SolverParams {
+public final class com/eignex/klause/brute/BruteForceParams : com/eignex/klause/engine/SolverParams {
 	public fun <init> ()V
 	public fun <init> (Ljava/lang/Long;IIJLjava/lang/Long;)V
 	public synthetic fun <init> (Ljava/lang/Long;IIJLjava/lang/Long;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -674,12 +674,12 @@ public final class com/eignex/klause/brute/BruteForceParams : com/eignex/klause/
 	public final fun getRecentWindow ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
-	public fun withAssumptions (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/solver/SolverParams;
-	public fun withCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/SolverParams;
-	public fun withLifetimeCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/SolverParams;
+	public fun withAssumptions (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/engine/SolverParams;
+	public fun withCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/engine/SolverParams;
+	public fun withLifetimeCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/engine/SolverParams;
 }
 
-public final class com/eignex/klause/brute/BruteForceSolver : com/eignex/klause/solver/Optimizer, com/eignex/klause/solver/Solver {
+public final class com/eignex/klause/brute/BruteForceSolver : com/eignex/klause/engine/Optimizer, com/eignex/klause/engine/Solver {
 	public static final field CHUNK_CAP J
 	public static final field Companion Lcom/eignex/klause/brute/BruteForceSolver$Companion;
 	public static final field DEFAULT_MAX_SPACE J
@@ -687,33 +687,33 @@ public final class com/eignex/klause/brute/BruteForceSolver : com/eignex/klause/
 	public fun approximateCount (Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
 	public fun count (Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
 	public fun describe (Lcom/eignex/klause/brute/BruteForceParams;)Ljava/lang/String;
-	public synthetic fun describe (Lcom/eignex/klause/solver/SolverParams;)Ljava/lang/String;
+	public synthetic fun describe (Lcom/eignex/klause/engine/SolverParams;)Ljava/lang/String;
 	public fun enumerate (Lcom/eignex/klause/brute/BruteForceParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun enumerate (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun enumerate (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun exactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
 	public fun getProblem ()Lcom/eignex/klause/propagation/BakedProblem;
 	public fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/brute/BruteForceParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/brute/BruteForceParams;)Lcom/eignex/klause/result/MinimizeResult;
-	public synthetic fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
-	public fun openEnumerate (Lcom/eignex/klause/brute/BruteForceParams;)Lcom/eignex/klause/solver/SearchStream;
-	public synthetic fun openEnumerate (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openExactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/brute/BruteForceParams;)Lcom/eignex/klause/solver/SearchStream;
-	public synthetic fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openSamples (Lcom/eignex/klause/brute/BruteForceParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/brute/BruteForceParams;)Lcom/eignex/klause/solver/SearchStream;
-	public synthetic fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public synthetic fun openSamples (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
+	public synthetic fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
+	public fun openEnumerate (Lcom/eignex/klause/brute/BruteForceParams;)Lcom/eignex/klause/engine/SearchStream;
+	public synthetic fun openEnumerate (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openExactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/brute/BruteForceParams;)Lcom/eignex/klause/engine/SearchStream;
+	public synthetic fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openSamples (Lcom/eignex/klause/brute/BruteForceParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/brute/BruteForceParams;)Lcom/eignex/klause/engine/SearchStream;
+	public synthetic fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public synthetic fun openSamples (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
 	public fun sample (Lcom/eignex/klause/brute/BruteForceParams;)Lcom/eignex/klause/result/SampleResult;
-	public synthetic fun sample (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SampleResult;
+	public synthetic fun sample (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SampleResult;
 	public fun samples (Lcom/eignex/klause/brute/BruteForceParams;)Lkotlin/sequences/Sequence;
 	public fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/brute/BruteForceParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun samples (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public fun session ()Lcom/eignex/klause/solver/Session;
+	public synthetic fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun samples (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public fun session ()Lcom/eignex/klause/engine/Session;
 	public fun solve (Lcom/eignex/klause/brute/BruteForceParams;)Lcom/eignex/klause/result/SolveResult;
-	public synthetic fun solve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SolveResult;
+	public synthetic fun solve (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SolveResult;
 }
 
 public final class com/eignex/klause/brute/BruteForceSolver$Companion {
@@ -1040,6 +1040,251 @@ public final class com/eignex/klause/count/XorHashFamily {
 	public fun <init> ([IJ)V
 	public final fun draw (I)Ljava/util/List;
 	public final fun getSamplingSet ()[I
+}
+
+public abstract interface class com/eignex/klause/engine/Optimizer : com/eignex/klause/engine/Solver {
+	public fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public abstract fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
+	public fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+}
+
+public final class com/eignex/klause/engine/Optimizer$DefaultImpls {
+	public static fun approximateCount (Lcom/eignex/klause/engine/Optimizer;Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
+	public static fun count (Lcom/eignex/klause/engine/Optimizer;Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
+	public static fun describe (Lcom/eignex/klause/engine/Optimizer;Lcom/eignex/klause/engine/SolverParams;)Ljava/lang/String;
+	public static fun exactCount (Lcom/eignex/klause/engine/Optimizer;Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
+	public static fun improvements (Lcom/eignex/klause/engine/Optimizer;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public static fun openEnumerate (Lcom/eignex/klause/engine/Optimizer;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openExactCount (Lcom/eignex/klause/engine/Optimizer;Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openImprovements (Lcom/eignex/klause/engine/Optimizer;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openSamples (Lcom/eignex/klause/engine/Optimizer;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openSamples (Lcom/eignex/klause/engine/Optimizer;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun sample (Lcom/eignex/klause/engine/Optimizer;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SampleResult;
+	public static fun samples (Lcom/eignex/klause/engine/Optimizer;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public static fun session (Lcom/eignex/klause/engine/Optimizer;)Lcom/eignex/klause/engine/Session;
+}
+
+public abstract interface class com/eignex/klause/engine/ResumableOptimizer : com/eignex/klause/engine/Optimizer {
+	public abstract fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSearch;
+}
+
+public final class com/eignex/klause/engine/ResumableOptimizer$DefaultImpls {
+	public static fun approximateCount (Lcom/eignex/klause/engine/ResumableOptimizer;Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
+	public static fun count (Lcom/eignex/klause/engine/ResumableOptimizer;Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
+	public static fun describe (Lcom/eignex/klause/engine/ResumableOptimizer;Lcom/eignex/klause/engine/SolverParams;)Ljava/lang/String;
+	public static fun exactCount (Lcom/eignex/klause/engine/ResumableOptimizer;Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
+	public static fun improvements (Lcom/eignex/klause/engine/ResumableOptimizer;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public static fun openEnumerate (Lcom/eignex/klause/engine/ResumableOptimizer;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openExactCount (Lcom/eignex/klause/engine/ResumableOptimizer;Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openImprovements (Lcom/eignex/klause/engine/ResumableOptimizer;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openSamples (Lcom/eignex/klause/engine/ResumableOptimizer;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openSamples (Lcom/eignex/klause/engine/ResumableOptimizer;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun sample (Lcom/eignex/klause/engine/ResumableOptimizer;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SampleResult;
+	public static fun samples (Lcom/eignex/klause/engine/ResumableOptimizer;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public static fun session (Lcom/eignex/klause/engine/ResumableOptimizer;)Lcom/eignex/klause/engine/Session;
+}
+
+public abstract interface class com/eignex/klause/engine/ResumableSearch : java/lang/AutoCloseable {
+	public fun close ()V
+	public fun getInitialWork ()J
+	public fun getPreparationPending ()Z
+	public abstract fun getStats ()Lcom/eignex/klause/stats/SolveStats;
+	public fun getWork ()J
+	public abstract fun isDone ()Z
+	public abstract fun runSlice (Lcom/eignex/klause/util/ExecutionControl;JJLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/result/MinimizeResult;
+	public fun runSlice (Lcom/eignex/klause/util/ExecutionControl;JLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/result/MinimizeResult;
+}
+
+public final class com/eignex/klause/engine/ResumableSearch$DefaultImpls {
+	public static fun close (Lcom/eignex/klause/engine/ResumableSearch;)V
+	public static fun getInitialWork (Lcom/eignex/klause/engine/ResumableSearch;)J
+	public static fun getPreparationPending (Lcom/eignex/klause/engine/ResumableSearch;)Z
+	public static fun getWork (Lcom/eignex/klause/engine/ResumableSearch;)J
+	public static fun runSlice (Lcom/eignex/klause/engine/ResumableSearch;Lcom/eignex/klause/util/ExecutionControl;JLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/result/MinimizeResult;
+}
+
+public abstract interface class com/eignex/klause/engine/ResumableSolve : java/lang/AutoCloseable {
+	public fun close ()V
+	public fun getInitialWork ()J
+	public abstract fun getStats ()Lcom/eignex/klause/stats/SolveStats;
+	public fun getWork ()J
+	public abstract fun isDone ()Z
+	public abstract fun runSlice (Lcom/eignex/klause/util/ExecutionControl;JJ)Lcom/eignex/klause/result/SolveResult;
+}
+
+public final class com/eignex/klause/engine/ResumableSolve$DefaultImpls {
+	public static fun close (Lcom/eignex/klause/engine/ResumableSolve;)V
+	public static fun getInitialWork (Lcom/eignex/klause/engine/ResumableSolve;)J
+	public static fun getWork (Lcom/eignex/klause/engine/ResumableSolve;)J
+}
+
+public abstract interface class com/eignex/klause/engine/ResumableSolver : com/eignex/klause/engine/Solver {
+	public abstract fun resumableSolve (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSolve;
+}
+
+public final class com/eignex/klause/engine/ResumableSolver$DefaultImpls {
+	public static fun approximateCount (Lcom/eignex/klause/engine/ResumableSolver;Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
+	public static fun count (Lcom/eignex/klause/engine/ResumableSolver;Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
+	public static fun describe (Lcom/eignex/klause/engine/ResumableSolver;Lcom/eignex/klause/engine/SolverParams;)Ljava/lang/String;
+	public static fun exactCount (Lcom/eignex/klause/engine/ResumableSolver;Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
+	public static fun openEnumerate (Lcom/eignex/klause/engine/ResumableSolver;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openExactCount (Lcom/eignex/klause/engine/ResumableSolver;Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openSamples (Lcom/eignex/klause/engine/ResumableSolver;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openSamples (Lcom/eignex/klause/engine/ResumableSolver;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun sample (Lcom/eignex/klause/engine/ResumableSolver;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SampleResult;
+	public static fun samples (Lcom/eignex/klause/engine/ResumableSolver;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public static fun session (Lcom/eignex/klause/engine/ResumableSolver;)Lcom/eignex/klause/engine/Session;
+}
+
+public final class com/eignex/klause/engine/SatisfyUnderAssumptionsKt {
+	public static final fun satisfyUnderAssumptions (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/engine/SolverParams;Z)Lcom/eignex/klause/result/SatisfyResult;
+	public static synthetic fun satisfyUnderAssumptions$default (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/engine/SolverParams;ZILjava/lang/Object;)Lcom/eignex/klause/result/SatisfyResult;
+}
+
+public abstract interface class com/eignex/klause/engine/SearchStream : java/lang/AutoCloseable, java/util/Iterator, kotlin/jvm/internal/markers/KMappedMarker, kotlin/sequences/Sequence {
+	public abstract fun close ()V
+	public abstract fun isDone ()Z
+}
+
+public abstract interface class com/eignex/klause/engine/Session : java/lang/AutoCloseable {
+	public fun approximateCount (Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
+	public static synthetic fun approximateCount$default (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/count/ApproxCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
+	public fun close ()V
+	public fun count (Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
+	public static synthetic fun count$default (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/count/CountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
+	public abstract fun enumerate (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public fun exactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
+	public static synthetic fun exactCount$default (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lkotlin/sequences/Sequence;
+	public abstract fun getDepth ()I
+	public fun getProblem ()Lcom/eignex/klause/ir/Problem;
+	public abstract fun getSolver ()Lcom/eignex/klause/engine/Solver;
+	public fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
+	public fun openEnumerate (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openExactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/engine/SearchStream;
+	public static synthetic fun openExactCount$default (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openSamples (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public abstract fun pop ()V
+	public abstract fun push (Lcom/eignex/klause/solution/Assumptions;)V
+	public fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSearch;
+	public fun resumableSolve (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSolve;
+	public fun sample (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SampleResult;
+	public fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public abstract fun samples (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public fun satisfyUnderAssumptions (Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/engine/SolverParams;Z)Lcom/eignex/klause/result/SatisfyResult;
+	public static synthetic fun satisfyUnderAssumptions$default (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/engine/SolverParams;ZILjava/lang/Object;)Lcom/eignex/klause/result/SatisfyResult;
+	public abstract fun solve (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SolveResult;
+}
+
+public final class com/eignex/klause/engine/Session$DefaultImpls {
+	public static fun approximateCount (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
+	public static synthetic fun approximateCount$default (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/count/ApproxCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
+	public static fun close (Lcom/eignex/klause/engine/Session;)V
+	public static fun count (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
+	public static synthetic fun count$default (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/count/CountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
+	public static fun exactCount (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
+	public static synthetic fun exactCount$default (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lkotlin/sequences/Sequence;
+	public static fun getProblem (Lcom/eignex/klause/engine/Session;)Lcom/eignex/klause/ir/Problem;
+	public static fun improvements (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public static fun minimize (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
+	public static fun openEnumerate (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openExactCount (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/engine/SearchStream;
+	public static synthetic fun openExactCount$default (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openImprovements (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openSamples (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openSamples (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun resumable (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSearch;
+	public static fun resumableSolve (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSolve;
+	public static fun sample (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SampleResult;
+	public static fun samples (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public static fun satisfyUnderAssumptions (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/engine/SolverParams;Z)Lcom/eignex/klause/result/SatisfyResult;
+	public static synthetic fun satisfyUnderAssumptions$default (Lcom/eignex/klause/engine/Session;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/engine/SolverParams;ZILjava/lang/Object;)Lcom/eignex/klause/result/SatisfyResult;
+}
+
+public abstract interface class com/eignex/klause/engine/Solver {
+	public fun approximateCount (Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
+	public static synthetic fun approximateCount$default (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/count/ApproxCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
+	public fun count (Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
+	public static synthetic fun count$default (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/count/CountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
+	public fun describe (Lcom/eignex/klause/engine/SolverParams;)Ljava/lang/String;
+	public abstract fun enumerate (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public fun exactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
+	public static synthetic fun exactCount$default (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lkotlin/sequences/Sequence;
+	public abstract fun getProblem ()Lcom/eignex/klause/propagation/BakedProblem;
+	public fun openEnumerate (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openExactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/engine/SearchStream;
+	public static synthetic fun openExactCount$default (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openSamples (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun sample (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SampleResult;
+	public fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public abstract fun samples (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public fun session ()Lcom/eignex/klause/engine/Session;
+	public abstract fun solve (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SolveResult;
+}
+
+public final class com/eignex/klause/engine/Solver$DefaultImpls {
+	public static fun approximateCount (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
+	public static synthetic fun approximateCount$default (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/count/ApproxCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
+	public static fun count (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
+	public static synthetic fun count$default (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/count/CountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
+	public static fun describe (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/engine/SolverParams;)Ljava/lang/String;
+	public static fun exactCount (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
+	public static synthetic fun exactCount$default (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lkotlin/sequences/Sequence;
+	public static fun openEnumerate (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openExactCount (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/engine/SearchStream;
+	public static synthetic fun openExactCount$default (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openSamples (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun openSamples (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public static fun sample (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SampleResult;
+	public static fun samples (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public static fun session (Lcom/eignex/klause/engine/Solver;)Lcom/eignex/klause/engine/Session;
+}
+
+public abstract interface class com/eignex/klause/engine/SolverParams {
+	public fun getAssumptions ()Lcom/eignex/klause/solution/Assumptions;
+	public fun withAssumptions (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/engine/SolverParams;
+	public fun withCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/engine/SolverParams;
+	public fun withLifetimeCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/engine/SolverParams;
+}
+
+public final class com/eignex/klause/engine/SolverParams$DefaultImpls {
+	public static fun getAssumptions (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/solution/Assumptions;
+	public static fun withAssumptions (Lcom/eignex/klause/engine/SolverParams;Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/engine/SolverParams;
+	public static fun withCancellation (Lcom/eignex/klause/engine/SolverParams;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/engine/SolverParams;
+	public static fun withLifetimeCancellation (Lcom/eignex/klause/engine/SolverParams;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/engine/SolverParams;
+}
+
+public class com/eignex/klause/engine/StatelessSession : com/eignex/klause/engine/Session {
+	public fun <init> (Lcom/eignex/klause/engine/Solver;)V
+	protected final fun applyStack (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SolverParams;
+	public fun approximateCount (Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
+	public fun close ()V
+	public fun count (Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
+	protected final fun ensureAvailable ()V
+	public fun enumerate (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public fun exactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
+	public fun getDepth ()I
+	public fun getProblem ()Lcom/eignex/klause/ir/Problem;
+	public fun getSolver ()Lcom/eignex/klause/engine/Solver;
+	public fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
+	public fun openEnumerate (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openExactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openSamples (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun pop ()V
+	public fun push (Lcom/eignex/klause/solution/Assumptions;)V
+	public fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSearch;
+	public fun resumableSolve (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSolve;
+	public fun sample (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SampleResult;
+	public fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public fun samples (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public fun satisfyUnderAssumptions (Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/engine/SolverParams;Z)Lcom/eignex/klause/result/SatisfyResult;
+	public fun solve (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SolveResult;
 }
 
 public final class com/eignex/klause/evidence/LinearSourceSemanticsChecker : com/eignex/klause/evidence/SourceSemanticsChecker {
@@ -5830,7 +6075,7 @@ public final class com/eignex/klause/localsearch/LocalSearchMoveInspection {
 	public final fun getWeightedNetDelta ()D
 }
 
-public final class com/eignex/klause/localsearch/LocalSearchParams : com/eignex/klause/solver/SolverParams {
+public final class com/eignex/klause/localsearch/LocalSearchParams : com/eignex/klause/engine/SolverParams {
 	public fun <init> ()V
 	public fun <init> (JLjava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Ljava/lang/Long;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/localsearch/CostShaping;Lcom/eignex/klause/solver/objective/IncrementalObjective;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/incumbent/IncumbentExchange;IZZZLcom/eignex/klause/localsearch/ObjectiveGuidance;)V
 	public synthetic fun <init> (JLjava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Ljava/lang/Long;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/localsearch/CostShaping;Lcom/eignex/klause/solver/objective/IncrementalObjective;Lcom/eignex/klause/solution/Sample;Lcom/eignex/klause/solver/incumbent/IncumbentExchange;IZZZLcom/eignex/klause/localsearch/ObjectiveGuidance;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -5871,12 +6116,12 @@ public final class com/eignex/klause/localsearch/LocalSearchParams : com/eignex/
 	public final fun getViolationSoftCap ()I
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+	public synthetic fun withAssumptions (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/engine/SolverParams;
 	public fun withAssumptions (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/localsearch/LocalSearchParams;
-	public synthetic fun withAssumptions (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/solver/SolverParams;
+	public synthetic fun withCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/engine/SolverParams;
 	public fun withCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/localsearch/LocalSearchParams;
-	public synthetic fun withCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/SolverParams;
+	public synthetic fun withLifetimeCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/engine/SolverParams;
 	public fun withLifetimeCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/localsearch/LocalSearchParams;
-	public synthetic fun withLifetimeCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/SolverParams;
 }
 
 public final class com/eignex/klause/localsearch/LocalSearchProblem {
@@ -5891,54 +6136,54 @@ public final class com/eignex/klause/localsearch/LocalSearchProblem {
 	public final fun getRealOccurrences ()[[I
 }
 
-public final class com/eignex/klause/localsearch/LocalSearchSession : com/eignex/klause/solver/StatelessSession {
+public final class com/eignex/klause/localsearch/LocalSearchSession : com/eignex/klause/engine/StatelessSession {
 	public fun <init> (Lcom/eignex/klause/localsearch/LocalSearchSolver;)V
 	public fun close ()V
+	public synthetic fun enumerate (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun enumerate (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun enumerate (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun enumerateScoped$com_eignex_klause (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun enumerateScoped$com_eignex_klause (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun getSolver ()Lcom/eignex/klause/engine/Solver;
 	public fun getSolver ()Lcom/eignex/klause/localsearch/LocalSearchSolver;
-	public synthetic fun getSolver ()Lcom/eignex/klause/solver/Solver;
+	public synthetic fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/localsearch/LocalSearchParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun improvementsScoped$com_eignex_klause (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun improvementsScoped$com_eignex_klause (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
 	public fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/result/MinimizeResult;
-	public synthetic fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
-	public synthetic fun minimizeScoped$com_eignex_klause (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
-	public synthetic fun openEnumerateScoped$com_eignex_klause (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public synthetic fun openImprovementsScoped$com_eignex_klause (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public synthetic fun openQualitySamplesScoped$com_eignex_klause (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public synthetic fun openSamplesScoped$com_eignex_klause (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
+	public synthetic fun minimizeScoped$com_eignex_klause (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
+	public synthetic fun openEnumerateScoped$com_eignex_klause (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public synthetic fun openImprovementsScoped$com_eignex_klause (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public synthetic fun openQualitySamplesScoped$com_eignex_klause (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public synthetic fun openSamplesScoped$com_eignex_klause (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
 	public final fun reset ()V
-	public fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/solver/ResumableSearch;
-	public synthetic fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSearch;
-	public synthetic fun resumableScoped$com_eignex_klause (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSearch;
-	public fun resumableSolve (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/solver/ResumableSolve;
-	public synthetic fun resumableSolve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSolve;
-	public synthetic fun resumableSolveScoped$com_eignex_klause (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSolve;
+	public synthetic fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSearch;
+	public fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/engine/ResumableSearch;
+	public synthetic fun resumableScoped$com_eignex_klause (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSearch;
+	public synthetic fun resumableSolve (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSolve;
+	public fun resumableSolve (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/engine/ResumableSolve;
+	public synthetic fun resumableSolveScoped$com_eignex_klause (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSolve;
+	public synthetic fun sample (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SampleResult;
 	public fun sample (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/result/SampleResult;
-	public synthetic fun sample (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SampleResult;
+	public synthetic fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/localsearch/LocalSearchParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun samples (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun samples (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun samples (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun samplesScoped$com_eignex_klause (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun samplesScoped$com_eignex_klause (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun solve (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SolveResult;
 	public fun solve (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/result/SolveResult;
-	public synthetic fun solve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SolveResult;
-	public synthetic fun solveScoped$com_eignex_klause (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SolveResult;
+	public synthetic fun solveScoped$com_eignex_klause (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SolveResult;
 }
 
-public final class com/eignex/klause/localsearch/LocalSearchSolver : com/eignex/klause/solver/ResumableOptimizer, com/eignex/klause/solver/ResumableSolver {
+public final class com/eignex/klause/localsearch/LocalSearchSolver : com/eignex/klause/engine/ResumableOptimizer, com/eignex/klause/engine/ResumableSolver {
 	public static final field Companion Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;
 	public fun <init> (Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;Lcom/eignex/klause/localsearch/RestartPolicy;ZLcom/eignex/klause/localsearch/DefinitionalSweep;ZZLcom/eignex/klause/localsearch/CandidateCompletion;)V
 	public synthetic fun <init> (Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;Lcom/eignex/klause/localsearch/RestartPolicy;ZLcom/eignex/klause/localsearch/DefinitionalSweep;ZZLcom/eignex/klause/localsearch/CandidateCompletion;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun approximateCount (Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
 	public fun count (Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
+	public synthetic fun describe (Lcom/eignex/klause/engine/SolverParams;)Ljava/lang/String;
 	public fun describe (Lcom/eignex/klause/localsearch/LocalSearchParams;)Ljava/lang/String;
-	public synthetic fun describe (Lcom/eignex/klause/solver/SolverParams;)Ljava/lang/String;
 	public final fun enumerate ()Lkotlin/sequences/Sequence;
+	public synthetic fun enumerate (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun enumerate (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun enumerate (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun exactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
 	public final fun getCompletion ()Lcom/eignex/klause/localsearch/CandidateCompletion;
 	public final fun getDefinitionalSweep ()Lcom/eignex/klause/localsearch/DefinitionalSweep;
@@ -5949,37 +6194,37 @@ public final class com/eignex/klause/localsearch/LocalSearchSolver : com/eignex/
 	public final fun getRestartPolicy ()Lcom/eignex/klause/localsearch/RestartPolicy;
 	public final fun getSeedImplicitOnRestart ()Z
 	public final fun getStrategy ()Lcom/eignex/klause/localsearch/strategy/SourceDrivenStrategy;
+	public synthetic fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/localsearch/LocalSearchParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
 	public final fun minimize (Lcom/eignex/klause/solver/objective/Objective;)Lcom/eignex/klause/result/MinimizeResult;
+	public synthetic fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
 	public fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/result/MinimizeResult;
-	public synthetic fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
-	public fun openEnumerate (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/solver/SearchStream;
-	public synthetic fun openEnumerate (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openExactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/solver/SearchStream;
-	public synthetic fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/solver/SearchStream;
-	public synthetic fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openSamples (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/solver/SearchStream;
-	public synthetic fun openSamples (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/solver/ResumableSearch;
-	public synthetic fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSearch;
-	public fun resumableSolve (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/solver/ResumableSolve;
-	public synthetic fun resumableSolve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSolve;
+	public synthetic fun openEnumerate (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openEnumerate (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openExactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/engine/SearchStream;
+	public synthetic fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/engine/SearchStream;
+	public synthetic fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/engine/SearchStream;
+	public synthetic fun openSamples (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/SearchStream;
+	public fun openSamples (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/engine/SearchStream;
+	public synthetic fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSearch;
+	public fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/engine/ResumableSearch;
+	public synthetic fun resumableSolve (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSolve;
+	public fun resumableSolve (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/engine/ResumableSolve;
 	public final fun sample ()Lcom/eignex/klause/result/SampleResult;
+	public synthetic fun sample (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SampleResult;
 	public fun sample (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/result/SampleResult;
-	public synthetic fun sample (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SampleResult;
 	public final fun samples ()Lkotlin/sequences/Sequence;
+	public synthetic fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/localsearch/LocalSearchParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun samples (Lcom/eignex/klause/engine/SolverParams;)Lkotlin/sequences/Sequence;
 	public fun samples (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lkotlin/sequences/Sequence;
-	public synthetic fun samples (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
+	public synthetic fun session ()Lcom/eignex/klause/engine/Session;
 	public fun session ()Lcom/eignex/klause/localsearch/LocalSearchSession;
-	public synthetic fun session ()Lcom/eignex/klause/solver/Session;
 	public final fun solve ()Lcom/eignex/klause/result/SolveResult;
+	public synthetic fun solve (Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/result/SolveResult;
 	public fun solve (Lcom/eignex/klause/localsearch/LocalSearchParams;)Lcom/eignex/klause/result/SolveResult;
-	public synthetic fun solve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SolveResult;
 }
 
 public final class com/eignex/klause/localsearch/LocalSearchSolver$Companion {
@@ -10003,16 +10248,16 @@ public final class com/eignex/klause/portfolio/PortfolioWorker : java/lang/AutoC
 	public final fun getLabel ()Ljava/lang/String;
 	public final fun improvements (Lkotlin/jvm/functions/Function0;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solution/Sample;Ljava/lang/Long;)Lkotlin/sequences/Sequence;
 	public static synthetic fun improvements$default (Lcom/eignex/klause/portfolio/PortfolioWorker;Lkotlin/jvm/functions/Function0;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solution/Sample;Ljava/lang/Long;ILjava/lang/Object;)Lkotlin/sequences/Sequence;
-	public final fun newResumableSearch (Lkotlin/jvm/functions/Function0;)Lcom/eignex/klause/solver/ResumableSearch;
-	public final fun newResumableSolve ()Lcom/eignex/klause/solver/ResumableSolve;
+	public final fun newResumableSearch (Lkotlin/jvm/functions/Function0;)Lcom/eignex/klause/engine/ResumableSearch;
+	public final fun newResumableSolve ()Lcom/eignex/klause/engine/ResumableSolve;
 	public final fun samples (Lcom/eignex/klause/util/ExecutionControl;)Lkotlin/sequences/Sequence;
 	public final fun solve (Lcom/eignex/klause/util/ExecutionControl;Ljava/lang/Long;)Lcom/eignex/klause/result/SolveResult;
 	public static synthetic fun solve$default (Lcom/eignex/klause/portfolio/PortfolioWorker;Lcom/eignex/klause/util/ExecutionControl;Ljava/lang/Long;ILjava/lang/Object;)Lcom/eignex/klause/result/SolveResult;
 }
 
 public final class com/eignex/klause/portfolio/PortfolioWorker$Companion {
-	public final fun of (Ljava/lang/String;ILcom/eignex/klause/solver/Session;Lcom/eignex/klause/solver/SolverParams;Lcom/eignex/klause/solver/objective/Objective;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;)Lcom/eignex/klause/portfolio/PortfolioWorker;
-	public static synthetic fun of$default (Lcom/eignex/klause/portfolio/PortfolioWorker$Companion;Ljava/lang/String;ILcom/eignex/klause/solver/Session;Lcom/eignex/klause/solver/SolverParams;Lcom/eignex/klause/solver/objective/Objective;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioWorker;
+	public final fun of (Ljava/lang/String;ILcom/eignex/klause/engine/Session;Lcom/eignex/klause/engine/SolverParams;Lcom/eignex/klause/solver/objective/Objective;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;)Lcom/eignex/klause/portfolio/PortfolioWorker;
+	public static synthetic fun of$default (Lcom/eignex/klause/portfolio/PortfolioWorker$Companion;Ljava/lang/String;ILcom/eignex/klause/engine/Session;Lcom/eignex/klause/engine/SolverParams;Lcom/eignex/klause/solver/objective/Objective;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioWorker;
 }
 
 public final class com/eignex/klause/portfolio/ProblemProfileKt {
@@ -11631,28 +11876,6 @@ public final class com/eignex/klause/solver/FactorProjectionProviders$Companion 
 	public final fun getDefault ()Lcom/eignex/klause/solver/FactorProjectionProviders;
 }
 
-public abstract interface class com/eignex/klause/solver/Optimizer : com/eignex/klause/solver/Solver {
-	public fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public abstract fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
-	public fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-}
-
-public final class com/eignex/klause/solver/Optimizer$DefaultImpls {
-	public static fun approximateCount (Lcom/eignex/klause/solver/Optimizer;Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
-	public static fun count (Lcom/eignex/klause/solver/Optimizer;Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
-	public static fun describe (Lcom/eignex/klause/solver/Optimizer;Lcom/eignex/klause/solver/SolverParams;)Ljava/lang/String;
-	public static fun exactCount (Lcom/eignex/klause/solver/Optimizer;Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
-	public static fun improvements (Lcom/eignex/klause/solver/Optimizer;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public static fun openEnumerate (Lcom/eignex/klause/solver/Optimizer;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openExactCount (Lcom/eignex/klause/solver/Optimizer;Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openImprovements (Lcom/eignex/klause/solver/Optimizer;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openSamples (Lcom/eignex/klause/solver/Optimizer;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openSamples (Lcom/eignex/klause/solver/Optimizer;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun sample (Lcom/eignex/klause/solver/Optimizer;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SampleResult;
-	public static fun samples (Lcom/eignex/klause/solver/Optimizer;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public static fun session (Lcom/eignex/klause/solver/Optimizer;)Lcom/eignex/klause/solver/Session;
-}
-
 public final class com/eignex/klause/solver/PreparedFactorProjections {
 	public final fun capabilities (I)Lcom/eignex/klause/solver/FactorExecutionCapabilities;
 	public final fun encoder-yJKIlq4 (ILjava/lang/String;)Lcom/eignex/klause/theory/Encoder;
@@ -11661,196 +11884,8 @@ public final class com/eignex/klause/solver/PreparedFactorProjections {
 	public final fun getProviders ()Lcom/eignex/klause/solver/FactorProjectionProviders;
 }
 
-public abstract interface class com/eignex/klause/solver/ResumableOptimizer : com/eignex/klause/solver/Optimizer {
-	public abstract fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSearch;
-}
-
-public final class com/eignex/klause/solver/ResumableOptimizer$DefaultImpls {
-	public static fun approximateCount (Lcom/eignex/klause/solver/ResumableOptimizer;Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
-	public static fun count (Lcom/eignex/klause/solver/ResumableOptimizer;Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
-	public static fun describe (Lcom/eignex/klause/solver/ResumableOptimizer;Lcom/eignex/klause/solver/SolverParams;)Ljava/lang/String;
-	public static fun exactCount (Lcom/eignex/klause/solver/ResumableOptimizer;Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
-	public static fun improvements (Lcom/eignex/klause/solver/ResumableOptimizer;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public static fun openEnumerate (Lcom/eignex/klause/solver/ResumableOptimizer;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openExactCount (Lcom/eignex/klause/solver/ResumableOptimizer;Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openImprovements (Lcom/eignex/klause/solver/ResumableOptimizer;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openSamples (Lcom/eignex/klause/solver/ResumableOptimizer;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openSamples (Lcom/eignex/klause/solver/ResumableOptimizer;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun sample (Lcom/eignex/klause/solver/ResumableOptimizer;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SampleResult;
-	public static fun samples (Lcom/eignex/klause/solver/ResumableOptimizer;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public static fun session (Lcom/eignex/klause/solver/ResumableOptimizer;)Lcom/eignex/klause/solver/Session;
-}
-
-public abstract interface class com/eignex/klause/solver/ResumableSearch : java/lang/AutoCloseable {
-	public fun close ()V
-	public fun getInitialWork ()J
-	public fun getPreparationPending ()Z
-	public abstract fun getStats ()Lcom/eignex/klause/stats/SolveStats;
-	public fun getWork ()J
-	public abstract fun isDone ()Z
-	public abstract fun runSlice (Lcom/eignex/klause/util/ExecutionControl;JJLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/result/MinimizeResult;
-	public fun runSlice (Lcom/eignex/klause/util/ExecutionControl;JLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/result/MinimizeResult;
-}
-
-public final class com/eignex/klause/solver/ResumableSearch$DefaultImpls {
-	public static fun close (Lcom/eignex/klause/solver/ResumableSearch;)V
-	public static fun getInitialWork (Lcom/eignex/klause/solver/ResumableSearch;)J
-	public static fun getPreparationPending (Lcom/eignex/klause/solver/ResumableSearch;)Z
-	public static fun getWork (Lcom/eignex/klause/solver/ResumableSearch;)J
-	public static fun runSlice (Lcom/eignex/klause/solver/ResumableSearch;Lcom/eignex/klause/util/ExecutionControl;JLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/result/MinimizeResult;
-}
-
-public abstract interface class com/eignex/klause/solver/ResumableSolve : java/lang/AutoCloseable {
-	public fun close ()V
-	public fun getInitialWork ()J
-	public abstract fun getStats ()Lcom/eignex/klause/stats/SolveStats;
-	public fun getWork ()J
-	public abstract fun isDone ()Z
-	public abstract fun runSlice (Lcom/eignex/klause/util/ExecutionControl;JJ)Lcom/eignex/klause/result/SolveResult;
-}
-
-public final class com/eignex/klause/solver/ResumableSolve$DefaultImpls {
-	public static fun close (Lcom/eignex/klause/solver/ResumableSolve;)V
-	public static fun getInitialWork (Lcom/eignex/klause/solver/ResumableSolve;)J
-	public static fun getWork (Lcom/eignex/klause/solver/ResumableSolve;)J
-}
-
-public abstract interface class com/eignex/klause/solver/ResumableSolver : com/eignex/klause/solver/Solver {
-	public abstract fun resumableSolve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSolve;
-}
-
-public final class com/eignex/klause/solver/ResumableSolver$DefaultImpls {
-	public static fun approximateCount (Lcom/eignex/klause/solver/ResumableSolver;Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
-	public static fun count (Lcom/eignex/klause/solver/ResumableSolver;Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
-	public static fun describe (Lcom/eignex/klause/solver/ResumableSolver;Lcom/eignex/klause/solver/SolverParams;)Ljava/lang/String;
-	public static fun exactCount (Lcom/eignex/klause/solver/ResumableSolver;Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
-	public static fun openEnumerate (Lcom/eignex/klause/solver/ResumableSolver;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openExactCount (Lcom/eignex/klause/solver/ResumableSolver;Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openSamples (Lcom/eignex/klause/solver/ResumableSolver;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openSamples (Lcom/eignex/klause/solver/ResumableSolver;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun sample (Lcom/eignex/klause/solver/ResumableSolver;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SampleResult;
-	public static fun samples (Lcom/eignex/klause/solver/ResumableSolver;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public static fun session (Lcom/eignex/klause/solver/ResumableSolver;)Lcom/eignex/klause/solver/Session;
-}
-
 public final class com/eignex/klause/solver/SampleExactRealsKt {
 	public static final fun exactRealValue (Lcom/eignex/klause/solution/Sample;I)Lcom/eignex/klause/util/ExactRealValue;
-}
-
-public abstract interface class com/eignex/klause/solver/SearchStream : java/lang/AutoCloseable, java/util/Iterator, kotlin/jvm/internal/markers/KMappedMarker, kotlin/sequences/Sequence {
-	public abstract fun close ()V
-	public abstract fun isDone ()Z
-}
-
-public abstract interface class com/eignex/klause/solver/Session : java/lang/AutoCloseable {
-	public fun approximateCount (Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
-	public static synthetic fun approximateCount$default (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/count/ApproxCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
-	public fun close ()V
-	public fun count (Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
-	public static synthetic fun count$default (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/count/CountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
-	public abstract fun enumerate (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public fun exactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
-	public static synthetic fun exactCount$default (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lkotlin/sequences/Sequence;
-	public abstract fun getDepth ()I
-	public fun getProblem ()Lcom/eignex/klause/ir/Problem;
-	public abstract fun getSolver ()Lcom/eignex/klause/solver/Solver;
-	public fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
-	public fun openEnumerate (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openExactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/solver/SearchStream;
-	public static synthetic fun openExactCount$default (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openSamples (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public abstract fun pop ()V
-	public abstract fun push (Lcom/eignex/klause/solution/Assumptions;)V
-	public fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSearch;
-	public fun resumableSolve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSolve;
-	public fun sample (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SampleResult;
-	public fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public abstract fun samples (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public fun satisfyUnderAssumptions (Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/solver/SolverParams;Z)Lcom/eignex/klause/result/SatisfyResult;
-	public static synthetic fun satisfyUnderAssumptions$default (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/solver/SolverParams;ZILjava/lang/Object;)Lcom/eignex/klause/result/SatisfyResult;
-	public abstract fun solve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SolveResult;
-}
-
-public final class com/eignex/klause/solver/Session$DefaultImpls {
-	public static fun approximateCount (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
-	public static synthetic fun approximateCount$default (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/count/ApproxCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
-	public static fun close (Lcom/eignex/klause/solver/Session;)V
-	public static fun count (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
-	public static synthetic fun count$default (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/count/CountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
-	public static fun exactCount (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
-	public static synthetic fun exactCount$default (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lkotlin/sequences/Sequence;
-	public static fun getProblem (Lcom/eignex/klause/solver/Session;)Lcom/eignex/klause/ir/Problem;
-	public static fun improvements (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public static fun minimize (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
-	public static fun openEnumerate (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openExactCount (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/solver/SearchStream;
-	public static synthetic fun openExactCount$default (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openImprovements (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openSamples (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openSamples (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun resumable (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSearch;
-	public static fun resumableSolve (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSolve;
-	public static fun sample (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SampleResult;
-	public static fun samples (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public static fun satisfyUnderAssumptions (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/solver/SolverParams;Z)Lcom/eignex/klause/result/SatisfyResult;
-	public static synthetic fun satisfyUnderAssumptions$default (Lcom/eignex/klause/solver/Session;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/solver/SolverParams;ZILjava/lang/Object;)Lcom/eignex/klause/result/SatisfyResult;
-}
-
-public abstract interface class com/eignex/klause/solver/Solver {
-	public fun approximateCount (Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
-	public static synthetic fun approximateCount$default (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/count/ApproxCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
-	public fun count (Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
-	public static synthetic fun count$default (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/count/CountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
-	public fun describe (Lcom/eignex/klause/solver/SolverParams;)Ljava/lang/String;
-	public abstract fun enumerate (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public fun exactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
-	public static synthetic fun exactCount$default (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lkotlin/sequences/Sequence;
-	public abstract fun getProblem ()Lcom/eignex/klause/propagation/BakedProblem;
-	public fun openEnumerate (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openExactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/solver/SearchStream;
-	public static synthetic fun openExactCount$default (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openSamples (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun sample (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SampleResult;
-	public fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public abstract fun samples (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public fun session ()Lcom/eignex/klause/solver/Session;
-	public abstract fun solve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SolveResult;
-}
-
-public final class com/eignex/klause/solver/Solver$DefaultImpls {
-	public static fun approximateCount (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
-	public static synthetic fun approximateCount$default (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/count/ApproxCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
-	public static fun count (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
-	public static synthetic fun count$default (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/count/CountConfig;ILjava/lang/Object;)Lcom/eignex/klause/count/Count;
-	public static fun describe (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/solver/SolverParams;)Ljava/lang/String;
-	public static fun exactCount (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
-	public static synthetic fun exactCount$default (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lkotlin/sequences/Sequence;
-	public static fun openEnumerate (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openExactCount (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/solver/SearchStream;
-	public static synthetic fun openExactCount$default (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/count/ExactCountConfig;ILjava/lang/Object;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openSamples (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun openSamples (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public static fun sample (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SampleResult;
-	public static fun samples (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public static fun session (Lcom/eignex/klause/solver/Solver;)Lcom/eignex/klause/solver/Session;
-}
-
-public abstract interface class com/eignex/klause/solver/SolverParams {
-	public fun getAssumptions ()Lcom/eignex/klause/solution/Assumptions;
-	public fun withAssumptions (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/solver/SolverParams;
-	public fun withCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/SolverParams;
-	public fun withLifetimeCancellation (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/SolverParams;
-}
-
-public final class com/eignex/klause/solver/SolverParams$DefaultImpls {
-	public static fun getAssumptions (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solution/Assumptions;
-	public static fun withAssumptions (Lcom/eignex/klause/solver/SolverParams;Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/solver/SolverParams;
-	public static fun withCancellation (Lcom/eignex/klause/solver/SolverParams;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/SolverParams;
-	public static fun withLifetimeCancellation (Lcom/eignex/klause/solver/SolverParams;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/SolverParams;
 }
 
 public final class com/eignex/klause/solver/SourceSamplesKt {
@@ -11888,36 +11923,6 @@ public final class com/eignex/klause/solver/SourceStrategy {
 	public static synthetic fun solve$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/solver/pipeline/FiniteEngine;Lcom/eignex/klause/solver/pipeline/ExecutionOptions;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/OpenTheoryResult;
 	public static synthetic fun solve$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/solver/pipeline/PolynomialTheoryParams;Lcom/eignex/klause/solver/pipeline/TheoryParams;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/OpenTheoryResult;
 	public final fun withProjectionProviders (Lcom/eignex/klause/solver/FactorProjectionProviders;)Lcom/eignex/klause/solver/SourceStrategy;
-}
-
-public class com/eignex/klause/solver/StatelessSession : com/eignex/klause/solver/Session {
-	public fun <init> (Lcom/eignex/klause/solver/Solver;)V
-	protected final fun applyStack (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SolverParams;
-	public fun approximateCount (Lcom/eignex/klause/count/ApproxCountConfig;)Lcom/eignex/klause/count/Count;
-	public fun close ()V
-	public fun count (Lcom/eignex/klause/count/CountConfig;)Lcom/eignex/klause/count/Count;
-	protected final fun ensureAvailable ()V
-	public fun enumerate (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public fun exactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lkotlin/sequences/Sequence;
-	public fun getDepth ()I
-	public fun getProblem ()Lcom/eignex/klause/ir/Problem;
-	public fun getSolver ()Lcom/eignex/klause/solver/Solver;
-	public fun improvements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public fun minimize (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/MinimizeResult;
-	public fun openEnumerate (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openExactCount (Lcom/eignex/klause/count/ExactCountConfig;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openImprovements (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openSamples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun openSamples (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/SearchStream;
-	public fun pop ()V
-	public fun push (Lcom/eignex/klause/solution/Assumptions;)V
-	public fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSearch;
-	public fun resumableSolve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/solver/ResumableSolve;
-	public fun sample (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SampleResult;
-	public fun samples (Lcom/eignex/klause/count/SamplingConfig;Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public fun samples (Lcom/eignex/klause/solver/SolverParams;)Lkotlin/sequences/Sequence;
-	public fun satisfyUnderAssumptions (Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/solver/SolverParams;Z)Lcom/eignex/klause/result/SatisfyResult;
-	public fun solve (Lcom/eignex/klause/solver/SolverParams;)Lcom/eignex/klause/result/SolveResult;
 }
 
 public final class com/eignex/klause/solver/evidence/PreparedSourceEvidenceKt {
@@ -14226,11 +14231,6 @@ public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$U
 
 public abstract interface class com/eignex/klause/solver/result/QuadraticOptimizationResult$WithIncumbent : com/eignex/klause/solver/result/QuadraticOptimizationResult {
 	public abstract fun getIncumbent ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
-}
-
-public final class com/eignex/klause/solver/result/SatisfyUnderAssumptionsKt {
-	public static final fun satisfyUnderAssumptions (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/solver/SolverParams;Z)Lcom/eignex/klause/result/SatisfyResult;
-	public static synthetic fun satisfyUnderAssumptions$default (Lcom/eignex/klause/solver/Solver;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/solver/SolverParams;ZILjava/lang/Object;)Lcom/eignex/klause/result/SatisfyResult;
 }
 
 public abstract interface class com/eignex/klause/solver/result/SearchEvent {

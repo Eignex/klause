@@ -1,5 +1,7 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.engine.RepairSearch
+import com.eignex.klause.engine.RepairSearchStep
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
@@ -8,8 +10,6 @@ import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.RepairSearch
-import com.eignex.klause.solver.RepairSearchStep
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.suppressing

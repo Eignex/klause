@@ -2,17 +2,17 @@ package com.eignex.klause.meta.coreguided
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.engine.ResumableOptimizer
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.Session
+import com.eignex.klause.engine.Solver
+import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
-import com.eignex.klause.solver.ResumableOptimizer
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.Session
-import com.eignex.klause.solver.Solver
-import com.eignex.klause.solver.StatelessSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 

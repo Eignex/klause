@@ -1,7 +1,7 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test

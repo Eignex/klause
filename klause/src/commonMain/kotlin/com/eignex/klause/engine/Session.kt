@@ -1,4 +1,4 @@
-package com.eignex.klause.solver
+package com.eignex.klause.engine
 
 import com.eignex.klause.count.ApproxCountConfig
 import com.eignex.klause.count.Count
@@ -23,7 +23,6 @@ import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.result.satisfyUnderAssumptionsInSession
 
 /**
  * Single-threaded per-instance scope and retained state for a [Solver]. Each operation captures

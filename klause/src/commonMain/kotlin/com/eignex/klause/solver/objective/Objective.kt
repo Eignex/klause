@@ -30,7 +30,7 @@ import kotlin.jvm.JvmOverloads
  * point: every engine reports and compares that value, so it must return the same result for the same sample
  * throughout one solve. A non-finite value marks a point that cannot become an incumbent.
  *
- * An [com.eignex.klause.solver.Optimizer] searches a [LinearObjective] through its exact coefficients and any
+ * An [com.eignex.klause.engine.Optimizer] searches a [LinearObjective] through its exact coefficients and any
  * other implementation through its score alone, where an optimum is proved only by covering every assignment
  * or by a [BoundedObjective].
  */

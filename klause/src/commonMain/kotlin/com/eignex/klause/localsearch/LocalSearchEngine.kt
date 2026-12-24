@@ -2,6 +2,10 @@
 
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SearchStream
+import com.eignex.klause.engine.asSearchStream
 import com.eignex.klause.factor.objective.MutableObjectiveBound
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.movesource.GreedyInit
@@ -17,10 +21,6 @@ import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.SearchStream
-import com.eignex.klause.solver.asSearchStream
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer

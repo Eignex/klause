@@ -3,6 +3,16 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.engine.GapBoundedSearch
+import com.eignex.klause.engine.IncumbentBootstrapSearch
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.InstructionSlicedSolve
+import com.eignex.klause.engine.ReseedGuard
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.engine.SlicePausableSearch
+import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -10,16 +20,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.UnsoundnessException
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.GapBoundedSearch
-import com.eignex.klause.solver.IncumbentBootstrapSearch
-import com.eignex.klause.solver.InstructionSlicedSearch
-import com.eignex.klause.solver.InstructionSlicedSolve
-import com.eignex.klause.solver.ReseedGuard
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.SearchInitializationCancelled
-import com.eignex.klause.solver.SlicePausableSearch
-import com.eignex.klause.solver.SliceWorkAccounting
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.CompletedEngineResult

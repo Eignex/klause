@@ -2,6 +2,10 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.engine.InstructionSlicedSolve
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.Session
+import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchSolver
@@ -15,10 +19,6 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.InstructionSlicedSolve
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.Session
-import com.eignex.klause.solver.SolverParams
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification

@@ -1,12 +1,9 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.engine
 
 import com.eignex.klause.result.SatisfyResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.Session
-import com.eignex.klause.solver.Solver
-import com.eignex.klause.solver.SolverParams
 
 /**
  * Run `solver` with [assumptions] pinned for this call and return a [SatisfyResult].

@@ -1,5 +1,9 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.Session
+import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.propagation.PropagationProblem
@@ -8,10 +12,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.Session
-import com.eignex.klause.solver.SolverParams
 import com.eignex.klause.solver.incumbent.CompletedEngineResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate

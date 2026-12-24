@@ -2,6 +2,9 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.SliceBudget
+import com.eignex.klause.engine.GapBoundedSearch
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -11,9 +14,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.GapBoundedSearch
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.SlicePausableSearch
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats

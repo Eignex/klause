@@ -1,6 +1,6 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.ResumableSearch
+import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.solver.incumbent.Verification
 
 internal fun interface PortfolioTerminalCheck {

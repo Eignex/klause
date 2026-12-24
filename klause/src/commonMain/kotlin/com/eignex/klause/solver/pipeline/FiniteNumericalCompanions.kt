@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceProofContext
@@ -30,7 +31,6 @@ import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification

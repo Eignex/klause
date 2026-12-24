@@ -1,14 +1,14 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.count.SamplingConfig
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SearchStream
+import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SampleResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.SearchStream
-import com.eignex.klause.solver.StatelessSession
 import com.eignex.klause.solver.objective.Objective
 
 /**

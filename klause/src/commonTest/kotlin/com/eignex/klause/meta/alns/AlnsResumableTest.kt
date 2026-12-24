@@ -3,6 +3,13 @@ package com.eignex.klause.meta.alns
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.engine.IncumbentBootstrapSearch
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.Optimizer
+import com.eignex.klause.engine.RepairSearch
+import com.eignex.klause.engine.RepairSearchStep
+import com.eignex.klause.engine.ResumableOptimizer
+import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.meta.alns.AlnsTestFixtures.NoFeasibleLs
@@ -25,13 +32,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.IncumbentBootstrapSearch
-import com.eignex.klause.solver.InstructionSlicedSearch
-import com.eignex.klause.solver.Optimizer
-import com.eignex.klause.solver.RepairSearch
-import com.eignex.klause.solver.RepairSearchStep
-import com.eignex.klause.solver.ResumableOptimizer
-import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.stats.LocalSearchStats

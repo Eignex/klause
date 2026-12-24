@@ -1,11 +1,11 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.InstructionSlicedSolve
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl

@@ -2,6 +2,7 @@
 
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
@@ -9,7 +10,6 @@ import com.eignex.klause.portfolio.PortfolioTerminalPublication
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.solver.ResumableSearch
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl

@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.engine
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
@@ -12,7 +12,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SatisfyResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.Solver
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

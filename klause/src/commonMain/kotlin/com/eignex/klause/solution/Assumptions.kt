@@ -9,8 +9,8 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 
 /**
- * Call-scoped pins of variables to values, accepted by the entry points on [com.eignex.klause.solver.Solver] and
- * [com.eignex.klause.solver.Optimizer]. The `Problem` is untouched; operations that cannot enforce non-empty
+ * Call-scoped pins of variables to values, accepted by the entry points on [com.eignex.klause.engine.Solver] and
+ * [com.eignex.klause.engine.Optimizer]. The `Problem` is untouched; operations that cannot enforce non-empty
  * assumptions reject them, and session counting uses an isolated conditioned model.
  *
  * Jointly infeasible assumptions may yield `null` / `Unknown` instead of `Unsat` when the engine cannot prove

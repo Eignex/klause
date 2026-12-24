@@ -7,7 +7,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.SolveStats
 
 /**
- * Outcome of a single-shot [com.eignex.klause.solver.Solver.solve] call.
+ * Outcome of a single-shot [com.eignex.klause.engine.Solver.solve] call.
  *
  *  - [Sat] — the engine found a satisfying assignment.
  *  - [Unsat] — the engine proved no assignment exists. Complete backends can exhaust
