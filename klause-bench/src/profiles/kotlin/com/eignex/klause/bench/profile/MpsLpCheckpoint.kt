@@ -21,8 +21,14 @@ internal object MpsLpCheckpoint {
     private const val ENGINE = "com.eignex.klause.lp.engine."
     private const val TOTAL_WORK = 150_000_000L
 
-    fun measure(problem: Problem, objective: LinearObjective, out: File) {
-        val stop = ExecutionControl.after(30.seconds)
+    fun measure(
+        problem: Problem,
+        objective: LinearObjective,
+        out: File,
+        prepareStop: () -> ExecutionControl = { ExecutionControl.after(30.seconds) },
+        runStop: () -> ExecutionControl = { ExecutionControl.after(10.seconds) },
+    ) {
+        val stop = prepareStop()
         val prepared = MpsLpAdmission.rootRelaxation(problem, objective, stop)
         val sourceModel = requireNotNull(call(prepared, "getModel"))
         val authority = Class.forName(ENGINE + "LpModelAuthorityKt").methods.single {
@@ -39,7 +45,7 @@ internal object MpsLpCheckpoint {
             for (round in 0..1) {
                 val modes = listOf("uninterrupted", "stopped", "checkpointed")
                 for (mode in if (round == 0) modes else modes.reversed()) {
-                    run(model, mode, round, out) { report ->
+                    run(model, mode, round, out, runStop) { report ->
                         output.appendLine(report.toString())
                         output.flush()
                         println(report)
@@ -49,12 +55,19 @@ internal object MpsLpCheckpoint {
         }
     }
 
-    private fun run(model: Any, mode: String, round: Int, out: File, emit: (JsonObject) -> Unit) {
+    private fun run(
+        model: Any,
+        mode: String,
+        round: Int,
+        out: File,
+        runStop: () -> ExecutionControl,
+        emit: (JsonObject) -> Unit,
+    ) {
         val bean = ManagementFactory.getThreadMXBean() as ThreadMXBean
         check(bean.isThreadAllocatedMemorySupported)
         bean.isThreadAllocatedMemoryEnabled = true
         val thread = Thread.currentThread().threadId()
-        val stop = ExecutionControl.after(10.seconds)
+        val stop = runStop()
         val context = Class.forName(ENGINE + "LpSolveContext").getConstructor().newInstance()
         val pricing = Class.forName(ENGINE + "LpPricingOptions").constructors.single { it.parameterCount == 5 }
             .newInstance(LpZeroObjectivePricing.MIN_BOUND_SUPPORT, 3L, Long.MAX_VALUE, Long.MAX_VALUE, false)

@@ -32,13 +32,15 @@ internal object MpsLpQuery {
         objective: LinearObjective,
         out: File,
         modes: List<String> = defaultModes,
+        containingStop: () -> ExecutionControl = { ExecutionControl.after(30.seconds) },
+        queryStop: () -> ExecutionControl = { ExecutionControl.after(10.seconds) },
     ) {
         val bean = ManagementFactory.getThreadMXBean() as ThreadMXBean
         check(bean.isThreadAllocatedMemorySupported)
         bean.isThreadAllocatedMemoryEnabled = true
         out.resolve("queries.jsonl").bufferedWriter().use { output ->
             for (mode in modes) {
-                queryMode(problem, objective, mode, bean) { report ->
+                queryMode(problem, objective, mode, bean, containingStop, queryStop) { report ->
                     output.appendLine(report.toString())
                     output.flush()
                     println(report)
@@ -52,10 +54,12 @@ internal object MpsLpQuery {
         objective: LinearObjective,
         mode: String,
         bean: ThreadMXBean,
+        containingStop: () -> ExecutionControl,
+        queryStop: () -> ExecutionControl,
         emit: (JsonObject) -> Unit,
     ) {
         val plan = LpPlan(bounding = true, boundMaxDepth = 0, probe = false, cuts = false, rootMaxWork = 0L)
-        val containing = ExecutionControl.after(30.seconds)
+        val containing = containingStop()
         var callStop: ExecutionControl = containing
         val token = object : ExecutionControl() {
             override fun isCancelled(): Boolean = callStop()
@@ -78,7 +82,7 @@ internal object MpsLpQuery {
         try {
             var repeat = 0
             while (true) {
-                callStop = containing or ExecutionControl.after(10.seconds)
+                callStop = containing or queryStop()
                 val startNs = System.nanoTime()
                 val startBytes = bean.getThreadAllocatedBytes(thread)
                 val reused = owner != null
