@@ -7,20 +7,8 @@ class MipGeneralConstraintModeTest {
     @Test
     fun `a continuous LP minimum should retain its source optimum`() {
         val output = solveMip(
-            """
-            Maximize
-                m
-            Subject To
-                x + y <= 5
-            Bounds
-                0 <= x <= 5
-                0 <= y <= 5
-            General Constraints
-                g: m = MIN ( x , y , 3 )
-            End
-            """.trimIndent(),
-            "--exact",
-            suffix = ".lp",
+            lpSource("g: m = MIN ( x , y , 3 )", "0 <= x <= 5", "0 <= y <= 5", maximize = "m", row = "x + y <= 5"),
+            "--exact", suffix = ".lp",
         )
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
@@ -57,16 +45,7 @@ class MipGeneralConstraintModeTest {
 
     @Test
     fun `a numerical scalar extremum should retain a source accepted optimum`() {
-        val output = solveMip(
-            """
-            Maximize m
-            Subject To
-            General Constraints
-                m = MAX ( 1 )
-            End
-            """.trimIndent(),
-            suffix = ".lp",
-        )
+        val output = solveMip(lpSource("m = MAX ( 1 )", maximize = "m"), suffix = ".lp")
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
     }
@@ -74,17 +53,8 @@ class MipGeneralConstraintModeTest {
     @Test
     fun `a relative LP extremum should widen around a negative value`() {
         val output = solveMip(
-            """
-            Minimize m
-            Subject To
-            Bounds
-                m free
-            General Constraints
-                m = MIN ( -8 )
-            End
-            """.trimIndent(),
-            "--source-absolute-tolerance", "0", "--source-relative-tolerance", "1/3",
-            suffix = ".lp",
+            lpSource("m = MIN ( -8 )", "m free", minimize = "m"),
+            "--source-absolute-tolerance", "0", "--source-relative-tolerance", "1/3", suffix = ".lp",
         )
 
         assertTrue("o -16" in output.lines(), output)
@@ -93,15 +63,8 @@ class MipGeneralConstraintModeTest {
     @Test
     fun `an LP extremum should retain absolute slack alongside relative tolerance`() {
         val output = solveMip(
-            """
-            Maximize m
-            Subject To
-            General Constraints
-                m = MAX ( 0 )
-            End
-            """.trimIndent(),
-            "--source-absolute-tolerance", "2", "--source-relative-tolerance", "1/3",
-            suffix = ".lp",
+            lpSource("m = MAX ( 0 )", maximize = "m"),
+            "--source-absolute-tolerance", "2", "--source-relative-tolerance", "1/3", suffix = ".lp",
         )
 
         assertTrue("o 2" in output.lines(), output)
