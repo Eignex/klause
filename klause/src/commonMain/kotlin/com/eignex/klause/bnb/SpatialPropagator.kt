@@ -208,6 +208,26 @@ internal object SpatialPropagator {
             }
         }
 
+        // Moves a column of an operator, and returns false when the new box holds no value.
+        fun narrow(col: Int, next: RealBox, opIdx: Int): Boolean {
+            val old = boxes[col]
+            val nextStrictLo = if (next.lower > old.lower) false else strictLower[col]
+            val nextStrictHi = if (next.upper < old.upper) false else strictUpper[col]
+            if (next.isEmpty || (next.isPoint && (nextStrictLo || nextStrictHi))) return false
+            if (isMeaningfulTightening(old, next)) {
+                premiseLog?.recordMoved(col, next.lower > old.lower, next.upper < old.upper) {
+                    addOperator(opIdx, graph.ops[opIdx])
+                }
+                strictLower[col] = nextStrictLo
+                strictUpper[col] = nextStrictHi
+                boxes[col] = next
+                touched[col] = true
+                activateGuardedFor(col)
+                enqueue(col)
+            }
+            return true
+        }
+
         // First enforce discrete integrality on initial boxes and seed the worklist.
         for (col in 0 until n) {
             val tightened = tightenDiscreteNumerical(graph.columns[col].kind, boxes[col], integralityTol)
@@ -282,23 +302,8 @@ internal object SpatialPropagator {
                     boxes[op.result].intersect(relaxedFwd),
                     integralityTol,
                 )
-                val nextResStrictLo = if (nextRes.lower > boxes[op.result].lower) false else strictLower[op.result]
-                val nextResStrictHi = if (nextRes.upper < boxes[op.result].upper) false else strictUpper[op.result]
-                if (nextRes.isEmpty || (nextRes.isPoint && (nextResStrictLo || nextResStrictHi))) {
+                if (!narrow(op.result, nextRes, opIdx)) {
                     return premiseLog.conflict(op.result, true, stop) { addOperator(opIdx, op) }
-                }
-                if (isMeaningfulTightening(boxes[op.result], nextRes)) {
-                    premiseLog?.recordMoved(
-                        op.result, nextRes.lower > boxes[op.result].lower, nextRes.upper < boxes[op.result].upper,
-                    ) {
-                        addOperator(opIdx, op)
-                    }
-                    strictLower[op.result] = nextResStrictLo
-                    strictUpper[op.result] = nextResStrictHi
-                    boxes[op.result] = nextRes
-                    touched[op.result] = true
-                    activateGuardedFor(op.result)
-                    enqueue(op.result)
                 }
 
                 val targetImg = relaxImageBox(boxes[op.result], opAbsTol, opRelTol)
@@ -317,23 +322,8 @@ internal object SpatialPropagator {
                         boxes[argCol].intersect(bwd[k]),
                         integralityTol,
                     )
-                    val nextArgStrictLo = if (nextArg.lower > boxes[argCol].lower) false else strictLower[argCol]
-                    val nextArgStrictHi = if (nextArg.upper < boxes[argCol].upper) false else strictUpper[argCol]
-                    if (nextArg.isEmpty || (nextArg.isPoint && (nextArgStrictLo || nextArgStrictHi))) {
+                    if (!narrow(argCol, nextArg, opIdx)) {
                         return premiseLog.conflict(argCol, true, stop) { addOperator(opIdx, op) }
-                    }
-                    if (isMeaningfulTightening(boxes[argCol], nextArg)) {
-                        premiseLog?.recordMoved(
-                            argCol, nextArg.lower > boxes[argCol].lower, nextArg.upper < boxes[argCol].upper,
-                        ) {
-                            addOperator(opIdx, op)
-                        }
-                        strictLower[argCol] = nextArgStrictLo
-                        strictUpper[argCol] = nextArgStrictHi
-                        boxes[argCol] = nextArg
-                        touched[argCol] = true
-                        activateGuardedFor(argCol)
-                        enqueue(argCol)
                     }
                 }
             }
@@ -563,6 +553,22 @@ internal object SpatialPropagator {
             }
         }
 
+        // Moves a column of an operator, and returns false when the new box holds no value.
+        fun narrow(col: Int, next: ExactBox, opIdx: Int): Boolean {
+            if (next.isEmpty) return false
+            val old = boxes[col]
+            if (isExactTightening(old, next)) {
+                premiseLog?.recordMoved(col, next.lower != old.lower, next.upper != old.upper) {
+                    addOperator(opIdx, graph.ops[opIdx])
+                }
+                boxes[col] = next
+                touched[col] = true
+                markOpsDirty(col, excludeOp = opIdx)
+                enqueue(col)
+            }
+            return true
+        }
+
         for (col in 0 until n) {
             val tightened = tightenDiscreteExact(graph.columns[col].kind, boxes[col])
             if (tightened.isEmpty) {
@@ -620,19 +626,8 @@ internal object SpatialPropagator {
                 }
                 val fwd = roundExactBoxOutward(rawFwd, arithmetic)
                 val nextRes = tightenDiscreteExact(graph.columns[op.result].kind, boxes[op.result].intersect(fwd))
-                if (nextRes.isEmpty) {
+                if (!narrow(op.result, nextRes, opIdx)) {
                     return premiseLog.conflict(op.result, false, stop) { addOperator(opIdx, op) }
-                }
-                if (isExactTightening(boxes[op.result], nextRes)) {
-                    premiseLog?.recordMoved(
-                        op.result, nextRes.lower != boxes[op.result].lower, nextRes.upper != boxes[op.result].upper,
-                    ) {
-                        addOperator(opIdx, op)
-                    }
-                    boxes[op.result] = nextRes
-                    touched[op.result] = true
-                    markOpsDirty(op.result, excludeOp = opIdx)
-                    enqueue(op.result)
                 }
 
                 if (skipSeries) {
@@ -677,19 +672,8 @@ internal object SpatialPropagator {
                         graph.columns[argCol].kind,
                         boxes[argCol].intersect(roundedArg),
                     )
-                    if (nextArg.isEmpty) {
+                    if (!narrow(argCol, nextArg, opIdx)) {
                         return premiseLog.conflict(argCol, false, stop) { addOperator(opIdx, op) }
-                    }
-                    if (isExactTightening(boxes[argCol], nextArg)) {
-                        premiseLog?.recordMoved(
-                            argCol, nextArg.lower != boxes[argCol].lower, nextArg.upper != boxes[argCol].upper,
-                        ) {
-                            addOperator(opIdx, op)
-                        }
-                        boxes[argCol] = nextArg
-                        touched[argCol] = true
-                        markOpsDirty(argCol, excludeOp = opIdx)
-                        enqueue(argCol)
                     }
                 }
             }
