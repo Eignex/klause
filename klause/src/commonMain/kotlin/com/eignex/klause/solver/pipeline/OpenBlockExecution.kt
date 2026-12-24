@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.presolve.composeBlockModelSignatures
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.closesGap
@@ -88,6 +89,7 @@ internal fun composeOpenBlocks(
     val shared = params.independentShare(blocks.size)
     val points = ArrayList<Pair<IndependentSourceProjection, OpenTheoryAssignment>>()
     val outcomes = ArrayList<String>()
+    val blockSignatures = ArrayList<String?>(blocks.size)
     var stats = SolveStats.EMPTY
     var presolve: PresolveStats? = null
     var reason: TerminationReason? = null
@@ -96,7 +98,10 @@ internal fun composeOpenBlocks(
     var direction: List<BigFraction>? = null
     fun report() = stats.copy(
         run = stats.run.copy(wallMs = started.elapsedNow().inWholeMilliseconds),
-        presolve = (presolve ?: PresolveStats()).copy(components = layout.stats.copy(outcomes = outcomes.toList())),
+        presolve = (presolve ?: PresolveStats()).copy(
+            modelSignature = composeBlockModelSignatures(blockSignatures),
+            components = layout.stats.copy(outcomes = outcomes.toList()),
+        ),
     )
     for (index in blocks.indices) {
         if (stop()) break
@@ -106,6 +111,7 @@ internal fun composeOpenBlocks(
             is OpenTheoryExecution.Satisfy -> {
                 stats = stats.mergedWith(result.result.stats)
                 presolve = mergeBlockPresolve(presolve, result.result.stats.presolve)
+                blockSignatures.add(result.result.stats.presolve?.modelSignature)
                 when (val solved = result.result) {
                     is OpenTheoryResult.Unsat -> {
                         outcomes.add("UNSAT")
@@ -126,6 +132,7 @@ internal fun composeOpenBlocks(
             is OpenTheoryExecution.Optimize -> {
                 stats = stats.mergedWith(result.result.stats)
                 presolve = mergeBlockPresolve(presolve, result.result.stats.presolve)
+                blockSignatures.add(result.result.stats.presolve?.modelSignature)
                 val bound = when (val solved = result.result) {
                     is OpenTheoryOptimum.Infeasible -> {
                         outcomes.add("UNSAT")
@@ -208,6 +215,6 @@ private fun mergeBlockPresolve(left: PresolveStats?, right: PresolveStats?): Pre
             else -> right.effort.copy(elapsed = left.effort.elapsed + right.effort.elapsed)
         },
         componentProofRefuted = left.componentProofRefuted || right.componentProofRefuted,
-        modelSignature = right.modelSignature ?: left.modelSignature,
+        modelSignature = null,
     )
 }

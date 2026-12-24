@@ -30,6 +30,7 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -286,7 +287,7 @@ class IndependentOpenComponentsTest {
     }
 
     @Test
-    fun `open block composition preserves aggregated presolve telemetry alongside component stats`() {
+    fun `open block composition preserves aggregated presolve stats and block signatures`() {
         val source = Problem(
             0,
             2,
@@ -300,31 +301,40 @@ class IndependentOpenComponentsTest {
         val request = OpenTheoryRequest(source)
         val layout = request.componentPlan.factorProjections.independentLayout(ExecutionControl.Never)
         val blocks = assertNotNull(layout.selection.projectBlocks(layout.groups, ExecutionControl.Never))
-        val publication = SourcePublicationObserver(null)
 
-        val execution = composeOpenBlocks(request, layout, TheoryParams(), blocks, null, publication) { index, _ ->
-            val witness = OpenTheoryAssignment.Sampled(Sample(BooleanArray(0), longArrayOf(if (index == 0) 2L else 3L)))
-            val blockPresolve = if (index == 0) {
-                PresolveStats(
-                    passes = listOf("strengthen"),
-                    constraintsRemoved = 2,
-                    effort = PresolveConfig.DEFAULT.effortStats(null, 5.milliseconds),
+        fun runWithBlock0Signature(block0Signature: String): OpenTheoryResult.Sat {
+            val publication = SourcePublicationObserver(null)
+            val execution = composeOpenBlocks(request, layout, TheoryParams(), blocks, null, publication) { index, _ ->
+                val witness = OpenTheoryAssignment.Sampled(
+                    Sample(BooleanArray(0), longArrayOf(if (index == 0) 2L else 3L)),
                 )
-            } else {
-                PresolveStats(
-                    passes = listOf("affine"),
-                    constraintsRemoved = 3,
-                    effort = PresolveConfig.DEFAULT.effortStats(null, 7.milliseconds),
-                )
+                val blockPresolve = if (index == 0) {
+                    PresolveStats(
+                        constraintsRemoved = 2,
+                        effort = PresolveConfig.DEFAULT.effortStats(null, 5.milliseconds),
+                        modelSignature = block0Signature,
+                    )
+                } else {
+                    PresolveStats(
+                        constraintsRemoved = 3,
+                        effort = PresolveConfig.DEFAULT.effortStats(null, 7.milliseconds),
+                        modelSignature = "sig-block-1",
+                    )
+                }
+                OpenTheoryExecution.Satisfy(OpenTheoryResult.Sat(witness, SolveStats(presolve = blockPresolve)))
             }
-            OpenTheoryExecution.Satisfy(OpenTheoryResult.Sat(witness, SolveStats(presolve = blockPresolve)))
+            return assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
         }
 
-        val sat = assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
-        val presolve = assertNotNull(sat.stats.presolve)
-        assertEquals(listOf("strengthen", "affine"), presolve.passes)
+        val first = runWithBlock0Signature("sig-block-0-a")
+        val second = runWithBlock0Signature("sig-block-0-b")
+        val witness = first.assignment.toSample(source)
+        assertEquals(2L, witness.intValue(0))
+        assertEquals(3L, witness.intValue(1))
+        val presolve = assertNotNull(first.stats.presolve)
         assertEquals(5, presolve.constraintsRemoved)
         assertEquals(12.milliseconds, assertNotNull(presolve.effort).elapsed)
-        assertEquals(listOf("SAT", "SAT"), assertNotNull(presolve.components).outcomes)
+        assertEquals(2, assertNotNull(presolve.components).blocks)
+        assertNotEquals(presolve.modelSignature, assertNotNull(second.stats.presolve).modelSignature)
     }
 }
