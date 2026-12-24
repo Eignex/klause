@@ -1,9 +1,6 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
-import com.eignex.klause.simplex.basis.BasisSolver
-import com.eignex.klause.simplex.basis.IndexedVector
-import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -466,15 +463,10 @@ class RevisedSimplexTest {
     fun `failing live factors should fall back to a fresh factorization of the optimum`() {
         val model = halfIntegralModel()
         var failTranspose = false
-        val simplex = RevisedSimplex(model, basisSolverFactory = { matrix ->
-            val delegate = KotlinBasisSolver(matrix)
-            object : BasisSolver by delegate {
-                override fun btran(x: IndexedVector, expectedDensity: Double) {
-                    if (failTranspose) throw BasisArithmeticException("stale factors")
-                    delegate.btran(x, expectedDensity)
-                }
-            }
-        })
+        val simplex = RevisedSimplex(model, basisSolverFactory = hookedBasisSolvers(onBtran = { solve ->
+            if (failTranspose) throw BasisArithmeticException("stale factors")
+            solve()
+        }))
         val result = assertNotNull(simplex.solve())
         val request = TableauCutRequest(8, 8)
         val fresh = integerTableauCuts(model, result.basis, result.primal, request)

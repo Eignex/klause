@@ -25,20 +25,16 @@ class BasisRepairTest {
         val cancellation = ExecutionControl { if (armed) throw primary else false }
         RevisedSimplex(
             model,
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun refactorize(basicIndex: IntArray): Boolean {
-                        factorCalls++
-                        return false
-                    }
-
-                    override fun refactorizeRepairing(basicIndex: IntArray, control: BasisRepairControl): BasisRepair? {
-                        armed = true
-                        return delegate.refactorizeRepairing(basicIndex, control)
-                    }
-                }
-            },
+            basisSolverFactory = hookedBasisSolvers(
+                onRefactorize = {
+                    factorCalls++
+                    false
+                },
+                onRepair = { _, repair ->
+                    armed = true
+                    repair()
+                },
+            ),
         ).use { solver ->
             val actual = assertFailsWith<BasisArithmeticException> { solver.prepareLogicals(cancellation) }
 

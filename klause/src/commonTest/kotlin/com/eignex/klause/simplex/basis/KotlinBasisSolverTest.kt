@@ -42,42 +42,28 @@ class KotlinBasisSolverTest {
         val parentBasis = IntArray(8) { it }
         val parent = KotlinBasisSolver(source, fillFactor = 100.0)
         assertTrue(parent.refactorize(parentBasis))
-        val entering = IndexedVector(8).also { it.scatterColumn(source, 9) }
-        parent.ftran(entering)
-        assertEquals(BasisUpdate.APPLIED, parent.update(1, 9, entering))
+        assertEquals(BasisUpdate.APPLIED, parent.exchange(source, 1, 9))
         parentBasis[1] = 9
         val offer = assertNotNull(parent.factorCopy)
-        val first = assertNotNull(offer.create(parentBasis, IntArray(8) { -1 }, LuPivotPolicy(), offer.additionalWork))
-        val second = assertNotNull(offer.create(parentBasis, IntArray(8) { -1 }, LuPivotPolicy(), offer.additionalWork))
+        val first = offer.open(parentBasis)
+        val second = offer.open(parentBasis)
         val firstBasis = parentBasis.copyOf()
         val secondBasis = parentBasis.copyOf()
         try {
             for ((owner, headings, slot) in listOf(
                 Triple(parent, parentBasis, 2), Triple(first, firstBasis, 0), Triple(second, secondBasis, 3),
             )) {
-                val spike = IndexedVector(8).also { it.scatterColumn(source, slot + 8) }
-                owner.ftran(spike)
-                assertEquals(BasisUpdate.APPLIED, owner.update(slot, slot + 8, spike))
+                assertEquals(BasisUpdate.APPLIED, owner.exchange(source, slot, slot + 8))
                 headings[slot] = slot + 8
             }
             for ((owner, headings) in listOf(parent to parentBasis, first to firstBasis, second to secondBasis)) {
-                for (transpose in listOf(false, true)) {
-                    val rhs = DoubleArray(8) { it + 1.0 }
-                    val solved = IndexedVector(8).also { it.scatter(rhs) }
-                    if (transpose) owner.btran(solved) else owner.ftran(solved)
-                    assertTrue(ftResidual(source, headings, rhs, solved, transpose) <= 1e-10)
-                }
+                owner.assertSolvesSource(source, headings)
             }
             assertTrue(first.refactorize(IntArray(8) { it }))
             first.close()
             assertTrue(parent.refactorize(IntArray(8) { it }))
             parent.close()
-            for (transpose in listOf(false, true)) {
-                val rhs = DoubleArray(8) { it + 1.0 }
-                val solved = IndexedVector(8).also { it.scatter(rhs) }
-                if (transpose) second.btran(solved) else second.ftran(solved)
-                assertTrue(ftResidual(source, secondBasis, rhs, solved, transpose) <= 1e-10)
-            }
+            second.assertSolvesSource(source, secondBasis)
         } finally {
             first.close()
             second.close()
@@ -93,8 +79,8 @@ class KotlinBasisSolverTest {
         val headings = intArrayOf(0, 1, 2)
         assertTrue(parent.refactorize(headings))
         val offer = assertNotNull(parent.factorCopy)
-        val first = assertNotNull(offer.create(headings, IntArray(3) { -1 }, LuPivotPolicy(), offer.additionalWork))
-        val second = assertNotNull(offer.create(headings, IntArray(3) { -1 }, LuPivotPolicy(), offer.additionalWork))
+        val first = offer.open(headings)
+        val second = offer.open(headings)
         source.values.fill(Double.NaN)
         parent.close()
         try {
@@ -102,12 +88,7 @@ class KotlinBasisSolverTest {
             assertTrue(first.refactorize(headings))
             assertTrue(second.refactorize(alternative))
             first.close()
-            for (transpose in listOf(false, true)) {
-                val rhs = doubleArrayOf(1.0, 2.0, 3.0)
-                val solved = IndexedVector(3).also { it.scatter(rhs) }
-                if (transpose) second.btran(solved) else second.ftran(solved)
-                assertTrue(ftResidual(original, alternative, rhs, solved, transpose) <= 1e-10)
-            }
+            second.assertSolvesSource(original, alternative)
         } finally {
             first.close()
             second.close()
@@ -120,25 +101,17 @@ class KotlinBasisSolverTest {
         val headings = IntArray(8) { it }
         KotlinBasisSolver(source, fillFactor = 100.0).use { parent ->
             assertTrue(parent.refactorize(headings))
-            val spike = IndexedVector(8).also { it.scatterColumn(source, 9) }
-            parent.ftran(spike)
-            assertEquals(BasisUpdate.APPLIED, parent.update(1, 9, spike))
+            assertEquals(BasisUpdate.APPLIED, parent.exchange(source, 1, 9))
             headings[1] = 9
             val before = parent.basisOperationWork
             val offer = assertNotNull(parent.factorCopy)
 
-            val privateSolver = offer.create(headings, IntArray(8) { -1 }, LuPivotPolicy(), offer.additionalWork)
-            assertNotNull(privateSolver).use { child ->
+            offer.open(headings).use { child ->
                 assertEquals(parent.updateCount, child.updateCount)
                 assertEquals(parent.nnz, child.nnz)
                 assertNull(child.ordering())
                 assertNull(assertNotNull(child.basisWork).build)
-                for (transpose in listOf(false, true)) {
-                    val rhs = DoubleArray(8) { it + 1.0 }
-                    val actual = IndexedVector(8).also { it.scatter(rhs) }
-                    if (transpose) child.btran(actual) else child.ftran(actual)
-                    assertTrue(ftResidual(source, headings, rhs, actual, transpose) <= 1e-10)
-                }
+                child.assertSolvesSource(source, headings)
                 assertEquals(before, parent.basisOperationWork)
             }
         }
@@ -156,15 +129,9 @@ class KotlinBasisSolverTest {
                 assertTrue(cold.refactorize(headings))
                 // Source/workspace construction is funded separately from this factor-copy work.
                 assertTrue(offer.additionalWork + 6L * n + 64L < assertNotNull(cold.basisWork.build).units)
-                val privateSolver = offer.create(headings, IntArray(n) { -1 }, LuPivotPolicy(), offer.additionalWork)
-                assertNotNull(privateSolver).use { child ->
+                offer.open(headings).use { child ->
                     assertEquals(cold.nnz, child.nnz)
-                    for (transpose in listOf(false, true)) {
-                        val rhs = DoubleArray(n) { it + 1.0 }
-                        val actual = IndexedVector(n).also { it.scatter(rhs) }
-                        if (transpose) child.btran(actual) else child.ftran(actual)
-                        assertTrue(ftResidual(source, headings, rhs, actual, transpose) <= 1e-10)
-                    }
+                    child.assertSolvesSource(source, headings)
                 }
             }
         }
@@ -176,21 +143,14 @@ class KotlinBasisSolverTest {
         val headings = intArrayOf(0, 1, 2)
         val parent = KotlinBasisSolver(source, updateLimit = 2, fillFactor = 100.0)
         assertTrue(parent.refactorize(headings))
-        val spike = IndexedVector(3).also { it.scatterColumn(source, 4) }
-        parent.ftran(spike)
-        assertEquals(BasisUpdate.APPLIED, parent.update(1, 4, spike))
+        assertEquals(BasisUpdate.APPLIED, parent.exchange(source, 1, 4))
         headings[1] = 4
         val offer = assertNotNull(parent.factorCopy)
-        assertNotNull(offer.create(headings, IntArray(3) { -1 }, LuPivotPolicy(), offer.additionalWork)).use { child ->
+        offer.open(headings).use { child ->
             assertTrue(parent.refactorize(intArrayOf(0, 1, 2)))
             parent.close()
-            val rhs = doubleArrayOf(1.0, 2.0, 3.0)
-            val solved = IndexedVector(3).also { it.scatter(rhs) }
-            child.ftran(solved)
-            assertTrue(ftResidual(source, headings, rhs, solved, false) <= 1e-10)
-            val entering = IndexedVector(3).also { it.scatterColumn(source, 3) }
-            child.ftran(entering)
-            assertEquals(BasisUpdate.REFACTORIZE, child.update(0, 3, entering))
+            child.assertSolvesSource(source, headings, directions = listOf(false))
+            assertEquals(BasisUpdate.REFACTORIZE, child.exchange(source, 0, 3))
             assertEquals(2, child.updateCount)
         }
     }
@@ -203,21 +163,13 @@ class KotlinBasisSolverTest {
             assertTrue(parent.refactorize(headings))
             val before = parent.basisOperationWork
             val offer = assertNotNull(parent.factorCopy)
-            val privateSolver = offer.create(headings, IntArray(3) { -1 }, LuPivotPolicy(), offer.additionalWork)
-            assertNotNull(privateSolver).use { child ->
-                val spike = IndexedVector(3).also { it.scatterColumn(source, 4) }
-                child.ftran(spike)
-                assertEquals(BasisUpdate.APPLIED, child.update(1, 4, spike))
+            offer.open(headings).use { child ->
+                assertEquals(BasisUpdate.APPLIED, child.exchange(source, 1, 4))
                 assertTrue(child.refactorize(intArrayOf(0, 4, 2)))
             }
             assertEquals(before, parent.basisOperationWork)
             assertEquals(0, parent.updateCount)
-            for (transpose in listOf(false, true)) {
-                val rhs = doubleArrayOf(1.0, 2.0, 3.0)
-                val solved = IndexedVector(3).also { it.scatter(rhs) }
-                if (transpose) parent.btran(solved) else parent.ftran(solved)
-                assertTrue(ftResidual(source, headings, rhs, solved, transpose) <= 1e-10)
-            }
+            parent.assertSolvesSource(source, headings)
         }
     }
 
@@ -230,14 +182,10 @@ class KotlinBasisSolverTest {
             assertTrue(parent.refactorize(headings))
             val offer = assertNotNull(parent.factorCopy)
             source.values.fill(Double.NaN)
-            val privateSolver = offer.create(headings, IntArray(3) { -1 }, LuPivotPolicy(), offer.additionalWork)
-            assertNotNull(privateSolver).use { child ->
+            offer.open(headings).use { child ->
                 parent.close()
                 assertTrue(child.refactorize(headings))
-                val rhs = doubleArrayOf(1.0, 2.0, 3.0)
-                val solved = IndexedVector(3).also { it.scatter(rhs) }
-                child.btran(solved)
-                assertTrue(ftResidual(original, headings, rhs, solved, true) <= 1e-10)
+                child.assertSolvesSource(original, headings, directions = listOf(true))
             }
         }
     }
@@ -270,11 +218,7 @@ class KotlinBasisSolverTest {
             assertTrue(parent.refactorize(headings))
             val offer = assertNotNull(parent.factorCopy)
             when (change) {
-                "update" -> {
-                    val spike = IndexedVector(3).also { it.scatterColumn(ftSource("dense", 3), 4) }
-                    parent.ftran(spike)
-                    assertEquals(BasisUpdate.APPLIED, parent.update(1, 4, spike))
-                }
+                "update" -> assertEquals(BasisUpdate.APPLIED, parent.exchange(ftSource("dense", 3), 1, 4))
                 "refactor" -> assertTrue(parent.refactorize(headings))
                 "singular" -> assertFalse(parent.refactorize(intArrayOf(0, 0, 0)))
                 else -> parent.close()
@@ -308,10 +252,7 @@ class KotlinBasisSolverTest {
                 assertNull(offer.create(headings, units, policy, offer.additionalWork))
 
                 assertEquals(before, parent.basisOperationWork)
-                val rhs = doubleArrayOf(1.0, 2.0, 3.0)
-                val solved = IndexedVector(3).also { it.scatter(rhs) }
-                parent.ftran(solved)
-                assertTrue(ftResidual(source, headings, rhs, solved, false) <= 1e-10)
+                parent.assertSolvesSource(source, headings, directions = listOf(false))
             }
         }
     }
@@ -344,13 +285,8 @@ class KotlinBasisSolverTest {
                 for (transpose in listOf(false, true)) {
                     val expected = IndexedVector(3).also { it.scatter(doubleArrayOf(1.0, 2.0, 3.0)) }
                     val actual = IndexedVector(3).also { it.scatter(doubleArrayOf(1.0, 2.0, 3.0)) }
-                    if (transpose) {
-                        parent.btran(expected)
-                        child.btran(actual)
-                    } else {
-                        parent.ftran(expected)
-                        child.ftran(actual)
-                    }
+                    parent.solveIn(expected, transpose)
+                    child.solveIn(actual, transpose)
                     assertContentEquals(expected.toDoubleArray(), actual.toDoubleArray())
                 }
             }
@@ -381,13 +317,8 @@ class KotlinBasisSolverTest {
                         val rhs = DoubleArray(n) { it + 1.0 }
                         val expected = IndexedVector(n).also { it.scatter(rhs) }
                         val actual = IndexedVector(n).also { it.scatter(rhs) }
-                        if (transpose) {
-                            cold.btran(expected)
-                            seeded.btran(actual)
-                        } else {
-                            cold.ftran(expected)
-                            seeded.ftran(actual)
-                        }
+                        cold.solveIn(expected, transpose)
+                        seeded.solveIn(actual, transpose)
                         for (i in 0 until n) assertEquals(expected[i], actual[i], 1e-10)
                     }
                     assertEquals(before, parent.basisOperationWork)
@@ -412,10 +343,7 @@ class KotlinBasisSolverTest {
             assertTrue(seeded.refactorize(headings))
 
             assertEquals(1L, assertNotNull(seeded.basisWork.build).reusedOrders)
-            val rhs = DoubleArray(8) { it + 1.0 }
-            val solved = IndexedVector(8).also { it.scatter(rhs) }
-            seeded.ftran(solved)
-            assertTrue(ftResidual(source, headings, rhs, solved, transpose = false) <= 1e-10)
+            seeded.assertSolvesSource(source, headings, directions = listOf(false))
         }
     }
 
@@ -424,9 +352,7 @@ class KotlinBasisSolverTest {
         val source = ftSource("dense", 3)
         KotlinBasisSolver(source).use { parent ->
             assertTrue(parent.refactorize(intArrayOf(0, 1, 2)))
-            val spike = IndexedVector(3).also { it.scatterColumn(source, 4) }
-            parent.ftran(spike)
-            assertEquals(BasisUpdate.APPLIED, parent.update(1, 4, spike))
+            assertEquals(BasisUpdate.APPLIED, parent.exchange(source, 1, 4))
 
             assertNotNull(parent.orderHint())
             assertEquals(3, parent.orderHintDimension)
@@ -464,9 +390,7 @@ class KotlinBasisSolverTest {
         val source = ftSource("dense", 3)
         KotlinBasisSolver(source).use { solver ->
             assertTrue(solver.refactorize(intArrayOf(0, 1, 2)))
-            val spike = IndexedVector(3).also { it.scatterColumn(source, 4) }
-            solver.ftran(spike)
-            assertEquals(BasisUpdate.APPLIED, solver.update(1, 4, spike))
+            assertEquals(BasisUpdate.APPLIED, solver.exchange(source, 1, 4))
             for (transpose in listOf(false, true)) {
                 val vector = IndexedVector(3)
                 val before = if (transpose) solver.basisWork.btran else solver.basisWork.ftran
@@ -522,7 +446,7 @@ class KotlinBasisSolverTest {
 
     @Test
     fun `seeded updates should solve permuted sparse bases in both directions`() {
-        assertSeededUpdatesSolve("sparse", 8)
+        assertSeededUpdatesSolve()
     }
 
     @Test
@@ -624,10 +548,8 @@ class KotlinBasisSolverTest {
         val source = SparseMatrix.ofColumns(1, 2, listOf(listOf(0 to 1.0), listOf(0 to 1e-200)))
         val solver = KotlinBasisSolver(source, LuPivotPolicy(absoluteTolerance = 0.0))
         assertTrue(solver.refactorize(intArrayOf(0)))
-        val spike = IndexedVector(1).also { it.scatterColumn(source, 1) }
-        solver.ftran(spike)
 
-        assertEquals(BasisUpdate.APPLIED, solver.update(0, 1, spike))
+        assertEquals(BasisUpdate.APPLIED, solver.exchange(source, 0, 1))
 
         for (transpose in listOf(false, true)) {
             val vector = IndexedVector(1).also { it.store(0, 1e-200) }
@@ -701,10 +623,8 @@ class KotlinBasisSolverTest {
             assertTrue(solver.refactorize(headings))
             assertEquals(BasisUpdate.SINGULAR, solver.update(1, 4, IndexedVector(3)))
             assertNotNull(solver.ordering())
-            val spike = IndexedVector(3).also { it.scatterColumn(source, 4) }
-            solver.ftran(spike)
 
-            assertEquals(BasisUpdate.REFACTORIZE, solver.update(1, 4, spike))
+            assertEquals(BasisUpdate.REFACTORIZE, solver.exchange(source, 1, 4))
             assertNull(solver.ordering())
             headings[1] = 4
             assertTrue(solver.refactorize(headings))
@@ -727,16 +647,13 @@ class KotlinBasisSolverTest {
         }
     }
 
-    private fun assertSeededUpdatesSolve(shape: String, n: Int) {
+    private fun assertSeededUpdatesSolve() {
+        val n = 8
         val original = Array(n) { i ->
             DoubleArray(n) { j ->
                 when {
-                    shape == "unit" -> if (i == j) 1.0 else 0.0
                     i == j -> (n + 2).toDouble()
-                    shape == "triangular" && i < j -> ((i + j) % 3 - 1).toDouble()
-                    shape == "sparse" && (j == (i + 1) % n || i == (j + 1) % n) -> -1.0
-                    shape == "spiked" && (i == 2 || j == 5) -> 1.0
-                    shape == "dense" -> ((i * 3 + j * 5) % 7 - 3).toDouble()
+                    j == (i + 1) % n || i == (j + 1) % n -> -1.0
                     else -> 0.0
                 }
             }
@@ -776,10 +693,7 @@ class KotlinBasisSolverTest {
                             val vector = IndexedVector(n).also { it.scatter(rhs) }
                             if (transpose) solver.btran(vector, hint) else solver.ftran(vector, hint)
                             val residual = ftResidual(source, basis, rhs, vector, transpose)
-                            assertTrue(
-                                residual <= 1e-11,
-                                "$shape step=$step transpose=$transpose residual=$residual",
-                            )
+                            assertTrue(residual <= 1e-11, "step=$step transpose=$transpose residual=$residual")
                             assertTrue(solver.solveQuality(rhs, vector, transpose).relativeResidual <= 1e-11)
                             assertEquals(vector.toDoubleArray().count { it != 0.0 }, vector.count)
                             reports.add(assertNotNull(solver.lastSolveWork))

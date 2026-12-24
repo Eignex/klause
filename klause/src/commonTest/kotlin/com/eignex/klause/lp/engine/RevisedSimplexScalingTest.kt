@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisSolver
-import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -187,17 +186,11 @@ class RevisedSimplexScalingTest {
             model,
             basisSolverFactory = { matrix ->
                 owners++
-                val delegate = KotlinBasisSolver(matrix)
-                if (owners == 1) {
-                    object : BasisSolver by delegate {
-                        override fun ftran(x: IndexedVector, expectedDensity: Double) {
-                            delegate.ftran(x, expectedDensity)
-                            throw BasisArithmeticException("injected scaled failure")
-                        }
-                    }
-                } else {
-                    delegate
-                }
+                val scaled = owners == 1
+                hookedBasisSolvers(onFtran = { solve ->
+                    solve()
+                    if (scaled) throw BasisArithmeticException("injected scaled failure")
+                })(matrix)
             },
         )
         val unscaled = RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false))

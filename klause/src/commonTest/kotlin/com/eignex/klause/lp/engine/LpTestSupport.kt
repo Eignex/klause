@@ -1,6 +1,12 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.simplex.basis.BasisRepair
+import com.eignex.klause.simplex.basis.BasisRepairControl
+import com.eignex.klause.simplex.basis.BasisSolver
+import com.eignex.klause.simplex.basis.IndexedVector
+import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.linalg.SparseMatrix
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
@@ -233,6 +239,24 @@ internal fun generalEngineFactory(
             ProductionLpEngineFactory.newGeneralSolver(model, cancellation, workLimit, pricing, feasibilityTolerance)
         }
     }
+
+internal fun hookedBasisSolvers(
+    onRefactorize: (() -> Boolean) -> Boolean = { it() },
+    onRepair: (BasisRepairControl, () -> BasisRepair?) -> BasisRepair? = { _, repair -> repair() },
+    onFtran: (() -> Unit) -> Unit = { it() },
+    onBtran: (() -> Unit) -> Unit = { it() },
+    onClose: (() -> Unit) -> Unit = { it() },
+): (SparseMatrix) -> BasisSolver = { matrix ->
+    val delegate = KotlinBasisSolver(matrix)
+    object : BasisSolver by delegate {
+        override fun refactorize(basicIndex: IntArray): Boolean = onRefactorize { delegate.refactorize(basicIndex) }
+        override fun refactorizeRepairing(basicIndex: IntArray, control: BasisRepairControl): BasisRepair? =
+            onRepair(control) { delegate.refactorizeRepairing(basicIndex, control) }
+        override fun ftran(x: IndexedVector, expectedDensity: Double) = onFtran { delegate.ftran(x, expectedDensity) }
+        override fun btran(x: IndexedVector, expectedDensity: Double) = onBtran { delegate.btran(x, expectedDensity) }
+        override fun close() = onClose { delegate.close() }
+    }
+}
 
 // Finds no point; a test overrides the evidence it hands to the caller.
 internal open class UnsolvedLp(override val infeasibleRay: DoubleArray? = null) : LpSolver {

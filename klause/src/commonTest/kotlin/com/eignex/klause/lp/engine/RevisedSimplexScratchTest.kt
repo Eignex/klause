@@ -1,8 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.simplex.basis.BasisSolver
-import com.eignex.klause.simplex.basis.IndexedVector
-import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -40,19 +37,16 @@ class RevisedSimplexScratchTest {
         val primary = IllegalStateException("solve")
         val cleanup = IllegalStateException("cleanup")
         var fail = false
-        val solver = RevisedSimplex(model, basisSolverFactory = { matrix ->
-            val delegate = KotlinBasisSolver(matrix)
-            object : BasisSolver by delegate {
-                override fun ftran(x: IndexedVector, expectedDensity: Double) {
-                    if (fail) throw primary
-                    delegate.ftran(x, expectedDensity)
-                }
-                override fun close() {
-                    delegate.close()
+        val solver = RevisedSimplex(
+            model,
+            basisSolverFactory = hookedBasisSolvers(
+                onFtran = { solve -> if (fail) throw primary else solve() },
+                onClose = { close ->
+                    close()
                     if (fail) throw cleanup
-                }
-            }
-        })
+                },
+            ),
+        )
         assertNotNull(solver.solve())
         fail = true
 

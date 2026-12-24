@@ -23,25 +23,20 @@ class RevisedSimplexRepairTest {
         RevisedSimplex(
             model(),
             cancellation = ExecutionControl { if (armed) throw primary else false },
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun refactorize(basicIndex: IntArray): Boolean {
-                        factorCalls++
-                        return false
-                    }
-
-                    override fun refactorizeRepairing(basicIndex: IntArray, control: BasisRepairControl): BasisRepair? {
-                        armed = true
-                        return delegate.refactorizeRepairing(basicIndex, control)
-                    }
-
-                    override fun close() {
-                        closes++
-                        delegate.close()
-                    }
-                }
-            },
+            basisSolverFactory = hookedBasisSolvers(
+                onRefactorize = {
+                    factorCalls++
+                    false
+                },
+                onRepair = { _, repair ->
+                    armed = true
+                    repair()
+                },
+                onClose = { close ->
+                    closes++
+                    close()
+                },
+            ),
         ).use { solver ->
             val actual = assertFailsWith<BasisArithmeticException> { solver.solve() }
 
@@ -65,14 +60,9 @@ class RevisedSimplexRepairTest {
                     cancellation = ExecutionControl { cancelled },
                     basisSolverFactory = { matrix ->
                         owners++
-                        val delegate = KotlinBasisSolver(matrix)
-                        object : BasisSolver by delegate {
-                            override fun refactorize(basicIndex: IntArray): Boolean = false
-
-                            override fun refactorizeRepairing(
-                                basicIndex: IntArray,
-                                control: BasisRepairControl,
-                            ): BasisRepair? {
+                        hookedBasisSolvers(
+                            onRefactorize = { false },
+                            onRepair = { control, _ ->
                                 repairCalls++
                                 when (reason) {
                                     "cancel" -> cancelled = true
@@ -87,9 +77,9 @@ class RevisedSimplexRepairTest {
                                     }
                                 }
                                 control.check()
-                                return null
-                            }
-                        }
+                                null
+                            },
+                        )(matrix)
                     },
                 ).use { solver ->
                     val result = if (primal) solver.solvePrimal() else solver.solve()

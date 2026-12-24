@@ -1,8 +1,6 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
-import com.eignex.klause.simplex.basis.BasisSolver
-import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.linalg.SparseMatrix
@@ -213,17 +211,11 @@ class RevisedSimplexPricingTest {
         val owners = mutableListOf<SparseMatrix>()
         RevisedSimplex(model, basisSolverFactory = { matrix ->
             owners.add(matrix)
-            val delegate = KotlinBasisSolver(matrix)
-            if (owners.size == 1) {
-                object : BasisSolver by delegate {
-                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
-                        delegate.ftran(x, expectedDensity)
-                        throw BasisArithmeticException("injected scaled failure")
-                    }
-                }
-            } else {
-                delegate
-            }
+            val scaled = owners.size == 1
+            hookedBasisSolvers(onFtran = { solve ->
+                solve()
+                if (scaled) throw BasisArithmeticException("injected scaled failure")
+            })(matrix)
         }).use { solver ->
             val duals = doubleArrayOf(0.5)
             assertTrue(solver.scalingMetrics.applied)

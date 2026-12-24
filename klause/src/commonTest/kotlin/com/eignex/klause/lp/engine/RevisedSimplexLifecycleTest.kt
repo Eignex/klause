@@ -16,15 +16,10 @@ class RevisedSimplexLifecycleTest {
     fun `closing a paused solve should retire its basis once`() {
         val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 3L, cost = 1L) }
         var closes = 0
-        val solver = RevisedSimplex(model, basisSolverFactory = { matrix ->
-            val delegate = KotlinBasisSolver(matrix)
-            object : BasisSolver by delegate {
-                override fun close() {
-                    closes++
-                    delegate.close()
-                }
-            }
-        })
+        val solver = RevisedSimplex(model, basisSolverFactory = hookedBasisSolvers(onClose = { close ->
+            closes++
+            close()
+        }))
         val cursor = solver.openSolve()
         assertIs<LpSolveStep.Paused>(cursor.advance(1L))
 
@@ -40,16 +35,11 @@ class RevisedSimplexLifecycleTest {
         val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 3L, cost = 1L) }
         val cleanup = IllegalStateException("cleanup")
         var closes = 0
-        val solver = RevisedSimplex(model, basisSolverFactory = { matrix ->
-            val delegate = KotlinBasisSolver(matrix)
-            object : BasisSolver by delegate {
-                override fun close() {
-                    closes++
-                    delegate.close()
-                    throw cleanup
-                }
-            }
-        })
+        val solver = RevisedSimplex(model, basisSolverFactory = hookedBasisSolvers(onClose = { close ->
+            closes++
+            close()
+            throw cleanup
+        }))
         assertNotNull(solver.solve())
         val work = assertNotNull(solver.basisLifecycleWork)
 
