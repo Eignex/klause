@@ -29,34 +29,40 @@ import kotlin.time.TimeSource
  * been invented to close a side the source left open. Consumers reasoning about the model rather than
  * enumerating its values read the bounds; consumers that search read the domains.
  */
-class BakedProblem private constructor(
+class BakedProblem internal constructor(
     numBoolVars: Int,
     numIntVars: Int,
-    // Also backs the source declarations, so a narrowing the fold proves lands in one place. A caller handing
-    // over already-folded domains keeps the array's identity, which lets a per-firing presolve view share the
-    // session's live domains, so nothing outside the fold may write through it.
-    internal val foldedIntDomains: Array<IntDomain>,
-    internal val alreadyFolded: Boolean,
+    intDomains: Array<IntDomain>,
     factors: Array<Factor>,
-    seedDeductions: PropagationResult,
-    impliedFactorMask: BooleanArray?,
-    hasSymmetryBreaking: Boolean,
-    numRealVars: Int,
-    realLower: DoubleArray,
-    realUpper: DoubleArray,
-    openIntLo: BooleanArray?,
-    openIntHi: BooleanArray?,
-    packedOpenIntLo: Bits?,
-    packedOpenIntHi: Bits?,
-    modelBounds: IntBounds?,
-    internal val cancellation: ExecutionControl,
-    settings: ProblemSettings,
-    internal val projectionProviders: FactorProjectionProviders?,
-    private val projectionSelection: ((Problem) -> PreparedFactorProjections)?,
-    semantics: EffectiveSourceSemantics,
-    trustedRootDeductions: PropagationResult? = null,
+    seedDeductions: PropagationResult = PropagationResult.Implied.EMPTY,
+    impliedFactorMask: BooleanArray? = null,
+    hasSymmetryBreaking: Boolean = false,
+    numRealVars: Int = 0,
+    realLower: DoubleArray = emptyDoubleArray(),
+    realUpper: DoubleArray = emptyDoubleArray(),
+    openIntLo: BooleanArray? = null,
+    openIntHi: BooleanArray? = null,
+    packedOpenIntLo: Bits? = null,
+    packedOpenIntHi: Bits? = null,
+    modelBounds: IntBounds? = null,
+    internal val cancellation: ExecutionControl = ExecutionControl.Never,
+    internal val alreadyFolded: Boolean = false,
+    settings: ProblemSettings = ProblemSettings(),
+    internal val projectionProviders: FactorProjectionProviders? = null,
+    private val projectionSelection: ((Problem) -> PreparedFactorProjections)? = null,
+    semantics: EffectiveSourceSemantics = defaultIrSemantics,
     // A materialized root can carry the result of declaration intersection with its domains.
     rootDomainRefutation: Boolean? = null,
+    trustedRootDeductions: PropagationResult? = null,
+    // Also backs the source declarations, so a narrowing the fold proves lands in one place. The fold rewrites
+    // what every reader of this projection sees, so it needs an array of its own. Only a caller handing over
+    // already-folded domains keeps the array's identity, which lets a per-firing presolve view share the
+    // session's live domains, so nothing outside the fold may write through it.
+    internal val foldedIntDomains: Array<IntDomain> = if (alreadyFolded) {
+        intDomains
+    } else {
+        Array(intDomains.size) { intDomains[it].withStorage(settings.storage) }
+    },
 ) : Problem(
     settings = settings,
     semantics = semantics,
@@ -137,62 +143,6 @@ class BakedProblem private constructor(
     // per-probe search seeds must not pay the copy. A consumer that narrows the array takes the copy.
     internal val rootIntDomainsInPlace: Array<IntDomain> get() = foldedIntDomains
 
-    internal constructor(
-        numBoolVars: Int,
-        numIntVars: Int,
-        intDomains: Array<IntDomain>,
-        factors: Array<Factor>,
-        seedDeductions: PropagationResult = PropagationResult.Implied.EMPTY,
-        impliedFactorMask: BooleanArray? = null,
-        hasSymmetryBreaking: Boolean = false,
-        numRealVars: Int = 0,
-        realLower: DoubleArray = emptyDoubleArray(),
-        realUpper: DoubleArray = emptyDoubleArray(),
-        openIntLo: BooleanArray? = null,
-        openIntHi: BooleanArray? = null,
-        packedOpenIntLo: Bits? = null,
-        packedOpenIntHi: Bits? = null,
-        modelBounds: IntBounds? = null,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        alreadyFolded: Boolean = false,
-        settings: ProblemSettings = ProblemSettings(),
-        projectionProviders: FactorProjectionProviders? = null,
-        projectionSelection: ((Problem) -> PreparedFactorProjections)? = null,
-        semantics: EffectiveSourceSemantics = defaultIrSemantics,
-        rootDomainRefutation: Boolean? = null,
-        trustedRootDeductions: PropagationResult? = null,
-    ) : this(
-        settings = settings,
-        semantics = semantics,
-        numBoolVars = numBoolVars,
-        numIntVars = numIntVars,
-        // The fold rewrites what every reader of this projection sees, so it needs an array of its own:
-        // only a caller handing over domains that already carry the fold keeps its identity here.
-        foldedIntDomains = if (alreadyFolded) {
-            intDomains
-        } else {
-            Array(intDomains.size) { intDomains[it].withStorage(settings.storage) }
-        },
-        alreadyFolded = alreadyFolded,
-        factors = factors,
-        seedDeductions = seedDeductions,
-        impliedFactorMask = impliedFactorMask,
-        hasSymmetryBreaking = hasSymmetryBreaking,
-        numRealVars = numRealVars,
-        realLower = realLower,
-        realUpper = realUpper,
-        openIntLo = openIntLo,
-        openIntHi = openIntHi,
-        packedOpenIntLo = packedOpenIntLo,
-        packedOpenIntHi = packedOpenIntHi,
-        modelBounds = modelBounds,
-        cancellation = cancellation,
-        projectionProviders = projectionProviders,
-        projectionSelection = projectionSelection,
-        rootDomainRefutation = rootDomainRefutation,
-        trustedRootDeductions = trustedRootDeductions,
-    )
-
     internal companion object {
         fun withObjectiveBound(base: BakedProblem, bound: ObjectiveBoundFactor): BakedProblem {
             val selection = base.factorProjections
@@ -260,8 +210,8 @@ class BakedProblem private constructor(
         // [base] with other factors over the same integer and real columns, so its open-side marks still address
         // them. A side a pass tightened only leaves the LP column wider than needed, which stays sound; dropping
         // the marks would cost the LP its open-range reasoning and the search its cutoff bound. Boolean columns
-        // may only be appended. Given [trustedRootDeductions], [domains] already carry the root fold and are not
-        // copied; without them the new problem bakes its own root from [seedDeductions].
+        // may only be appended. When [alreadyFolded], [domains] carry the root fold and are not copied. Without
+        // [trustedRootDeductions] the new problem bakes its own root from [seedDeductions].
         @Suppress("LongParameterList")
         fun overSameColumns(
             base: BakedProblem,
@@ -269,6 +219,8 @@ class BakedProblem private constructor(
             factors: Array<Factor>,
             seedDeductions: PropagationResult = PropagationResult.Implied.EMPTY,
             trustedRootDeductions: PropagationResult? = null,
+            alreadyFolded: Boolean = trustedRootDeductions != null,
+            rootDomainRefutation: Boolean? = if (trustedRootDeductions == null) null else base.rootDomainsRefuted,
             numBoolVars: Int = base.numBoolVars,
             impliedFactorMask: BooleanArray? = null,
             hasSymmetryBreaking: Boolean = base.hasSymmetryBreaking,
@@ -294,12 +246,12 @@ class BakedProblem private constructor(
             packedOpenIntHi = base.intBounds.openUpperBits,
             modelBounds = modelBounds,
             cancellation = cancellation,
-            alreadyFolded = trustedRootDeductions != null,
+            alreadyFolded = alreadyFolded,
             settings = base.settings,
             projectionProviders = base.projectionProviders,
             projectionSelection = projectionSelection,
             semantics = base.semantics,
-            rootDomainRefutation = if (trustedRootDeductions == null) null else base.rootDomainsRefuted,
+            rootDomainRefutation = rootDomainRefutation,
             trustedRootDeductions = trustedRootDeductions,
         )
     }
