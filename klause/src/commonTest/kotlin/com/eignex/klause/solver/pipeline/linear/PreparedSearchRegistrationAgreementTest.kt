@@ -2,8 +2,8 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.boundsUpTo
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -25,9 +25,9 @@ import com.eignex.klause.solver.search.SearchExactAlgebraicRealValue
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealExpressionValue
 import com.eignex.klause.solver.search.SearchExactRealValue
-import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SearchResult
+import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.TypedSearchValueKey
@@ -39,6 +39,7 @@ import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
@@ -81,8 +82,55 @@ class PreparedSearchRegistrationAgreementTest {
         }
 
     private fun open(source: Problem, registrations: List<PreparedSearchRegistration>) =
-        PreparedSearchRegistrations(source, registrations)
-            .open(Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), null, null)
+        PreparedSearchRegistrations(source, registrations).openUnlimited()
+
+    // The first of the two peers is the declared owner of the one real column.
+    private fun solvePeers(source: Problem, peer: (index: Int) -> ExactLiraSearchComponent): SearchResult {
+        val registrations = List(2) { index ->
+            PreparedSearchRegistration(
+                source,
+                ExecutionComponentDescriptor(
+                    "linear-$index", ComponentResponsibility.COMPLETION, emptyList(), emptyList(),
+                    if (index == 0) listOf(0) else emptyList(),
+                ),
+            ) { opening -> listOf(opening.own(peer(index))) }
+        }
+        return open(source, registrations).use { search ->
+            assertIs<ComponentResult.Consistent>(search.session.initialize())
+            search.session.solve(0)
+        }
+    }
+
+    // An integer just outside the range of Long on either side.
+    private val wideIntegers = listOf("9223372036854775808", "-9223372036854775810").map(::parseBigInt)
+
+    private fun adjacentRows(op: LinearOp, value: BigInt) = Problem(0, openBounds(), arrayOf(
+        Linear(intArrayOf(0), arrayOf(BIG_ONE), op, value),
+        Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, value + BIG_ONE),
+    ))
+
+    private fun checkZeroAfterRaise(update: (SearchSession) -> Unit = {}): ComponentCheck {
+        val source = realProblem(
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            intBounds = boundsUpTo(2),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(0.0),
+        )
+        return ExactLiraSearchComponent(source).use { component ->
+            val session = SearchComponentSet(listOf(component)).session()
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.IntAtLeast(0, 1L)))
+            assertIs<ComponentCheck.Feasible>(session.check())
+            update(session)
+            val point = AssembledSearchModel(
+                mapOf(
+                    SearchExactIntValue(SourceIntId(0)) to bigIntOf(0),
+                    SearchExactRealValue(SourceRealId(0)) to BigFraction.ZERO,
+                ),
+            )
+            component.checkSourceCoordinates(point, session)
+        }
+    }
 
     @Test
     fun `peer equality should condition the sole real coordinate owner`() {
@@ -140,17 +188,9 @@ class PreparedSearchRegistrationAgreementTest {
 
     @Test
     fun `wide integer completion should keep adjacent exact values`() {
-        for (negative in listOf(false, true)) {
-            val lower = parseBigInt(if (negative) "-9223372036854775810" else "9223372036854775808")
+        for (lower in wideIntegers) {
             val expected = lower + BIG_ONE
-            val source = Problem(
-                0,
-                intBounds = openBounds(),
-                factors = arrayOf(
-                    Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.GE, lower),
-                    Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, expected),
-                ),
-            )
+            val source = adjacentRows(LinearOp.GE, lower)
 
             open(source, registrations(source)).use { search ->
                 assertIs<ComponentResult.Consistent>(search.session.initialize())
@@ -190,57 +230,23 @@ class PreparedSearchRegistrationAgreementTest {
     @Test
     fun `missing authoritative coordinates should stay indeterminate`() {
         val source = freeReal(1.0)
-        val registrations = List(2) { index ->
-            PreparedSearchRegistration(
-                source,
-                ExecutionComponentDescriptor(
-                    "linear-$index",
-                    ComponentResponsibility.COMPLETION,
-                    emptyList(),
-                    emptyList(),
-                    if (index == 0) listOf(0) else emptyList(),
-                ),
-            ) { opening ->
-                listOf(opening.own(ExactLiraSearchComponent(source)))
-            }
-        }
-        open(source, registrations).use { search ->
-            assertIs<ComponentResult.Consistent>(search.session.initialize())
-            val result = search.session.solve(0)
 
-            assertIs<SearchResult.Indeterminate>(result)
-        }
+        val result = solvePeers(source) { ExactLiraSearchComponent(source) }
+
+        assertIs<SearchResult.Indeterminate>(result)
     }
 
     @Test
     fun `peer should not replace the declared coordinate owner`() {
         val source = freeReal(1.0)
-        val registrations = List(2) { index ->
-            PreparedSearchRegistration(
-                source,
-                ExecutionComponentDescriptor(
-                    "linear-$index",
-                    ComponentResponsibility.COMPLETION,
-                    emptyList(),
-                    emptyList(),
-                    if (index == 0) listOf(0) else emptyList(),
-                ),
-            ) { opening ->
-                listOf(
-                    opening.own(
-                        ExactLiraSearchComponent(source) { assignment, model ->
-                            if (index == 1) model.contribute(SearchExactRealValue(SourceRealId(0)), assignment.reals[0])
-                        },
-                    ),
-                )
+
+        val result = solvePeers(source) { index ->
+            ExactLiraSearchComponent(source) { assignment, model ->
+                if (index == 1) model.contribute(SearchExactRealValue(SourceRealId(0)), assignment.reals[0])
             }
         }
-        open(source, registrations).use { search ->
-            assertIs<ComponentResult.Consistent>(search.session.initialize())
-            val result = search.session.solve(0)
 
-            assertIs<SearchResult.Indeterminate>(result)
-        }
+        assertIs<SearchResult.Indeterminate>(result)
     }
 
     @Test
@@ -267,57 +273,18 @@ class PreparedSearchRegistrationAgreementTest {
 
     @Test
     fun `coordinate agreement should reject a point outside a published integer side`() {
-        val source = realProblem(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(2L), null, null),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(0.0),
-        )
-        ExactLiraSearchComponent(source).use { component ->
-            val session = SearchComponentSet(listOf(component)).session()
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.IntAtLeast(0, 1L)))
-            assertIs<ComponentCheck.Feasible>(session.check())
-            val point = AssembledSearchModel(
-                mapOf(
-                    SearchExactIntValue(SourceIntId(0)) to bigIntOf(0),
-                    SearchExactRealValue(SourceRealId(0)) to BigFraction.ZERO,
-                ),
-            )
-
-            val result = component.checkSourceCoordinates(point, session)
-
-            assertIs<ComponentCheck.Indeterminate>(result)
-        }
+        assertIs<ComponentCheck.Indeterminate>(checkZeroAfterRaise())
     }
 
     @Test
     fun `coordinate agreement should release a retracted published integer side`() {
-        val source = realProblem(
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(2L), null, null),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(0.0),
-        )
-        ExactLiraSearchComponent(source).use { component ->
-            val session = SearchComponentSet(listOf(component)).session()
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.IntAtLeast(0, 1L)))
-            assertIs<ComponentCheck.Feasible>(session.check())
+        val result = checkZeroAfterRaise { session ->
             session.popTo(0)
             assertIs<ComponentResult.Consistent>(session.propagate())
             assertIs<ComponentCheck.Feasible>(session.check())
-            val point = AssembledSearchModel(
-                mapOf(
-                    SearchExactIntValue(SourceIntId(0)) to bigIntOf(0),
-                    SearchExactRealValue(SourceRealId(0)) to BigFraction.ZERO,
-                ),
-            )
-
-            val result = component.checkSourceCoordinates(point, session)
-
-            assertIs<ComponentCheck.Feasible>(result)
         }
+
+        assertIs<ComponentCheck.Feasible>(result)
     }
 
     @Test
@@ -365,16 +332,8 @@ class PreparedSearchRegistrationAgreementTest {
 
     @Test
     fun `adjacent wide integer equalities should conflict without narrowing`() {
-        for (negative in listOf(false, true)) {
-            val lower = parseBigInt(if (negative) "-9223372036854775810" else "9223372036854775808")
-            val source = Problem(
-                0,
-                intBounds = openBounds(),
-                factors = arrayOf(
-                    Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, lower),
-                    Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, lower + BIG_ONE),
-                ),
-            )
+        for (lower in wideIntegers) {
+            val source = adjacentRows(LinearOp.EQ, lower)
 
             open(source, registrations(source)).use { search ->
                 val result = search.session.initialize()

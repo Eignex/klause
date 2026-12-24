@@ -16,6 +16,7 @@ import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.FactorOwner
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBoolValue
 import com.eignex.klause.solver.search.SearchCandidateHints
@@ -48,29 +49,14 @@ class PreparedSearchGuidanceTest {
         for (integerCount in listOf(0, 1)) {
             val source = guardedZeroSource(integerCount, numBoolVars = 1)
             for (callerWins in listOf(false, true)) {
-                val stats = SmtStatsSink()
-                source.componentPlan().openSearch(source, stats).use { planned ->
-                    val caller = callerHints(callerWins)
-
-                    val result = assertIs<SearchResult.Satisfied>(
-                        planned.session.solve(
-                            1,
-                            SearchSolveParams(maxDecisions = if (callerWins) 2 else 1),
-                            candidateHints = observedCandidateHints(caller, planned.candidateHints, stats.hintUsage),
-                        ),
-                    )
-
-                    assertEquals(true, result.model.valueOf(SearchBoolValue(0)))
-                    assertEquals(BigFraction.ZERO, result.model.valueOf(SearchExactRealValue(SourceRealId(0))))
+                source.componentPlan().solveGuided(source, callerWins) { model ->
+                    assertEquals(BigFraction.ZERO, model.valueOf(SearchExactRealValue(SourceRealId(0))))
                     if (integerCount > 0) {
-                        assertEquals(BIG_ZERO, result.model.valueOf(SearchExactIntValue(SourceIntId(0))))
+                        assertEquals(BIG_ZERO, model.valueOf(SearchExactIntValue(SourceIntId(0))))
                     } else {
-                        assertEquals(BigFraction.ZERO, result.model.valueOf(SearchExactRealValue(SourceRealId(1))))
+                        assertEquals(BigFraction.ZERO, model.valueOf(SearchExactRealValue(SourceRealId(1))))
                     }
                 }
-                val usage = stats.hintUsage.snapshot()
-                assertEquals(if (callerWins) 0L else 1L, usage.componentSelections)
-                assertEquals(if (callerWins) 1L else 0L, usage.callerSelections)
             }
         }
     }
@@ -107,36 +93,11 @@ class PreparedSearchGuidanceTest {
 
     @Test
     fun `real LP openings should use default point guidance`() {
-        val source = realProblem(
-            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
-            numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(0.0),
-        )
+        val source = guardedZeroRow()
         for (callerWins in listOf(false, true)) {
-            val stats = SmtStatsSink()
-            source.componentPlan().openSearch(source, stats).use { planned ->
-                val caller = callerHints(callerWins)
-
-                val result = assertIs<SearchResult.Satisfied>(
-                    planned.session.solve(
-                        1,
-                        SearchSolveParams(maxDecisions = 2),
-                        candidateHints = observedCandidateHints(
-                            caller,
-                            planned.candidateHints,
-                            stats.hintUsage,
-                        ),
-                    ),
-                )
-
-                assertEquals(true, result.model.valueOf(SearchBoolValue(0)))
-                assertEquals(BigFraction.ZERO, result.model.valueOf(SearchExactRealValue(SourceRealId(0))))
+            source.componentPlan().solveGuided(source, callerWins, maxDecisions = 2) { model ->
+                assertEquals(BigFraction.ZERO, model.valueOf(SearchExactRealValue(SourceRealId(0))))
             }
-            val usage = stats.hintUsage.snapshot()
-            assertEquals(if (callerWins) 1L else 0L, usage.callerSelections)
-            assertEquals(if (!callerWins) 1L else 0L, usage.componentSelections)
         }
     }
 
@@ -152,26 +113,11 @@ class PreparedSearchGuidanceTest {
         )
         val plan = source.componentPlan()
         for (callerWins in listOf(false, true)) {
-            val stats = SmtStatsSink()
-            plan.openSearch(source, stats).use { planned ->
-                val caller = callerHints(callerWins)
-
-                val result = assertIs<SearchResult.Satisfied>(
-                    planned.session.solve(
-                        1,
-                        SearchSolveParams(maxDecisions = if (callerWins) 2 else 1),
-                        candidateHints = observedCandidateHints(caller, planned.candidateHints, stats.hintUsage),
-                    ),
-                )
-
-                assertEquals(true, result.model.valueOf(SearchBoolValue(0)))
-                val first = kotlin.test.assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(0))))
-                val second = kotlin.test.assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(1))))
+            plan.solveGuided(source, callerWins) { model ->
+                val first = kotlin.test.assertNotNull(model.valueOf(SearchExactIntValue(SourceIntId(0))))
+                val second = kotlin.test.assertNotNull(model.valueOf(SearchExactIntValue(SourceIntId(1))))
                 assertEquals(BIG_ZERO, first + second)
             }
-            val usage = stats.hintUsage.snapshot()
-            assertEquals(if (callerWins) 0L else 1L, usage.componentSelections)
-            assertEquals(if (callerWins) 1L else 0L, usage.callerSelections)
         }
     }
 
@@ -229,13 +175,7 @@ class PreparedSearchGuidanceTest {
     @Test
     fun `interrupted default primitive registration should keep its debit without a callback`() {
         for (integerCount in listOf(0, 1)) {
-            val source = realProblem(
-                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
-                numBoolVars = 1,
-                intBounds = IntBounds.fromModelBounds(LongArray(integerCount), LongArray(integerCount), null, null),
-                realLower = doubleArrayOf(0.0),
-                realUpper = doubleArrayOf(0.0),
-            )
+            val source = guardedZeroRow(integerCount)
             val prepared = kotlin.test.assertNotNull(prepareExactLiraSource(source, ExecutionControl.Never))
             var stopped = false
             var charged = 0L
@@ -297,8 +237,40 @@ class PreparedSearchGuidanceTest {
         search(source, emptyMap(), Long.MAX_VALUE, ExecutionControl.Never, SearchLearnedDbParams(), stats)
             .also { assertIs<ComponentResult.Consistent>(it.session.initialize()) }
 
-    private fun callerHints(wins: Boolean) =
-        if (wins) SearchCandidateHints { false } else SearchCandidateHints.None
+    // Solves for a true first Boolean, which either the prepared guidance prefers or the caller first denies.
+    private fun ComponentPlan.solveGuided(
+        source: Problem,
+        callerWins: Boolean,
+        maxDecisions: Long = if (callerWins) 2 else 1,
+        check: (AssembledSearchModel) -> Unit,
+    ) {
+        val stats = SmtStatsSink()
+        openSearch(source, stats).use { planned ->
+            val caller = if (callerWins) SearchCandidateHints { false } else SearchCandidateHints.None
+
+            val result = assertIs<SearchResult.Satisfied>(
+                planned.session.solve(
+                    1,
+                    SearchSolveParams(maxDecisions = maxDecisions),
+                    candidateHints = observedCandidateHints(caller, planned.candidateHints, stats.hintUsage),
+                ),
+            )
+
+            assertEquals(true, result.model.valueOf(SearchBoolValue(0)))
+            check(result.model)
+        }
+        val usage = stats.hintUsage.snapshot()
+        assertEquals(if (callerWins) 0L else 1L, usage.componentSelections)
+        assertEquals(if (callerWins) 1L else 0L, usage.callerSelections)
+    }
+
+    private fun guardedZeroRow(integerCount: Int = 0) = realProblem(
+        reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+        numBoolVars = 1,
+        intBounds = IntBounds.fromModelBounds(LongArray(integerCount), LongArray(integerCount), null, null),
+        realLower = doubleArrayOf(0.0),
+        realUpper = doubleArrayOf(0.0),
+    )
 
     private fun guardedZeroSource(integerCount: Int, numBoolVars: Int) = Problem(
         numBoolVars = numBoolVars,
