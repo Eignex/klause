@@ -124,4 +124,62 @@ class PreparedSourceHintsTest {
                 assertNotNull(view.objective).deltaIfApplied(assignment, Move.IntSet(0, 1)))
         }
     }
+
+    @Test
+    fun `block projection should preserve definitional sweeps for satisfaction and objective blocks`() {
+        val domains = arrayOf(IntDomain(-2, 2), IntDomain(0, 2), IntDomain(-3, 3), IntDomain(0, 3))
+        val source = Problem(0, 4, domains, listOf(Abs(0, 1), Abs(2, 3)))
+        val hints = listOf(
+            DefinitionHint.Abs(1, DefinitionHint.Operand.Variable(0)),
+            DefinitionHint.Abs(3, DefinitionHint.Operand.Variable(2)),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
+        val invocation = prepareSource(
+            SourceAttachment(source, hints),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.LOCAL_SEARCH,
+            objective = objective,
+        )
+        val shape = invocation.finiteShape()
+        val preparation = FinitePipeline.prepare(
+            FinitePipelineRequest(
+                shape.problem, FiniteEngine.LOCAL_SEARCH, shape.linearObjective,
+                PresolveConfig.NONE, preparedPlan = shape.preparedPlan,
+            ),
+        )
+        val layout = assertNotNull(preparation.executionPlan?.factorProjections)
+            .independentLayout(ExecutionControl.Never)
+        val blocks = assertNotNull(layout.selection.projectBlocks(layout.groups, ExecutionControl.Never))
+        assertEquals(2, blocks.size)
+
+        val satBlock = blocks.first { block -> block.ints.none { it == 3 } }
+        val satPlan = satBlock.selection.problem.prepareExecutionPlan(null, preferFinite = true)
+        val satHints = assertNotNull(
+            invocation.heuristicHints(
+                satBlock.selection.problem, null, preparation.sourceMapping, ExecutionControl.Never,
+                setOf(ExecutionStrategy.LOCAL_SEARCH), satPlan.capabilities,
+                blockRemap = assertNotNull(satBlock.varRemap(ExecutionControl.Never)),
+            ),
+        )
+        val satAssignment = Assignment(0, 2)
+        satAssignment.setInt(0, -2)
+        assertNotNull(satHints.sweep).sweep(satAssignment, arrayOf(IntDomain(-2, 2), IntDomain(0, 2)))
+        assertEquals(2L, satAssignment.intValue(1))
+
+        val optBlock = blocks.first { block -> block.ints.any { it == 3 } }
+        val optObjective = optBlock.objective(assertNotNull(preparation.objective))
+        val optPlan = optBlock.selection.problem.prepareExecutionPlan(optObjective, preferFinite = true)
+        val optHints = assertNotNull(
+            invocation.heuristicHints(
+                optBlock.selection.problem, optObjective, preparation.sourceMapping, ExecutionControl.Never,
+                setOf(ExecutionStrategy.LOCAL_SEARCH), optPlan.capabilities,
+                blockRemap = assertNotNull(optBlock.varRemap(ExecutionControl.Never)),
+            ),
+        )
+        val optAssignment = Assignment(0, 2)
+        optAssignment.setInt(0, -3)
+        assertNotNull(optHints.sweep).sweep(optAssignment, arrayOf(IntDomain(-3, 3), IntDomain(0, 3)))
+        assertEquals(3L, optAssignment.intValue(1))
+        assertEquals(-2.0, assertNotNull(optHints.objective).deltaIfApplied(optAssignment, Move.IntSet(0, 1)))
+    }
 }

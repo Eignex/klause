@@ -1,8 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -377,6 +379,56 @@ class IndependentFiniteComponentsTest {
         val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
         assertEquals(-16L, cost.evaluateLong(assertNotNull(outcome.bestSample)))
+    }
+
+    @Test
+    fun `independent local search blocks should keep definitional sweeps from the source invocation`() {
+        val domains = arrayOf(
+            IntDomain(-20, 20), IntDomain(0, 20), IntDomain(-15, 5), IntDomain(0, 15),
+            IntDomain(-20, 20), IntDomain(0, 20), IntDomain(-15, 5), IntDomain(0, 15),
+        )
+        val problem = Problem.of(
+            0,
+            8,
+            domains,
+            arrayOf(
+                Abs(0, 1),
+                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 15),
+                Abs(2, 3),
+                Abs(4, 5),
+                Linear(intArrayOf(1, -1), intArrayOf(5, 6), LinearOp.EQ, 15),
+                Abs(6, 7),
+            ),
+        )
+        val cost = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1, 0, 0, 0, 1))
+        val hints = listOf(
+            DefinitionHint.Abs(1, DefinitionHint.Operand.Variable(0)),
+            DefinitionHint.Linear(2, longArrayOf(1), arrayOf(DefinitionHint.Operand.Variable(1)), -15),
+            DefinitionHint.Abs(3, DefinitionHint.Operand.Variable(2)),
+            DefinitionHint.Abs(5, DefinitionHint.Operand.Variable(4)),
+            DefinitionHint.Linear(6, longArrayOf(1), arrayOf(DefinitionHint.Operand.Variable(5)), -15),
+            DefinitionHint.Abs(7, DefinitionHint.Operand.Variable(6)),
+        )
+        val invocation = prepareSource(
+            SourceAttachment(problem, hints),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.LOCAL_SEARCH,
+            objective = cost,
+        )
+        val shape = invocation.finiteShape()
+        val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
+            shape,
+            FiniteEngine.LOCAL_SEARCH,
+            presolveConfig = PresolveConfig.NONE,
+            nodeBudget = NodeBudget(500L),
+            randomSeed = 17L,
+        )
+
+        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+
+        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
+        assertNotNull(outcome.bestSample)
+        assertEquals(0L, cost.evaluateLong(outcome.bestSample))
     }
 
     private fun circulantCoverEdges(size: Int, span: Int): List<Linear> = buildList {
