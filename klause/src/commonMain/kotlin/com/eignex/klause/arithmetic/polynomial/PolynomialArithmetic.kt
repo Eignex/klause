@@ -357,43 +357,13 @@ internal class PolynomialArithmetic(
     }.iterator())
 
     private fun prepareDeterminant(matrix: PolynomialEliminationMatrix): Iterator<Polynomial?> =
-        execution.iterator(sequence {
-            var previous = Polynomial.ONE
-            var negative = false
-            for (column in 0 until matrix.lastIndex) {
-                step()
-                val pivotRow = pivotRow(matrix, column)
-                if (pivotRow == null) {
-                    yield(Polynomial.ZERO)
-                    return@sequence
-                }
-                if (pivotRow != column) {
-                    matrix.swap(column, pivotRow)
-                    negative = !negative
-                }
-                val pivot = matrix[column, column]
-                val unchanged = matrix.implicit && pivot == previous
-                for (row in column + 1..matrix.lastIndex) {
-                    val eliminated = matrix[row, column]
-                    matrix.retireColumnEntry(row, column)
-                    if (matrix.implicit) {
-                        step()
-                        if ((row - column) % POLYNOMIAL_PREPARATION_BATCH == 0) yield(null)
-                        if (unchanged && eliminated.isZero) continue
-                    }
-                    for (entry in column + 1..matrix.lastIndex) {
-                        val a = awaitResult(prepareMultiply(pivot, matrix[row, entry]))
-                        val b = awaitResult(prepareMultiply(eliminated, matrix[column, entry]))
-                        val value = awaitResult(prepareDivision(subtract(a, b), previous))
-                        matrix[row, entry] = value
-                        yield(null)
-                    }
-                }
-                matrix.retireRow(column)
-                previous = pivot
-            }
-            val result = matrix[matrix.lastIndex, matrix.lastIndex]
-            yield(if (negative) negate(result) else result)
+        execution.iterator(sequence<Polynomial?> {
+            val determinant = determinant(
+                matrix,
+                { a, b -> awaitResult(prepareMultiply(a, b)) },
+                { a, b -> awaitResult(prepareDivision(a, b)) },
+            ) { yield(null) }
+            yield(determinant)
         }.iterator())
 
     fun denseSize(degree: Int): Int = execution.operation {
@@ -444,10 +414,18 @@ internal class PolynomialArithmetic(
         return null
     }
 
+    private fun determinant(matrix: PolynomialEliminationMatrix): Polynomial =
+        determinant(matrix, ::multiply, ::divideExact) {}
+
     // Fraction-free Bareiss elimination: each update divides exactly by the previous pivot
     // (E. H. Bareiss, "Sylvester's identity and multistep integer-preserving Gaussian elimination",
     // Math. Comp. 22(103), 1968, https://doi.org/10.1090/S0025-5718-1968-0226829-0).
-    private fun determinant(matrix: PolynomialEliminationMatrix): Polynomial {
+    private inline fun determinant(
+        matrix: PolynomialEliminationMatrix,
+        productOf: (Polynomial, Polynomial) -> Polynomial,
+        quotientOf: (Polynomial, Polynomial) -> Polynomial,
+        pause: () -> Unit,
+    ): Polynomial {
         var previous = Polynomial.ONE
         var negative = false
         for (column in 0 until matrix.lastIndex) {
@@ -465,14 +443,15 @@ internal class PolynomialArithmetic(
                 matrix.retireColumnEntry(row, column)
                 if (matrix.implicit) {
                     step()
+                    if ((row - column) % POLYNOMIAL_PREPARATION_BATCH == 0) pause()
                     if (unchanged && eliminated.isZero) continue
                 }
                 for (entry in column + 1..matrix.lastIndex) {
-                    val numerator = subtract(
-                        multiply(pivot, matrix[row, entry]),
-                        multiply(eliminated, matrix[column, entry]),
-                    )
-                    matrix[row, entry] = divideExact(numerator, previous)
+                    val a = productOf(pivot, matrix[row, entry])
+                    val b = productOf(eliminated, matrix[column, entry])
+                    val value = quotientOf(subtract(a, b), previous)
+                    matrix[row, entry] = value
+                    pause()
                 }
             }
             matrix.retireRow(column)
