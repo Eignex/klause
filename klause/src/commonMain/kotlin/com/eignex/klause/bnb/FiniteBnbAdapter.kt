@@ -261,7 +261,6 @@ internal class FiniteBnbAdapter(
             }
             is CpBranchAction.IntAtMost -> session.pinIntAtMost(extra.varId, extra.bound)
             is CpBranchAction.IntAtLeast -> session.pinIntAtLeast(extra.varId, extra.bound)
-            is CpBranchAction.IntEqual -> session.pinInt(extra.varId, extra.value)
         }
         return when {
             res is PropagationResult.Unsat -> false
@@ -1149,7 +1148,6 @@ internal class FiniteBnbAdapter(
         data class BoolPin(val varId: Int, val value: Boolean) : CpBranchAction
         data class IntAtMost(val varId: Int, val bound: Long) : CpBranchAction
         data class IntAtLeast(val varId: Int, val bound: Long) : CpBranchAction
-        data class IntEqual(val varId: Int, val value: Long) : CpBranchAction
     }
 
     internal sealed interface OpenOutcome {

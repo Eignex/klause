@@ -54,8 +54,6 @@ internal class BnbNodeLpDriver(
     var probeLpWork: Long = 0L
         private set
 
-    val currentDepth: Int get() = solver.state.depth
-
     // Synchronize `solver` from its currently loaded node to `target` via their lowest common ancestor.
     // Returns `false` if a bound conflict made `target` infeasible, or null if stopped/declined.
     fun syncTo(

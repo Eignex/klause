@@ -84,7 +84,6 @@ internal class BnbEngine(
         incumbentObjective = objective
         exactIncumbentObjective = exactObjective
         incumbentWitness = witness
-        stats.incumbentsFound++
         adapter.onIncumbentFound(objective, exactObjective, witness)
         val info = effectiveCutoffInfo()
         val pruned = pruneOpenTree(info)

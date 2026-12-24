@@ -2062,9 +2062,9 @@ internal class SpatialBnbAdapter(
             if (col.kind != BnbColumnKind.REAL) continue
             val v = point[c]
             if (!v.isFinite()) continue
-            val lo = if (nominal) col.nominalLower
+            val lo = if (nominal) col.lower
             else (col.exactLower?.toInwardLowerDouble() ?: Double.NEGATIVE_INFINITY)
-            val hi = if (nominal) col.nominalUpper
+            val hi = if (nominal) col.upper
             else (col.exactUpper?.toInwardUpperDouble() ?: Double.POSITIVE_INFINITY)
             val clamped = v.coerceIn(lo, hi)
             if (clamped != v) {

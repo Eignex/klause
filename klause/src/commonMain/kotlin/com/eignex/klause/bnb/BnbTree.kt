@@ -53,8 +53,6 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
         count++
     }
 
-    fun peek(): BnbNode? = if (count == 0) null else heap[0]
-
     fun popBestBound(): BnbNode? {
         if (count == 0) return null
         val best = heap[0]
