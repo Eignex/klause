@@ -78,26 +78,11 @@ class PortfolioPreparationSchedulingTest {
         for (bootstrapSlices in listOf(0, 1, 2)) {
             val order = mutableListOf<Int>()
             var opened = 0
-            var slices = 0
-            val tracked = TrackingResumableSearch(null)
-            val handle = object : IncumbentBootstrapSearch, ResumableSearch by tracked {
-                override val bootstrapPending: Boolean get() = slices < bootstrapSlices
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
+            val handle = object : SlicedSearch(), IncumbentBootstrapSearch {
+                override val bootstrapPending: Boolean get() = sliceCount < bootstrapSlices
+                override fun advance(slice: Slice): MinimizeResult? {
                     order += 0
-                    if (++slices == 2) {
-                        onIncumbent(
-                            MinimizeResult.BestFound(
-                                Sample(BooleanArray(0), LongArray(0)),
-                                0.0,
-                                TerminationReason.BudgetExhausted,
-                            ),
-                        )
-                    }
+                    if (sliceCount == 2) slice.publish(0.0)
                     return null
                 }
             }
@@ -123,7 +108,7 @@ class PortfolioPreparationSchedulingTest {
             assertEquals(listOf(0, 1, 2, if (bootstrapSlices == 2) 0 else 1), order)
             assertEquals(bootstrapSlices == 2, result is MinimizeResult.BestFound)
             assertEquals(1, opened)
-            assertEquals(1, tracked.closes)
+            assertEquals(1, handle.closes)
         }
     }
 

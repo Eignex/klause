@@ -1,8 +1,6 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -90,22 +88,14 @@ class PortfolioReproducibleTest {
         val visits = listOf(1L, 5_000L).map { stepMs ->
             val clock = TestTimeSource()
             val sequence = ArrayList<Int>()
-            val probe = object : ResumableSearch {
-                private var spent = 0L
-                override val isDone: Boolean get() = false
-                override val stats: SolveStats get() = SolveStats.EMPTY
-                override val work: Long get() = spent
-                override fun runSlice(
-                    global: ExecutionControl,
-                    sliceMillis: Long,
-                    sliceNodes: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    assertNull(global.deadline())
-                    assertEquals(Long.MAX_VALUE, sliceMillis)
+            val probe = object : SlicedSearch() {
+                override var work = 0L
+                override fun advance(slice: Slice): MinimizeResult? {
+                    assertNull(slice.global.deadline())
+                    assertEquals(Long.MAX_VALUE, slice.millis)
                     sequence += 1
                     clock += stepMs.milliseconds
-                    spent += sliceNodes
+                    work += slice.work
                     return null
                 }
             }

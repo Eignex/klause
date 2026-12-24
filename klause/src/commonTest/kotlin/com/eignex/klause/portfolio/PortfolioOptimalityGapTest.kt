@@ -1,7 +1,6 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.engine.GapBoundedSearch
-import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.result.MinimizeResult
@@ -9,7 +8,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
-import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -27,7 +25,7 @@ class PortfolioOptimalityGapTest {
         val bounds = SharedObjectiveBound()
         val arm = GapScript(listOf(2.0), null, Double.POSITIVE_INFINITY) { bounds.publish(2.0) }
 
-        val result = run(arm, ExecutionControl { arm.slices >= 4 }, bounds, LinearObjective(constant = 2L), null)
+        val result = run(arm, ExecutionControl { arm.sliceCount >= 4 }, bounds, LinearObjective(constant = 2L), null)
 
         assertIs<MinimizeResult.Optimal>(result)
     }
@@ -39,7 +37,7 @@ class PortfolioOptimalityGapTest {
             bounds.publish(9_007_199_254_740_992.0)
         }
 
-        val result = run(arm, ExecutionControl { arm.slices >= 4 }, bounds,
+        val result = run(arm, ExecutionControl { arm.sliceCount >= 4 }, bounds,
             LinearObjective(constant = 9_007_199_254_740_993L), null)
 
         assertIs<MinimizeResult.BestFound>(result)
@@ -50,7 +48,7 @@ class PortfolioOptimalityGapTest {
         val bounds = SharedObjectiveBound()
         val arm = GapScript(listOf(2.0), null, Double.POSITIVE_INFINITY) { bounds.publish(2.0) }
 
-        val result = run(arm, ExecutionControl { arm.slices >= 4 }, bounds, tolerance = null)
+        val result = run(arm, ExecutionControl { arm.sliceCount >= 4 }, bounds, tolerance = null)
 
         assertIs<MinimizeResult.BestFound>(result)
     }
@@ -60,7 +58,7 @@ class PortfolioOptimalityGapTest {
         val bounds = SharedObjectiveBound()
         val arm = GapScript(listOf(2.0), null, 1.0) { bounds.publish(2.0) }
 
-        val result = run(arm, ExecutionControl { arm.slices >= 4 }, bounds, LinearObjective(constant = 2L), null)
+        val result = run(arm, ExecutionControl { arm.sliceCount >= 4 }, bounds, LinearObjective(constant = 2L), null)
 
         assertIs<MinimizeResult.BestFound>(result)
     }
@@ -91,7 +89,7 @@ class PortfolioOptimalityGapTest {
     fun `an unpublished bound should never end the run`() {
         val arm = GapScript(listOf(1_000_050.0), null, Double.POSITIVE_INFINITY)
 
-        val result = run(arm, ExecutionControl { arm.slices >= 4 }, SharedObjectiveBound())
+        val result = run(arm, ExecutionControl { arm.sliceCount >= 4 }, SharedObjectiveBound())
 
         assertIs<MinimizeResult.BestFound>(result)
     }
@@ -119,31 +117,18 @@ class PortfolioOptimalityGapTest {
         private val terminal: MinimizeResult?,
         override val gapFloor: Double,
         private val onSlice: () -> Unit = {},
-    ) : ResumableSearch, GapBoundedSearch {
-        var slices = 0
+    ) : SlicedSearch(), GapBoundedSearch {
         override val appliedOptimalityGap: Boolean get() = gapFloor.isFinite()
         override val exhaustionBound: Double
-            get() = if (slices > incumbents.size) gapFloor else Double.NEGATIVE_INFINITY
+            get() = if (sliceCount > incumbents.size) gapFloor else Double.NEGATIVE_INFINITY
+        override val work: Long get() = sliceCount.toLong()
 
-        override fun runSlice(
-            global: ExecutionControl,
-            sliceMillis: Long,
-            sliceNodes: Long,
-            onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        ): MinimizeResult? {
+        override fun advance(slice: Slice): MinimizeResult? {
             onSlice()
-            val slice = slices++
-            if (slice < incumbents.size) {
-                onIncumbent(MinimizeResult.BestFound(EMPTY, incumbents[slice], TerminationReason.BudgetExhausted))
-                return null
-            }
-            return terminal
+            if (sliceCount > incumbents.size) return terminal
+            slice.publish(incumbents[sliceCount - 1])
+            return null
         }
-
-        override val isDone: Boolean get() = terminal != null && slices > incumbents.size
-        override val stats: SolveStats get() = SolveStats.EMPTY
-        override val work: Long get() = slices.toLong()
-        override fun close() = Unit
     }
 
     private companion object {

@@ -5,11 +5,9 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.boolProblem
-import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
-import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -22,12 +20,10 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.stats.LocalSearchStats
 import com.eignex.klause.stats.SolveStats
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.stat.summary.SumResult
 import kotlin.random.Random
@@ -44,63 +40,44 @@ class PortfolioWorkAccountingTest {
     @Test
     fun `a discretionary sibling resumes after yielding to the incumbent publisher`() {
         val budget = NodeBudget(24L)
-        val point = Sample(BooleanArray(0), LongArray(0))
         var improved = false
         var finished = false
-        val sibling = object : SlicePausableSearch {
-            private var slices = 0
-            override var isDone = false
-                private set
-            override val stats = SolveStats.EMPTY
-
-            override fun runSliceWithPause(
-                global: ExecutionControl, sliceMillis: Long, sliceNodes: Long, pause: Cancellation,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                when (++slices) {
+        val sibling = object : PausableSlicedSearch() {
+            override fun advance(slice: Slice): MinimizeResult? {
+                when (sliceCount) {
                     1 -> {
                         budget.spend()
-                        onIncumbent(MinimizeResult.BestFound(point, 3.0, TerminationReason.BudgetExhausted))
+                        slice.publish(3.0)
                     }
                     2 -> {
-                        while (!global() && !pause.isCancelled()) budget.spend()
-                        if (global()) {
-                            isDone = true
-                            return MinimizeResult.Unknown(TerminationReason.Cancelled)
-                        }
+                        while (!slice.global() && !slice.pause.isCancelled()) budget.spend()
+                        if (slice.global()) return MinimizeResult.Unknown(TerminationReason.Cancelled)
                     }
                     else -> {
                         assertTrue(improved)
                         budget.spend()
-                        onIncumbent(MinimizeResult.BestFound(point, 0.0, TerminationReason.BudgetExhausted))
+                        slice.publish(0.0)
                         finished = true
                     }
                 }
                 return null
             }
         }
-        val publisher = object : SlicePausableSearch {
-            private var probed = false
-            override val isDone = false
-            override val stats = SolveStats.EMPTY
+        val publisher = object : PausableSlicedSearch() {
             override var work = 0L
 
-            override fun runSliceWithPause(
-                global: ExecutionControl, sliceMillis: Long, sliceNodes: Long, pause: Cancellation,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                if (!probed) {
-                    probed = true
+            override fun advance(slice: Slice): MinimizeResult? {
+                if (sliceCount == 1) {
                     budget.spend()
                     work++
-                    onIncumbent(MinimizeResult.BestFound(point, 2.0, TerminationReason.BudgetExhausted))
+                    slice.publish(2.0)
                 } else {
                     repeat(7) {
-                        if (global()) return null
+                        if (slice.global()) return null
                         budget.spend()
                         work++
                     }
-                    onIncumbent(MinimizeResult.BestFound(point, 1.0, TerminationReason.BudgetExhausted))
+                    slice.publish(1.0)
                     improved = true
                 }
                 return null
@@ -121,30 +98,21 @@ class PortfolioWorkAccountingTest {
     @Test
     fun `a low decision publisher leaves decisions available to a productive sibling`() {
         val budget = NodeBudget(100L)
-        val point = Sample(BooleanArray(0), LongArray(0))
         var finished = false
-        val sibling = object : SlicePausableSearch {
-            private var probed = false
-            override val isDone = false
-            override val stats = SolveStats.EMPTY
-
-            override fun runSliceWithPause(
-                global: ExecutionControl, sliceMillis: Long, sliceNodes: Long, pause: Cancellation,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                val objective = if (!probed) {
-                    probed = true
+        val sibling = object : PausableSlicedSearch() {
+            override fun advance(slice: Slice): MinimizeResult? {
+                val objective = if (sliceCount == 1) {
                     budget.spend()
                     3.0
                 } else {
                     repeat(97) {
-                        if (global() || pause.isCancelled()) return null
+                        if (slice.global() || slice.pause.isCancelled()) return null
                         budget.spend()
                     }
                     finished = true
                     1.0
                 }
-                onIncumbent(MinimizeResult.BestFound(point, objective, TerminationReason.BudgetExhausted))
+                slice.publish(objective)
                 return null
             }
         }
@@ -167,20 +135,16 @@ class PortfolioWorkAccountingTest {
     @Test
     fun `repaying an overrun should charge its work once across both offers`() {
         for ((offer, overrun) in listOf(7L to 3L, 1L to 1L)) {
-            var slices = 0
             val charges = ArrayList<Long>()
-            val handle = object : ResumableSearch by TrackingResumableSearch(null), InstructionSlicedSearch {
+            val handle = object : InstructionOnlySearch() {
                 override var chargedInstructions = 0L
                     private set
                 override var auxiliaryWork = 0L
                     private set
 
-                override fun runInstructionSlice(
-                    global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
-                    onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    chargedInstructions += sliceInstructions
-                    auxiliaryWork = if (++slices == 1) overrun else 0L
+                override fun advance(slice: Slice): MinimizeResult? {
+                    chargedInstructions += slice.work
+                    auxiliaryWork = if (sliceCount == 1) overrun else 0L
                     return null
                 }
             }
@@ -195,7 +159,7 @@ class PortfolioWorkAccountingTest {
             }
             Portfolio(arms, fixedBandit(1, arm = 0), baseSliceWork = offer, maxSliceWork = offer,
                 lsInstructionsPerWork = 1.5, diagnostics = diagnostics).use {
-                it.minimize(ExecutionControl { slices >= 2 })
+                it.minimize(ExecutionControl { handle.sliceCount >= 2 })
             }
 
             assertEquals(listOf(offer + overrun, offer - overrun), charges)
@@ -335,24 +299,12 @@ class PortfolioWorkAccountingTest {
 
     @Test
     fun `a retained ALNS arm should charge scheduling instructions without reporting inner moves`() {
-        val handle = object : InstructionSlicedSearch {
+        val handle = object : InstructionOnlySearch() {
             override var chargedInstructions = 0L
                 private set
-            override val isDone: Boolean get() = false
-            override val stats: SolveStats get() = SolveStats.EMPTY
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? = error("instruction slice required")
-            override fun runInstructionSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceInstructions: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                chargedInstructions += sliceInstructions
+
+            override fun advance(slice: Slice): MinimizeResult? {
+                chargedInstructions += slice.work
                 return null
             }
         }
@@ -468,16 +420,9 @@ class PortfolioWorkAccountingTest {
         var openingDeadline: ComparableTimeMark? = null
         var requestedMillis: Long? = null
         var remainingMillis: Long? = null
-        var slices = 0
-        val handle = object : ResumableSearch by TrackingResumableSearch(null) {
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                slices++
-                requestedMillis = sliceMillis
+        val handle = object : SlicedSearch() {
+            override fun advance(slice: Slice): MinimizeResult? {
+                requestedMillis = slice.millis
                 return MinimizeResult.Unknown(TerminationReason.Unsupported)
             }
         }
@@ -504,7 +449,7 @@ class PortfolioWorkAccountingTest {
             it.minimize(ExecutionControl.until(clock.markNow() + 10.seconds))
         }
 
-        assertEquals(1, slices)
+        assertEquals(1, handle.sliceCount)
         assertTrue(checkNotNull(requestedMillis) <= checkNotNull(remainingMillis) + 1L)
     }
 }

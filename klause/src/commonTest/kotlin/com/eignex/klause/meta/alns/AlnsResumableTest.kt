@@ -22,9 +22,12 @@ import com.eignex.klause.meta.alns.AlnsTestFixtures.selectObjective
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectOptimum
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectProblem
 import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.portfolio.InstructionOnlySearch
 import com.eignex.klause.portfolio.Portfolio
 import com.eignex.klause.portfolio.PortfolioDiagnostics
 import com.eignex.klause.portfolio.PortfolioWorker
+import com.eignex.klause.portfolio.Slice
+import com.eignex.klause.portfolio.SlicedSearch
 import com.eignex.klause.portfolio.TrackingResumableSearch
 import com.eignex.klause.portfolio.fixedBandit
 import com.eignex.klause.portfolio.trackingWorker
@@ -64,19 +67,13 @@ class AlnsResumableTest {
             Optimizer<BacktrackParams> by BacktrackSolver(problem) {
             override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch {
                 opened++
-                return object : ResumableSearch {
-                    override val isDone: Boolean get() = false
+                return object : SlicedSearch() {
                     override val stats: SolveStats
                         get() = SolveStats(search = SearchStats(nodes = SumResult(bootstrapNodes.toDouble())))
 
-                    override fun runSlice(
-                        global: ExecutionControl,
-                        sliceMillis: Long,
-                        sliceNodes: Long,
-                        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                    ): MinimizeResult? {
+                    override fun advance(slice: Slice): MinimizeResult? {
                         val start = bootstrapNodes
-                        while (!global() && (sliceNodes < 0L || bootstrapNodes - start < sliceNodes)) {
+                        while (!slice.global() && (slice.work < 0L || bootstrapNodes - start < slice.work)) {
                             bootstrapNodes++
                             clock += 1.milliseconds
                         }
@@ -118,40 +115,28 @@ class AlnsResumableTest {
         val problem = selectProblem()
         val sample = selectOptimum()
         var opened = 0
-        var slices = 0
-        var closes = 0
+        val search = object : SlicedSearch() {
+            override val stats: SolveStats
+                get() = SolveStats(search = SearchStats(nodes = SumResult(sliceCount * 13.0)))
+
+            override fun advance(slice: Slice): MinimizeResult? {
+                assertEquals(-1L, slice.work)
+                if (sliceCount == 1) return null
+                return MinimizeResult.BestFound(
+                    sample,
+                    selectObjective.evaluate(sample),
+                    TerminationReason.BudgetExhausted,
+                    stats,
+                ).also(slice.onIncumbent)
+            }
+        }
         val backtrack = object :
             ResumableOptimizer<BacktrackParams>,
             Optimizer<BacktrackParams> by BacktrackSolver(problem) {
             override fun minimize(objective: Objective, params: BacktrackParams) = error("cold bootstrap")
             override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch {
                 opened++
-                return object : ResumableSearch {
-                    override val isDone: Boolean get() = slices == 2
-                    override val stats: SolveStats
-                        get() = SolveStats(search = SearchStats(nodes = SumResult(slices * 13.0)))
-                    override fun runSlice(
-                        global: ExecutionControl,
-                        sliceMillis: Long,
-                        sliceNodes: Long,
-                        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                    ): MinimizeResult? {
-                        assertEquals(-1L, sliceNodes)
-                        slices++
-                        if (slices == 1) return null
-                        val result = MinimizeResult.BestFound(
-                            sample,
-                            objective.evaluate(sample),
-                            TerminationReason.BudgetExhausted,
-                            stats,
-                        )
-                        onIncumbent(result)
-                        return result
-                    }
-                    override fun close() {
-                        closes++
-                    }
-                }
+                return search
             }
         }
         val alns = Alns(inner = NoFeasibleLs(problem), backtrack = backtrack, maxIterations = 0)
@@ -170,7 +155,7 @@ class AlnsResumableTest {
         assertSame(sample, result.assignment)
         assertEquals(listOf(sample), callbacks)
         assertEquals(1, opened)
-        assertEquals(1, closes)
+        assertEquals(1, search.closes)
         assertEquals(26L, result.stats.alns.bootstrapCpNodes)
     }
 
@@ -200,43 +185,27 @@ class AlnsResumableTest {
         val problem = selectProblem()
         val sample = selectOptimum()
         var opened = 0
-        var slices = 0
-        var closes = 0
+        val search = object : InstructionOnlySearch() {
+            override val stats: SolveStats
+                get() = SolveStats(ls = LocalSearchStats(moves = SumResult(sliceCount * 7.0)))
+
+            override fun advance(slice: Slice): MinimizeResult? {
+                if (sliceCount == 1) return null
+                return MinimizeResult.BestFound(
+                    sample,
+                    selectObjective.evaluate(sample),
+                    TerminationReason.BudgetExhausted,
+                    stats,
+                ).also(slice.onIncumbent)
+            }
+        }
         val inner = object :
             ResumableOptimizer<LocalSearchParams>,
             Optimizer<LocalSearchParams> by NoFeasibleLs(problem) {
             override fun minimize(objective: Objective, params: LocalSearchParams) = error("cold bootstrap")
             override fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch {
                 opened++
-                return object : InstructionSlicedSearch {
-                    override val isDone: Boolean get() = slices == 2
-                    override val stats: SolveStats
-                        get() = SolveStats(ls = LocalSearchStats(moves = SumResult(slices * 7.0)))
-                    override fun runSlice(
-                        global: ExecutionControl,
-                        sliceMillis: Long,
-                        sliceNodes: Long,
-                        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                    ): MinimizeResult? = error("instruction slice required")
-                    override fun runInstructionSlice(
-                        global: ExecutionControl,
-                        sliceMillis: Long,
-                        sliceInstructions: Long,
-                        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                    ): MinimizeResult? {
-                        slices++
-                        if (slices == 1) return null
-                        return MinimizeResult.BestFound(
-                            sample,
-                            objective.evaluate(sample),
-                            TerminationReason.BudgetExhausted,
-                            stats,
-                        ).also(onIncumbent)
-                    }
-                    override fun close() {
-                        closes++
-                    }
-                }
+                return search
             }
         }
         val alns = Alns(inner = inner, maxIterations = 0)
@@ -251,7 +220,7 @@ class AlnsResumableTest {
         assertFalse(bootstrap.bootstrapPending)
         assertSame(sample, result.assignment)
         assertEquals(1, opened)
-        assertEquals(1, closes)
+        assertEquals(1, search.closes)
         assertEquals(14L, handle.stats.alns.bootstrapLsMoves)
     }
 
