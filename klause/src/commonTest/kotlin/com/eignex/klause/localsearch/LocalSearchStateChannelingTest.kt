@@ -268,15 +268,7 @@ class LocalSearchStateChannelingTest {
             }
             state.recompute()
 
-            state.moveSink.addChannelingIntSet(state, 0, 1)
-            val move = state.moveSink.list.single()
-            val predicted = state.predictAndApply(move)
-
-            assertEquals(1L, state.assignment.intValue(0))
-            assertEquals(1L, state.assignment.intValue(1))
-            assertEquals(0L, state.assignment.intValue(2))
-            assertEquals(0L, predicted)
-            state.assertCostSurvivesRecompute(0L)
+            state.assertChannelsThroughColumnTwo()
         }
     }
 
@@ -289,15 +281,7 @@ class LocalSearchStateChannelingTest {
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.assignAndRecompute(0, 1, 2)
 
-        state.moveSink.addChannelingIntSet(state, 0, 1)
-        val move = state.moveSink.list.single()
-        val predicted = state.predictAndApply(move)
-
-        assertEquals(1L, state.assignment.intValue(0))
-        assertEquals(1L, state.assignment.intValue(1))
-        assertEquals(0L, state.assignment.intValue(2))
-        assertEquals(0L, predicted)
-        state.assertCostSurvivesRecompute(0L)
+        state.assertChannelsThroughColumnTwo()
     }
 
     @Test
@@ -332,5 +316,14 @@ class LocalSearchStateChannelingTest {
         val move = state.synthesizeChannelingMove(intVar = 0, newValue = 1)
 
         assertEquals(Move.IntSet(0, 1), move, "absorbing the drift would put y on the hole at 3")
+    }
+
+    private fun LocalSearchState.assertChannelsThroughColumnTwo() {
+        moveSink.addChannelingIntSet(this, 0, 1)
+        val predicted = predictAndApply(moveSink.list.single())
+
+        assertEquals(listOf(1L, 1L, 0L), List(3) { assignment.intValue(it) })
+        assertEquals(0L, predicted)
+        assertCostSurvivesRecompute(0L)
     }
 }

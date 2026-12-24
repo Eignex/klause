@@ -726,14 +726,7 @@ class ResumableMinimizeRealLeafTest {
 
     @Test
     fun `mixed tree decisions should spend the containing solve allowance`() {
-        val problem = realProblem(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            intDomains = Array(3) { IntDomain(0, 1) },
-            realLower = doubleArrayOf(0.5),
-            realUpper = doubleArrayOf(1.5),
-        ).bake()
+        val problem = mixedCoverProblem().bake()
         val objective = LinearObjective(
             intCoefficients = longArrayOf(1, 1, 1),
             realCoefficients = doubleArrayOf(0.5),

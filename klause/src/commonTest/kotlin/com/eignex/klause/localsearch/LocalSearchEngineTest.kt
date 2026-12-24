@@ -293,17 +293,9 @@ class LocalSearchEngineTest {
         for (seeded in listOf(false, true)) {
             val traces = listOf(0, 8, 32).map { stopAt ->
                 val trace = mutableListOf<Pair<Sample, Long>>()
-                val strategy = SourceDrivenStrategy(
-                    sources = emptyList(),
-                    perturbation = {
-                        trace += it.assignment.snapshot() to it.rng.nextLong()
-                        Move.IntSet(0, (it.assignment.intValue(0) + 1L) % 10L)
-                    },
-                    feasibleDescent = FeasibleDescent.SelfOwned,
-                )
                 val search = LocalSearchEngine(
                     LocalSearchModel.open(problem),
-                    strategy = strategy,
+                    strategy = tracedWalk(trace),
                     greedyRepairOnRestart = false,
                     definitionalSweep = DefinitionalSweep.infer(problem),
                     perMoveInvariants = true,

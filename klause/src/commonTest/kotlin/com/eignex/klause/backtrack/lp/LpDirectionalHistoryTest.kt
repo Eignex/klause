@@ -549,17 +549,17 @@ class LpDirectionalHistoryTest {
             if (expected.isNaN()) assertTrue(score.isNaN()) else assertEquals(expected, score, 1e-9)
         }
     }
+}
 
-    // Opens the node at `level` with a relaxation objective and branches it on `variable` at an LP value.
-    private fun LpDirectionalHistory.branchAt(level: Int, objective: Double, variable: VarRef, value: Double) {
-        beginNode(level)
-        record(objective)
-        branch(variable, value)
-    }
+// Opens the node at `level` with a relaxation objective and branches it on `variable` at an LP value.
+internal fun LpDirectionalHistory.branchAt(level: Int, objective: Double, variable: VarRef, value: Double) {
+    beginNode(level)
+    record(objective)
+    branch(variable, value)
+}
 
-    private fun LpDirectionalHistory.observeChild(decision: SearchDecision, objective: Double) {
-        commit(decision, 1)
-        beginNode(1)
-        record(objective)
-    }
+internal fun LpDirectionalHistory.observeChild(decision: SearchDecision, objective: Double) {
+    commit(decision, 1)
+    beginNode(1)
+    record(objective)
 }

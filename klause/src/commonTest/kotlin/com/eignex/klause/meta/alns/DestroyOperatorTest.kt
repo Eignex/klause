@@ -24,19 +24,7 @@ import kotlin.test.assertTrue
 class DestroyOperatorTest {
     @Test
     fun `cancellation during the random shuffle should discard the proposal`() {
-        val count = 16
-        val problem = Problem(count, 0, emptyArray(), emptyList()).bake()
-        val incumbent = Sample(BooleanArray(count), LongArray(0))
-        val allowance = count + 5L
-        var visits = 0L
-        val cancellation = ExecutionControl(Cancellation { visits >= allowance }, WorkMeter { visits += it })
-
-        val freed = DestroyOperator.Random.destroy(
-            DestroyRequest(Random(17), problem, incumbent, LinearObjective(), 0.5, Assumptions.None, cancellation),
-        )
-
-        assertTrue(freed.isEmpty)
-        assertEquals(allowance, visits)
+        assertStoppedDestroyDiscards(DestroyOperator.Random, count = 16, fraction = 0.5, allowance = 21L)
     }
 
     @Test
@@ -76,19 +64,7 @@ class DestroyOperatorTest {
 
     @Test
     fun `cancellation during disconnected reseeding should discard the partial proposal`() {
-        val count = 32
-        val problem = Problem(count, 0, emptyArray(), emptyList()).bake()
-        val incumbent = Sample(BooleanArray(count), LongArray(0))
-        val allowance = count + 12L
-        var visits = 0L
-        val cancellation = ExecutionControl(Cancellation { visits >= allowance }, WorkMeter { visits += it })
-
-        val freed = DestroyOperator.AdjacencyRelated.destroy(
-            DestroyRequest(Random(17), problem, incumbent, LinearObjective(), 1.0, Assumptions.None, cancellation),
-        )
-
-        assertTrue(freed.isEmpty)
-        assertEquals(allowance, visits)
+        assertStoppedDestroyDiscards(DestroyOperator.AdjacencyRelated, count = 32, fraction = 1.0, allowance = 44L)
     }
 
     @Test
@@ -175,5 +151,19 @@ class DestroyOperatorTest {
         )
 
         assertContentEquals(intArrayOf(0, 1, 2), freed.bools)
+    }
+
+    private fun assertStoppedDestroyDiscards(operator: DestroyOperator, count: Int, fraction: Double, allowance: Long) {
+        val problem = Problem(count, 0, emptyArray(), emptyList()).bake()
+        val incumbent = Sample(BooleanArray(count), LongArray(0))
+        var visits = 0L
+        val cancellation = ExecutionControl(Cancellation { visits >= allowance }, WorkMeter { visits += it })
+
+        val freed = operator.destroy(
+            DestroyRequest(Random(17), problem, incumbent, LinearObjective(), fraction, Assumptions.None, cancellation),
+        )
+
+        assertTrue(freed.isEmpty)
+        assertEquals(allowance, visits)
     }
 }

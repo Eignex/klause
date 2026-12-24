@@ -62,9 +62,8 @@ class LpRootComponentsTest {
 
             engine.pickRootComponent(session, ExecutionControl.Never)
             engine.restartRootPrimalTargets()
-            val ordered = engine.orderRootValues(VarRef.IntVar(0), sequenceOf(0L, 1L)).toList()
 
-            assertEquals(listOf(0L, 1L), ordered)
+            engine.assertOrdinaryValues()
             assertEquals(queries, factory.floatAllowances.size)
         }
     }
@@ -78,9 +77,8 @@ class LpRootComponentsTest {
             val queries = factory.floatAllowances.size
 
             engine.clearRootPrimalTargets()
-            val ordered = engine.orderRootValues(VarRef.IntVar(0), sequenceOf(0L, 1L)).toList()
 
-            assertEquals(listOf(0L, 1L), ordered)
+            engine.assertOrdinaryValues()
             assertEquals(queries, factory.floatAllowances.size)
         }
     }
@@ -96,9 +94,8 @@ class LpRootComponentsTest {
 
             engine.pickRootComponent(session, ExecutionControl.Never)
             engine.restartRootPrimalTargets()
-            val ordered = engine.orderRootValues(VarRef.IntVar(0), sequenceOf(0L, 1L)).toList()
 
-            assertEquals(listOf(0L, 1L), ordered)
+            engine.assertOrdinaryValues()
             assertEquals(queries, factory.floatAllowances.size)
         }
     }
@@ -112,9 +109,8 @@ class LpRootComponentsTest {
 
             engine.pickRootComponent(session, ExecutionControl { engine.rootComponentValues != null })
             engine.restartRootPrimalTargets()
-            val ordered = engine.orderRootValues(VarRef.IntVar(0), sequenceOf(0L, 1L)).toList()
 
-            assertEquals(listOf(0L, 1L), ordered)
+            engine.assertOrdinaryValues()
             assertEquals(queries, factory.floatAllowances.size)
         }
     }
@@ -332,4 +328,7 @@ class LpRootComponentsTest {
         assertEquals(0, variable)
         assertEquals(before + 1L, session.work)
     }
+
+    private fun LpEngine.assertOrdinaryValues() =
+        assertEquals(listOf(0L, 1L), orderRootValues(VarRef.IntVar(0), sequenceOf(0L, 1L)).toList())
 }

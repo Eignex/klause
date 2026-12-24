@@ -51,12 +51,12 @@ import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.PreparingSearchComponent
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.klause.solver.search.threeBatchPreparation
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -430,15 +430,7 @@ class ResumableMinimizeTest {
     @Test
     fun `a Boolean objective should retain component preparation before publishing`() {
         var batches = 0
-        val component = object : PreparingSearchComponent {
-            override fun prepareInitialization(context: SearchContext): Iterator<ComponentResult?> = sequence {
-                repeat(3) {
-                    batches++
-                    yield(null)
-                }
-                yield(ComponentResult.Consistent)
-            }.iterator()
-        }
+        val component = threeBatchPreparation { batches++ }
         val problem = Problem(1, 0, emptyArray(), emptyArray()).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(1))
         val search = BacktrackSolver(problem).resumable(
@@ -1190,16 +1182,7 @@ class ResumableMinimizeTest {
     fun `a suspended native learned clause cap should finish before branching in resumable minimize`() {
         val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(4, 6)))).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(1L, 1L, 1L, 1L))
-        val capParams = BacktrackParams(
-            nativeSat = true,
-            pbLearning = false,
-            randomSeed = 1L,
-            maxLearnedClauses = 128,
-            learnedMemoryWork = 64L,
-            learnedMemoryScratchBytes = 64L,
-            tieredLearnedDb = false,
-            lpConfig = LpConfig.OFF,
-        )
+        val capParams = nativeCapParams(maxLearned = 128, work = 64L, tiered = false)
         var native: PropagationSession? = null
         var branched = false
         val observed = capParams.copy(
@@ -1218,14 +1201,7 @@ class ResumableMinimizeTest {
                 }
             },
         )
-        val result = ResumableMinimize(BacktrackSolver(problem), objective, observed).use { search ->
-            var done: MinimizeResult? = null
-            for (slice in 0 until 2048) {
-                done = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) {}
-                if (done != null) break
-            }
-            assertNotNull(done)
-        }
+        val result = ResumableMinimize(BacktrackSolver(problem), objective, observed).use { it.runUnitSlices(2048) }
 
         assertTrue(branched)
         assertIs<MinimizeResult.Optimal>(result)
@@ -1235,16 +1211,7 @@ class ResumableMinimizeTest {
     fun `an unfunded native cap continuation should allow resumable minimize to progress`() {
         val problem = Problem(4, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(4, 6)))).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(1L, 1L, 1L, 1L))
-        val seedParams = BacktrackParams(
-            nativeSat = true,
-            pbLearning = false,
-            randomSeed = 1L,
-            maxLearnedClauses = 1,
-            learnedMemoryWork = 128L,
-            learnedMemoryScratchBytes = 64L,
-            tieredLearnedDb = true,
-            lpConfig = LpConfig.OFF,
-        )
+        val seedParams = nativeCapParams(maxLearned = 1, work = 128L, tiered = true)
         var native: PropagationSession? = null
         var pendingAtBranch = false
         val observed = seedParams.copy(
@@ -1261,17 +1228,29 @@ class ResumableMinimizeTest {
                 }
             },
         )
-        val result = ResumableMinimize(BacktrackSolver(problem), objective, observed).use { search ->
-            var done: MinimizeResult? = null
-            for (slice in 0 until 32) {
-                done = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) {}
-                if (done != null) break
-            }
-            assertNotNull(done)
-        }
+        val result = ResumableMinimize(BacktrackSolver(problem), objective, observed).use { it.runUnitSlices(32) }
 
         assertTrue(pendingAtBranch)
         assertIs<MinimizeResult.Optimal>(result)
+    }
+
+    private fun nativeCapParams(maxLearned: Int, work: Long, tiered: Boolean) = BacktrackParams(
+        nativeSat = true,
+        pbLearning = false,
+        randomSeed = 1L,
+        maxLearnedClauses = maxLearned,
+        learnedMemoryWork = work,
+        learnedMemoryScratchBytes = 64L,
+        tieredLearnedDb = tiered,
+        lpConfig = LpConfig.OFF,
+    )
+
+    private fun ResumableMinimize.runUnitSlices(limit: Int): MinimizeResult {
+        repeat(limit) {
+            val done = runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) {}
+            if (done != null) return done
+        }
+        error("no verdict within $limit slices")
     }
 
     private val gapFixtureTolerance = OptimalityTolerance(relative = SemanticRational.of(bigIntOf(1), bigIntOf(10_000)))

@@ -16,14 +16,7 @@ class LpPassiveCollectionTest {
             val down = if (boolean) SearchDecision.Bool(1) else SearchDecision.IntAtMost(0, 2)
             val up = if (boolean) SearchDecision.Bool(0) else SearchDecision.IntAtLeast(0, 3)
             val history = LpDirectionalHistory({})
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(variable, point)
-            for (decision in listOf(down, up, down)) {
-                history.commit(decision, 1)
-                history.beginNode(1)
-                history.record(11.0)
-            }
+            history.observeChildren(variable, point, listOf(down, up))
             val events = ArrayList<String>()
             var work = 0L
             val exploration = LpPassiveCollection(events::add, { work += it })
@@ -53,12 +46,8 @@ class LpPassiveCollectionTest {
                 else -> listOf(false, true, false)
             }
             for (up in directions) {
-                history.beginNode(0)
-                history.record(10.0)
-                history.branch(variable, 2.25)
-                history.commit(if (up) SearchDecision.IntAtLeast(0, 3) else SearchDecision.IntAtMost(0, 2), 1)
-                history.beginNode(1)
-                history.record(11.0)
+                history.branchAt(0, 10.0, variable, 2.25)
+                history.observeChild(if (up) SearchDecision.IntAtLeast(0, 3) else SearchDecision.IntAtMost(0, 2), 11.0)
             }
             val events = ArrayList<String>()
             val exploration = LpPassiveCollection(events::add, {})
@@ -86,26 +75,12 @@ class LpPassiveCollectionTest {
             val variable = VarRef.IntVar(0)
             val alternatives = listOf(SearchDecision.IntAtMost(0, 2), SearchDecision.IntAtLeast(0, 3))
             if (limit == "selections") {
-                history.beginNode(0)
-                history.record(10.0)
-                history.branch(variable, 2.25)
-                for (decision in listOf(alternatives.first(), alternatives.last(), alternatives.first())) {
-                    history.commit(decision, 1)
-                    history.beginNode(1)
-                    history.record(11.0)
-                }
+                history.observeChildren(variable, 2.25, alternatives)
             }
             exploration.select(variable, 2.25, alternatives, history, 1) { true }
             exploration.clear()
             history.clear()
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(variable, 2.25)
-            for (decision in listOf(alternatives.first(), alternatives.last(), alternatives.first())) {
-                history.commit(decision, 1)
-                history.beginNode(1)
-                history.record(11.0)
-            }
+            history.observeChildren(variable, 2.25, alternatives)
             val before = work
 
             val selected = exploration.select(variable, 2.25, alternatives, history, 2) { true }
@@ -123,14 +98,7 @@ class LpPassiveCollectionTest {
             val history = LpDirectionalHistory({})
             val variable = VarRef.IntVar(0)
             val alternatives = listOf(SearchDecision.IntAtMost(0, 2), SearchDecision.IntAtLeast(0, 3))
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(variable, 2.25)
-            for (decision in listOf(alternatives.first(), alternatives.last(), alternatives.first())) {
-                history.commit(decision, 1)
-                history.beginNode(1)
-                history.record(11.0)
-            }
+            history.observeChildren(variable, 2.25, alternatives)
             val events = ArrayList<String>()
             val exploration = LpPassiveCollection(events::add, {})
             var consultations = 0
@@ -147,5 +115,11 @@ class LpPassiveCollectionTest {
             assertFalse(exploration.hasNomination)
             assertTrue(events.none { it == "PASSIVE_COLLECTION_COMMITTED" })
         }
+    }
+
+    // Samples the first child twice and the second once, with the same gain.
+    private fun LpDirectionalHistory.observeChildren(variable: VarRef, value: Double, children: List<SearchDecision>) {
+        branchAt(0, 10.0, variable, value)
+        for (decision in listOf(children.first(), children.last(), children.first())) observeChild(decision, 11.0)
     }
 }

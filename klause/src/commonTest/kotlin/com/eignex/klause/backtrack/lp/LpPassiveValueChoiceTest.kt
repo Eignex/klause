@@ -16,14 +16,10 @@ class LpPassiveValueChoiceTest {
             val down = if (variable is VarRef.Bool) SearchDecision.Bool(1) else SearchDecision.IntAtMost(0, 2)
             val up = if (variable is VarRef.Bool) SearchDecision.Bool(0) else SearchDecision.IntAtLeast(0, 3)
             val history = LpDirectionalHistory({})
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(variable, point)
+            history.branchAt(0, 10.0, variable, point)
             repeat(2) {
                 for ((decision, isUp) in listOf(down to false, up to true)) {
-                    history.commit(decision, 1)
-                    history.beginNode(1)
-                    history.record(if (isUp == preferUp) 11.0 else 13.0)
+                    history.observeChild(decision, if (isUp == preferUp) 11.0 else 13.0)
                 }
             }
             val ordinary = if (preferUp) listOf(down, up) else listOf(up, down)
@@ -54,14 +50,10 @@ class LpPassiveValueChoiceTest {
             val variable = VarRef.IntVar(0)
             val down = SearchDecision.IntAtMost(0, 2)
             val up = SearchDecision.IntAtLeast(0, 3)
-            history.beginNode(0)
-            history.record(10.0)
-            history.branch(variable, 2.25)
+            history.branchAt(0, 10.0, variable, 2.25)
             repeat(if (condition == "missing") 0 else 2) {
                 for ((decision, objective) in listOf(down to 13.0, up to 11.0)) {
-                    history.commit(decision, 1)
-                    history.beginNode(1)
-                    history.record(objective)
+                    history.observeChild(decision, objective)
                 }
             }
             if (condition == "aged") repeat(5) { history.beginNode(0) }

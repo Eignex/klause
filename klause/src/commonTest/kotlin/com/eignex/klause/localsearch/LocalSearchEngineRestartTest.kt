@@ -235,17 +235,9 @@ class LocalSearchEngineRestartTest {
                     }
                 }
                 val trace = mutableListOf<Pair<Sample, Long>>()
-                val strategy = SourceDrivenStrategy(
-                    sources = emptyList(),
-                    perturbation = {
-                        trace += it.assignment.snapshot() to it.rng.nextLong()
-                        Move.IntSet(0, (it.assignment.intValue(0) + 1L) % 10L)
-                    },
-                    feasibleDescent = FeasibleDescent.SelfOwned,
-                )
                 val search = LocalSearchEngine(
                     LocalSearchModel.open(problem),
-                    strategy = strategy,
+                    strategy = tracedWalk(trace),
                     restartPolicy = policy,
                     seedImplicitOnRestart = true,
                 )

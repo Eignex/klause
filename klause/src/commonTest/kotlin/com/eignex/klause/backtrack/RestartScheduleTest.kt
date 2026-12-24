@@ -61,14 +61,7 @@ class RestartScheduleTest {
 
     @Test
     fun `unit Luby base should still find sat within the decision budget`() {
-        val factor = Cardinality.exactlyOne(
-            intArrayOf(
-                Lit.make(0, true),
-                Lit.make(1, true),
-                Lit.make(2, true),
-                Lit.make(3, true),
-            ),
-        )
+        val factor = Cardinality.exactlyOne(IntArray(4) { Lit.make(it, true) })
         val problem = Problem(4, 0, emptyArray(), listOf(factor))
         val params = BacktrackParams(
             randomSeed = 0L,
