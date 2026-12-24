@@ -15,13 +15,13 @@ import com.eignex.klause.solver.execution.SourceWitnessPublication
 import com.eignex.klause.solver.execution.declined
 import com.eignex.klause.solver.pipeline.linear.prepareSourceExecution
 import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.executionKind
+import com.eignex.klause.solver.source.preparationDecline
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
@@ -33,9 +33,7 @@ fun SourceSetup.execute(
     callbacks: SourceExecutionCallbacks = SourceExecutionCallbacks(),
 ): SourceExecutionResult {
     val invocation = request.invocation
-    val route = invocation.engineRoute
-    val declinedPreparation = (route is SourceProblemRoute.Declined ||
-        (route is SourceProblemRoute.UnsupportedOpen && route.preparedPlan.decline == PreparedPlanDecline.RESOURCE)) &&
+    val declinedPreparation = invocation.engineRoute.preparationDecline != null &&
         invocation.linearSource?.independentChecks == null
     if (!declinedPreparation && invocation.operation == ExecutionOperation.ENUMERATE &&
         invocation.executionKind !in setOf(SourceExecutionKind.FINITE, SourceExecutionKind.REFUTED)
@@ -55,10 +53,12 @@ fun SourceSetup.execute(
         }
         SourceWitnessPublication(it, stop)
     }
+    // A run that finds and reports its own independent blocks gets no layout here, since a second one would charge the
+    // caller and the presolve budget twice.
     val auxiliaryLayout = when {
         kind == SourceExecutionKind.FINITE || kind == SourceExecutionKind.REFUTED -> null
         kind == SourceExecutionKind.LINEAR && invocation.engineRoute is SourceProblemRoute.OpenTheory -> null
-        invocation.canonicalPolynomial && !invocation.source.semantics.relaxesFeasibility -> null
+        invocation.canonicalPolynomial && invocation.arithmetic == SourceArithmetic.EXACT -> null
         kind == SourceExecutionKind.NONLINEAR_INTEGER &&
             invocation.operation == ExecutionOperation.SATISFY &&
             invocation.arithmetic == SourceArithmetic.EXACT -> null

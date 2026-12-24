@@ -125,6 +125,18 @@ sealed interface SourceProblemRoute {
     data object Refuted : SourceProblemRoute
 }
 
+// Why preparation left the source without a run, or null when the route has an engine to try. An open source that no
+// complete route accepts still has a witness search, unless its preparation ran out of budget.
+internal val SourceProblemRoute.preparationDecline: TerminationReason?
+    get() = when (this) {
+        is SourceProblemRoute.Declined -> reason
+
+        is SourceProblemRoute.UnsupportedOpen ->
+            TerminationReason.BudgetExhausted.takeIf { preparedPlan.decline == PreparedPlanDecline.RESOURCE }
+
+        else -> null
+    }
+
 /**
  * Select the same source route as [SourceSetup.prepare]. Source mathematics, objective precision and the
  * source feasibility tolerance determine ownership. [boundCancellation] bounds optional deduction and

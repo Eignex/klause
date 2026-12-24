@@ -28,6 +28,7 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FinitePipelinePreparation
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
@@ -44,6 +45,7 @@ import com.eignex.klause.solver.execution.declined
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.TheoryParams
@@ -346,6 +348,44 @@ class LinearSourceExecutionTest {
         assertEquals(0, sample.numBoolVars)
         assertEquals(1, sample.numIntVars)
         assertEquals(1, sample.numRealVars)
+    }
+
+    @Test
+    fun `assumptions should withhold the source optimum of a polynomial run`() {
+        val source = Mps.parse(
+            """
+            NAME QP
+            ROWS
+             N OBJ
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             X OBJ -4
+             M1 'MARKER' 'INTEND'
+            BOUNDS
+             UP B X 4
+            QUADOBJ
+             X X 2
+            ENDATA
+            """.trimIndent(),
+        )
+        val invocation = prepareSource(
+            SourceAttachment(source, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
+        )
+        assertIs<SourceProblemRoute.Polynomial>(invocation.route)
+
+        val whole = invocation.solveUnder(Assumptions.None)
+        val pinned = invocation.solveUnder(Assumptions.None.withInt(0, 1L))
+
+        assertEquals(LinearSourceConclusion.OPTIMAL, whole.conclusion)
+        assertEquals(LinearSourceConclusion.OPTIMAL, pinned.nativeConclusion)
+        assertEquals(LinearSourceConclusion.SATISFIABLE, pinned.conclusion)
+    }
+
+    private fun PreparedSourceInvocation.solveUnder(assumptions: Assumptions): LinearSourceOutcome {
+        val polynomial = PolynomialTheoryParams(
+            maximumWork = 100_000, strategy = PolynomialStrategyParams(assumptions = assumptions),
+        )
+        return assertNotNull(SourceSetup.execute(SourceExecutionRequest(this, polynomial = polynomial)).linearSource)
     }
 
     @Test

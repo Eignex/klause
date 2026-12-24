@@ -9,8 +9,9 @@ internal fun interface SourceRouteExecutor<in R : SourceProblemRoute> {
     fun execute(run: SourceRouteRun<R>): SourceExecutionResult
 }
 
-// One execution of a selected route. `witnesses` is set only for a route that validates its own candidates, and
-// `onScope` receives the stop of a finite solve and whether that solve runs without its own tolerance check.
+// One execution of a selected route. `witnesses` is set only for a route that validates its own candidates. `onScope`
+// receives the stop a route adds to the request's own, and whether the claims of the run hold for the whole source: a
+// finite solve with its own tolerance check, or a search under assumptions, decides only a part of it.
 internal class SourceRouteRun<out R : SourceProblemRoute>(
     val route: R,
     val request: SourceExecutionRequest,
