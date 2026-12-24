@@ -65,6 +65,22 @@ class WeightSchedule(
         }
     }
 
+    // Immediate escalation at a local minimum where no candidate was emitted; re-anchors so the next pick
+    // does not bump a second time for the same stalled step.
+    internal fun bumpAtLocalMinimum(
+        nextStep: Long,
+        weights: DoubleArray,
+        base: DoubleArray,
+        violated: IntIndexedCollection,
+        rng: Random,
+    ) {
+        pendingBump = false
+        bumpAndRelax(weights, base, rng) {
+            for (i in 0 until violated.size) weights[violated[i]] += increment
+        }
+        progress.restartAt(nextStep)
+    }
+
     private fun takeBump(): Boolean {
         val armed = pendingBump
         pendingBump = false

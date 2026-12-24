@@ -133,6 +133,24 @@ class SourceDrivenStrategy(
     internal fun pickMove(state: LocalSearchState, cancellation: ExecutionControl): Move? =
         state.scoringPick(cancellation) { pickCollectedMove(state, cancellation) }
 
+    // When a weighted strategy finds no improving move at an infeasible state, escalate violated weights
+    // and advance the step clock so reweighting and stall perturbations can reshape the basin instead of
+    // discarding the assignment on an immediate restart.
+    internal fun escalateLocalMinimum(state: LocalSearchState): Boolean {
+        val weights = schedule.weights ?: return false
+        if (state.cost <= 0L || state.violated.isEmpty()) return false
+        val nextStep = state.tabu.step + 1L
+        weights.bumpAtLocalMinimum(
+            nextStep,
+            state.weights.factorWeights,
+            state.weights.baseFactorWeights,
+            state.violated,
+            state.rng,
+        )
+        state.tabu.step = nextStep
+        return true
+    }
+
     private fun pickCollectedMove(state: LocalSearchState, cancellation: ExecutionControl): Move? {
         val stall = schedule.noise as? StallSchedule
         val fraction = if ((schedule.weights != null || stall != null) && scoring != MoveScoring.Break) {

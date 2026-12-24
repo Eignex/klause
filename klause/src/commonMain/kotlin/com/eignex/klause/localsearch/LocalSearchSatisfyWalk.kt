@@ -41,11 +41,12 @@ internal fun LocalSearchEngine.streamImpl(
         var lastCheckMs = 0L
         var moves = 0L
         var restartCount = 0L
+        var stallCount = 0L
         var everFeasible = false
         val continuousStart = fixedDiscreteContinuous(state)
         var checkContinuousStart = continuousStart
 
-        fun reportProgress() = progress.satisfaction(moves, restartCount, bestCost, everFeasible)
+        fun reportProgress() = progress.satisfaction(moves, restartCount, stallCount, bestCost, everFeasible)
 
         // A restart transition consumes one unit of the maxFlips/maxInstructions allowance, same as
         // an applied move (see `LocalSearchParams.maxInstructions`).
@@ -122,7 +123,7 @@ internal fun LocalSearchEngine.streamImpl(
                         // Record at first feasibility, not in `finally`: the `firstOrNull` consumer
                         // suspends this coroutine at the `yield` below and never resumes it, so
                         // `finally` would not fire on the success path.
-                        sink?.ls?.recordWork(moves = moves, restarts = restartCount, stalls = 0L)
+                        sink?.ls?.recordWork(moves = moves, restarts = restartCount, stalls = stallCount)
                         sink?.ls?.recordIncumbent(
                             objective = Double.NaN,
                             violation = 0.0,
@@ -156,6 +157,19 @@ internal fun LocalSearchEngine.streamImpl(
                         continue
                     }
                     if (unboundedEmpty) break
+                    if (strategy.escalateLocalMinimum(state)) {
+                        stallCount++
+                        moves++
+                        flipsSinceRestart++
+                        flipsSinceYield++
+                        progress.charge(moves)
+                        sink?.ls?.recordWork(moves = moves, restarts = restartCount, stalls = stallCount)
+                        if (checkpoint?.shouldPause(moves) == true) {
+                            reportProgress()
+                            yield(null)
+                        }
+                        continue
+                    }
                     countedRestart()
                     if (checkpoint?.shouldPause(moves) == true) {
                         reportProgress()
@@ -166,7 +180,7 @@ internal fun LocalSearchEngine.streamImpl(
                 applyMoveSteps(state, move, params, checkpoint, timing) {
                     progress.charge(moves)
                     progress.publishResidual()
-                    sink?.ls?.recordWork(moves = moves, restarts = restartCount, stalls = 0L)
+                    sink?.ls?.recordWork(moves = moves, restarts = restartCount, stalls = stallCount)
                 }
                 moves++
                 if (state.cost < bestCost) {

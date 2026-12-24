@@ -37,12 +37,12 @@ internal class LocalSearchProgress(
         warm?.captureFrom(state)
     }
 
-    fun satisfaction(moves: Long, restarts: Long, bestCost: Long, everFeasible: Boolean) {
+    fun satisfaction(moves: Long, restarts: Long, stalls: Long, bestCost: Long, everFeasible: Boolean) {
         observeResidual()
         publishResidual()
         charge(moves)
         if (!everFeasible) {
-            sink?.ls?.recordWork(moves = moves, restarts = restarts, stalls = 0L)
+            sink?.ls?.recordWork(moves = moves, restarts = restarts, stalls = stalls)
             sink?.ls?.recordIncumbent(objective = Double.NaN, violation = bestCost.toDouble(), foundAtMs = -1L)
         }
         captureWarm()
