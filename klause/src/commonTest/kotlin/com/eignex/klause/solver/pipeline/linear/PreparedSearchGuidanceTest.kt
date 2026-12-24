@@ -93,10 +93,17 @@ class PreparedSearchGuidanceTest {
 
     @Test
     fun `real LP openings should use default point guidance`() {
-        val source = guardedZeroRow()
+        val source = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(1.0, 2.0), LinearOp.LE, 0.0),
+            numBoolVars = 1,
+            intBounds = openBounds(0),
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(0.0, 0.0),
+        )
         for (callerWins in listOf(false, true)) {
             source.componentPlan().solveGuided(source, callerWins, maxDecisions = 2) { model ->
                 assertEquals(BigFraction.ZERO, model.valueOf(SearchExactRealValue(SourceRealId(0))))
+                assertEquals(BigFraction.ZERO, model.valueOf(SearchExactRealValue(SourceRealId(1))))
             }
         }
     }
