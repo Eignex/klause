@@ -109,10 +109,7 @@ internal object ModelCutSeparator {
                 ),
                 feasibilityTolerance = feasibilityTolerance,
             )
-            for (cut in tableau.gomory) {
-                toModelCut(cut, primal, globalBoundsOnly, efficacyFloor)?.let(candidates::add)
-            }
-            for (cut in tableau.mir) {
+            for (cut in tableau.gomory + tableau.mir) {
                 toModelCut(cut, primal, globalBoundsOnly, efficacyFloor)?.let(candidates::add)
             }
         }
@@ -272,7 +269,7 @@ internal object ModelCutSeparator {
                 val leRhs = (rhsVal - slackLo).nextUp()
                 val leExact = if (!numericalMode) rhsExact - slackLoExact else null
                 val leIntRhs = if (intCoeffsPos != null) {
-                    exactIntDiff(rhsVal, slackLo, rhsExact, slackLoExact, numericalMode, negate = false)
+                    exactIntDiff(rhsVal, slackLo, rhsExact, slackLoExact, numericalMode)
                 } else null
                 if (leRhs.isFinite()) {
                     out.add(
@@ -294,7 +291,7 @@ internal object ModelCutSeparator {
                     extractExactIntCoeffs(valArr, exactArr, numericalMode, negate = true)
                 } else null
                 val geIntRhs = if (intCoeffsNeg != null) {
-                    exactIntDiff(slackHi, rhsVal, slackHiExact, rhsExact, numericalMode, negate = false)
+                    exactIntDiff(slackHi, rhsVal, slackHiExact, rhsExact, numericalMode)
                 } else null
                 if (geRhs.isFinite()) {
                     out.add(
@@ -336,19 +333,11 @@ internal object ModelCutSeparator {
         aExact: BigFraction,
         bExact: BigFraction,
         numericalMode: Boolean,
-        negate: Boolean,
     ): Long? {
-        val diff = if (!numericalMode) {
-            val exact = aExact - bExact
-            exactIntLong(exact, MODEL_CUT_MAX_INT_RHS) ?: return null
-        } else {
-            if (!a.isFinite() || !b.isFinite() || a != floor(a) || b != floor(b)) return null
-            if (abs(a) > MODEL_CUT_MAX_INT_RHS.toDouble() || abs(b) > MODEL_CUT_MAX_INT_RHS.toDouble()) return null
-            val d = a.toLong() - b.toLong()
-            if (abs(d) > MODEL_CUT_MAX_INT_RHS) return null
-            d
-        }
-        return if (negate) -diff else diff
+        if (!numericalMode) return exactIntLong(aExact - bExact, MODEL_CUT_MAX_INT_RHS)
+        if (!a.isFinite() || !b.isFinite() || a != floor(a) || b != floor(b)) return null
+        if (abs(a) > MODEL_CUT_MAX_INT_RHS.toDouble() || abs(b) > MODEL_CUT_MAX_INT_RHS.toDouble()) return null
+        return (a.toLong() - b.toLong()).takeIf { abs(it) <= MODEL_CUT_MAX_INT_RHS }
     }
 
     private fun exactIntLong(value: BigFraction, limit: Long): Long? {
@@ -753,7 +742,7 @@ internal object ModelCutSeparator {
             val c1 = r1.exactIntCoeffs ?: continue
             val b1 = r1.exactIntRhs ?: continue
             val lo1 = extractIntLowers(model, r1.cols, numericalMode) ?: continue
-            for (j in i + 1 until rows.size) {
+            pairs@ for (j in i + 1 until rows.size) {
                 if (out.size >= MODEL_CUT_MAX_CANDIDATES || !charge(1L)) break
                 val r2 = rows[j]
                 val c2 = r2.exactIntCoeffs ?: continue
@@ -761,33 +750,19 @@ internal object ModelCutSeparator {
                 val lo2 = extractIntLowers(model, r2.cols, numericalMode) ?: continue
                 agg.clear()
                 var rhsY = b1 + b2
-                var overflow = false
-                for (t in r1.cols.indices) {
-                    val col = r1.cols[t]
-                    val a = c1[t]
-                    val prod = a * lo1[t]
-                    rhsY -= prod
-                    val next = agg.getOrDefault(col, 0L) + a
-                    if (abs(next) > MODEL_CUT_MAX_INT_COEFF || abs(rhsY) > MODEL_CUT_MAX_INT_RHS) {
-                        overflow = true
-                        break
+                for (second in 0..1) {
+                    val cols = if (second == 0) r1.cols else r2.cols
+                    val row = if (second == 0) c1 else c2
+                    val lowers = if (second == 0) lo1 else lo2
+                    for (t in cols.indices) {
+                        val a = row[t]
+                        rhsY -= a * lowers[t]
+                        val next = agg.getOrDefault(cols[t], 0L) + a
+                        if (abs(next) > MODEL_CUT_MAX_INT_COEFF || abs(rhsY) > MODEL_CUT_MAX_INT_RHS) continue@pairs
+                        agg.put(cols[t], next)
                     }
-                    agg.put(col, next)
                 }
-                if (overflow) continue
-                for (t in r2.cols.indices) {
-                    val col = r2.cols[t]
-                    val a = c2[t]
-                    val prod = a * lo2[t]
-                    rhsY -= prod
-                    val next = agg.getOrDefault(col, 0L) + a
-                    if (abs(next) > MODEL_CUT_MAX_INT_COEFF || abs(rhsY) > MODEL_CUT_MAX_INT_RHS) {
-                        overflow = true
-                        break
-                    }
-                    agg.put(col, next)
-                }
-                if (overflow || (rhsY and 1L) == 0L) continue
+                if ((rhsY and 1L) == 0L) continue
                 val floorRhsY = floorDiv2(rhsY)
                 val cols = IntArrayList()
                 val coeffs = ArrayList<Long>()

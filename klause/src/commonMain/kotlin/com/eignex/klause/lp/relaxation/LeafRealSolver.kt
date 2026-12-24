@@ -41,6 +41,7 @@ internal fun ((Sample) -> Boolean)?.openLeafToleranceSolve(
     componentSplit: Boolean,
     sink: LpStatsSink?,
     workLimit: Long? = null,
+    retained: (LeafToleranceModel, Sample) -> LeafRealSolver? = { _, _ -> null },
 ): LpSolveCursor<LeafRealResult>? {
     if (!context.numericalDeductions || !permitsToleranceOptimum()) return null
     val check = this as? FiniteSourceAcceptance ?: return null
@@ -53,6 +54,9 @@ internal fun ((Sample) -> Boolean)?.openLeafToleranceSolve(
             ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         val leaf = sample()
         val pins = widened.reconstruct(leaf)
+        retained(widened, pins)?.let { solver ->
+            return@LpSolveCursor toleranceResult(solver, widened, leaf, pins, check, cancellation, workLimit)
+        }
         val pinned = widened.problem.pinLeafIntegers(pins, cancellation)
             ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         LeafRealSolver(pinned, widened.objective, componentSplit, sink, context, pricing).use { solver ->
@@ -101,8 +105,10 @@ internal fun openLeafInteriorPoint(
     restored.takeUnless { cancellation() }
 }
 
+private fun Sample.fitsLongIntegers(): Boolean = exactInts?.all { it.fitsLong() } != false
+
 private fun Problem.pinLeafIntegers(sample: Sample, cancellation: ExecutionControl): Problem? {
-    if (sample.exactInts?.any { !it.fitsLong() } == true || cancellation()) return null
+    if (!sample.fitsLongIntegers() || cancellation()) return null
     // Retained row assembly reads its root domains even though every recovery query has fixed integers.
     val domains = Array(numIntVars) { id -> sample.intValue(id).let { IntDomain(it, it) } }
     return withDeclaredIntDomains(SourceIntDomains.ofDomains(domains))
@@ -195,30 +201,12 @@ internal class LeafRealSolver(
         cancellation: ExecutionControl,
         toleranceCheck: ((Sample) -> Boolean)?,
         workLimit: Long?,
-    ): LpSolveCursor<LeafRealResult>? {
-        if (!context.numericalDeductions || !toleranceCheck.permitsToleranceOptimum()) return null
-        val check = toleranceCheck as? FiniteSourceAcceptance ?: return null
-        val modelProvider = check.leafToleranceModel ?: return null
-        return LpSolveCursor {
-            if (workLimit == 0L || cancellation()) {
-                return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-            }
-            val widened = modelProvider(cancellation)
-                ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-            val pins = widened.reconstruct(sample)
-            if (pins.exactInts?.any { !it.fitsLong() } == true || cancellation()) {
-                return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-            }
-            if (widened.problem.canRetainLeafIntegers()) {
-                val retained = retainedToleranceSolver(widened)
-                return@LpSolveCursor toleranceResult(retained, widened, sample, pins, check, cancellation, workLimit)
-            }
-            val pinned = widened.problem.pinLeafIntegers(pins, cancellation)
-                ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-            LeafRealSolver(pinned, widened.objective, componentSplit, sink, context, pricing).use { solver ->
-                toleranceResult(solver, widened, sample, pins, check, cancellation, workLimit)
-            }
-        }
+    ): LpSolveCursor<LeafRealResult>? = toleranceCheck.openLeafToleranceSolve(
+        { sample }, cancellation, context, pricing, componentSplit, sink, workLimit,
+    ) { widened, pins ->
+        if (pins.fitsLongIntegers() && !cancellation() && widened.problem.canRetainLeafIntegers()) {
+            retainedToleranceSolver(widened)
+        } else null
     }
 
     fun solve(
