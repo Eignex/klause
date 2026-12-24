@@ -2,7 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -104,14 +104,12 @@ class BlockedClauseEliminationTest {
     @Test
     fun `a blocked clause should be repaired on a model with an open column`() {
         val open = Bits(1).also { it.set(0) }
-        val problem = Problem(
+        val problem = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, open),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7),
+            clause(pos(0), pos(1)),
+            clause(neg(0), neg(1), pos(2)),
             numBoolVars = 3,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, open),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7),
-                clause(pos(0), pos(1)),
-                clause(neg(0), neg(1), pos(2)),
-            ),
         )
 
         val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+bce").withEffort(maxRounds = 1))
@@ -123,14 +121,12 @@ class BlockedClauseEliminationTest {
     @Test
     fun `a boolean read by an integer row should never block a clause`() {
         val open = Bits(1).also { it.set(0) }
-        val problem = Problem(
+        val problem = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, open),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 5),
+            clause(pos(0), pos(1)),
             numBoolVars = 2,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, open),
-            factors = arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 5),
-                clause(pos(0), pos(1)),
-            ),
         )
 
         val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+bce").withEffort(maxRounds = 1))

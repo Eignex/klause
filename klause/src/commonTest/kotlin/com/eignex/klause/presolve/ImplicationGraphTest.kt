@@ -4,7 +4,7 @@ import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -84,14 +84,12 @@ class ImplicationGraphTest {
     @Test
     fun `an equivalence a row reads should be renamed on a model with an open column`() {
         val open = Bits(1).also { it.set(0) }
-        val problem = Problem(
+        val problem = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, open),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
             numBoolVars = 2,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, open),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
-            ),
         )
 
         val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+impl-graph").withEffort(maxRounds = 1))

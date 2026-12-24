@@ -2,6 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -100,11 +101,7 @@ class MatrixOccurrenceIndexTest {
 
     @Test
     fun `hub variable occurrence list compacts lazily after in place edits without stale or duplicate slots`() {
-        val problem = Problem.of(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null),
-            factors = emptyArray(),
-        )
+        val problem = intProblem(IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null))
         val matrix = PresolveMatrix(problem, MatrixColumns.fromProblem(problem))
         val slots = IntArray(40) { k ->
             matrix.addRow(

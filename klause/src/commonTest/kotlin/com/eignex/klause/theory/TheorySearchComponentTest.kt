@@ -1,5 +1,6 @@
 package com.eignex.klause.theory
 
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.search.ComponentCheck
@@ -17,11 +18,7 @@ import kotlin.test.assertNull
 
 class TheorySearchComponentTest {
 
-    private fun boundedColumn() = Problem(
-        numBoolVars = 0,
-        intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(10), null, null),
-        factors = emptyArray(),
-    )
+    private fun boundedColumn() = intProblem(IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(10), null, null))
 
     @Test
     fun `theory check should read shared integer bounds without a CP domain`() {
@@ -47,11 +44,7 @@ class TheorySearchComponentTest {
 
     @Test
     fun `adapter should refute a complete shared Boolean assignment during propagation`() {
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = emptyArray(),
-        )
+        val model = intProblem(IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null), numBoolVars = 1)
         val theory = object : Theory<Unit> {
             override val model: Problem = model
 
@@ -69,11 +62,7 @@ class TheorySearchComponentTest {
 
     @Test
     fun `undecided batch checks should retry without publishing a witness`() {
-        val model = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = emptyArray(),
-        )
+        val model = intProblem(IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null))
         var available = false
         val theory = object : Theory<Long> {
             override val model: Problem = model

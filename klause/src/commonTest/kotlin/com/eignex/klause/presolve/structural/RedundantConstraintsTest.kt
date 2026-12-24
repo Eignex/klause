@@ -506,15 +506,10 @@ class RedundantConstraintsTest {
     @Test
     fun `a row whose extra term is open should not be dominated`() {
         val openHi = Bits(3).also { it.set(2) }
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0, 0, 0),
-                longArrayOf(3, 3, 0),
-                null,
-                openHi,
-            ),
-            factors = arrayOf(le(2, 0, 1, 1, 1), le(5, 0, 1, 1, 1, 2, 1)),
+        val problem = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0, 0, 0), longArrayOf(3, 3, 0), null, openHi),
+            le(2, 0, 1, 1, 1),
+            le(5, 0, 1, 1, 1, 2, 1),
         )
 
         val res = runSubsume(problem)

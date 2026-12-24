@@ -125,26 +125,14 @@ class DominatedVariablesTest {
         assertTrue(hasUnit(out, Lit.make(0, true)))
     }
 
-    private fun openAbove(lo: Long, vararg factors: Factor): Problem = Problem(
-        numBoolVars = 0,
-        intBounds = IntBounds.fromModelBounds(
-            longArrayOf(lo),
-            longArrayOf(0L),
-            null,
-            Bits(1).also { it.set(0) },
-        ),
-        factors = arrayOf(*factors),
+    private fun openAbove(lo: Long, vararg factors: Factor): Problem = intProblem(
+        IntBounds.fromModelBounds(longArrayOf(lo), longArrayOf(0L), null, Bits(1).also { it.set(0) }),
+        *factors,
     )
 
-    private fun openBelow(hi: Long, vararg factors: Factor): Problem = Problem(
-        numBoolVars = 0,
-        intBounds = IntBounds.fromModelBounds(
-            longArrayOf(0L),
-            longArrayOf(hi),
-            Bits(1).also { it.set(0) },
-            null,
-        ),
-        factors = arrayOf(*factors),
+    private fun openBelow(hi: Long, vararg factors: Factor): Problem = intProblem(
+        IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(hi), Bits(1).also { it.set(0) }, null),
+        *factors,
     )
 
     @Test
@@ -183,15 +171,9 @@ class DominatedVariablesTest {
 
     @Test
     fun `an up-safe column open above should stay free while its bounded partner pins`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0L, 0L),
-                longArrayOf(0L, 5L),
-                null,
-                Bits(2).also { it.set(0) },
-            ),
-            factors = arrayOf(Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 4)),
+        val problem = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(0L, 5L), null, Bits(2).also { it.set(0) }),
+            Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 4),
         )
 
         val out = Presolver.runSource(
