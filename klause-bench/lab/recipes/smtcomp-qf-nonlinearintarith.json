@@ -1,0 +1,22 @@
+{
+  "name": "smtcomp-qf-nonlinearintarith",
+  "description": "SMT-COMP QF_NonLinearIntArith soundness and performance baseline: full SMT-LIB 2026 QF_NIA and QF_NIRA suites at 10 s on one core with independent source validation.",
+  "base": {},
+  "priority": 0,
+  "confirm": true,
+  "repository": "Eignex/klause",
+  "bench": {
+    "manifest": "klause-bench/lab/bench.json",
+    "sourceValidation": true,
+    "request": {
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfnia\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfnira\",\"per-family\":\"1000000\"}]",
+        "timeout-ms": "10000",
+        "cpus": "1",
+        "solver-seeds": "1",
+        "repeats": "1"
+      }
+    },
+    "referenceFilters": {}
+  }
+}

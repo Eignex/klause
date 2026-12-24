@@ -19,7 +19,7 @@
     "gradle"
   ],
   "jvmArgs": [
-    "-Xmx512m",
+    "-Xmx3072m",
     "--enable-native-access=ALL-UNNAMED"
   ],
   "runtime": {
