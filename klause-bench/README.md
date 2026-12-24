@@ -89,6 +89,9 @@ contains 68 SMT and 68 MiniZinc/XCSP3 cases, each proved in under one second by
 every recorded reference solver. Plans derive logic and theme labels from the pinned
 collection's declared theories. The `reference` and `reference-cvc5` recipes cover all
 31 supported SMT-LIB logics; the bounded `klause-reference*` recipes cap SMT suites at eight cases each.
+The six `smtcomp-qf-*` recipes run full-division Klause soundness and performance baselines at 10 s
+on one core with independent source validation across `QF_LinearIntArith`, `QF_LinearRealArith`,
+`QF_NonLinearIntArith`, `QF_NonLinearRealArith`, `QF_Equality+LinearArith`, and `QF_Datatypes`.
 
 `sweep`, `sweep-v2`, `sweep-v3`, `sweep-v4`, `sweep-v5`, `smt-ground-v1`, `smt-ground-sweep-v1` and `smt-ground-sweep-v2`
 retain historical selections and their catalog identities. `set=sweep-v4` extends
