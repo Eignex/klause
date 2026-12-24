@@ -39,45 +39,32 @@ class ProblemPipelineTest {
         val source = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
         val expected = prepareSource(SourceAttachment(source), engine = FiniteEngine.MIXED)
 
-        for (real in listOf(false, true)) {
-            for (linear in listOf(false, true)) {
-                val routes = listOf(
-                    source.pipelineRoute(routePureRealToTheory = real, routeLinearToTheory = linear),
-                    source.pipelineRoute(routePureRealToTheory = real, routeLinearToTheory = linear, onLpStats = {}),
-                    source.pipelineRoute(FactorProjectionProviders.Default,
-                        routePureRealToTheory = real, routeLinearToTheory = linear),
-                    source.pipelineRoute(ExecutionControl.Never, ExecutionControl.Never,
-                        routePureRealToTheory = real, routeLinearToTheory = linear),
-                )
+        val routes = listOf(
+            source.pipelineRoute(),
+            source.pipelineRoute(onLpStats = {}),
+            source.pipelineRoute(FactorProjectionProviders.Default),
+            source.pipelineRoute(ExecutionControl.Never, ExecutionControl.Never),
+        )
 
-                for (route in routes) {
-                    val selected = assertIs<SourceProblemRoute.OpenTheory>(route)
-                    assertEquals(assertIs<SourceProblemRoute.OpenTheory>(expected.route).request.route,
-                        selected.request.route)
-                    assertSame(source, selected.preparedPlan.originalSource)
-                }
-            }
+        for (route in routes) {
+            val selected = assertIs<SourceProblemRoute.OpenTheory>(route)
+            assertEquals(assertIs<SourceProblemRoute.OpenTheory>(expected.route).request.route, selected.request.route)
+            assertSame(source, selected.preparedPlan.originalSource)
         }
     }
 
     @Test
-    fun `public route flags should retain exact ownership for wide source objectives`() {
+    fun `public route should retain exact ownership for wide source objectives`() {
         val source = Problem(0, 2, arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
             arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)))
         val objective = LinearObjective(intCoefficients = longArrayOf((1L shl 53) + 1, 0), constant = 7)
 
-        for (real in listOf(false, true)) {
-            for (linear in listOf(false, true)) {
-                val selected = assertIs<SourceProblemRoute.OpenTheory>(source.pipelineRoute(
-                    objective, maximize = true, routePureRealToTheory = real, routeLinearToTheory = linear,
-                ))
+        val selected = assertIs<SourceProblemRoute.OpenTheory>(source.pipelineRoute(objective, maximize = true))
 
-                assertEquals(ProblemPipeline.EXACT_LIRA, selected.request.route)
-                assertSame(source, selected.preparedPlan.originalSource)
-                assertSame(objective, selected.request.objective)
-                assertTrue(selected.request.maximize)
-            }
-        }
+        assertEquals(ProblemPipeline.EXACT_LIRA, selected.request.route)
+        assertSame(source, selected.preparedPlan.originalSource)
+        assertSame(objective, selected.request.objective)
+        assertTrue(selected.request.maximize)
     }
 
     @Test
@@ -130,7 +117,6 @@ class ProblemPipelineTest {
                     model.pipelineRoute(
                         objective = objective,
                         maximize = maximize,
-                        routePureRealToTheory = true,
                         boundCancellation = ExecutionControl {
                             val answer = stopped
                             if (answer) stopObserved = true
@@ -330,7 +316,7 @@ class ProblemPipelineTest {
         val source = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0))
         val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(1.0))
 
-        val route = source.pipelineRoute(objective, routePureRealToTheory = true, routeLinearToTheory = true)
+        val route = source.pipelineRoute(objective)
 
         val linear = assertIs<SourceProblemRoute.OpenTheory>(route)
         assertSame(objective, linear.request.objective)

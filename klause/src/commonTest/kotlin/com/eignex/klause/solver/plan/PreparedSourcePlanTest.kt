@@ -129,7 +129,7 @@ class PreparedSourcePlanTest {
     }
 
     @Test
-    fun `linear theory preference should preserve finite mixed product completion`() {
+    fun `finite mixed products should keep finite completion`() {
         val source = realProblem(
             Product.mixed(0, 0, 1),
             intDomains = arrayOf(IntDomain(1, 2)),
@@ -137,7 +137,7 @@ class PreparedSourcePlanTest {
             realUpper = doubleArrayOf(4.0, 4.0),
         )
 
-        val route = source.pipelineRoute(routeLinearToTheory = true)
+        val route = source.pipelineRoute()
 
         val finite = assertIs<SourceProblemRoute.Finite>(route)
         assertEquals(IntVariableOwner.CP, finite.componentPlan.intOwner(0))
@@ -229,13 +229,7 @@ class PreparedSourcePlanTest {
                 null
             }
 
-            val route = assertIs<SourceProblemRoute.OpenTheory>(
-                source.pipelineRoute(
-                    providers,
-                    routePureRealToTheory = true,
-                    routeLinearToTheory = true,
-                ),
-            )
+            val route = assertIs<SourceProblemRoute.OpenTheory>(source.pipelineRoute(providers))
 
             assertEquals(PreparedExecutionKind.FINITE_LINEAR, route.preparedPlan.kind)
             assertEquals(IntVariableOwner.CP, route.request.componentPlan.intOwner(0))
@@ -595,7 +589,6 @@ class PreparedSourcePlanTest {
                     providers,
                     objective,
                     maximize,
-                    routePureRealToTheory = true,
                     boundCancellation = stop,
                     onLpStats = {
                         completedWork = charged
