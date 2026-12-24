@@ -7,7 +7,6 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -42,10 +41,7 @@ class Xcsp3SelectionTest {
             """.trimIndent(),
         )
 
-        val sample = assertIs<SolveResult.Sat>(
-            BacktrackSolver(parsed.problem.bake())
-                .solve(BacktrackParams(randomSeed = 0)),
-        ).assignment
+        val sample = assertIs<SolveResult.Sat>(parsed.problem.bake().solve()).assignment
 
         assertEquals(2, parsed.problem.factors.filterIsInstance<ArrayMinMax>().size)
         assertEquals(1, parsed.problem.factors.filterIsInstance<Element>().size)
@@ -63,10 +59,7 @@ class Xcsp3SelectionTest {
                 """.trimIndent(),
             )
 
-            val sample = assertIs<SolveResult.Sat>(
-                BacktrackSolver(parsed.problem.bake())
-                    .solve(BacktrackParams(randomSeed = 0)),
-            ).assignment
+            val sample = assertIs<SolveResult.Sat>(parsed.problem.bake().solve()).assignment
 
             assertEquals(-2, parsed.problem.factors.filterIsInstance<Element>().single().indexOffset)
             assertEquals(-1L, sample.intValue(parsed.intVarNames.getValue("i")))
@@ -96,10 +89,7 @@ class Xcsp3SelectionTest {
                     """.trimIndent(),
                 )
 
-                val sample = assertIs<SolveResult.Sat>(
-                    BacktrackSolver(parsed.problem.bake())
-                        .solve(BacktrackParams(randomSeed = 0)),
-                ).assignment
+                val sample = assertIs<SolveResult.Sat>(parsed.problem.bake().solve()).assignment
 
                 assertEquals(1L, sample.intValue(parsed.intVarNames.getValue("v")))
             }
@@ -141,22 +131,15 @@ class Xcsp3SelectionTest {
                 <index>i j</index><value>v</value></element></constraints></instance>
                 """.trimIndent(),
             )
-            val solver = BacktrackSolver(parsed.problem.bake())
+            val baked = parsed.problem.bake()
 
-            val invalid = solver.solve(
-                BacktrackParams(
-                    randomSeed = 0L,
-                    assumptions = Assumptions(
-                        ints = mapOf(
-                            parsed.intVarNames.getValue("i") to invalidRow,
-                            parsed.intVarNames.getValue("j") to invalidColumn,
-                        ),
-                    ),
-                ),
+            val invalid = baked.solve(
+                parsed.intVarNames.getValue("i") to invalidRow,
+                parsed.intVarNames.getValue("j") to invalidColumn,
             )
 
             assertIs<SolveResult.Unsat>(invalid)
-            assertIs<SolveResult.Sat>(solver.solve(BacktrackParams(randomSeed = 0)))
+            assertIs<SolveResult.Sat>(baked.solve())
             assertTrue(parsed.problem.factors.none { it is Table })
             assertEquals(3, parsed.problem.factors.filterIsInstance<Element>().size)
         }
@@ -173,10 +156,7 @@ class Xcsp3SelectionTest {
                 """.trimIndent(),
             )
 
-            val sample = assertIs<SolveResult.Sat>(
-                BacktrackSolver(parsed.problem.bake())
-                    .solve(BacktrackParams(randomSeed = 0)),
-            ).assignment
+            val sample = assertIs<SolveResult.Sat>(parsed.problem.bake().solve()).assignment
 
             val index = sample.intValue(parsed.intVarNames.getValue("i"))
             assertEquals(if (operation == "maximum") 2L else 1L, listOf(1L, 2L, 1L)[(index + 2).toInt()])
@@ -209,7 +189,7 @@ class Xcsp3SelectionTest {
             val value = builder.newAuxVar(0, 1)
             builder.elementConstantMatrix(rows, row, column, value, rowOffset = 0, columnOffset = 0)
 
-            val result = BacktrackSolver(builder.build().problem.bake()).solve(BacktrackParams(randomSeed = 0))
+            val result = builder.build().problem.bake().solve()
 
             assertIs<SolveResult.Unsat>(result)
         }

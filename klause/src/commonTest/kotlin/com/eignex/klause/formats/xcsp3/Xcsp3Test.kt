@@ -146,7 +146,7 @@ class Xcsp3Test {
         .minimize(requireNotNull(objective).toLinearObjective(), BacktrackParams(randomSeed = 0L))
 
     private fun sat(xml: String): IntArray {
-        val r = BacktrackSolver(Xcsp3.parse(xml).problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+        val r = Xcsp3.parse(xml).problem.bake().solve()
         assertTrue(r is SolveResult.Sat, "expected SAT, got $r")
         return IntArray(r.assignment.ints.size) { r.assignment.ints[it].toInt() }
     }
@@ -425,9 +425,8 @@ class Xcsp3Test {
     @Test
     fun `a domain with an interior hole should exclude the gap value`() {
         val decl = """<instance type="CSP"><variables><var id="x"> 1..3 5 </var></variables>"""
-        fun solve(c: String): SolveResult = BacktrackSolver(
-            Xcsp3.parse("$decl<constraints>$c</constraints></instance>").problem.bake(),
-        ).solve(BacktrackParams(randomSeed = 0L))
+        fun solve(c: String): SolveResult =
+            Xcsp3.parse("$decl<constraints>$c</constraints></instance>").problem.bake().solve()
         assertTrue(solve("<intension> eq(x,4) </intension>") is SolveResult.Unsat)
         assertTrue(solve("<intension> eq(x,5) </intension>") is SolveResult.Sat)
     }

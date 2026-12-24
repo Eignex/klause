@@ -1,7 +1,5 @@
 package com.eignex.klause.formats.xcsp3
 
-import com.eignex.klause.brute.BruteForceParams
-import com.eignex.klause.brute.BruteForceSolver
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
@@ -13,7 +11,6 @@ import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.structural.IntegerStructure
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -203,10 +200,8 @@ class Xcsp3AffineDistinctnessTest {
                 expressions.joinToString("") { "<intension>$it</intension>" } + "</constraints></instance>"
             val parsed = Xcsp3.parse(source)
             val prepared = Presolver.runSource(parsed.problem, recovery).problem
-            val actual = BruteForceSolver(prepared.bake()).enumerate(BruteForceParams(randomSeed = 0L))
-                .map { it.ints.take(3) }.toSet()
-            val expected = BruteForceSolver(parsed.problem.bake()).enumerate(BruteForceParams(randomSeed = 0L))
-                .map { it.ints.toList() }.toSet()
+            val actual = prepared.solutions(3)
+            val expected = parsed.problem.solutions()
 
             assertEquals(expected, actual, expressions.toString())
         }
@@ -304,8 +299,7 @@ class Xcsp3AffineDistinctnessTest {
                 <intension>ne(sub(x[1],x[2]),-1)</intension></constraints></instance>""",
         )
         val prepared = Presolver.runSource(parsed.problem, recovery).problem
-        val actual = BruteForceSolver(prepared.bake()).enumerate(BruteForceParams(randomSeed = 0L))
-            .map { it.ints.take(3) }.toSet()
+        val actual = prepared.solutions(3)
         val expected = (0L..1L).flatMap { x ->
             (0L..1L).flatMap { y -> (0L..1L).filter { z -> y - z != -1L }.map { z -> listOf(x, y, z) } }
         }.toSet()
@@ -337,10 +331,8 @@ class Xcsp3AffineDistinctnessTest {
             <intension>ne(sub(x[1],x[2]),0)</intension></constraints></instance>"""
         val pairwise = Xcsp3.parse(source).problem
         val parsed = Presolver.runSource(pairwise, recovery).problem
-        val actual = BruteForceSolver(parsed.bake()).enumerate(BruteForceParams(randomSeed = 0L))
-            .map { it.ints.toList() }.toSet()
-        val expected = BruteForceSolver(pairwise.bake()).enumerate(BruteForceParams(randomSeed = 0L))
-            .map { it.ints.toList() }.toSet()
+        val actual = parsed.solutions()
+        val expected = pairwise.solutions()
 
         assertEquals(1, parsed.factors.count { it is AllDifferent && it.isAffine })
         assertEquals(1, parsed.factors.count { it is Linear })
