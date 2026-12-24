@@ -27,24 +27,15 @@ enum class SourceExecutionKind {
 /** Execution family of the selected route, read without allocating a worker or changing the source plan. */
 val PreparedSourceInvocation.executionKind: SourceExecutionKind
     get() = when (val selected = engineRoute) {
-        is SourceProblemRoute.NativeFormula -> when (selected.execution) {
-            is NativeSourceExecution.IntegerPolynomial -> SourceExecutionKind.NONLINEAR_INTEGER
+        is SourceProblemRoute.Polynomial -> SourceExecutionKind.POLYNOMIAL
 
-            is NativeSourceExecution.Functions -> SourceExecutionKind.FUNCTIONS
+        is SourceProblemRoute.IntegerPolynomial -> SourceExecutionKind.NONLINEAR_INTEGER
 
-            is NativeSourceExecution.Polynomial -> SourceExecutionKind.POLYNOMIAL
+        is SourceProblemRoute.Functions -> SourceExecutionKind.FUNCTIONS
 
-            null -> when (source.formula) {
-                is AttachedSourceFormula.Linear -> SourceExecutionKind.LINEAR
-                is AttachedSourceFormula.IntegerPolynomial -> SourceExecutionKind.NONLINEAR_INTEGER
-                is AttachedSourceFormula.Functions -> SourceExecutionKind.FUNCTIONS
-                is AttachedSourceFormula.Polynomial, null -> SourceExecutionKind.POLYNOMIAL
-            }
-        }
+        is SourceProblemRoute.Declined -> selected.kind
 
         is SourceProblemRoute.Finite -> SourceExecutionKind.FINITE
-
-        is SourceProblemRoute.PolynomialTheory -> SourceExecutionKind.POLYNOMIAL
 
         is SourceProblemRoute.OpenTheory -> if (arithmetic == SourceArithmetic.NUMERICAL ||
             selected.request.objective == null || selected.request.canMinimize

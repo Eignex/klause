@@ -130,6 +130,6 @@ class ExactRealJsonTest : RuntimeInitializedTest() {
 
         val ready = prepareSource(SourceAttachment(problem))
         assertEquals(0, decoded.compareExactly(decoded))
-        assertIs<SourceProblemRoute.PolynomialTheory>(ready.route)
+        assertIs<SourceProblemRoute.Polynomial>(ready.route)
     }
 }

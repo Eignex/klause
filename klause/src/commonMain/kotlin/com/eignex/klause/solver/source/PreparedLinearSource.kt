@@ -92,7 +92,7 @@ internal fun prepareLinearSource(
         throw PipelineConfigException("a linear source binds its original affine objective in the source snapshot")
     }
     fun interrupted(): SourceRouteSelection =
-        SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null), stop)
+        SourceRouteSelection(request, request.declined(), stop)
     if (stop()) return interrupted()
     val semantics = source.semantics.effective
     val tolerance = semantics.feasibilityTolerance
@@ -147,7 +147,7 @@ internal fun prepareLinearSource(
         acceptedModelExact = envelope, quadratic = quadratic)
     if (!supported) {
         return SourceRouteSelection(request,
-            SourceProblemRoute.NativeFormula(null,
+            request.declined(
                 if (components == null) TerminationReason.BudgetExhausted else TerminationReason.Unsupported),
             stop, prepared)
     }
@@ -193,7 +193,7 @@ internal fun PreparedLinearSource.bind(route: SourceProblemRoute): SourceProblem
         is SourceProblemRoute.OpenTheory ->
             SourceProblemRoute.OpenTheory(route.request.withPreparedPlan(bound(route.request.preparedPlan)))
 
-        is SourceProblemRoute.PolynomialTheory -> route.copy(
+        is SourceProblemRoute.Polynomial -> route.copy(
             request = PolynomialTheoryRequest(
                 route.request.problem,
                 bound(route.preparedPlan),
@@ -202,7 +202,8 @@ internal fun PreparedLinearSource.bind(route: SourceProblemRoute): SourceProblem
 
         is SourceProblemRoute.UnsupportedOpen -> route.copy(preparedPlan = bound(route.preparedPlan))
 
-        is SourceProblemRoute.NativeFormula, SourceProblemRoute.Refuted -> route
+        is SourceProblemRoute.IntegerPolynomial, is SourceProblemRoute.Functions, is SourceProblemRoute.Declined,
+        SourceProblemRoute.Refuted -> route
     }
 }
 

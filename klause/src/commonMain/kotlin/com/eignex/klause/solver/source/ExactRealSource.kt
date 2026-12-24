@@ -79,12 +79,9 @@ private class ExactRealSourceUnavailable : RuntimeException()
 private fun unavailable(): Nothing = throw ExactRealSourceUnavailable()
 
 internal fun prepareExactRealSource(request: SourceSetupRequest,
-    stop: ExecutionControl): SourceProblemRoute.NativeFormula {
+    stop: ExecutionControl): SourceProblemRoute {
     if (request.operation != ExecutionOperation.SATISFY && request.operation != ExecutionOperation.OPTIMIZE) {
-        return SourceProblemRoute.NativeFormula(
-            null,
-            com.eignex.klause.result.TerminationReason.Unsupported,
-        )
+        return request.declined(TerminationReason.Unsupported)
     }
     val source = request.source.problem
     val functions = TranscendentalProblem(TranscendentalFormula.Constant(true),

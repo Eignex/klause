@@ -43,34 +43,32 @@ internal fun sourceArithmetic(
             else -> SourceArithmetic.EXACT
         }
 
-        is SourceProblemRoute.UnsupportedOpen ->
-            if (tolerant) SourceArithmetic.UNSUPPORTED else SourceArithmetic.EXACT
-
         // The working model carries no slack where integer rounding has already consumed it.
-        is SourceProblemRoute.PolynomialTheory ->
-            if (!envelope && route.request.resolvedModel().source.semantics.relaxesFeasibility) {
+        is SourceProblemRoute.Polynomial -> when (route.form) {
+            PolynomialRouteForm.FACTOR_MODEL ->
+                if (!envelope && route.request.resolvedModel().source.semantics.relaxesFeasibility) {
+                    SourceArithmetic.NUMERICAL
+                } else {
+                    SourceArithmetic.EXACT
+                }
+
+            PolynomialRouteForm.EXACT_OBJECTIVE, PolynomialRouteForm.ATTACHED_FORMULA -> exactOnly(tolerant)
+        }
+
+        is SourceProblemRoute.IntegerPolynomial -> when {
+            request.operation == ExecutionOperation.SATISFY -> route.request.satisfactionArithmetic
+            tolerant && request.objective != null && route.request.numericalProjection != null ->
                 SourceArithmetic.NUMERICAL
-            } else {
-                SourceArithmetic.EXACT
-            }
+            else -> exactOnly(tolerant)
+        }
 
-        is SourceProblemRoute.NativeFormula -> nativeArithmetic(route.execution, request, tolerant)
+        is SourceProblemRoute.UnsupportedOpen, is SourceProblemRoute.Functions, is SourceProblemRoute.Declined ->
+            exactOnly(tolerant)
     }
 }
 
-private fun nativeArithmetic(
-    native: NativeSourceExecution?,
-    request: SourceSetupRequest,
-    tolerant: Boolean,
-): SourceArithmetic {
-    val integer = (native as? NativeSourceExecution.IntegerPolynomial)?.request
-    return when {
-        integer != null && request.operation == ExecutionOperation.SATISFY -> integer.satisfactionArithmetic
-        !tolerant -> SourceArithmetic.EXACT
-        request.objective != null && integer?.numericalProjection != null -> SourceArithmetic.NUMERICAL
-        else -> SourceArithmetic.UNSUPPORTED
-    }
-}
+private fun exactOnly(tolerant: Boolean): SourceArithmetic =
+    if (tolerant) SourceArithmetic.UNSUPPORTED else SourceArithmetic.EXACT
 
 private val SourceFormat.hasNumericalOpenSearch: Boolean
     get() = hasLinearTextTolerance || this == SourceFormat.FLATZINC

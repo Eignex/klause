@@ -5,7 +5,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SourceDefinitionReferences
 import com.eignex.klause.solver.plan.StrategyAdmission
@@ -39,12 +38,13 @@ internal class SourceRouteSelection(
     val operation: ExecutionOperation get() = request.operation
 
     val preparedPlan: PreparedSourcePlan? = when (route) {
-        is SourceProblemRoute.NativeFormula -> route.preparedPlan
         is SourceProblemRoute.Finite -> route.preparedPlan
         is SourceProblemRoute.OpenTheory -> route.preparedPlan
-        is SourceProblemRoute.PolynomialTheory -> route.preparedPlan
+        is SourceProblemRoute.Polynomial -> route.preparedPlan
+        is SourceProblemRoute.IntegerPolynomial -> route.preparedPlan
+        is SourceProblemRoute.Functions -> route.preparedPlan
         is SourceProblemRoute.UnsupportedOpen -> route.preparedPlan
-        SourceProblemRoute.Refuted -> null
+        is SourceProblemRoute.Declined, SourceProblemRoute.Refuted -> null
     }
 
     val admission: StrategyAdmission? = preparedPlan?.capabilities?.admission(request.engine, operation)
@@ -111,15 +111,14 @@ class PreparedSourceInvocation internal constructor(
     val exactObjectiveValue: ((Sample) -> BigFraction)? get() = selection.exactObjectiveValue
 
     /** Diagnostic detail captured when source preparation declined, if any. */
-    val declineDetail: String? get() = (route as? SourceProblemRoute.NativeFormula)?.preparationDetail
+    val declineDetail: String? get() = (route as? SourceProblemRoute.Declined)?.detail
 
     internal val engineRoute: SourceProblemRoute get() = route
 
     internal val enginePlan: PreparedSourcePlan? get() = preparedPlan
 
-    internal val canonicalPolynomial: Boolean get() = engineRoute is SourceProblemRoute.PolynomialTheory ||
-        (enginePlan?.originalSource is com.eignex.klause.ir.Problem &&
-            enginePlan?.execution is PreparedExecution.Polynomial)
+    internal val canonicalPolynomial: Boolean
+        get() = (engineRoute as? SourceProblemRoute.Polynomial)?.form?.isCanonical == true
 
     private val finite: FiniteSolveShape? = originalShape()
         ?.also { it.bindSourceInvocation(this) }

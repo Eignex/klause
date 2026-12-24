@@ -304,7 +304,7 @@ class ProblemPipelineTest {
 
                 val route = source.pipelineRoute(objective, maximize)
 
-                val polynomial = assertIs<SourceProblemRoute.PolynomialTheory>(route)
+                val polynomial = assertIs<SourceProblemRoute.Polynomial>(route)
                 assertSame(objective, polynomial.objective)
                 assertEquals(maximize, polynomial.maximize)
             }

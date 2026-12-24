@@ -105,7 +105,7 @@ class CompiledSchemaTest : RuntimeInitializedTest() {
         val objective = source.minimize(y)
 
         val exact = objective.toQuadraticObjectiveSpec()
-        val route = assertIs<SourceProblemRoute.PolynomialTheory>(source.problem.pipelineRoute(objective))
+        val route = assertIs<SourceProblemRoute.Polynomial>(source.problem.pipelineRoute(objective))
 
         assertSame(objective, route.objective)
         assertSame(objective, route.preparedPlan.objective)

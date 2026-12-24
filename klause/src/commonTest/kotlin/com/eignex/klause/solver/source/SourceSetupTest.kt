@@ -20,6 +20,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticObjectiveSpec
@@ -117,7 +119,7 @@ class SourceSetupTest {
         val second = SourceSetup.prepare(open)
         val last = SourceSetup.prepare(finite)
 
-        assertIs<SourceProblemRoute.NativeFormula>(second.route)
+        assertIs<SourceProblemRoute.IntegerPolynomial>(second.route)
         assertSame(source.model, assertNotNull(second.preparedPlan).originalSource)
         val params = NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(assumptions = Assumptions.None.withInt(x, 1L)),
@@ -154,7 +156,7 @@ class SourceSetupTest {
         val invocation = prepareSource(source.source, boundCancellation = optional)
 
         assertTrue(optional())
-        assertIs<SourceProblemRoute.NativeFormula>(invocation.route)
+        assertIs<SourceProblemRoute.IntegerPolynomial>(invocation.route)
         assertSame(source.model, assertNotNull(invocation.preparedPlan).originalSource)
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
         val execution = assertIs<SourceExecutionResult.Polynomial>(result)
@@ -473,6 +475,12 @@ class SourceSetupTest {
                     .withSourceSemantics(semantics(SourceFormat.IR, tolerance))
                 SourceSetupRequest(SourceAttachment(source), FiniteEngine.MIXED, square)
             },
+            "polynomial formula" to { tolerance ->
+                val source = PolynomialRealProblem(PolynomialRealFormula.Constant(true), 0, 0, 0, 0, emptyMap(),
+                    emptyMap(), semantics(SourceFormat.IR, tolerance))
+                SourceSetupRequest(SourceAttachment(source, ProblemSettings()), ExecutionOperation.SATISFY,
+                    FiniteEngine.MIXED)
+            },
             "open product" to request(openProduct, SourceFormat.FLATZINC),
             "affine objective over an open product" to
                 request(openProduct, SourceFormat.FLATZINC, LinearObjective(intCoefficients = longArrayOf(1, 0, 0))),
@@ -486,22 +494,28 @@ class SourceSetupTest {
 
         val tolerant = sources.mapValues { (_, source) ->
             val invocation = SourceSetup.prepare(source(SourceTolerance(absolute = oneOver(10_000_000))))
-            invocation.route::class.simpleName to invocation.arithmetic
+            val form = (invocation.route as? SourceProblemRoute.Polynomial)?.form
+            Triple(invocation.route::class.simpleName, form, invocation.arithmetic)
         }
         val exact = sources.mapValues { (_, source) -> SourceSetup.prepare(source(SourceTolerance())).arithmetic }
 
         assertEquals(
             mapOf(
-                "bounded integers" to ("Finite" to SourceArithmetic.NUMERICAL),
-                "tolerance envelope" to ("Finite" to SourceArithmetic.EXACT),
-                "open row with a numerical search" to ("OpenTheory" to SourceArithmetic.NUMERICAL),
-                "open row without a numerical search" to ("OpenTheory" to SourceArithmetic.UNSUPPORTED),
-                "unplaceable open column" to ("UnsupportedOpen" to SourceArithmetic.UNSUPPORTED),
-                "real product" to ("PolynomialTheory" to SourceArithmetic.NUMERICAL),
-                "quadratic objective" to ("NativeFormula" to SourceArithmetic.UNSUPPORTED),
-                "open product" to ("NativeFormula" to SourceArithmetic.NUMERICAL),
-                "affine objective over an open product" to ("NativeFormula" to SourceArithmetic.NUMERICAL),
-                "real function" to ("NativeFormula" to SourceArithmetic.UNSUPPORTED),
+                "bounded integers" to Triple("Finite", null, SourceArithmetic.NUMERICAL),
+                "tolerance envelope" to Triple("Finite", null, SourceArithmetic.EXACT),
+                "open row with a numerical search" to Triple("OpenTheory", null, SourceArithmetic.NUMERICAL),
+                "open row without a numerical search" to Triple("OpenTheory", null, SourceArithmetic.UNSUPPORTED),
+                "unplaceable open column" to Triple("UnsupportedOpen", null, SourceArithmetic.UNSUPPORTED),
+                "real product" to
+                    Triple("Polynomial", PolynomialRouteForm.FACTOR_MODEL, SourceArithmetic.NUMERICAL),
+                "quadratic objective" to
+                    Triple("Polynomial", PolynomialRouteForm.EXACT_OBJECTIVE, SourceArithmetic.UNSUPPORTED),
+                "polynomial formula" to
+                    Triple("Polynomial", PolynomialRouteForm.ATTACHED_FORMULA, SourceArithmetic.UNSUPPORTED),
+                "open product" to Triple("IntegerPolynomial", null, SourceArithmetic.NUMERICAL),
+                "affine objective over an open product" to
+                    Triple("IntegerPolynomial", null, SourceArithmetic.NUMERICAL),
+                "real function" to Triple("Functions", null, SourceArithmetic.UNSUPPORTED),
             ),
             tolerant,
         )
@@ -555,7 +569,8 @@ class SourceSetupTest {
 
             val invocation = SourceSetup.prepare(request)
 
-            assertIs<SourceProblemRoute.NativeFormula>(invocation.route)
+            val route = assertIs<SourceProblemRoute.Polynomial>(invocation.route)
+            assertEquals(PolynomialRouteForm.EXACT_OBJECTIVE, route.form)
             assertSame(objective, invocation.sourceObjective)
             assertSame(source, assertNotNull(invocation.preparedPlan).originalSource)
         }

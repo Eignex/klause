@@ -161,7 +161,7 @@ class PreparedSourcePlanTest {
             realUpper = doubleArrayOf(1.0),
         )
 
-        val route = assertIs<SourceProblemRoute.PolynomialTheory>(source.pipelineRoute())
+        val route = assertIs<SourceProblemRoute.Polynomial>(source.pipelineRoute())
         val plan = route.preparedPlan
         val finite = assertNotNull(plan.polynomialModel).finite
 
@@ -728,7 +728,7 @@ class PreparedSourcePlanTest {
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, 2.0),
         )
 
-        val route = assertIs<SourceProblemRoute.PolynomialTheory>(source.pipelineRoute())
+        val route = assertIs<SourceProblemRoute.Polynomial>(source.pipelineRoute())
         val plan = route.preparedPlan
 
         assertSame(source, plan.originalSource)

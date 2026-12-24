@@ -26,7 +26,7 @@ internal fun prepareNumericalQuadraticSource(
         throw PipelineConfigException("a quadratic source binds its original objective in the source snapshot")
     }
     fun interrupted(): SourceRouteSelection =
-        SourceRouteSelection(request, SourceProblemRoute.NativeFormula(null), stop)
+        SourceRouteSelection(request, request.declined(), stop)
     val source = quadratic.linearized
     if (quadratic.isAffineMipSource) {
         return prepareLinearSource(request, source, stop, onLpStats, quadratic)
@@ -57,7 +57,7 @@ internal fun prepareNumericalQuadraticSource(
         }
     val prepared = PreparedLinearSource(view, objective, quadratic = quadratic, functionReals = functionReals)
     fun unsupportedRows() = SourceRouteSelection(
-        request, SourceProblemRoute.NativeFormula(null, TerminationReason.Unsupported), stop, prepared,
+        request, request.declined(TerminationReason.Unsupported), stop, prepared,
     )
     if (!hasRealLogic && !view.model.finiteRowsSupported(exactIntegerRows = true)) return unsupportedRows()
     val projections = request.providers.prepare(view.model)
