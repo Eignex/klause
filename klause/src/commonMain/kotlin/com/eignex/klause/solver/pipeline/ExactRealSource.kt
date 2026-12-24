@@ -14,7 +14,6 @@ import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.ir.*
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.theory.*
-import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -76,14 +75,6 @@ internal fun certifyExactRealEqualities(
         )
     }
 }
-
-internal fun certifyExactRealValue(
-    value: ExactRealValue,
-    stop: ExecutionControl,
-): ExactRealValue = if (value.certified) value else ExactRealArithmetic(
-    TranscendentalArithmetic(stop),
-    AlgebraicArithmetic(PolynomialArithmetic(stop)),
-).certify(value)
 
 private fun exactRealStopReason(stop: ExecutionControl): TerminationReason {
     val deadline = stop.deadline()
