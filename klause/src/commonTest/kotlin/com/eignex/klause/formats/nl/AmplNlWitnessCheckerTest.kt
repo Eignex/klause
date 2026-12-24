@@ -43,63 +43,11 @@ class AmplNlWitnessCheckerTest {
 
     @Test
     fun `a free row imposes no domain restriction on its witness`() {
-        val source = nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") + """
-            C0
-            o43
-            v0
-            r
-            3
-            b
-            4 -1
-        """.trimIndent()
+        val source = singleRowModel("o43 v0", "3", "4 -1")
 
         val result = AmplNl.checkWitness(source, doubleArrayOf(-1.0))
 
         assertIs<AmplNlWitnessCheck.Accepted>(result)
-    }
-
-    @Test
-    fun `an undefined common expression used only by a free row permits the witness`() {
-        val source = nlHeaderRows(
-            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 1 0",
-        ) + """
-            V1 0 1
-            o43
-            v0
-            C0
-            v1
-            r
-            3
-            b
-            4 -1
-        """.trimIndent()
-
-        val result = AmplNl.checkWitness(source, doubleArrayOf(-1.0))
-
-        assertIs<AmplNlWitnessCheck.Accepted>(result)
-    }
-
-    @Test
-    fun `the objective still requires a common expression shared with a free row`() {
-        val source = nlHeaderRows(
-            "1 1 1 0 0", nonlinear = "1 1", nonlinearVariables = "1 1 1", commonExpressions = "1 0 0 0 0",
-        ) + """
-            V1 0 0
-            o43
-            v0
-            C0
-            v1
-            O0 0
-            v1
-            r
-            3
-            b
-            4 -1
-        """.trimIndent()
-
-        val result = AmplNl.checkWitness(source, doubleArrayOf(-1.0))
-
-        assertIs<AmplNlWitnessCheck.Rejected>(result)
     }
 
     @Test

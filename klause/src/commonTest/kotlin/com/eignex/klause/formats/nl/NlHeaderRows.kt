@@ -28,3 +28,8 @@ internal fun nlHeaderRows(
      0 0
      $commonExpressions
 """.trimIndent() + "\n"
+
+// Spaces in [body] separate its lines.
+internal fun singleRowModel(body: String, row: String, bound: String): String =
+    nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") +
+        listOf("C0", body.replace(' ', '\n'), "r", row, "b", bound).joinToString("\n")

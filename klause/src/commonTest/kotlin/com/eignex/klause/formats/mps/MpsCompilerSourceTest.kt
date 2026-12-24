@@ -65,8 +65,7 @@ class MpsCompilerSourceTest {
         )
 
         val compiled = parsed.toProblem()
-        val witness = assertNotNull(assertNotNull(parsed.toLinearSourceProblem())
-            .checkMpsWitness(listOf(BigFraction.ONE, BigFraction.ofLong(5L))))
+        val witness = parsed.acceptedWitness(listOf(BigFraction.ONE, BigFraction.ofLong(5L)))
 
         assertEquals(0, compiled.model.numRealVars)
         assertEquals(2L, compiled.model.intBounds.lower(1))
@@ -84,8 +83,7 @@ class MpsCompilerSourceTest {
         )
 
         val compiled = parsed.toProblem()
-        val witness = assertNotNull(assertNotNull(parsed.toLinearSourceProblem())
-            .checkMpsWitness(listOf(BigFraction.ONE, BigFraction.ofLong(2L).reciprocal())))
+        val witness = parsed.acceptedWitness(listOf(BigFraction.ONE, BigFraction.ofLong(2L).reciprocal()))
 
         assertEquals(1, compiled.columns.count { it.real })
         assertEquals("1/2", witness.objective.toString())
@@ -100,8 +98,7 @@ class MpsCompilerSourceTest {
         )
 
         val compiled = parsed.toProblem()
-        val witness = assertNotNull(assertNotNull(parsed.toLinearSourceProblem())
-            .checkMpsWitness(listOf(BigFraction.ZERO, BigFraction.ofLong(2L).reciprocal())))
+        val witness = parsed.acceptedWitness(listOf(BigFraction.ZERO, BigFraction.ofLong(2L).reciprocal()))
 
         assertEquals(1, compiled.columns.count { it.real })
         assertEquals("1/2", witness.objective.toString())
@@ -128,8 +125,7 @@ class MpsCompilerSourceTest {
         )
 
         val compiled = parsed.toProblem()
-        val witness = assertNotNull(assertNotNull(parsed.toLinearSourceProblem())
-            .checkMpsWitness(listOf(BigFraction.ONE, BigFraction.ofLong(10_000_000_000_000_001L))))
+        val witness = parsed.acceptedWitness(listOf(BigFraction.ONE, BigFraction.ofLong(10_000_000_000_000_001L)))
 
         assertEquals(0, compiled.model.numRealVars)
         assertTrue(compiled.sourceExact)
@@ -145,8 +141,7 @@ class MpsCompilerSourceTest {
         )
 
         val compiled = parsed.toProblem()
-        val witness = assertNotNull(assertNotNull(parsed.toLinearSourceProblem())
-            .checkMpsWitness(listOf(BigFraction.ONE, BigFraction.ofLong(2L))))
+        val witness = parsed.acceptedWitness(listOf(BigFraction.ONE, BigFraction.ofLong(2L)))
 
         assertEquals(1, compiled.floatColumns)
         assertEquals(0, compiled.columns.count { it.real })
@@ -162,8 +157,7 @@ class MpsCompilerSourceTest {
         )
 
         val compiled = parsed.toProblem()
-        val witness = assertNotNull(assertNotNull(parsed.toLinearSourceProblem())
-            .checkMpsWitness(listOf(BigFraction.ONE, BigFraction.ofLong(3L))))
+        val witness = parsed.acceptedWitness(listOf(BigFraction.ONE, BigFraction.ofLong(3L)))
 
         assertEquals(1, compiled.floatColumns)
         assertEquals(0, compiled.columns.count { it.real })
@@ -198,8 +192,7 @@ class MpsCompilerSourceTest {
         )
 
         val compiled = parsed.toProblem()
-        val witness = assertNotNull(assertNotNull(parsed.toLinearSourceProblem())
-            .checkMpsWitness(listOf(BigFraction.ofLong(3L).reciprocal())))
+        val witness = parsed.acceptedWitness(listOf(BigFraction.ofLong(3L).reciprocal()))
 
         assertTrue(compiled.sourceExact)
         assertEquals("1/3", witness.values.single().toString())
@@ -226,8 +219,7 @@ class MpsCompilerSourceTest {
         )
 
         val compiled = parsed.toProblem()
-        val witness = assertNotNull(assertNotNull(parsed.toLinearSourceProblem())
-            .checkMpsWitness(listOf(BigFraction.ofLong(3L).reciprocal())))
+        val witness = parsed.acceptedWitness(listOf(BigFraction.ofLong(3L).reciprocal()))
 
         assertTrue(compiled.sourceExact)
         assertEquals(assertNotNull(BigFraction.ofDouble(0.1)) * BigFraction.ofLong(3).reciprocal(), witness.objective)
@@ -269,8 +261,7 @@ class MpsCompilerSourceTest {
         )
 
         val compiled = parsed.toProblem()
-        val witness = assertNotNull(assertNotNull(parsed.toLinearSourceProblem())
-            .checkMpsWitness(listOf(BigFraction.ONE, BigFraction.ONE)))
+        val witness = parsed.acceptedWitness(listOf(BigFraction.ONE, BigFraction.ONE))
 
         assertEquals(1L, compiled.objectiveScale)
         assertTrue(compiled.sourceExact)
@@ -285,8 +276,7 @@ class MpsCompilerSourceTest {
         )
 
         val compiled = parsed.toProblem()
-        val witness = assertNotNull(assertNotNull(parsed.toLinearSourceProblem())
-            .checkMpsWitness(listOf(BigFraction.ofLong(2L))))
+        val witness = parsed.acceptedWitness(listOf(BigFraction.ofLong(2L)))
 
         assertTrue(compiled.maximize)
         assertTrue(compiled.sourceExact)

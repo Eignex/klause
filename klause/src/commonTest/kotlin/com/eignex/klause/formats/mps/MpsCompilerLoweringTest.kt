@@ -94,12 +94,7 @@ class MpsCompilerLoweringTest {
             SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         ).toProblem()
 
-        val row = compiled.model.factors.flatMap { it.linearRows }.single { it.size == 2 }
-        val constants = row.constants as IntegralConstants
-        val coefficients = (0 until row.size).map { constants.exactCoeff(it).toString() }
-        assertEquals(listOf("100000000000000000", "12345678901234567"), coefficients)
-        assertEquals("100000000000000000", constants.exactBound.toString())
-        assertTrue(compiled.sourceExact, compiled.sourceDifference)
+        assertExactRow(compiled, listOf("100000000000000000", "12345678901234567"), bound = "100000000000000000")
     }
 
     @Test
@@ -110,12 +105,7 @@ class MpsCompilerLoweringTest {
             SemanticOverrides(feasibilityTolerance = SourceTolerance()),
         ).toProblem()
 
-        val row = compiled.model.factors.flatMap { it.linearRows }.single { it.size == 2 }
-        val constants = row.constants as IntegralConstants
-        val coefficients = (0 until row.size).map { constants.exactCoeff(it).toString() }
-        assertEquals(listOf("1000000000000000000000", "1"), coefficients)
-        assertEquals("1000000000000000000000", constants.exactBound.toString())
-        assertTrue(compiled.sourceExact, compiled.sourceDifference)
+        assertExactRow(compiled, listOf("1000000000000000000000", "1"), bound = "1000000000000000000000")
     }
 
     @Test
@@ -208,8 +198,7 @@ class MpsCompilerLoweringTest {
         )
 
         val compiled = source.toProblem()
-        val witness = assertNotNull(assertNotNull(source.toLinearSourceProblem())
-            .checkMpsWitness(listOf(BigFraction.ofLong(4))))
+        val witness = source.acceptedWitness(listOf(BigFraction.ofLong(4)))
 
         assertTrue(compiled.maximize)
         assertEquals(2L, compiled.model.intBounds.lower(0))
@@ -391,5 +380,13 @@ class MpsCompilerLoweringTest {
         for (trigger in listOf(0L, 1L)) {
             assertNull(linear.checkMpsWitness(listOf(BigFraction.ofLong(trigger), BigFraction.ofLong(4))))
         }
+    }
+
+    private fun assertExactRow(compiled: MpsCompiled, coefficients: List<String>, bound: String) {
+        val row = compiled.model.factors.flatMap { it.linearRows }.single { it.size == 2 }
+        val constants = row.constants as IntegralConstants
+        assertEquals(coefficients, (0 until row.size).map { constants.exactCoeff(it).toString() })
+        assertEquals(bound, constants.exactBound.toString())
+        assertTrue(compiled.sourceExact, compiled.sourceDifference)
     }
 }
