@@ -24,7 +24,6 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.engine
-import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.stats.SolveStats
 
 internal class NonlinearIntegerPortfolio(
@@ -43,7 +42,8 @@ internal class NonlinearIntegerPortfolio(
         val identity = ModelIdentity.of(request.problem)
         val binding = EngineInvocation(plan, identity, sourceAssumptions = polynomial.strategy.assumptions)
         val workers = ArrayList<NonlinearIntegerInvocation>()
-        val factories = plan.capabilities.admission(engine).portfolioArms(engine).map { strategy ->
+        // Integer neighborhoods find witnesses that branching over the real relaxation reaches late or never.
+        val factories = plan.capabilities.admission(engine).arms.map { strategy ->
             PortfolioArmFactory(plan, strategy.arm, strategy.family, binding = {
                 SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs)
             }) { slot ->
