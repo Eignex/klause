@@ -992,4 +992,50 @@ class SearchSessionTest {
         assertIs<ComponentResult.Consistent>(session.propagate())
         assertEquals(true, session.boolValue(aux))
     }
+
+    @Test
+    fun `shared analysis should resolve a multi step chain to the first unique implication point`() {
+        val clauses = ClauseSearchComponent(
+            listOf(
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(2, false), Lit.make(3, true))),
+                Clause(intArrayOf(Lit.make(2, false), Lit.make(4, true))),
+            ),
+        )
+        val session = SearchSession(listOf(clauses))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+        assertEquals(true, session.boolValue(2))
+        assertEquals(true, session.boolValue(3))
+        assertEquals(true, session.boolValue(4))
+
+        val resolution = session.explainedConflict(
+            SearchExplanation(intArrayOf(Lit.make(3, false), Lit.make(4, false), Lit.make(0, false))),
+        )
+
+        val backjump = assertIs<SearchConflictResolution.Backjump>(resolution)
+        assertEquals(1, backjump.conflict.decisionLevel)
+        assertEquals(setOf(Lit.make(2, false), Lit.make(0, false)), backjump.conflict.guardLiterals.toSet())
+        assertEquals(2, backjump.conflict.lbd)
+        assertEquals(listOf(1, 2), backjump.conflict.decisionLevels.toList())
+    }
+
+    @Test
+    fun `shared analysis should drop binding facts and refute a conflict below the binding level`() {
+        val session = SearchSession(emptyList())
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        session.beginBindingScope()
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+
+        val backjump = assertIs<SearchConflictResolution.Backjump>(
+            session.explainedConflict(SearchExplanation(intArrayOf(Lit.make(0, false), Lit.make(1, false)))),
+        )
+        assertEquals(0, backjump.conflict.decisionLevel)
+        assertEquals(listOf(Lit.make(1, false)), backjump.conflict.guardLiterals.toList())
+
+        val exhausted = session.explainedConflict(SearchExplanation(intArrayOf(Lit.make(0, false))))
+        assertEquals(SearchConflictResolution.Exhausted, exhausted)
+    }
 }

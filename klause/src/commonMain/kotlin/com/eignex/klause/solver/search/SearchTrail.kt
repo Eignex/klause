@@ -77,6 +77,8 @@ internal class SearchTrail {
         }
     }
 
+    fun isFalseLiteral(literal: Int): Boolean = rawBoolValue(literal ushr 1) == (literal and 1)
+
     fun boolValue(variable: Int): Boolean? = when (rawBoolValue(variable)) {
         0 -> false
         1 -> true
@@ -150,11 +152,12 @@ internal class SearchTrail {
         if (level == decisionLevel) return
         val targetTrailSize = trailStartAtLevel[level + 1]
         for (position in boolTrail.size - 1 downTo targetTrailSize) {
-            val variable = boolTrail[position] ushr 1
+            val literal = boolTrail[position]
+            val variable = literal ushr 1
             clearPackedAssignment(variable)
             boolReasons.remove(variable)
             clearPublisher(variable)
-            listener?.onUnassign(variable)
+            listener?.onUnassign(variable, (literal and 1) == 0)
         }
         for (current in decisionLevel downTo level + 1) {
             priorIntFactsAtLevel.removeAt(current)?.let { changed ->

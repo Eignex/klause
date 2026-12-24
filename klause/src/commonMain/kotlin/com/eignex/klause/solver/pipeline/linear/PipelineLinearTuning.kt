@@ -19,3 +19,6 @@ internal const val OPEN_THEORY_SHARE: Double = 0.75
 internal val OPEN_SEED_BUDGET: Duration = 500.milliseconds
 
 internal const val REAL_LINEAR_RESTART_DECISIONS: Long = 768L
+
+// Luby base unit in decisions for activity-driven open-theory restarts, matching the SAT backtrack preset.
+internal const val OPEN_LUBY_RESTART_BASE: Long = 256L
