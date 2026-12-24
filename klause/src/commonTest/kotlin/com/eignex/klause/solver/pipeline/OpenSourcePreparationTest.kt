@@ -19,6 +19,11 @@ import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.pipeline.linear.OpenSourcePreparation
+import com.eignex.klause.solver.pipeline.linear.OpenTheoryEngine
+import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.linear.planned
+import com.eignex.klause.solver.pipeline.linear.prepareOpenSource
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.FactorOwner
 import com.eignex.klause.solver.plan.componentPlan

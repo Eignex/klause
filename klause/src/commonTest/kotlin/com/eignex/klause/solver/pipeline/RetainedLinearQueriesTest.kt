@@ -16,6 +16,11 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.pipeline.linear.PlannedSearch
+import com.eignex.klause.solver.pipeline.linear.PreparedSearchRegistration
+import com.eignex.klause.solver.pipeline.linear.PreparedSearchRegistrations
+import com.eignex.klause.solver.pipeline.linear.RetainedLinearQueries
+import com.eignex.klause.solver.pipeline.linear.search
 import com.eignex.klause.solver.plan.ComponentResponsibility
 import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
 import com.eignex.klause.solver.plan.componentPlan

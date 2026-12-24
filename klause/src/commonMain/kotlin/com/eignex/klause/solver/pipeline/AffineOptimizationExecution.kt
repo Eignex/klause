@@ -7,6 +7,7 @@ import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.QuadraticIncumbentPublication
 import com.eignex.klause.solver.open.QuadraticOptimizationExecution
+import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 
 /**

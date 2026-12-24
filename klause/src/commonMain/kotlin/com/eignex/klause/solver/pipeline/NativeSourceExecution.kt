@@ -14,6 +14,8 @@ import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.finite.SourceWitnessPublication
+import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.linear.checkIndependentComponents
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.source.NativeSourceExecution

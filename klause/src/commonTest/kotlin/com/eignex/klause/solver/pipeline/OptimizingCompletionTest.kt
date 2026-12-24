@@ -8,6 +8,8 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.pipeline.linear.OptimizingCompletion
+import com.eignex.klause.solver.pipeline.linear.TheoryCompletion
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

@@ -34,6 +34,10 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.linearAuthorityContext
+import com.eignex.klause.solver.pipeline.linear.LinearPortfolioSearch
+import com.eignex.klause.solver.pipeline.linear.LinearPortfolioTerminal
+import com.eignex.klause.solver.pipeline.linear.RationalTheoryDescent
+import com.eignex.klause.solver.pipeline.linear.linearWitnessVerifier
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

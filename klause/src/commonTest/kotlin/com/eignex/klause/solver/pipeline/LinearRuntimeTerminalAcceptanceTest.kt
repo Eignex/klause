@@ -16,6 +16,9 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.linearAuthorityContext
+import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.linear.optimizeLinear
+import com.eignex.klause.solver.pipeline.linear.verifyRuntimeTerminal
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test

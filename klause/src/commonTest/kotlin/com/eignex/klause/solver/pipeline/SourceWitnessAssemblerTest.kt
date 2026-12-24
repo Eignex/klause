@@ -19,6 +19,7 @@ import com.eignex.klause.solver.open.SourceRealCoordinate
 import com.eignex.klause.solver.open.SourceWitnessAssembler
 import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.open.symbolicRealValue
+import com.eignex.klause.solver.pipeline.linear.exactWitness
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.SearchBoolValue
 import com.eignex.klause.solver.search.SearchComponent

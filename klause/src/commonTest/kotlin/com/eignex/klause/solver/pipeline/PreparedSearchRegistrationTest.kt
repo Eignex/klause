@@ -16,6 +16,9 @@ import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.pipeline.linear.PreparedSearchComponents
+import com.eignex.klause.solver.pipeline.linear.PreparedSearchRegistration
+import com.eignex.klause.solver.pipeline.linear.PreparedSearchRegistrations
 import com.eignex.klause.solver.plan.ComponentResponsibility
 import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
 import com.eignex.klause.solver.plan.componentPlan

@@ -25,6 +25,10 @@ import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.linearAuthorityContext
+import com.eignex.klause.solver.pipeline.linear.LinearPortfolioSearch
+import com.eignex.klause.solver.pipeline.linear.OpenLinearPortfolioResults
+import com.eignex.klause.solver.pipeline.linear.OpenSourceObjective
+import com.eignex.klause.solver.pipeline.linear.RationalTheoryDescent
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

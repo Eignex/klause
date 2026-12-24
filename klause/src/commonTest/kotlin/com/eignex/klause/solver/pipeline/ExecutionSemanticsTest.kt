@@ -34,6 +34,9 @@ import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.open.withSourceSemantics
+import com.eignex.klause.solver.pipeline.linear.OpenTheoryMinimizer
+import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.linear.optimizeLinear
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats

@@ -8,7 +8,7 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.open.withNearestReals
-import com.eignex.klause.solver.pipeline.toSample
+import com.eignex.klause.solver.pipeline.linear.toSample
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.toLongExact
