@@ -13,6 +13,12 @@ import kotlin.test.assertFailsWith
 class SmtFixedModelTest {
     private val unreadValues = modelValues { error(it) }
 
+    // The model in which every encoding variable is false or exactly zero.
+    private fun SmtLibProblem.zeroModel() = reconstructSessionModel(
+        Sample(BooleanArray(encodingBoolVarNames.size), LongArray(encodingIntVarNames.size),
+            DoubleArray(encodingRealVarNames.size), exactReals = List(encodingRealVarNames.size) { BigFraction.ZERO }),
+    )
+
     private fun modelValues(read: (String) -> SmtValue): SmtModelValues = object : SmtModelValues {
         override fun checkpoint(units: Long) = Unit
         override fun boolean(name: String): Boolean = error(name)
@@ -24,10 +30,7 @@ class SmtFixedModelTest {
     @Test
     fun `declared pi keeps its retained value instead of the real-function constant`() {
         val parsed = admitSmt("(declare-const pi Real)")
-        val sample = Sample(BooleanArray(parsed.encodingBoolVarNames.size), LongArray(parsed.encodingIntVarNames.size),
-            DoubleArray(parsed.encodingRealVarNames.size),
-            exactReals = List(parsed.encodingRealVarNames.size) { BigFraction.ZERO })
-        val model = parsed.reconstructSessionModel(sample)
+        val model = parsed.zeroModel()
 
         val result = model.evaluate(SExpr.Atom("pi"))
 
@@ -37,10 +40,7 @@ class SmtFixedModelTest {
     @Test
     fun `declared exp keeps its total function table instead of the real-function extension`() {
         val parsed = admitSmt("(declare-fun exp (Real) Real)")
-        val sample = Sample(BooleanArray(parsed.encodingBoolVarNames.size), LongArray(parsed.encodingIntVarNames.size),
-            DoubleArray(parsed.encodingRealVarNames.size),
-            exactReals = List(parsed.encodingRealVarNames.size) { BigFraction.ZERO })
-        val model = parsed.reconstructSessionModel(sample)
+        val model = parsed.zeroModel()
 
         val result = model.evaluate(SExprReader("(exp 1.0)").readAll().single())
 
@@ -92,10 +92,7 @@ class SmtFixedModelTest {
             (define-const half Real (/ 1.0 2.0))
             (assert (! (not (positive x)) :named nonpositive))
         """.trimIndent())
-        val sample = Sample(BooleanArray(parsed.encodingBoolVarNames.size), LongArray(parsed.encodingIntVarNames.size),
-            DoubleArray(parsed.encodingRealVarNames.size),
-            exactReals = List(parsed.encodingRealVarNames.size) { BigFraction.ZERO })
-        val model = parsed.reconstructSessionModel(sample)
+        val model = parsed.zeroModel()
 
         val response = model.render()
 

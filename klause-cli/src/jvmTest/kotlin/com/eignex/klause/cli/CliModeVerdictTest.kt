@@ -17,6 +17,7 @@ import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.smtLibSemantics
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
@@ -117,12 +118,7 @@ class CliModeVerdictTest {
             SemanticOverrides(undeclaredIntegers = BoundsOverride(lower = BoundOverride.Value(-20))),
         )
         for (verdict in listOf(Verdict.UNSATISFIABLE, Verdict.UNBOUNDED, Verdict.OPTIMAL)) {
-            val out = captureStdout {
-                MiniZincOutput(sourceSemantics = semantics).apply {
-                    begin(optimize = verdict != Verdict.UNSATISFIABLE, maximize = false)
-                    onComplete(verdict)
-                }
-            }
+            val out = terminalOutput(semantics, verdict)
 
             assertTrue("unbounded-int-lo=-20 unbounded-int-hi=1000000" in out, out)
             assertTrue("${verdict.name.lowercase()} under caller integer bounds; no default-source proof" in out, out)
@@ -143,12 +139,7 @@ class CliModeVerdictTest {
             Verdict.OPTIMAL to "% klause-source-claim: optimal $withheld",
         )
         for ((verdict, line) in terminals) {
-            val out = captureStdout {
-                MiniZincOutput(sourceSemantics = semantics).apply {
-                    begin(optimize = verdict != Verdict.UNSATISFIABLE, maximize = false)
-                    onComplete(verdict)
-                }
-            }
+            val out = terminalOutput(semantics, verdict)
 
             assertTrue(line in out.lines(), out)
             assertTrue("=====UNBOUNDED=====" !in out && "==========" !in out.lines(), out)
@@ -165,12 +156,7 @@ class CliModeVerdictTest {
                 undeclaredReals = BoundsOverride(lower = BoundOverride.Value(lower)),
             ))
             for (verdict in listOf(Verdict.UNSATISFIABLE, Verdict.UNBOUNDED, Verdict.OPTIMAL)) {
-                val out = captureStdout {
-                    MiniZincOutput(sourceSemantics = semantics).apply {
-                        begin(optimize = verdict != Verdict.UNSATISFIABLE, maximize = false)
-                        onComplete(verdict)
-                    }
-                }
+                val out = terminalOutput(semantics, verdict)
 
                 assertMentions(out, "unbounded-real-lo=$text unbounded-real-hi=open", "no default-source proof")
                 assertTrue("=====UNSATISFIABLE=====" !in out && "=====UNBOUNDED=====" !in out, out)
@@ -534,6 +520,13 @@ class CliModeVerdictTest {
             }
         }
         assertEquals("==========", out.trim())
+    }
+
+    private fun terminalOutput(semantics: EffectiveSourceSemantics, verdict: Verdict): String = captureStdout {
+        MiniZincOutput(sourceSemantics = semantics).apply {
+            begin(optimize = verdict != Verdict.UNSATISFIABLE, maximize = false)
+            onComplete(verdict)
+        }
     }
 }
 

@@ -8,9 +8,7 @@ class MpsQuadraticModeTest {
     fun `a triangular objective uses a half multiplier on the diagonal`() {
         val output = solveMip(triangularObjective, "--exact")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o -4" in output.lines(), output)
-        assertTrue("v X=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o -4", "v X=2")
     }
 
     @Test
@@ -43,18 +41,14 @@ class MpsQuadraticModeTest {
     fun `triangular and symmetric matrices should add to the same objective`() {
         val output = solveMip(combinedObjective)
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 8" in output.lines(), output)
-        assertTrue("v X=1 Y=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 8", "v X=1 Y=2")
     }
 
     @Test
     fun `a fixed quadratic objective should finish within the exact work allowance`() {
         val output = solveMip(combinedObjective, "--exact", "--param", "nra-work-limit=10000")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 8" in output.lines(), output)
-        assertTrue("v X=1 Y=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 8", "v X=1 Y=2")
     }
 
     @Test
@@ -107,9 +101,7 @@ class MpsQuadraticModeTest {
             "--exact",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 2" in output.lines(), output)
-        assertTrue("v X=2 Y=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 2", "v X=2 Y=2")
     }
 
     @Test
@@ -134,8 +126,7 @@ class MpsQuadraticModeTest {
             "--exact", "--source-small-coefficient", "1",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 2")
     }
 
     @Test
@@ -158,9 +149,7 @@ class MpsQuadraticModeTest {
             suffix = ".qps",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o -4" in output.lines(), output)
-        assertTrue("v X=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o -4", "v X=2")
     }
 
     @Test

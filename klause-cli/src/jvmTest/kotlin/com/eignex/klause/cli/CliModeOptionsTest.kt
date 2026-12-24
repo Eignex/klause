@@ -336,10 +336,9 @@ class CliModeOptionsTest {
         val sat = sourceFile(".fzn", "var 1..3: x;\nconstraint int_lt(x, 3);\nsolve satisfy;\n")
         val opt = sourceFile(".fzn", "var 1..9: x;\nsolve maximize x;\n")
         val cpOut = captureStdout { main(arrayOf("-s", "-e", "cp", sat.absolutePath)) }
-        assertTrue("%%%mzn-stat: solveTime=" in cpOut, cpOut)
-        assertTrue("%%%mzn-stat: solutions=1" in cpOut, cpOut)
-        assertTrue("%%%mzn-stat: nodes=" in cpOut, cpOut)
-        assertTrue("%%%mzn-stat-end" in cpOut, cpOut)
+        assertMentions(
+            cpOut, "%%%mzn-stat: solveTime=", "%%%mzn-stat: solutions=1", "%%%mzn-stat: nodes=", "%%%mzn-stat-end",
+        )
         assertTrue(cpOut.indexOf("==========") < cpOut.indexOf("%%%mzn-stat:"), cpOut)
 
         val lsOut = captureStdout { main(arrayOf("-s", "-e", "ls", sat.absolutePath)) }

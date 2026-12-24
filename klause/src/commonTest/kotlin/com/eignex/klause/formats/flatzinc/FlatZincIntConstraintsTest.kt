@@ -64,19 +64,8 @@ class FlatZincIntConstraintsTest {
     fun `negative bounds should make nonnegative channel sums false without restricting their inputs`() {
         for (op in listOf("le", "eq")) {
             for (bound in listOf(-1L, Long.MIN_VALUE)) {
-                val assignments = presolvedAssignments(
-                    """
-                    var bool: a;
-                    var bool: b;
-                    var bool: r;
-                    var 0..1: x;
-                    var 0..1: y;
-                    constraint int_lin_${op}_reif([${Long.MAX_VALUE}, 2, 0], [x, x, y], $bound, r);
-                    constraint bool2int(a, x);
-                    constraint bool2int(b, y);
-                    solve satisfy;
-                    """.trimIndent(),
-                    "a", "b", "r",
+                val assignments = channelledAssignments(
+                    "constraint int_lin_${op}_reif([${Long.MAX_VALUE}, 2, 0], [x, x, y], $bound, r);",
                 )
 
                 assertEquals(
@@ -119,20 +108,7 @@ class FlatZincIntConstraintsTest {
     @Test
     fun `reified nonnegative zero sums should preserve every Boolean assignment`() {
         for (op in listOf("le", "eq")) {
-            val assignments = presolvedAssignments(
-                """
-                var bool: a;
-                var bool: b;
-                var bool: r;
-                var 0..1: x;
-                var 0..1: y;
-                constraint int_lin_${op}_reif([2, 3, 0], [x, x, y], 0, r);
-                constraint bool2int(a, x);
-                constraint bool2int(b, y);
-                solve satisfy;
-                """.trimIndent(),
-                "a", "b", "r",
-            )
+            val assignments = channelledAssignments("constraint int_lin_${op}_reif([2, 3, 0], [x, x, y], 0, r);")
 
             assertEquals(
                 setOf(
@@ -404,4 +380,20 @@ class FlatZincIntConstraintsTest {
             .map { sample -> names.map { sample.bools[program.boolVarsByName.getValue(it)] } }
             .toSet()
     }
+
+    // The values of a, b and the reified row r, where the integers x and y channel a and b.
+    private fun channelledAssignments(row: String) = presolvedAssignments(
+        """
+        var bool: a;
+        var bool: b;
+        var bool: r;
+        var 0..1: x;
+        var 0..1: y;
+        $row
+        constraint bool2int(a, x);
+        constraint bool2int(b, y);
+        solve satisfy;
+        """.trimIndent(),
+        "a", "b", "r",
+    )
 }

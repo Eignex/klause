@@ -8,8 +8,7 @@ class MipOneNormModeTest {
     fun `the numerical MPS one norm should apply slack to the sum once`() {
         val output = solveMip(oneNorm(x = -2, y = 3), "--source-absolute-tolerance", "0.125")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("v X=-2 Y=3 N=5.125" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "v X=-2 Y=3 N=5.125")
     }
 
     @Test
@@ -29,8 +28,7 @@ class MipOneNormModeTest {
             "--exact", suffix = ".lp",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 5" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 5")
     }
 
     private fun oneNorm(x: Int, y: Int): String = """

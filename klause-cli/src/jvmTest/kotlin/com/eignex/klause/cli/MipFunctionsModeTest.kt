@@ -40,8 +40,7 @@ class MipFunctionsModeTest {
             "--exact",
         )
 
-        assertTrue("o 1" in output.lines(), output)
-        assertTrue("v B=1 X=0 Y=0" in output.lines(), output)
+        assertPrints(output, "o 1", "v B=1 X=0 Y=0")
     }
 
     @Test
@@ -228,8 +227,7 @@ class MipFunctionsModeTest {
             "--exact", suffix = ".lp",
         )
 
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue("v y=9 x=2" in output.lines(), output)
+        assertPrints(output, "s SATISFIABLE", "v y=9 x=2")
     }
 
     @Test
@@ -280,8 +278,7 @@ class MipFunctionsModeTest {
             *functionWork,
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 18" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 18")
     }
 
     @Test
@@ -328,8 +325,7 @@ class MipFunctionsModeTest {
             *functionWork,
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("v X=1 Y=1 N=1" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "v X=1 Y=1 N=1")
     }
 
     @Test
@@ -486,9 +482,7 @@ class MipFunctionsModeTest {
             "--exact",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 17" in output.lines(), output)
-        assertTrue("v X=2 Y=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 17", "v X=2 Y=2")
     }
 
     @Test
@@ -513,8 +507,7 @@ class MipFunctionsModeTest {
             "--exact",
         )
 
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue("v X=0 Y=1" in output.lines(), output)
+        assertPrints(output, "s SATISFIABLE", "v X=0 Y=1")
     }
 
     private fun curveSource(
