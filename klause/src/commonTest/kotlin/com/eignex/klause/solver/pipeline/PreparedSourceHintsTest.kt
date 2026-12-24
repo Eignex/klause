@@ -151,14 +151,18 @@ class PreparedSourceHintsTest {
             .independentLayout(ExecutionControl.Never)
         val blocks = assertNotNull(layout.selection.projectBlocks(layout.groups, ExecutionControl.Never))
         assertEquals(2, blocks.size)
+        val partitioned = assertNotNull(
+            invocation.partitionBlockHints(assertNotNull(preparation.sourceMapping), blocks, ExecutionControl.Never),
+        )
 
-        val satBlock = blocks.first { block -> block.ints.none { it == 3 } }
+        val satIndex = blocks.indexOfFirst { block -> block.ints.none { it == 3 } }
+        val satBlock = blocks[satIndex]
         val satPlan = satBlock.selection.problem.prepareExecutionPlan(null, preferFinite = true)
         val satHints = assertNotNull(
             invocation.heuristicHints(
-                satBlock.selection.problem, null, preparation.sourceMapping, ExecutionControl.Never,
+                satBlock.selection.problem, null, null, ExecutionControl.Never,
                 setOf(ExecutionStrategy.LOCAL_SEARCH), satPlan.capabilities,
-                blockRemap = assertNotNull(satBlock.varRemap(ExecutionControl.Never)),
+                blockHints = partitioned[satIndex],
             ),
         )
         val satAssignment = Assignment(0, 2)
@@ -166,14 +170,15 @@ class PreparedSourceHintsTest {
         assertNotNull(satHints.sweep).sweep(satAssignment, arrayOf(IntDomain(-2, 2), IntDomain(0, 2)))
         assertEquals(2L, satAssignment.intValue(1))
 
-        val optBlock = blocks.first { block -> block.ints.any { it == 3 } }
+        val optIndex = blocks.indexOfFirst { block -> block.ints.any { it == 3 } }
+        val optBlock = blocks[optIndex]
         val optObjective = optBlock.objective(assertNotNull(preparation.objective))
         val optPlan = optBlock.selection.problem.prepareExecutionPlan(optObjective, preferFinite = true)
         val optHints = assertNotNull(
             invocation.heuristicHints(
-                optBlock.selection.problem, optObjective, preparation.sourceMapping, ExecutionControl.Never,
+                optBlock.selection.problem, optObjective, null, ExecutionControl.Never,
                 setOf(ExecutionStrategy.LOCAL_SEARCH), optPlan.capabilities,
-                blockRemap = assertNotNull(optBlock.varRemap(ExecutionControl.Never)),
+                blockHints = partitioned[optIndex],
             ),
         )
         val optAssignment = Assignment(0, 2)

@@ -242,8 +242,23 @@ internal fun FinitePipeline.executeIndependent(
 
     val activeBlocks = layout.selection.projectGroups(compactedGroups, stop)
         ?: return execute(request, callbacks)
+    val blockHints = when {
+        request.sourceInvocation == null -> null
+        request.sourceBlockHints != null -> request.sourceBlockHints.partitionForBlocks(
+            problem.numBoolVars, problem.numIntVars, activeBlocks, stop,
+        )
+        request.sourceMapping != null -> request.sourceInvocation.partitionBlockHints(
+            request.sourceMapping, activeBlocks, stop,
+        )
+        else -> null
+    }
+    if (stop()) {
+        allBlocksDecided = false
+        reason = interruptedReason()
+        return finish(FiniteExecutionVerdict.UNKNOWN)
+    }
     val states = Array(activeBlocks.size) { index ->
-        ActiveBlockState(activeBlocks[index], groupHasObjective(compactedGroups[index]))
+        ActiveBlockState(activeBlocks[index], groupHasObjective(compactedGroups[index]), blockHints?.get(index))
     }
     var coveredCount = 0
 
@@ -327,8 +342,9 @@ internal fun FinitePipeline.executeIndependent(
                 for (state in pending) {
                     if (stop() || request.nodeBudget?.exhausted() == true) break
                     val remaining = satStates.count { !it.finished }.coerceAtLeast(1)
-                    val child = state.child ?: request.child(state.block, root, companions, childOptimize = false)
-                        ?.also { state.child = it }
+                    val child = state.child ?: request.child(
+                        state.block, root, companions, childOptimize = false, blockHints = state.blockHints,
+                    )?.also { state.child = it }
                     if (child == null) {
                         allBlocksDecided = false
                         state.finished = true
@@ -351,6 +367,7 @@ internal fun FinitePipeline.executeIndependent(
                         stats = stats.mergedWith(result.stats)
                         state.completeAdmitted = result.completeSearchAdmitted == true
                         state.finished = true
+                        state.child = null
                         if (result.verdict == FiniteExecutionVerdict.UNSAT) {
                             satRefuted = true
                             break
@@ -375,6 +392,7 @@ internal fun FinitePipeline.executeIndependent(
                     stats = stats.mergedWith(resumable.stats)
                     state.resumableSolve = null
                     state.finished = true
+                    state.child = null
                     when (solved) {
                         is SolveResult.Unsat -> {
                             state.outcome = FiniteExecutionVerdict.UNSAT.name
@@ -418,7 +436,9 @@ internal fun FinitePipeline.executeIndependent(
             allBlocksDecided = false
             break
         }
-        val child = request.child(state.block, root, companions, childOptimize = false) ?: run {
+        val child = request.child(
+            state.block, root, companions, childOptimize = false, blockHints = state.blockHints,
+        ) ?: run {
             allBlocksDecided = false
             break
         }
@@ -525,7 +545,9 @@ internal fun FinitePipeline.executeIndependent(
     if (optStates.size == 1) {
         val state = optStates[0]
         if (!stop() && request.nodeBudget?.exhausted() != true) {
-            val child = request.child(state.block, root, companions, childOptimize = true)
+            val child = request.child(
+                state.block, root, companions, childOptimize = true, blockHints = state.blockHints,
+            )
             if (child != null) {
                 var lastSample: Sample? = null
                 val result = execute(
@@ -584,8 +606,9 @@ internal fun FinitePipeline.executeIndependent(
 
         fun ensureResumable(state: ActiveBlockState): ResumableBlockSearch? {
             state.resumable?.let { return it }
-            val fullChild = state.child ?: request.child(state.block, root, companions, childOptimize = true)
-                ?.also { state.child = it }
+            val fullChild = state.child ?: request.child(
+                state.block, root, companions, childOptimize = true, blockHints = state.blockHints,
+            )?.also { state.child = it }
             if (fullChild == null) {
                 state.finished = true
                 allBlocksDecided = false
@@ -647,6 +670,7 @@ internal fun FinitePipeline.executeIndependent(
             stats = stats.mergedWith(resumable.stats)
             if (state.lowerBound == null) state.lowerBound = resumable.nativeObjectiveBound?.value
             state.resumable = null
+            state.child = null
             return blockRefuted
         }
 
@@ -841,6 +865,7 @@ private fun growSlice(current: Long, cap: Long): Long =
 private class ActiveBlockState(
     val block: IndependentSourceProjection,
     val hasObjective: Boolean,
+    val blockHints: ProjectedDefinitionHints? = null,
 ) {
     var hasPoint: Boolean = false
     var finished: Boolean = false
@@ -877,6 +902,7 @@ private fun FiniteExecutionRequest.child(
     childOptimize: Boolean = optimize,
     childCancellation: ExecutionControl = cancellation,
     childBudget: NodeBudget? = nodeBudget?.trackedChild(),
+    blockHints: ProjectedDefinitionHints? = null,
 ): FiniteExecutionRequest? {
     val model = block.selection.problem
     val fixed = IntArrayList()
@@ -897,12 +923,7 @@ private fun FiniteExecutionRequest.child(
         projectionProviders = block.selection.providers, projectionSelection = block.selection::forEngineView,
         semantics = model.semantics,
     )
-    val blockRemap = if (sourceInvocation != null && sourceMapping != null) {
-        block.varRemap(childCancellation)?.let { local ->
-            if (sourceBlockRemap == null) local else sourceBlockRemap.followedBy(local, childCancellation)
-        }
-    } else null
-    if (childCancellation() || (sourceInvocation != null && sourceMapping != null && blockRemap == null)) return null
+    if (childCancellation()) return null
     val cost = if (childOptimize) objective?.let(block::objective) else null
     val plan = baked.prepareExecutionPlan(cost, preferFinite = true, cancellation = childCancellation)
     if (plan.decline == PreparedPlanDecline.RESOURCE || childCancellation()) return null
@@ -912,9 +933,8 @@ private fun FiniteExecutionRequest.child(
         childBudget, solveBudgetMillis, false, null, deadlineExceeded,
         onEvent, onPortfolioEvent, onPortfolioFault, lpSolveContext,
         toleranceCheck = capturedRealAcceptance(baked, cancellation),
-        sourceInvocation = sourceInvocation.takeIf { blockRemap != null },
-        sourceMapping = sourceMapping.takeIf { blockRemap != null },
-        sourceBlockRemap = blockRemap,
+        sourceInvocation = sourceInvocation.takeIf { blockHints != null },
+        sourceBlockHints = blockHints,
         numericalCompanionParams = companions?.copy(nodeBudget = childBudget),
         onPortfolioLpQuery = onPortfolioLpQuery, onPortfolioGuidance = onPortfolioGuidance,
     )

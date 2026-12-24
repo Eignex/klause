@@ -36,7 +36,7 @@ internal class SourceDefinitionReferences(definedVars: IntArray, boolFolds: List
     }
 }
 
-private inline fun BoolFoldDefinition.remapped(
+internal inline fun BoolFoldDefinition.remapped(
     coordinates: VarRemap,
     cancellation: ExecutionControl,
     onStop: () -> Nothing,
