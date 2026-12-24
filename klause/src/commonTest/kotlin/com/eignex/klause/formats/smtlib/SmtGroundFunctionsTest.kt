@@ -479,6 +479,40 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `congruence pruning enforces aliased equalities and handles large distinct groups`() {
+        val count = 12
+        val satScript = buildString {
+            appendLine("(declare-fun f (Int) Int)")
+            for (i in 0 until count) {
+                appendLine("(declare-const c$i Int)")
+                appendLine("(declare-const a$i Int)")
+                appendLine("(assert (= a$i c$i))")
+                appendLine("(assert (= (f a$i) $i))")
+            }
+            append("(assert (distinct ")
+            for (i in 0 until count) append("c$i ")
+            appendLine("))")
+        }
+        val unsatScript = """
+            (declare-fun f (Int) Int)
+            (declare-const x Int)
+            (declare-const y Int)
+            (declare-const z Int)
+            (assert (= x y))
+            (assert (= y z))
+            (assert (distinct (f x) (f z)))
+        """.trimIndent()
+
+        val satParsed = admitSmt(satScript)
+        val sat = assertIs<OpenTheoryResult.Sat>(satParsed.solveSource())
+        val model = satParsed.reconstructModel(sat.assignment)
+        val fValue = assertIs<SmtValue.Function>(model.values.single { it.first.name == "f" }.second)
+        assertEquals(count, fValue.entries.size)
+        val unsatParsed = admitSmt(unsatScript)
+        assertIs<OpenTheoryResult.Unsat>(unsatParsed.solveSource())
+    }
+
+    @Test
     fun `function expansion observes the source cancellation allowance`() {
         var work = 0L
         val cancellation = ExecutionControl(Cancellation { work >= 100 }, WorkMeter { work += it })
