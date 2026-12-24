@@ -2,6 +2,7 @@ package com.eignex.klause.factor.bool
 
 import com.eignex.klause.factor.bool.internals.buildSignedWeightByVar
 import com.eignex.klause.factor.bool.internals.nonReifiedBoolUpdateBreakMakeLoop
+import com.eignex.klause.factor.bool.internals.signedFlipDelta
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.UnitConsts
@@ -19,8 +20,6 @@ internal class CardinalityInvariant(
 ) : Invariant {
 
     private val signedByVar: IntLongMap = buildSignedWeightByVar(UnitConsts(literals.size), literals)
-
-    private fun signedForVar(v: Int): Long = signedByVar[v]
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         var count = 0L
@@ -54,23 +53,16 @@ internal class CardinalityInvariant(
     override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
         cardDegree(state.longPayload[factorId], state.violationSoftCap)
 
-    // Compressed violation-degree delta if `u` (currently `uVal`) were flipped at true-count `n`.
-    private fun signedDelta(n: Long, u: Int, uVal: Boolean, softCap: Int): Int {
-        val signedU = signedForVar(u)
-        if (signedU == 0L) return 0
-        val changeU = if (uVal) -signedU else signedU
-        return cardDegree(n + changeU, softCap) - cardDegree(n, softCap)
+    override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
+        val change = signedFlipDelta(state, signedByVar, boolVar, current = true)
+        if (change == 0L) return 0
+        val n = state.longPayload[factorId]
+        return cardDegree(n + change, state.violationSoftCap) - cardDegree(n, state.violationSoftCap)
     }
 
-    override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
-        signedDelta(state.longPayload[factorId], boolVar, state.assignment.boolValue(boolVar), state.violationSoftCap)
-
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        val signed = signedForVar(boolVar)
-        val nowTrue = state.assignment.boolValue(boolVar)
-        val change = if (nowTrue) signed else -signed
         val oldN = state.longPayload[factorId]
-        val newN = oldN + change
+        val newN = oldN + signedFlipDelta(state, signedByVar, boolVar, current = false)
         state.longPayload[factorId] = newN
         return cardDegree(newN, state.violationSoftCap) - cardDegree(oldN, state.violationSoftCap)
     }
@@ -79,26 +71,17 @@ internal class CardinalityInvariant(
         val n = state.longPayload[factorId]
         if (cardHolds(n)) return
         val wantIncrease = n < min
-        if (boolVars.size == literals.size) {
-            for (lit in literals) {
-                val v = Lit.variable(lit)
-                val isTrue = Lit.evaluate(lit, state.assignment.boolValue(v))
-                val helpsIncrease = !isTrue
-                if (wantIncrease == helpsIncrease) sink.addChannelingBoolFlip(state, v)
-            }
-            return
-        }
-        for (v in boolVars) {
+        var i = 0
+        // The literals are sorted, so those of one variable are adjacent.
+        while (i < literals.size) {
+            val v = Lit.variable(literals[i])
+            val value = state.assignment.boolValue(v)
             var netChange = 0
-            for (lit in literals) {
-                if (Lit.variable(lit) != v) continue
-                netChange += if (Lit.evaluate(lit, state.assignment.boolValue(v))) -1 else +1
+            while (i < literals.size && Lit.variable(literals[i]) == v) {
+                netChange += if (Lit.evaluate(literals[i++], value)) -1 else 1
             }
-            if (wantIncrease && netChange > 0) {
-                sink.addChannelingBoolFlip(state, v)
-            } else if (!wantIncrease && netChange < 0) {
-                sink.addChannelingBoolFlip(state, v)
-            }
+            val helps = if (wantIncrease) netChange > 0 else netChange < 0
+            if (helps) sink.addChannelingBoolFlip(state, v)
         }
     }
 
@@ -151,16 +134,11 @@ internal class CardinalityInvariant(
     // Early-out when both pre- and post-flip counts sit at least `maxAbsSigned` inside `[min, max]`, where no
     // single flip can change violation.
     override fun updateBoolBreakMakeForFlip(state: LocalSearchState, factorId: Int, flippedVar: Int) {
-        val signedFlipped = signedForVar(flippedVar)
-        if (signedFlipped == 0L) return
+        val change = signedFlipDelta(state, signedByVar, flippedVar, current = false)
+        if (change == 0L) return
         val newN = state.longPayload[factorId]
-        val flippedPost = state.assignment.boolValue(flippedVar)
-        val changeV = if (flippedPost) signedFlipped else -signedFlipped
-        val oldN = newN - changeV
-        val oldViolated = oldN < min || oldN > max
-        val newViolated = newN < min || newN > max
-        if (!oldViolated && !newViolated &&
-            oldN - maxAbsSigned >= min && oldN + maxAbsSigned <= max &&
+        val oldN = newN - change
+        if (oldN - maxAbsSigned >= min && oldN + maxAbsSigned <= max &&
             newN - maxAbsSigned >= min && newN + maxAbsSigned <= max
         ) {
             return
