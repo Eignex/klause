@@ -6,6 +6,7 @@ import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
@@ -38,6 +39,36 @@ internal fun PolynomialFormula.reduced(
     arithmetic: PolynomialArithmetic,
 ): PolynomialFormulaReduction =
     PolynomialFormulaReduction.prepare(this, realCount, arithmetic).asSequence().filterNotNull().single()
+
+internal fun SmtLibPolynomialProblem.reduced(): PolynomialFormulaReduction {
+    val arithmetic = PolynomialArithmetic()
+    return PolynomialFormula.normalize(formula, arithmetic).reduced(realCount, arithmetic)
+}
+
+internal fun SmtLibPolynomialProblem.booleanRegions(): List<PolynomialBooleanRegion> {
+    val arithmetic = PolynomialArithmetic()
+    return PolynomialFormula.normalize(formula, arithmetic).booleanRegions(arithmetic)
+        .asSequence().filterNotNull().toList()
+}
+
+internal fun SmtLibPolynomialProblem.refutesBooleans(): Boolean {
+    val arithmetic = PolynomialArithmetic()
+    return PolynomialFormula.normalize(formula, arithmetic).refuteBooleans(arithmetic, 128, 2048, 4096)
+}
+
+// Checks one retained invocation under each value of the first Boolean in turn and verifies the witness it finds.
+internal fun SmtLibPolynomialProblem.verifyWitnesses(
+    pins: List<Boolean>,
+    params: QfNraParams = QfNraParams(),
+    verify: (Boolean, QfNraAssignment) -> Unit,
+) = PolynomialTheoryService(formula, boolCount, realCount).invocation(params).use { invocation ->
+    for (pin in pins) {
+        val result = invocation.check(PolynomialCondition(bools = mapOf(0 to pin)))
+        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
+        assertEquals(pin, witness.boolValue(0))
+        verify(pin, witness)
+    }
+}
 
 // A witness probe over a normalized formula, whose conjunctive atoms guide the proposal and whose seed is zero outside
 // the fixed coordinates.

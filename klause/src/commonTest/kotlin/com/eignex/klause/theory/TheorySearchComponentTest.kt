@@ -20,6 +20,17 @@ class TheorySearchComponentTest {
 
     private fun boundedColumn() = intProblem(IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(10), null, null))
 
+    // Assigns the live upper bound of the single column.
+    private fun upperBoundComponent(): TheorySearchComponent<Long> {
+        val theory = object : Theory<Long> {
+            override val model: Problem = boundedColumn()
+
+            override fun check(bools: BooleanArray, context: TheoryContext): TheoryCheck<Long> =
+                TheoryCheck.Sat(context.intUpperBound(0) ?: 10L)
+        }
+        return TheorySearchComponent(theory, SearchModelKey(Long::class))
+    }
+
     @Test
     fun `theory check should read shared integer bounds without a CP domain`() {
         val model = boundedColumn()
@@ -82,14 +93,7 @@ class TheorySearchComponentTest {
 
     @Test
     fun `semantic bound changes should invalidate cached batch assignments`() {
-        val model = boundedColumn()
-        val theory = object : Theory<Long> {
-            override val model: Problem = model
-
-            override fun check(bools: BooleanArray, context: TheoryContext): TheoryCheck<Long> =
-                TheoryCheck.Sat(context.intUpperBound(0) ?: 10L)
-        }
-        val component = TheorySearchComponent(theory, SearchModelKey(Long::class))
+        val component = upperBoundComponent()
         val session = SearchSession(listOf(component))
         assertIs<ComponentResult.Consistent>(session.initialize())
         assertEquals(10L, session.model().valueOf(component.assignmentKey))
@@ -101,14 +105,7 @@ class TheorySearchComponentTest {
 
     @Test
     fun `retraction should clear batch assignments before checking the restored conditions`() {
-        val model = boundedColumn()
-        val theory = object : Theory<Long> {
-            override val model: Problem = model
-
-            override fun check(bools: BooleanArray, context: TheoryContext): TheoryCheck<Long> =
-                TheoryCheck.Sat(context.intUpperBound(0) ?: 10L)
-        }
-        val component = TheorySearchComponent(theory, SearchModelKey(Long::class))
+        val component = upperBoundComponent()
         val session = SearchSession(listOf(component))
         assertIs<ComponentResult.Consistent>(session.initialize())
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.IntAtMost(0, 4)))

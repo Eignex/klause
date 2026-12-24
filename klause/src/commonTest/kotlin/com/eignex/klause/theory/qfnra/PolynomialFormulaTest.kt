@@ -40,10 +40,8 @@ class PolynomialFormulaTest {
                     "(and (= b ($left (- x y) 0)) (= c ($right (* $scalar (- x y)) 0)) (not (= b c)))",
                     reals = "x y", bools = "b c",
                 )
-                val arithmetic = PolynomialArithmetic()
-                val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-                val refuted = formula.refuteBooleans(arithmetic, 128, 2048, 4096)
+                val refuted = source.refutesBooleans()
 
                 assertTrue(refuted)
             }
@@ -56,10 +54,8 @@ class PolynomialFormulaTest {
             val source = polynomialSource(
                 "(and (= b ($left (- x y) 0)) (= c ($right (* 3 (- x y)) 0)) (= b c))", reals = "x y", bools = "b c",
             )
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-            val refuted = formula.refuteBooleans(arithmetic, 128, 2048, 4096)
+            val refuted = source.refutesBooleans()
 
             assertTrue(refuted)
         }

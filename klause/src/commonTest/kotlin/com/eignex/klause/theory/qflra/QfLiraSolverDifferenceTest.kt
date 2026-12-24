@@ -123,19 +123,8 @@ class QfLiraSolverDifferenceTest {
             numBoolVars = 2,
             intBounds = openBounds(0),
         )
-        ExactLiraSearchComponent(model).use { component ->
-            val session = startedSession(2, component)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertIs<ComponentCheck.Indeterminate>(component.check(session))
 
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
-
-            assertIs<ComponentCheck.Feasible>(component.check(session))
-            val witness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
-            assertTrue(witness.reals.single() >= BigFraction.ofLong(-2L))
-            assertTrue(witness.reals.single() <= BigFraction.ZERO)
-            assertNotNull(component.lpMetrics)
-        }
+        assertCompletedWithin(model, BigFraction.ofLong(-2L), BigFraction.ZERO)
     }
 
     @Test
@@ -146,19 +135,10 @@ class QfLiraSolverDifferenceTest {
             numBoolVars = 2,
             intBounds = openBounds(0),
         )
-        ExactLiraSearchComponent(model).use { component ->
-            val session = startedSession(2, component)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertIs<ComponentCheck.Indeterminate>(component.check(session))
 
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
-
-            assertIs<ComponentCheck.Feasible>(component.check(session))
-            val witness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
-            assertTrue(witness.reals.single() >= BigFraction.of(bigIntOf(1), bigIntOf(3)))
-            assertTrue(witness.reals.single() <= BigFraction.of(bigIntOf(1), bigIntOf(2)))
-            assertNotNull(component.lpMetrics)
-        }
+        assertCompletedWithin(
+            model, BigFraction.of(bigIntOf(1), bigIntOf(3)), BigFraction.of(bigIntOf(1), bigIntOf(2)),
+        )
     }
 
     @Test
@@ -422,6 +402,23 @@ class QfLiraSolverDifferenceTest {
                 assertIs<ComponentResult.Consistent>(result)
                 assertIs<SearchResult.Indeterminate>(session.solve(model.numBoolVars))
             }
+        }
+    }
+
+    // The check waits for the unrelated second Boolean and then finds the only real of `model` in the given range.
+    private fun assertCompletedWithin(model: Problem, lower: BigFraction, upper: BigFraction) {
+        ExactLiraSearchComponent(model).use { component ->
+            val session = startedSession(2, component)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentCheck.Indeterminate>(component.check(session))
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
+
+            assertIs<ComponentCheck.Feasible>(component.check(session))
+            val witness = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            assertTrue(witness.reals.single() >= lower)
+            assertTrue(witness.reals.single() <= upper)
+            assertNotNull(component.lpMetrics)
         }
     }
 }

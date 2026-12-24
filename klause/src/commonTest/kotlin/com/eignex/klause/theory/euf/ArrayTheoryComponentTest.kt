@@ -22,12 +22,11 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ArrayTheoryComponentTest {
+    private val cc = CongruenceClosureComponent()
+    private val arrays = ArrayTheoryComponent(cc).apply { registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT) }
+
     @Test
     fun `read-over-write at same index should refute value mismatch`() {
-        val cc = CongruenceClosureComponent()
-        val arrays = ArrayTheoryComponent(cc)
-        arrays.registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
-
         val a = cc.addConstant(ARRAY_SORT)
         val i = cc.addConstant(INDEX_SORT)
         val v = cc.addConstant(VALUE_SORT)
@@ -41,10 +40,6 @@ class ArrayTheoryComponentTest {
 
     @Test
     fun `read-over-write at different indices should refute base mismatch`() {
-        val cc = CongruenceClosureComponent()
-        val arrays = ArrayTheoryComponent(cc)
-        arrays.registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
-
         val a = cc.addConstant(ARRAY_SORT)
         val i = cc.addConstant(INDEX_SORT)
         val j = cc.addConstant(INDEX_SORT)
@@ -61,10 +56,6 @@ class ArrayTheoryComponentTest {
 
     @Test
     fun `read-over-write mismatch with unconstrained indices should force index equality`() {
-        val cc = CongruenceClosureComponent()
-        val arrays = ArrayTheoryComponent(cc)
-        arrays.registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
-
         val a = cc.addConstant(ARRAY_SORT)
         val i = cc.addConstant(INDEX_SORT)
         val j = cc.addConstant(INDEX_SORT)
@@ -83,10 +74,6 @@ class ArrayTheoryComponentTest {
 
     @Test
     fun `extensionality should refute redundant store disequality`() {
-        val cc = CongruenceClosureComponent()
-        val arrays = ArrayTheoryComponent(cc)
-        arrays.registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
-
         val a = cc.addConstant(ARRAY_SORT)
         val i = cc.addConstant(INDEX_SORT)
         val ai = arrays.addSelect(a, i)
@@ -99,10 +86,6 @@ class ArrayTheoryComponentTest {
 
     @Test
     fun `extensionality should refute non-explicit array separation under uninterpreted function`() {
-        val cc = CongruenceClosureComponent()
-        val arrays = ArrayTheoryComponent(cc)
-        arrays.registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
-
         val f = cc.addFunctionSymbol()
         val a = cc.addConstant(ARRAY_SORT)
         val i = cc.addConstant(INDEX_SORT)
@@ -120,8 +103,6 @@ class ArrayTheoryComponentTest {
 
     @Test
     fun `nested arrays should compose read-over-write and extensionality across sort levels`() {
-        val cc = CongruenceClosureComponent()
-        val arrays = ArrayTheoryComponent(cc)
         arrays.registerArraySort(INNER_ARRAY_SORT, INDEX_SORT, VALUE_SORT)
         arrays.registerArraySort(OUTER_ARRAY_SORT, INDEX_SORT, INNER_ARRAY_SORT)
 
@@ -141,7 +122,6 @@ class ArrayTheoryComponentTest {
     @Test
     fun `combined arrays EUF and linear integer arithmetic should coordinate via equality sharing`() {
         IncrementalLiraComponent().use { lira ->
-            val cc = CongruenceClosureComponent()
             val sharer = EqualitySharingComponent(cc, lira)
             val arrays = ArrayTheoryComponent(
                 cc = cc,

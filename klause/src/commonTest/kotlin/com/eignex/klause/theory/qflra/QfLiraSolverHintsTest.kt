@@ -454,15 +454,8 @@ class QfLiraSolverHintsTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.0),
         )
-        ExactLiraSearchComponent(model).use { component ->
-            component.observeCompleteTraversal()
-            val hints = component.pointHints(defaultOpening = true)
-            val session = startedSession(2, component)
 
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-
-            assertNull(hints.preferredBool(1))
-        }
+        assertNoFloatHint(model)
     }
 
     @Test
@@ -473,6 +466,12 @@ class QfLiraSolverHintsTest {
             Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
             numBoolVars = 2,
         )
+
+        assertNoFloatHint(model)
+    }
+
+    // The second Boolean gets no hint once the first is true.
+    private fun assertNoFloatHint(model: Problem) {
         ExactLiraSearchComponent(model).use { component ->
             component.observeCompleteTraversal()
             val hints = component.pointHints(defaultOpening = true)

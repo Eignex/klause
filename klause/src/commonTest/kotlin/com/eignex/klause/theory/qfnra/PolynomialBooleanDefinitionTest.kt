@@ -38,9 +38,8 @@ class PolynomialBooleanDefinitionTest {
             val source = SmtLibPolynomial.parse(
                 "$declarations (declare-const b Bool) (assert (= b (> x0 0)))",
             )
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-            val reduction = formula.reduced(source.realCount, arithmetic)
+
+            val reduction = source.reduced()
             val condition = PolynomialCondition(lower = mapOf(0 to BigFraction.ONE),
                 upper = mapOf(0 to BigFraction.ofLong(2)))
 

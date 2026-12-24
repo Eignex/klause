@@ -28,6 +28,7 @@ import com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.linear.openWitnessVerifier
 import com.eignex.klause.solver.pipeline.linear.toSample
 import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.ExecutionControl
@@ -70,18 +71,8 @@ class AbsEncodingTest {
             realUpper = doubleArrayOf(0.0, 0.0),
         )
         val model = assertNotNull(source.prepareExecutionPlan().polynomialModel)
-        for (input in -2L..2L) {
-            for (output in -2L..2L) {
-                val values = longArrayOf(input, output)
-                val fixed = mutableMapOf(0 to 0L, 1 to 0L)
-                for ((id, column) in model.integerColumns) fixed[column] = values[id]
 
-                val truth = truthAt(model.service.formula, fixed)
-
-                val expected = if (kotlin.math.abs(input) == output) PolynomialFormula.TRUE else PolynomialFormula.FALSE
-                assertEquals(expected, truth)
-            }
-        }
+        model.assertAbsoluteValueTruth()
     }
 
     @Test
@@ -287,18 +278,21 @@ class AbsEncodingTest {
         )
         val model = assertNotNull(source.prepareExecutionPlan().polynomialModel)
         assertEquals(0, model.encodingAttributions.first().sourceFactorIndex)
+
+        model.assertAbsoluteValueTruth()
+    }
+
+    private fun SharedPolynomialModel.assertAbsoluteValueTruth() {
         for (input in -2L..2L) {
             for (output in -2L..2L) {
                 val values = longArrayOf(input, output)
                 val fixed = mutableMapOf(0 to 0L, 1 to 0L)
-                for ((id, column) in model.integerColumns) fixed[column] = values[id]
+                for ((id, column) in integerColumns) fixed[column] = values[id]
 
-                val truth = truthAt(model.service.formula, fixed)
+                val truth = truthAt(service.formula, fixed)
 
-                assertEquals(
-                    if (kotlin.math.abs(input) == output) PolynomialFormula.TRUE else PolynomialFormula.FALSE,
-                    truth,
-                )
+                val expected = if (kotlin.math.abs(input) == output) PolynomialFormula.TRUE else PolynomialFormula.FALSE
+                assertEquals(expected, truth)
             }
         }
     }

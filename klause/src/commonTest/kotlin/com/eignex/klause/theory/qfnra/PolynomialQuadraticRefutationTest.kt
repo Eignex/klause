@@ -4,13 +4,13 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class PolynomialQuadraticRefutationTest {
@@ -26,12 +26,8 @@ class PolynomialQuadraticRefutationTest {
                 "(declare-const x Real) (declare-const y Real) " +
                     "(assert (and $quadratic (>= (+ (* 2 x) y) 3)))",
             )
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-            val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, Int.MAX_VALUE))
 
-            val refuted = preparePolynomialQuadraticRefutation(atoms, arithmetic)
-                .asSequence().filterNotNull().single()
+            val refuted = source.refutesQuadratically()
 
             assertTrue(refuted)
         }
@@ -47,12 +43,8 @@ class PolynomialQuadraticRefutationTest {
             val source = SmtLibPolynomial.parse(
                 "(declare-const x Real) (declare-const y Real) (assert (and $quadratic $affine))",
             )
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-            val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, Int.MAX_VALUE))
 
-            val refuted = preparePolynomialQuadraticRefutation(atoms, arithmetic)
-                .asSequence().filterNotNull().single()
+            val refuted = source.refutesQuadratically()
 
             assertFalse(refuted)
         }
@@ -70,12 +62,8 @@ class PolynomialQuadraticRefutationTest {
             val source = SmtLibPolynomial.parse(
                 "(declare-const x Real) (declare-const y Real) (assert (and $quadratic $affine))",
             )
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-            val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, Int.MAX_VALUE))
 
-            val refuted = preparePolynomialQuadraticRefutation(atoms, arithmetic)
-                .asSequence().filterNotNull().single()
+            val refuted = source.refutesQuadratically()
 
             assertEquals(expected, refuted)
         }
@@ -87,12 +75,8 @@ class PolynomialQuadraticRefutationTest {
             "(declare-const x Real) (declare-const y Real) " +
                 "(assert (and (<= (* (+ x y) (+ x y)) 1) (= (+ x y) 2)))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, Int.MAX_VALUE))
 
-        val refuted = preparePolynomialQuadraticRefutation(atoms, arithmetic)
-            .asSequence().filterNotNull().single()
+        val refuted = source.refutesQuadratically()
 
         assertTrue(refuted)
     }
@@ -103,12 +87,8 @@ class PolynomialQuadraticRefutationTest {
             "(declare-const x Real) (declare-const y Real) " +
                 "(assert (and (<= (* x x) 1) (>= (+ x y) 3)))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, Int.MAX_VALUE))
 
-        val refuted = preparePolynomialQuadraticRefutation(atoms, arithmetic)
-            .asSequence().filterNotNull().single()
+        val refuted = source.refutesQuadratically()
 
         assertFalse(refuted)
     }
@@ -119,11 +99,8 @@ class PolynomialQuadraticRefutationTest {
             "(declare-const x Real) (assert (and (<= (* x x) 1) (>= x 2)))",
         )
         val arithmetic = PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = 0))
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, Int.MAX_VALUE))
 
-        val refuted = preparePolynomialQuadraticRefutation(atoms, arithmetic)
-            .asSequence().filterNotNull().single()
+        val refuted = source.refutesQuadratically(arithmetic)
 
         assertFalse(refuted)
     }
@@ -135,9 +112,7 @@ class PolynomialQuadraticRefutationTest {
         )
         var cancelled = false
         val arithmetic = PolynomialArithmetic(ExecutionControl { cancelled })
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, Int.MAX_VALUE))
-        val preparing = preparePolynomialQuadraticRefutation(atoms, arithmetic)
+        val preparing = preparePolynomialQuadraticRefutation(source.conjunctiveAtoms(arithmetic), arithmetic)
         preparing.next()
 
         cancelled = true
@@ -153,4 +128,9 @@ class PolynomialQuadraticRefutationTest {
 
         assertEquals(BigFraction.ZERO, witness.realValue(0).rational)
     }
+
+    private fun SmtLibPolynomialProblem.refutesQuadratically(
+        arithmetic: PolynomialArithmetic = PolynomialArithmetic(),
+    ): Boolean = preparePolynomialQuadraticRefutation(conjunctiveAtoms(arithmetic), arithmetic)
+        .asSequence().filterNotNull().single()
 }

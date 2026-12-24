@@ -93,23 +93,16 @@ class PolynomialBooleanEqualityRegionsTest {
                 "(assert (and (=> b (and (= x2 (* x0 x1)) (distinct x2 0) (= (* x0 x3 x3) 1))) " +
                 "(=> (not b) (and (= x0 0) (= x1 3) (= x2 0) (= x3 1)))))",
         )
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
-        service.invocation().use { invocation ->
-            for (pin in listOf(true, false, true)) {
-                val result = invocation.check(PolynomialCondition(bools = mapOf(0 to pin)))
-
-                val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
-                val algebraic = AlgebraicArithmetic(PolynomialArithmetic())
-                assertEquals(pin, witness.boolValue(0))
-                if (pin) {
-                    assertTrue(algebraic.sign(witness.realValue(2)) != 0)
-                    assertEquals(0, algebraic.compare(witness.realValue(2),
-                        algebraic.multiply(witness.realValue(0), witness.realValue(1))))
-                } else {
-                    assertEquals(0, algebraic.sign(witness.realValue(0)))
-                    assertEquals(0, algebraic.sign(witness.realValue(2)))
-                }
+        source.verifyWitnesses(listOf(true, false, true)) { pin, witness ->
+            val algebraic = AlgebraicArithmetic(PolynomialArithmetic())
+            if (pin) {
+                assertTrue(algebraic.sign(witness.realValue(2)) != 0)
+                assertEquals(0, algebraic.compare(witness.realValue(2),
+                    algebraic.multiply(witness.realValue(0), witness.realValue(1))))
+            } else {
+                assertEquals(0, algebraic.sign(witness.realValue(0)))
+                assertEquals(0, algebraic.sign(witness.realValue(2)))
             }
         }
     }
@@ -167,23 +160,16 @@ class PolynomialBooleanEqualityRegionsTest {
             "(declare-const b Bool) " +
                 "(assert (and (=> b (> x0 0)) (=> b (= (* x0 x1) 1)) (=> (not b) (= x0 0)) (=> (not b) (= x1 3))))",
         )
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
-        service.invocation().use { invocation ->
-            for (pin in listOf(true, false, true)) {
-                val result = invocation.check(PolynomialCondition(bools = mapOf(0 to pin)))
-
-                val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
-                val x = assertNotNull(witness.realValue(0).rational)
-                val y = assertNotNull(witness.realValue(1).rational)
-                assertEquals(pin, witness.boolValue(0))
-                if (pin) {
-                    assertTrue(x > BigFraction.ZERO)
-                    assertEquals(BigFraction.ONE, x * y)
-                } else {
-                    assertEquals(BigFraction.ZERO, x)
-                    assertEquals(BigFraction.ofLong(3), y)
-                }
+        source.verifyWitnesses(listOf(true, false, true)) { pin, witness ->
+            val x = assertNotNull(witness.realValue(0).rational)
+            val y = assertNotNull(witness.realValue(1).rational)
+            if (pin) {
+                assertTrue(x > BigFraction.ZERO)
+                assertEquals(BigFraction.ONE, x * y)
+            } else {
+                assertEquals(BigFraction.ZERO, x)
+                assertEquals(BigFraction.ofLong(3), y)
             }
         }
     }
@@ -294,18 +280,12 @@ class PolynomialBooleanEqualityRegionsTest {
             "(declare-const b Bool) " +
                 "(assert (and (=> b (= x0 (* x1 x1))) (=> (not b) (= x0 (+ (* x1 x1) 1))) (= (* x1 x1) 2)))",
         )
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
+        val params = QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0))
 
-        service.invocation(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0))).use { invocation ->
-            for (pin in listOf(false, true, false)) {
-                val result = invocation.check(PolynomialCondition(bools = mapOf(0 to pin)))
-
-                val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
-                assertEquals(pin, witness.boolValue(0))
-                val algebraic = AlgebraicArithmetic(PolynomialArithmetic())
-                assertEquals(0, algebraic.compare(witness.realValue(0),
-                    algebraic.rational(BigFraction.ofLong(if (pin) 2L else 3L))))
-            }
+        source.verifyWitnesses(listOf(false, true, false), params) { pin, witness ->
+            val algebraic = AlgebraicArithmetic(PolynomialArithmetic())
+            assertEquals(0, algebraic.compare(witness.realValue(0),
+                algebraic.rational(BigFraction.ofLong(if (pin) 2L else 3L))))
         }
     }
 }
