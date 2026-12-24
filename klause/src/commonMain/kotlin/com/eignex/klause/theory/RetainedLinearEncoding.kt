@@ -35,7 +35,7 @@ internal class RetainedLinearEncoding(
             val index = targetIds.getOrNull(attribution.sourceFactorIndex) ?: return null
             if (index < 0) continue
             if (row.source !== mapping.source.factors[attribution.sourceFactorIndex]) return null
-            if (attribution.integerConditions.isNotEmpty() || attribution.booleanConditions.isNotEmpty() ||
+            if (!attribution.conditions.isEmpty ||
                 attribution.auxiliaries.isNotEmpty() || attribution.integerEmbeddings.isNotEmpty() ||
                 attribution.realEmbeddings.isNotEmpty()
             ) return null

@@ -456,6 +456,35 @@ class FactorPolynomialProjectionTest {
     }
 
     @Test
+    fun `polynomial attributions should share immutable fixed conditions across factors`() {
+        val source = Problem(
+            0, 3, arrayOf(IntDomain(2, 2), IntDomain(5, 5), IntDomain(0, 0)),
+            arrayOf(
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 2),
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 5),
+                Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 0),
+            ),
+            openIntLo = booleanArrayOf(false, false, true),
+            openIntHi = booleanArrayOf(false, false, true),
+        )
+
+        val projection = assertNotNull(source.integerPolynomialProjection(
+            source, FactorProjectionProviders.Default.prepare(source), ExecutionControl.Never, onDecline = {},
+        ))
+
+        val expected = mapOf(SourceIntId(0) to bigIntOf(2), SourceIntId(1) to bigIntOf(5))
+        assertEquals(3, projection.attributions.size)
+        val first = projection.attributions.first()
+        for (attribution in projection.attributions) {
+            assertSame(first.conditions, attribution.conditions)
+        }
+        (first.integerConditions as MutableMap).clear()
+        for (attribution in projection.attributions) {
+            assertEquals(expected, attribution.integerConditions)
+        }
+    }
+
+    @Test
     fun `transient installation cancellation should discard the selected projection`() {
         val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)
         val source = openProblem(arrayOf(IntDomain(0, 0)), row)

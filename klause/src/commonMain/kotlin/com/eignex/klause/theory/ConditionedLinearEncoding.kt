@@ -55,6 +55,7 @@ internal fun PreparedFactorProjections.installConditionedLinearFactor(
     cancellation: ExecutionControl,
     allocator: EncodingRealAllocator,
     onDecline: (EncoderDecline) -> Unit,
+    conditions: EncodingConditions = EncodingConditions.of(integerPins, booleanPins),
 ): List<EncodedTheoryFactor>? {
     val domains = conditionedLinearDomains(index, cancellation) ?: run {
         onDecline(if (cancellation()) EncoderDecline.RESOURCE else EncoderDecline.CONDITIONS)
@@ -97,9 +98,8 @@ internal fun PreparedFactorProjections.installConditionedLinearFactor(
             val previous = relation.attribution
             val attribution = EncodingAttribution(previous.sourceFactorIndex,
                 previous.booleans, (previous.integers + domains.map { it.first }).distinct(), previous.reals,
-                auxiliaries = previous.auxiliaries, integerConditions = integerPins,
-                booleanConditions = booleanPins, affineAuxiliaries = previous.affineAuxiliaries,
-                linearGuards = previous.linearGuards)
+                auxiliaries = previous.auxiliaries, affineAuxiliaries = previous.affineAuxiliaries,
+                linearGuards = previous.linearGuards, conditions = conditions)
             for (form in lowering.forms(clauses)) result += EncodedTheoryFactor(source, form, attribution)
         }
         return true
