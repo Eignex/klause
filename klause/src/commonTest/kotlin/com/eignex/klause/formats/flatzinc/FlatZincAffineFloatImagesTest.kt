@@ -46,7 +46,7 @@ class FlatZincAffineFloatImagesTest {
     @Test
     fun `affine sums should propagate strict linear predicates through aliases and forward definitions`() {
         for (predicate in listOf("eq", "ne", "le", "lt")) {
-            val program = parseFlatZinc(
+            val result = propagatedResult(
                 """
                 var 1..4: n;
                 var float: raw;
@@ -62,22 +62,15 @@ class FlatZincAffineFloatImagesTest {
                 constraint int_eq(n, 2);
                 solve satisfy;
                 """.trimIndent(),
-                exactFloats = true,
             )
 
-            val route = assertIs<SourceProblemRoute.Finite>(program.problem.pipelineRoute())
-            val deductions = assertIs<PropagationResult.Implied>(route.problem.baked)
-
-            assertEquals(
-                predicate != "ne" && predicate != "lt",
-                deductions.boolValueOrNull(program.boolVarsByName.getValue("result")),
-            )
+            assertEquals(predicate != "ne" && predicate != "lt", result)
         }
     }
 
     @Test
     fun `integer substitution should retain exact binary64 coefficients`() {
-        val program = parseFlatZinc(
+        val result = propagatedResult(
             """
             var 0..4: n;
             var float: raw;
@@ -89,13 +82,9 @@ class FlatZincAffineFloatImagesTest {
             constraint int_eq(n, 3);
             solve satisfy;
             """.trimIndent(),
-            exactFloats = true,
         )
 
-        val route = assertIs<SourceProblemRoute.Finite>(program.problem.pipelineRoute())
-        val deductions = assertIs<PropagationResult.Implied>(route.problem.baked)
-
-        assertEquals(false, deductions.boolValueOrNull(program.boolVarsByName.getValue("result")))
+        assertEquals(false, result)
     }
 
     @Test
@@ -118,7 +107,7 @@ class FlatZincAffineFloatImagesTest {
 
     @Test
     fun `chained finite products should propagate reified comparisons from fixed integers`() {
-        val program = parseFlatZinc(
+        val result = propagatedResult(
             """
             var -3..3: n;
             var float: raw;
@@ -134,18 +123,14 @@ class FlatZincAffineFloatImagesTest {
             constraint int_eq(n, -3);
             solve satisfy;
             """.trimIndent(),
-            exactFloats = true,
         )
 
-        val route = assertIs<SourceProblemRoute.Finite>(program.problem.pipelineRoute())
-        val deductions = assertIs<PropagationResult.Implied>(route.problem.baked)
-
-        assertEquals(true, deductions.boolValueOrNull(program.boolVarsByName.getValue("result")))
+        assertEquals(true, result)
     }
 
     @Test
     fun `constant products and float equalities should preserve integer images`() {
-        val program = parseFlatZinc(
+        val result = propagatedResult(
             """
             var 1..3: n;
             var float: raw;
@@ -159,12 +144,16 @@ class FlatZincAffineFloatImagesTest {
             constraint int_eq(n, 3);
             solve satisfy;
             """.trimIndent(),
-            exactFloats = true,
         )
 
+        assertEquals(true, result)
+    }
+
+    // What root propagation decides for the Boolean variable `result`.
+    private fun propagatedResult(source: String): Boolean? {
+        val program = parseFlatZinc(source, exactFloats = true)
         val route = assertIs<SourceProblemRoute.Finite>(program.problem.pipelineRoute())
         val deductions = assertIs<PropagationResult.Implied>(route.problem.baked)
-
-        assertEquals(true, deductions.boolValueOrNull(program.boolVarsByName.getValue("result")))
+        return deductions.boolValueOrNull(program.boolVarsByName.getValue("result"))
     }
 }

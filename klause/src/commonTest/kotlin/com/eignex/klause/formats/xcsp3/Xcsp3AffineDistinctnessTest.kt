@@ -137,14 +137,7 @@ class Xcsp3AffineDistinctnessTest {
                 <intension>ne(x,add(y,1))</intension><intension>ne(x,add(z,2))</intension>
                 <intension>ne(add(y,1),add(z,2))</intension></constraints></instance>""",
         ).problem
-        val prepared = Presolver.runSource(parsed, recovery).problem
-        val global = prepared.factors.filterIsInstance<AllDifferent>().single { it.isAffine }
-        val problem = Problem(
-            numBoolVars = parsed.numBoolVars,
-            numIntVars = parsed.numIntVars,
-            declaredIntDomains = parsed.declaredIntDomains,
-            factors = arrayOf(global),
-        )
+        val problem = affineGlobalAlone(parsed)
 
         PropagationReasonOracle.assertReasonsImply(problem, "affine source hole") { state ->
             state.excludeIntValue(1, 1)
@@ -174,14 +167,7 @@ class Xcsp3AffineDistinctnessTest {
                 <intension>ne(x[0],add(x[2],2))</intension>
                 <intension>ne(add(x[1],1),add(x[2],2))</intension></constraints></instance>""",
         ).problem
-        val prepared = Presolver.runSource(parsed, recovery).problem
-        val global = prepared.factors.filterIsInstance<AllDifferent>().single { it.isAffine }
-        val problem = Problem(
-            numBoolVars = parsed.numBoolVars,
-            numIntVars = parsed.numIntVars,
-            declaredIntDomains = parsed.declaredIntDomains,
-            factors = arrayOf(global),
-        )
+        val problem = affineGlobalAlone(parsed)
 
         PropagationReasonOracle.assertReasonsImply(problem, "affine Hall") { state ->
             state.tightenIntMin(0, 1) && state.tightenIntMax(0, 2) &&
@@ -353,5 +339,16 @@ class Xcsp3AffineDistinctnessTest {
 
         val restored = checkNotNull(PresolveMatrixCodec.materialize(matrix))
         assertEquals(source.factors.toList(), restored.factors.toList())
+    }
+
+    // The recovered affine relation over the declarations of `parsed`, without its other factors.
+    private fun affineGlobalAlone(parsed: Problem): Problem {
+        val prepared = Presolver.runSource(parsed, recovery).problem
+        return Problem(
+            numBoolVars = parsed.numBoolVars,
+            numIntVars = parsed.numIntVars,
+            declaredIntDomains = parsed.declaredIntDomains,
+            factors = arrayOf(prepared.factors.filterIsInstance<AllDifferent>().single { it.isAffine }),
+        )
     }
 }

@@ -214,28 +214,9 @@ class Xcsp3GlobalsTest {
 
     @Test
     fun `cumulative with strict variable capacity should reject simultaneous load equal to capacity`() {
-        val strict = parse(
-            """
-            <cumulative>
-              <origins>s0 s1</origins>
-              <lengths>1 1</lengths>
-              <heights>1 1</heights>
-              <condition>(lt,c)</condition>
-            </cumulative>
-            """.trimIndent(),
-            """<var id="s0">0</var><var id="s1">0</var><var id="c">2</var>""",
-        )
-        val nonStrict = parse(
-            """
-            <cumulative>
-              <origins>s0 s1</origins>
-              <lengths>1 1</lengths>
-              <heights>1 1</heights>
-              <condition>(le,c)</condition>
-            </cumulative>
-            """.trimIndent(),
-            """<var id="s0">0</var><var id="s1">0</var><var id="c">2</var>""",
-        )
+        val vars = """<var id="s0">0</var><var id="s1">0</var><var id="c">2</var>"""
+        val strict = parse(unitCumulative("lt"), vars)
+        val nonStrict = parse(unitCumulative("le"), vars)
 
         assertEquals(emptySet(), solutions(strict, 3))
         assertEquals(setOf(listOf(0L, 0L, 2L)), solutions(nonStrict, 3))
@@ -261,17 +242,7 @@ class Xcsp3GlobalsTest {
             ),
         )
         for ((vars, expected, label) in cases) {
-            val parsed = parse(
-                """
-                <cumulative>
-                  <origins>s0 s1</origins>
-                  <lengths>1 1</lengths>
-                  <heights>1 1</heights>
-                  <condition>(lt,c)</condition>
-                </cumulative>
-                """.trimIndent(),
-                vars,
-            )
+            val parsed = parse(unitCumulative("lt"), vars)
 
             assertEquals(expected, solutions(parsed, 3), label)
         }
@@ -1137,4 +1108,13 @@ class Xcsp3GlobalsTest {
         assertIs<SolveResult.Sat>(baked.solve(x to -1L))
         assertIs<SolveResult.Sat>(baked.solve(x to 0L))
     }
+
+    private fun unitCumulative(comparison: String): String = """
+        <cumulative>
+          <origins>s0 s1</origins>
+          <lengths>1 1</lengths>
+          <heights>1 1</heights>
+          <condition>($comparison,c)</condition>
+        </cumulative>
+    """.trimIndent()
 }
