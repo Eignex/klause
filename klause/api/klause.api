@@ -5139,7 +5139,7 @@ public abstract interface class com/eignex/klause/ir/IntDomain {
 	public abstract fun contains (J)Z
 	public abstract fun excludeValue (J)Lcom/eignex/klause/ir/IntDomain;
 	public abstract fun excludeValues ([J)Lcom/eignex/klause/ir/IntDomain;
-	public abstract fun forEachHole (Lcom/eignex/klause/ir/IntConsumer;)V
+	public fun forEachHole (Lcom/eignex/klause/ir/IntConsumer;)V
 	public abstract fun forEachHoleInRange (JJLcom/eignex/klause/ir/IntConsumer;)V
 	public abstract fun getHoleCount ()J
 	public abstract fun getMax ()J
@@ -5163,6 +5163,7 @@ public final class com/eignex/klause/ir/IntDomain$Companion {
 
 public final class com/eignex/klause/ir/IntDomain$DefaultImpls {
 	public static fun clamp (Lcom/eignex/klause/ir/IntDomain;J)J
+	public static fun forEachHole (Lcom/eignex/klause/ir/IntDomain;Lcom/eignex/klause/ir/IntConsumer;)V
 	public static fun getValueCount (Lcom/eignex/klause/ir/IntDomain;)J
 	public static fun higher (Lcom/eignex/klause/ir/IntDomain;J)J
 	public static fun isFixed (Lcom/eignex/klause/ir/IntDomain;)Z

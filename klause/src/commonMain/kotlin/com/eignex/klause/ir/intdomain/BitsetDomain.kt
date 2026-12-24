@@ -123,14 +123,6 @@ internal class BitsetDomain(
         }
     }
 
-    override fun forEachHole(action: IntConsumer) {
-        var v = min + 1
-        while (v < max) {
-            if (!PackedBits.has(bitset, (v - bitsetLo).toInt())) action.accept(v)
-            v++
-        }
-    }
-
     override fun forEachHoleInRange(lo: Long, hi: Long, action: IntConsumer) {
         val from = if (lo > min) lo else min
         val to = if (hi < max) hi else max
