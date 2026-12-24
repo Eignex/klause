@@ -77,12 +77,6 @@ internal class MatrixParallelRows {
     // Per-slot indexed state for O(1) retraction when a slot is modified or tombstoned.
     private val indexedSlots = MutableIntObjectMap<SlotRecord>()
 
-    fun reset() {
-        cursor.reset()
-        needsRebuild = false
-        clearIndices()
-    }
-
     private fun clearIndices() {
         integralBuckets.clear()
         exactRealBuckets.clear()
