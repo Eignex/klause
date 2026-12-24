@@ -48,7 +48,7 @@ class MddTest {
             recordStride = 4,
             cost = 0,
         )
-        for (diagram in listOf(pairMdd(), weighted)) assertStreamedKeyMatches(diagram)
+        for (diagram in listOf(pairMdd(), weighted)) assertStreamedKeyMatches(diagram, diagram::writeStructuralKey)
     }
 
     @Test
@@ -91,7 +91,7 @@ class MddTest {
         assertEquals(0L, roundTripped.assignment.intValue(0))
         assertEquals(10L, roundTripped.assignment.intValue(1))
 
-        assertStreamedKeyMatches(diagram)
+        assertStreamedKeyMatches(diagram, diagram::writeStructuralKey)
     }
 
     @Test
@@ -223,11 +223,11 @@ internal fun pairMdd() = Mdd(
     recordStride = 3,
 )
 
-internal fun assertStreamedKeyMatches(factor: Factor) {
+internal fun assertStreamedKeyMatches(factor: Factor, writeKey: (StreamingKeySink) -> Unit) {
     val streamed = mutableListOf<Long>()
     val materialized = mutableListOf<Long>()
 
-    factor.writeStructuralKey(StreamingKeySink { streamed.add(it) })
+    writeKey(StreamingKeySink { streamed.add(it) })
     factor.structuralKey().writeTo { materialized.add(it) }
 
     assertEquals(materialized, streamed)
