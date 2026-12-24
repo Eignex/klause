@@ -27,9 +27,7 @@ class GreedyInit {
         val problem = state.problem
         val varCount = problem.numBoolVars + problem.numIntVars
         val eligibility = MoveSink()
-        eligibility.setAssumptions(state.assumptions)
-        eligibility.setInvariants(state.invariants)
-        eligibility.setOwners(state.seeding.ownerInt)
+        eligibility.setRestrictions(state)
         val order = IntArray(varCount)
         yield(null)
         for (i in order.indices) {

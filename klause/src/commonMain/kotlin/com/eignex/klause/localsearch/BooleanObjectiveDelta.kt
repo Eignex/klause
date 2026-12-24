@@ -33,9 +33,7 @@ internal class BooleanObjectiveDelta private constructor(
             }
             sum.addDelta(coefficients[term], before, after)
         }
-        val delta = sum.toDouble()
-        if (delta == 0.0) return 0.0
-        return if (minimize) delta else -delta
+        return signed(sum)
     }
 
     fun delta(assignment: Assignment, move: Move, poll: () -> Unit): Double {
@@ -64,9 +62,7 @@ internal class BooleanObjectiveDelta private constructor(
                 sum.addDelta(coefficients[term], before, after)
             }
         }
-        val delta = sum.toDouble()
-        if (delta == 0.0) return 0.0
-        return if (minimize) delta else -delta
+        return signed(sum)
     }
 
     fun difference(assignment: Assignment, slots: IntArrayList, saved: LongArray, poll: () -> Unit): Double {
@@ -90,6 +86,11 @@ internal class BooleanObjectiveDelta private constructor(
             }
             sum.addDelta(coefficients[term], old, value(term, poll, assignment::boolValue))
         }
+        return signed(sum)
+    }
+
+    // An unchanged objective reads as a positive zero in both directions.
+    private fun signed(sum: ExactIntSum): Double {
         val delta = sum.toDouble()
         if (delta == 0.0) return 0.0
         return if (minimize) delta else -delta

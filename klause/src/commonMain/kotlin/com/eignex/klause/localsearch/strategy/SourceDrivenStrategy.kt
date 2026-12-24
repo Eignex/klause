@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch.strategy
 
+import com.eignex.klause.localsearch.CompoundTally
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.ScoredObjectiveGuide
@@ -187,23 +188,11 @@ class SourceDrivenStrategy(
         cancellation: ExecutionControl,
         stalled: Boolean,
     ) {
-        noiseSink.clear()
-        scoreSink.clear()
-        alternativeSink.clear()
-        noiseSink.setAssumptions(state.assumptions)
-        scoreSink.setAssumptions(state.assumptions)
-        noiseSink.setInvariants(state.invariants)
-        scoreSink.setInvariants(state.invariants)
-        noiseSink.setOwners(state.seeding.ownerInt)
-        scoreSink.setOwners(state.seeding.ownerInt)
-        alternativeSink.setAssumptions(state.assumptions)
-        alternativeSink.setInvariants(state.invariants)
-        alternativeSink.setOwners(state.seeding.ownerInt)
         // With a Boolean closure, compounds are tallied once at the raw sink before closing into the pools.
         val pooledTally = if (state.booleanRepairs == null) state.compoundTally else null
-        noiseSink.compoundTally = pooledTally
-        scoreSink.compoundTally = pooledTally
-        alternativeSink.compoundTally = pooledTally
+        noiseSink.reset(state, pooledTally)
+        scoreSink.reset(state, pooledTally)
+        alternativeSink.reset(state, pooledTally)
         if (prioritizePrimaryRepairs) {
             noiseSink.alternativeRepairs = alternativeSink
             scoreSink.alternativeRepairs = alternativeSink
@@ -217,6 +206,12 @@ class SourceDrivenStrategy(
         ) {
             collectSources(state, cancellation, phaseCost, includeStallGated = true, onlyStallGated = true)
         }
+    }
+
+    private fun MoveSink.reset(state: LocalSearchState, tally: CompoundTally?) {
+        clear()
+        setRestrictions(state)
+        compoundTally = tally
     }
 
     private fun collectSources(
@@ -240,18 +235,10 @@ class SourceDrivenStrategy(
                 cs.source.generate(state, sink)
             } else {
                 val raw = repairSink ?: MoveSink().also { repairSink = it }
-                raw.clear()
-                raw.setAssumptions(state.assumptions)
-                raw.setInvariants(state.invariants)
-                raw.setOwners(state.seeding.ownerInt)
-                raw.compoundTally = state.compoundTally
+                raw.reset(state, state.compoundTally)
                 val alternatives = if (prioritizePrimaryRepairs) {
                     (repairAlternativeSink ?: MoveSink().also { repairAlternativeSink = it }).also {
-                        it.clear()
-                        it.setAssumptions(state.assumptions)
-                        it.setInvariants(state.invariants)
-                        it.setOwners(state.seeding.ownerInt)
-                        it.compoundTally = state.compoundTally
+                        it.reset(state, state.compoundTally)
                         raw.alternativeRepairs = it
                     }
                 } else null

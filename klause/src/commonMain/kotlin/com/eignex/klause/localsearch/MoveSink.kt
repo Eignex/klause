@@ -68,6 +68,12 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
         ownerInt = owners
     }
 
+    internal fun setRestrictions(state: LocalSearchState) {
+        setAssumptions(state.assumptions)
+        setInvariants(state.invariants)
+        setOwners(state.seeding.ownerInt)
+    }
+
     /** The factor proposing into this sink, so its moves on variables it owns survive the owner filter, or
      *  [NO_PROPOSER]. */
     var proposer: Int = NO_PROPOSER

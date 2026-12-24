@@ -71,11 +71,7 @@ internal fun LocalSearchEngine.streamImpl(
                         yield(null)
                     }
                     val nowMs = sink?.elapsedMs() ?: 0L
-                    val gapMs = maxOf(nowMs - lastCheckMs, 1L)
-                    cancelCountdown = (
-                        LS_CANCEL_CHECK_INTERVAL.toLong() *
-                            LS_CANCEL_CHECK_TARGET_MS / gapMs
-                        ).coerceIn(1L, LS_CANCEL_CHECK_INTERVAL.toLong()).toInt()
+                    cancelCountdown = cancelCheckWindow(nowMs - lastCheckMs)
                     lastCheckMs = nowMs
                 } else if ((cancelCountdown and (LS_CANCEL_CLOCK_STRIDE - 1)) == 0 &&
                     sink != null &&
