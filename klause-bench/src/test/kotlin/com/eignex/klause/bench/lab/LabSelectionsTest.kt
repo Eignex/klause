@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
 import java.nio.file.Path
@@ -53,43 +54,44 @@ class LabSelectionsTest {
         assertTrue(filters.keys.containsAll(suites))
     }
 
-    @Test
-    fun `smtcomp division baseline recipes cover target divisions with validation and auto placement`() {
+    @ParameterizedTest
+    @CsvSource(
+        "smtcomp-qf-linearintarith,smtlib-qfidl smtlib-qflia smtlib-qflira",
+        "smtcomp-qf-linearrealarith,smtlib-qflra smtlib-qfrdl",
+        "smtcomp-qf-nonlinearintarith,smtlib-qfnia smtlib-qfnira",
+        "smtcomp-qf-nonlinearrealarith,smtlib-qfnra",
+        "smtcomp-qf-equality-lineararith," +
+            "smtlib-qfalia smtlib-qfauflia smtlib-qfufdtlia smtlib-qfufdtlira " +
+            "smtlib-qfufidl smtlib-qfuflia smtlib-qfuflira smtlib-qfuflra",
+        "smtcomp-qf-datatypes,smtlib-qfdt smtlib-qfufdt",
+    )
+    fun `smtcomp division baseline recipe covers target division with validation and auto placement`(
+        name: String,
+        expectedSuites: String,
+    ) {
         val knownSuites = Catalog.dynamicSuites.map { it.id }.toSet()
-        val expected = mapOf(
-            "smtcomp-qf-linearintarith" to setOf("smtlib-qfidl", "smtlib-qflia", "smtlib-qflira"),
-            "smtcomp-qf-linearrealarith" to setOf("smtlib-qflra", "smtlib-qfrdl"),
-            "smtcomp-qf-nonlinearintarith" to setOf("smtlib-qfnia", "smtlib-qfnira"),
-            "smtcomp-qf-nonlinearrealarith" to setOf("smtlib-qfnra"),
-            "smtcomp-qf-equality-lineararith" to setOf(
-                "smtlib-qfalia", "smtlib-qfauflia", "smtlib-qfufdtlia", "smtlib-qfufdtlira",
-                "smtlib-qfufidl", "smtlib-qfuflia", "smtlib-qfuflira", "smtlib-qfuflra",
-            ),
-            "smtcomp-qf-datatypes" to setOf("smtlib-qfdt", "smtlib-qfufdt"),
-        )
-        for ((name, suites) in expected) {
-            val path = Path.of("lab/recipes/$name.json")
-            val recipe = BenchProtocol.json.parseToJsonElement(Files.readString(path)).jsonObject
-            val bench = recipe.getValue("bench").jsonObject
-            val parameters = bench.getValue("request").jsonObject.getValue("parameters").jsonObject
-            val rawSelections = parameters.getValue("selections").jsonPrimitive.content
-            val selections = BenchProtocol.json.parseToJsonElement(rawSelections).jsonArray.map { it.jsonObject }
+        val suites = expectedSuites.split(' ').toSet()
+        val path = Path.of("lab/recipes/$name.json")
+        val recipe = BenchProtocol.json.parseToJsonElement(Files.readString(path)).jsonObject
+        val bench = recipe.getValue("bench").jsonObject
+        val parameters = bench.getValue("request").jsonObject.getValue("parameters").jsonObject
+        val rawSelections = parameters.getValue("selections").jsonPrimitive.content
+        val selections = BenchProtocol.json.parseToJsonElement(rawSelections).jsonArray.map { it.jsonObject }
 
-            assertEquals(name, recipe.getValue("name").jsonPrimitive.content)
-            assertEquals(null, recipe["tags"], name)
-            assertTrue(recipe.getValue("confirm").jsonPrimitive.content.toBooleanStrict(), name)
-            assertTrue(bench.getValue("sourceValidation").jsonPrimitive.content.toBooleanStrict(), name)
-            assertTrue(knownSuites.containsAll(suites), name)
-            assertEquals(suites, selections.map { it.getValue("suite").jsonPrimitive.content }.toSet(), name)
-            assertTrue(
-                selections.all { it.getValue("per-family").jsonPrimitive.content == "1000000" },
-                name,
-            )
-            assertEquals("1", parameters.getValue("cpus").jsonPrimitive.content, name)
-            assertEquals("10000", parameters.getValue("timeout-ms").jsonPrimitive.content, name)
-            assertEquals("1", parameters.getValue("solver-seeds").jsonPrimitive.content, name)
-            assertEquals("1", parameters.getValue("repeats").jsonPrimitive.content, name)
-        }
+        assertEquals(name, recipe.getValue("name").jsonPrimitive.content)
+        assertEquals(null, recipe["tags"], name)
+        assertTrue(recipe.getValue("confirm").jsonPrimitive.content.toBooleanStrict(), name)
+        assertTrue(bench.getValue("sourceValidation").jsonPrimitive.content.toBooleanStrict(), name)
+        assertTrue(knownSuites.containsAll(suites), name)
+        assertEquals(suites, selections.map { it.getValue("suite").jsonPrimitive.content }.toSet(), name)
+        assertTrue(
+            selections.all { it.getValue("per-family").jsonPrimitive.content == "1000000" },
+            name,
+        )
+        assertEquals("1", parameters.getValue("cpus").jsonPrimitive.content, name)
+        assertEquals("10000", parameters.getValue("timeout-ms").jsonPrimitive.content, name)
+        assertEquals("1", parameters.getValue("solver-seeds").jsonPrimitive.content, name)
+        assertEquals("1", parameters.getValue("repeats").jsonPrimitive.content, name)
     }
 
     @Test
