@@ -19,7 +19,7 @@ internal fun FlatZincCompiler.resolveSetVar(e: FznExpr): SetVarLayout = when (e)
     is FznExpr.ArrayAccess -> {
         val arr = arrays[e.name] as? FlatZincArray.SetVars
             ?: failHere("`${e.name}` is not a set var array")
-        arr.layouts[e.index - 1]
+        arr.layouts[arrayOffset(arr.layouts.size, e.index, e.name)]
     }
 
     is FznExpr.IntSetLit, is FznExpr.IntRangeLit -> {
