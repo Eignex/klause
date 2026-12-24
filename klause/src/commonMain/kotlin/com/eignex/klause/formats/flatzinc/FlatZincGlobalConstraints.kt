@@ -306,6 +306,11 @@ internal fun FlatZincCompiler.emitDisjunctive(c: FznConstraint, strict: Boolean)
     expectArity(c, 2)
     val starts = evalIntVarArray(c.args[0])
     val (durations, durationVars) = resolveIntArrayConstOrVars(c.args[1])
+    // The source relation contains `d[i] >= 0`, while the factor lets a task of negative duration run nowhere.
+    if (durations.any { it < 0L }) return postFalseFactor()
+    for (v in durationVars) {
+        if (intDomains[v].min < 0L) factors.add(Linear(longArrayOf(1L), intArrayOf(v), LinearOp.GE, 0L))
+    }
     factors.add(Cumulative.unary(starts = starts, durations = durations, durationVars = durationVars))
     val canBeEmpty = if (durationVars.isEmpty()) durations.any { it == 0L } else
         durationVars.any { 0L in intDomains[it] }

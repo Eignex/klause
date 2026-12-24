@@ -317,7 +317,7 @@ internal class DisjunctivePropagator(
             checkSubsetWork(state)
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val d = effDur[i]
-            if (d == 0L) continue
+            if (d <= 0L) continue
             if (!shaveAgainstProfile(state, profile, i, d)) return false
         }
         return true
@@ -383,7 +383,7 @@ internal class DisjunctivePropagator(
     private fun detectablePrecedences(state: PropagationState, effDur: LongArray): Boolean {
         for (i in 0 until n) {
             checkSubsetWork(state)
-            if (effDur[i] == 0L) continue
+            if (effDur[i] <= 0L) continue
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val vi = starts[i]
             val di = state.intDomains[vi]
@@ -392,7 +392,7 @@ internal class DisjunctivePropagator(
             for (j in 0 until n) {
                 checkSubsetWork(state)
                 if (j == i) continue
-                if (effDur[j] == 0L) continue
+                if (effDur[j] <= 0L) continue
                 if (!OptionalPresence.isDefinitelyPresent(presents, j, state)) continue
                 val dj = state.intDomains[starts[j]]
                 if (di.min + effDur[i] > dj.max) {
