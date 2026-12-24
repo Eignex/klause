@@ -70,8 +70,6 @@ internal const val SHARED_PREMISE_VISIT_LIMIT: Int = 4096
 internal const val RETAINED_REASON_TERMS: Int = 4096
 
 // Arithmetic learning trace.
-internal const val DECLINE_CENSUS_KINDS: Int = 64
-internal const val DECLINE_CENSUS_NAME_LENGTH: Int = 96
 internal const val TRACE_ATTACHMENT_COORDINATE_LIMIT: Int = 1024
 internal const val TRACE_ATTACHMENT_JOURNAL_LIMIT: Int = 4096
 
