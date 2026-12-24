@@ -124,9 +124,7 @@ internal fun checkLinearSourceWitness(
     }
     for ((index, row) in source.rowValues.withIndex()) {
         if (stoppedAfterVisit()) return LinearSourceCheck.Declined
-        val guard = row.indicator
-        val trigger = if (guard?.whenOne == true) BigFraction.ONE else BigFraction.ZERO
-        if (guard != null && values[guard.column] != trigger) continue
+        if (!row.enforcedAt(values)) continue
         var activity = BigFraction.ZERO
         var magnitude = BigFraction.ZERO
         for (term in row.termValues) {
@@ -234,5 +232,3 @@ private fun minimumMagnitude(lower: BigFraction, upper: BigFraction): BigFractio
     upper.signum() < 0 -> upper.negated()
     else -> BigFraction.ZERO
 }
-
-private fun BigFraction.magnitude(): BigFraction = if (this < BigFraction.ZERO) negated() else this

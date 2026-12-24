@@ -99,10 +99,7 @@ internal class NumericalLogisticRecession private constructor(
         for (row in source.linearized.rowValues) {
             stop.charge(1L)
             if (stop()) return null
-            val guard = row.indicator
-            if (guard != null && values[guard.column] != (if (guard.whenOne) BigFraction.ONE else BigFraction.ZERO)) {
-                continue
-            }
+            if (!row.enforcedAt(values)) continue
             val drift = slope(row.termValues, direction, stop) ?: return null
             if ((row.lower != null && drift.lo < 0.0) || (row.upper != null && drift.hi > 0.0)) return null
         }
