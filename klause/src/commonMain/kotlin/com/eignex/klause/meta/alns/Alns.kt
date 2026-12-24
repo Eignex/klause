@@ -120,20 +120,6 @@ internal class Alns(
     override fun samples(params: LocalSearchParams) = inner.samples(params)
     override fun enumerate(params: LocalSearchParams) = inner.enumerate(params)
 
-    private val _iterationLog: MutableList<IterationRecord> = mutableListOf()
-
-    // For tests and debugging; not part of the Optimizer contract.
-    val iterationLog: List<IterationRecord> get() = _iterationLog
-
-    data class IterationRecord(
-        val destroyIdx: Int,
-        val repairIdx: Int,
-        val freedCount: Int,
-        val incumbentObjective: Double,
-        val newObjective: Double,
-        val newBest: Boolean,
-    )
-
     internal var incumbentToleranceCheck: ((Sample) -> Boolean)? = backtrackParams?.toleranceCheck
 
     private var activeSearch = false
@@ -211,7 +197,6 @@ internal class Alns(
     @Suppress("TooGenericExceptionCaught", "ThrowingExceptionFromFinally")
     private fun minimizeRun(objective: Objective, params: LocalSearchParams): MinimizeResult {
         check(!activeSearch) { "an ALNS handle is active" }
-        _iterationLog.clear()
         scored?.beginRun()
         val telemetry = AlnsStatsSink()
         val seeds = IncumbentSeeds(objective, params)
@@ -239,7 +224,6 @@ internal class Alns(
     override fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch {
         val searched = searchedObjective(objective)
         check(!activeSearch) { "an ALNS handle is active" }
-        _iterationLog.clear()
         scored?.beginRun()
         activeSearch = true
         return RetainedSearch(searched, params)
@@ -447,16 +431,6 @@ internal class Alns(
                 val reward = if (isNewBest) newBestReward else rejectedReward
                 destroyBandit.update(destroyIdx, reward)
                 repairBandit.update(repairIdx, reward)
-                _iterationLog.add(
-                    IterationRecord(
-                        destroyIdx,
-                        repairIdx,
-                        freed.bools.size + freed.ints.size,
-                        bestObj,
-                        repairedScore.value,
-                        isNewBest,
-                    ),
-                )
 
                 if (isNewBest) {
                     bestSample = repaired
