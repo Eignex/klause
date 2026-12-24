@@ -264,8 +264,9 @@ Read `klause-bench/README.md` before benchmarking. In short:
   not materialize finite CP domains.
 - `solver.source` selects a source's route and its open theory once; `solver.pipeline` runs the
   selected route and exposes one verdict surface. Each route is a subpackage of it that never imports
-  the dispatcher; `linear` and `finite` import no other route. Frontends render assignments; they do
-  not select or invoke concrete theories.
+  the dispatcher; `linear` and `finite` import no other route. The types the dispatcher and the routes
+  share live below both in `solver.execution`, which imports neither. Frontends render assignments; they
+  do not select or invoke concrete theories.
 - Dependencies point from policy to mechanism: pipeline and theories may depend on solver model types
   and arithmetic kernels; propagation may depend on immutable arithmetic representations; arithmetic
   kernels do not depend on propagation or search.
