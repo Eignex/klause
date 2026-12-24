@@ -66,8 +66,8 @@ class StructuredOutputTest {
         assertTrue(out.startsWith("{") && out.endsWith("}"), out)
         assertMentions(
             out,
-            "\"format\": \"minizinc\"", "\"status\": \"optimal\"", "\"objective\": 4", "\"x\": 4", "\"y\": 1",
-            "\"statistics\": {", "\"solveTime\":",
+            """"format": "minizinc"""", """"status": "optimal"""", """"objective": 4""", """"x": 4""", """"y": 1""",
+            """"statistics": {""", """"solveTime":""",
         )
         assertFalse("----------" in out, out)
         assertFalse("%%%klause-arm:" in out, out)
@@ -95,7 +95,7 @@ class StructuredOutputTest {
         assertTrue(out.startsWith("{") && out.endsWith("}"), out)
         assertFalse("c numericalSemantics=" in out, out)
         assertFalse("c optimalityTolerance=" in out, out)
-        assertMentions(out, "\"format\": \"mps\"", "\"status\": \"optimal\"", "\"objective\": -3", "\"X1\": 3")
+        assertMentions(out, """"format": "mps"""", """"status": "optimal"""", """"objective": -3""", """"X1": 3""")
     }
 
     @Test
@@ -103,7 +103,7 @@ class StructuredOutputTest {
         val fzn = sourceFile(".fzn", "var 1..2: x :: output_var;\nsolve satisfy;\n")
         val out = acceptedCli("-o", "json", "-a", fzn.absolutePath).trim()
 
-        assertMentions(out, "\"status\": \"satisfiable\"", "\"solutions\": [", "\"x\": 1", "\"x\": 2")
+        assertMentions(out, """"status": "satisfiable"""", """"solutions": [""", """"x": 1""", """"x": 2""")
     }
 
     @Test
@@ -136,7 +136,7 @@ class StructuredOutputTest {
         ).trim()
 
         assertTrue(out.startsWith("{") && out.endsWith("}"), out)
-        assertMentions(out, "\"status\": \"optimal\"", "\"sourceSemantics\": {", "\"absolute-tolerance\": 0")
+        assertMentions(out, """"status": "optimal"""", """"sourceSemantics": {""", """"absolute-tolerance": 0""")
     }
 
     @Test
