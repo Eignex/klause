@@ -355,48 +355,28 @@ class SmtTermSession(
     }
 
     /** Boolean conjunction. */
-    fun and(args: List<SmtTerm>): SmtTerm {
-        checkOpen()
-        if (args.isEmpty()) return boolConst(true)
-        if (args.size == 1) {
-            require(args[0].sort == SmtTermSort.Bool) { "and expects Bool" }
-            return args[0]
-        }
-        val lits = IntArray(args.size) { idx ->
-            require(args[idx].sort == SmtTermSort.Bool) { "and expects Bool" }
-            termBoolLit[args[idx].id]
-        }
-        val gate = allocateBoolLit()
-        for (lit in lits) {
-            addPermanentClause(intArrayOf(gate xor 1, lit))
-        }
-        val reverse = IntArray(lits.size + 1)
-        for (i in lits.indices) reverse[i] = lits[i] xor 1
-        reverse[lits.size] = gate
-        addPermanentClause(reverse)
-        return registerTerm(SmtTermSort.Bool, boolLit = gate, ccNode = -1, affine = null)
-    }
+    fun and(args: List<SmtTerm>): SmtTerm = junction(args, "and", flip = 1)
 
     /** Boolean disjunction. */
-    fun or(args: List<SmtTerm>): SmtTerm {
+    fun or(args: List<SmtTerm>): SmtTerm = junction(args, "or", flip = 0)
+
+    // A conjunction is the dual of a disjunction: `flip` 1 negates every literal, the gate included.
+    private fun junction(args: List<SmtTerm>, name: String, flip: Int): SmtTerm {
         checkOpen()
-        if (args.isEmpty()) return boolConst(false)
+        if (args.isEmpty()) return boolConst(flip == 1)
         if (args.size == 1) {
-            require(args[0].sort == SmtTermSort.Bool) { "or expects Bool" }
+            require(args[0].sort == SmtTermSort.Bool) { "$name expects Bool" }
             return args[0]
         }
         val lits = IntArray(args.size) { idx ->
-            require(args[idx].sort == SmtTermSort.Bool) { "or expects Bool" }
-            termBoolLit[args[idx].id]
+            require(args[idx].sort == SmtTermSort.Bool) { "$name expects Bool" }
+            termBoolLit[args[idx].id] xor flip
         }
         val gate = allocateBoolLit()
         for (lit in lits) {
-            addPermanentClause(intArrayOf(gate, lit xor 1))
+            addPermanentClause(intArrayOf(gate xor flip, lit xor 1))
         }
-        val forward = IntArray(lits.size + 1)
-        for (i in lits.indices) forward[i] = lits[i]
-        forward[lits.size] = gate xor 1
-        addPermanentClause(forward)
+        addPermanentClause(lits + (gate xor flip xor 1))
         return registerTerm(SmtTermSort.Bool, boolLit = gate, ccNode = -1, affine = null)
     }
 

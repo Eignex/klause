@@ -1261,14 +1261,7 @@ class ExactLiraSearchComponent internal constructor(
                 if (row.columns.any { it in sourceRealCount until model.numRealVars }) continue
                 operationAccounting?.charge(row.columns.size.toLong() + 1L)
                 if (operationStop()) return ComponentResult.Indeterminate
-                val terms = row.columns.indices.map { index ->
-                    val column = row.columns[index]
-                    val source = if (column < model.numRealVars)
-                        SearchRealValue(column)
-                    else
-                        SearchIntValue(column - model.numRealVars)
-                    SourceBoundTerm(source, row.coefficients[index])
-                }
+                val terms = row.columns.indices.map { sourceBoundTerm(row.columns[it], row.coefficients[it]) }
                 val atom = SourceBoundAtom.rationalSplit(context, terms, row.rhs, row.strict)
                     ?: return agreementDeclined(context)
                 if (context.boolValue(atom.positive.literal ushr 1) != (atom.positive.literal and 1 == 0)) {
@@ -1405,6 +1398,15 @@ class ExactLiraSearchComponent internal constructor(
         return comparison.ordered.isNotEmpty() && (comparison.op == LinearOp.LE || comparison.op == LinearOp.GE)
     }
 
+    private fun sourceBoundTerm(column: Int, coefficient: BigFraction): SourceBoundTerm {
+        val source = if (column < model.numRealVars) {
+            SearchRealValue(column)
+        } else {
+            SearchIntValue(column - model.numRealVars)
+        }
+        return SourceBoundTerm(source, coefficient)
+    }
+
     private fun registerDisjunct(row: LinearRow, context: SearchContext, address: RowAddress): DisjunctAtom? {
         if (!nameableDisjunct(row)) {
             val atom = context.registerAtom(
@@ -1415,15 +1417,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         val comparison = row.exactComparison(model.numRealVars, truth = true) { false }
         val ordered = comparison.ordered
-        val terms = List(ordered.size) { index ->
-            val column = ordered.columnAt(index)
-            val source = if (column < model.numRealVars) {
-                SearchRealValue(column)
-            } else {
-                SearchIntValue(column - model.numRealVars)
-            }
-            SourceBoundTerm(source, ordered.coefficientAt(index))
-        }
+        val terms = List(ordered.size) { sourceBoundTerm(ordered.columnAt(it), ordered.coefficientAt(it)) }
         // An integral activity has no value strictly between consecutive integers, so the row and its
         // complement are both non-strict and share their names with source integer branching.
         var integral = !comparison.strict
@@ -2681,15 +2675,7 @@ class ExactLiraSearchComponent internal constructor(
             }
             observeCompleteStage("DISEQUALITY_SOURCE_BRANCH")
             val ordered = comparison.ordered
-            val terms = List(ordered.size) { index ->
-                val column = ordered.columnAt(index)
-                val source = if (column < model.numRealVars) {
-                    SearchRealValue(column)
-                } else {
-                    SearchIntValue(column - model.numRealVars)
-                }
-                SourceBoundTerm(source, ordered.coefficientAt(index))
-            }
+            val terms = List(ordered.size) { sourceBoundTerm(ordered.columnAt(it), ordered.coefficientAt(it)) }
             val split = if (comparison.hasReals) {
                 SourceBoundAtom.rationalSplit(context, terms, comparison.bound, strict = true)
             } else {
