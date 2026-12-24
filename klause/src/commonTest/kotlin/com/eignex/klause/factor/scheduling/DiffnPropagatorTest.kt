@@ -161,7 +161,7 @@ class DiffnPropagatorTest {
         val problem = intProblem(factor, IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 0), IntDomain(0, 5))
         val r = problem.propagate()
         val implied = assertIs<PropagationResult.Implied>(r)
-        assertEquals(2, implied.intMinOrNullCompat(3))
+        assertEquals(2, implied.deductions.intMinOrNull(3))
     }
 
     @Test
@@ -177,7 +177,7 @@ class DiffnPropagatorTest {
 
         val implied = assertIs<PropagationResult.Implied>(problem.propagate())
 
-        assertEquals(2L, implied.intMinOrNullCompat(1))
+        assertEquals(2L, implied.deductions.intMinOrNull(1))
     }
 
     // The box from column 1 is five wider than column 2, and column 3 adds column 2 to its start, so the box ends five
@@ -252,7 +252,7 @@ class DiffnPropagatorTest {
 
         val result = assertIs<PropagationResult.Implied>(problem.propagate())
 
-        assertEquals(10L, result.intMinOrNullCompat(0))
+        assertEquals(10L, result.deductions.intMinOrNull(0))
     }
 
     @Test
@@ -312,7 +312,7 @@ class DiffnPropagatorTest {
 
         val result = assertIs<PropagationResult.Implied>(problem.propagate())
 
-        assertEquals(10L, result.intMinOrNullCompat(0))
+        assertEquals(10L, result.deductions.intMinOrNull(0))
     }
 
     @Test
@@ -389,7 +389,7 @@ class DiffnPropagatorTest {
 
         val implied = assertIs<PropagationResult.Implied>(problem.propagate())
 
-        assertEquals(1L, implied.intMinOrNullCompat(0))
+        assertEquals(1L, implied.deductions.intMinOrNull(0))
     }
 
     @Test

@@ -24,6 +24,7 @@ import com.eignex.klause.propagation.setIntMaxAsDecision
 import com.eignex.klause.propagation.setIntMinAsDecision
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
@@ -703,8 +704,10 @@ class GlobalCardinalityPropagatorTest {
         )
         val seed = PropagationResult.Implied(
             boolKeys = intArrayOf(0), boolValues = booleanArrayOf(true), intKeys = intArrayOf(),
-            intValues = longArrayOf(), intSetKeys = intArrayOf(0), intSetOffsets = intArrayOf(0, 2),
-            intSetValues = survivors,
+            intValues = longArrayOf(),
+            deductions = DeducedRestrictions(
+                intSetKeys = intArrayOf(0), intSetOffsets = intArrayOf(0, 2), intSetValues = survivors,
+            ),
         ).toAssumptions()
 
         assertIs<PropagationResult.Implied>(session.seed(seed))

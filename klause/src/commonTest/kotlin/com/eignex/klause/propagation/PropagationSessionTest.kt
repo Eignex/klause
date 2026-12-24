@@ -472,9 +472,9 @@ class PropagationSessionTest {
 
             assertEquals(
                 if (upper) 3L else 6L,
-                if (upper) result.intMaxOrNullCompat(0) else result.intMinOrNullCompat(0),
+                if (upper) result.deductions.intMaxOrNull(0) else result.deductions.intMinOrNull(0),
             )
-            assertNull(if (upper) result.intMinOrNullCompat(0) else result.intMaxOrNullCompat(0))
+            assertNull(if (upper) result.deductions.intMinOrNull(0) else result.deductions.intMaxOrNull(0))
         }
     }
 
@@ -488,8 +488,8 @@ class PropagationSessionTest {
 
         val result = assertIs<PropagationResult.Implied>(session.pinIntAtMost(1, 7L))
 
-        assertEquals(7L, result.intMaxOrNullCompat(0))
-        assertNull(result.intMinOrNullCompat(0))
+        assertEquals(7L, result.deductions.intMaxOrNull(0))
+        assertNull(result.deductions.intMinOrNull(0))
     }
 
     @Test
@@ -508,11 +508,11 @@ class PropagationSessionTest {
 
             assertEquals(
                 if (upper) 3L else 5L,
-                if (upper) result.intMaxOrNullCompat(0) else result.intMinOrNullCompat(1),
+                if (upper) result.deductions.intMaxOrNull(0) else result.deductions.intMinOrNull(1),
             )
-            assertNull(if (upper) result.intMinOrNullCompat(0) else result.intMaxOrNullCompat(1))
-            assertNull(result.intMinOrNullCompat(2))
-            assertNull(result.intMaxOrNullCompat(2))
+            assertNull(if (upper) result.deductions.intMinOrNull(0) else result.deductions.intMaxOrNull(1))
+            assertNull(result.deductions.intMinOrNull(2))
+            assertNull(result.deductions.intMaxOrNull(2))
         }
     }
 

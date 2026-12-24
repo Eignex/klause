@@ -524,8 +524,8 @@ class CumulativePropagatorTest {
 
         val result = assertIs<PropagationResult.Implied>(problem.propagate())
 
-        assertEquals(3, result.intMinOrNullCompat(3))
-        assertNull(result.intMinOrNullCompat(1))
+        assertEquals(3, result.deductions.intMinOrNull(3))
+        assertNull(result.deductions.intMinOrNull(1))
     }
 
     @Test
@@ -540,7 +540,7 @@ class CumulativePropagatorTest {
         val problem = intProblem(factor, IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 10))
         val result = problem.propagate()
         assertTrue(result is PropagationResult.Implied, "$result")
-        assertEquals(3, result.intMinOrNullCompat(2))
+        assertEquals(3, result.deductions.intMinOrNull(2))
     }
 
     @Test
@@ -558,7 +558,7 @@ class CumulativePropagatorTest {
         val result = problem.propagate()
 
         assertIs<PropagationResult.Implied>(result)
-        assertEquals(7, result.intMaxOrNullCompat(2))
+        assertEquals(7, result.deductions.intMaxOrNull(2))
     }
 
     @Test
@@ -587,6 +587,6 @@ class CumulativePropagatorTest {
         val result = problem.propagate(Assumptions(ints = mapOf(1 to 5L, 2 to 1L)))
 
         assertIs<PropagationResult.Implied>(result)
-        assertEquals(null, result.intMinOrNullCompat(0))
+        assertEquals(null, result.deductions.intMinOrNull(0))
     }
 }

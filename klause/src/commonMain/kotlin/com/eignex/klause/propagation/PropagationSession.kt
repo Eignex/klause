@@ -2359,10 +2359,7 @@ class PropagationSession private constructor(
         }
         val iKeys = IntArrayList()
         val iVals = LongArrayList()
-        var minKeys = emptyIntArray()
-        var minValues = emptyLongArray()
-        var maxKeys = emptyIntArray()
-        var maxValues = emptyLongArray()
+        var deductions = DeducedRestrictions.None
         if (iRaw.size > 0) {
             val sorted = iRaw.toIntArray()
             sorted.sort()
@@ -2388,20 +2385,21 @@ class PropagationSession private constructor(
                     }
                 }
             }
-            minKeys = mins.toIntArray()
-            minValues = minVals.toLongArray()
-            maxKeys = maxs.toIntArray()
-            maxValues = maxVals.toLongArray()
+            if (mins.size + maxs.size > 0) {
+                deductions = DeducedRestrictions(
+                    intMinKeys = mins.toIntArray(),
+                    intMinValues = minVals.toLongArray(),
+                    intMaxKeys = maxs.toIntArray(),
+                    intMaxValues = maxVals.toLongArray(),
+                )
+            }
         }
         return PropagationResult.Implied(
             boolKeys = boolKeys,
             boolValues = boolValues,
             intKeys = iKeys.toIntArray(),
             intValues = iVals.toLongArray(),
-            intMinKeys = minKeys,
-            intMinValues = minValues,
-            intMaxKeys = maxKeys,
-            intMaxValues = maxValues,
+            deductions = deductions,
         )
     }
 }

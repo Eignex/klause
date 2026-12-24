@@ -10478,30 +10478,16 @@ public final class com/eignex/klause/propagation/PropagationResult$Implied : com
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun forEachBool (Lkotlin/jvm/functions/Function2;)V
 	public final fun forEachInt (Lkotlin/jvm/functions/Function2;)V
-	public final fun forEachIntHole (Lkotlin/jvm/functions/Function2;)V
-	public final fun forEachIntMax (Lkotlin/jvm/functions/Function2;)V
-	public final fun forEachIntMin (Lkotlin/jvm/functions/Function2;)V
-	public final fun forEachIntSet (Lkotlin/jvm/functions/Function2;)V
 	public final fun getBoolKeys ()[I
 	public final fun getBoolValues ()[Z
 	public final fun getBools ()Ljava/util/Map;
-	public final fun getIntHoleValues ()[J
-	public final fun getIntHoleVarIds ()[I
+	public final fun getDeductions ()Lcom/eignex/klause/solution/DeducedRestrictions;
 	public final fun getIntKeys ()[I
-	public final fun getIntMaxKeys ()[I
-	public final fun getIntMaxValues ()[J
-	public final fun getIntMinKeys ()[I
-	public final fun getIntMinValues ()[J
-	public final fun getIntSetKeys ()[I
-	public final fun getIntSetOffsets ()[I
-	public final fun getIntSetValues ()[J
 	public final fun getIntValues ()[J
 	public final fun getInts ()Ljava/util/Map;
 	public final fun getNumBools ()I
 	public final fun getNumInts ()I
 	public fun hashCode ()I
-	public final fun intMaxOrNullCompat (I)Ljava/lang/Long;
-	public final fun intMinOrNullCompat (I)Ljava/lang/Long;
 	public final fun intValueOrNull (I)Ljava/lang/Long;
 	public final fun isEmpty ()Z
 	public final fun merge (Lcom/eignex/klause/propagation/PropagationResult$Implied;)Lcom/eignex/klause/propagation/PropagationResult;
@@ -10514,8 +10500,8 @@ public final class com/eignex/klause/propagation/PropagationResult$Implied : com
 
 public final class com/eignex/klause/propagation/PropagationResult$Implied$Companion {
 	public final fun getEMPTY ()Lcom/eignex/klause/propagation/PropagationResult$Implied;
-	public final fun invoke (Ljava/util/Map;Ljava/util/Map;[I[J[I[J[I[J[I[I[J)Lcom/eignex/klause/propagation/PropagationResult$Implied;
-	public static synthetic fun invoke$default (Lcom/eignex/klause/propagation/PropagationResult$Implied$Companion;Ljava/util/Map;Ljava/util/Map;[I[J[I[J[I[J[I[I[JILjava/lang/Object;)Lcom/eignex/klause/propagation/PropagationResult$Implied;
+	public final fun invoke (Ljava/util/Map;Ljava/util/Map;Lcom/eignex/klause/solution/DeducedRestrictions;)Lcom/eignex/klause/propagation/PropagationResult$Implied;
+	public static synthetic fun invoke$default (Lcom/eignex/klause/propagation/PropagationResult$Implied$Companion;Ljava/util/Map;Ljava/util/Map;Lcom/eignex/klause/solution/DeducedRestrictions;ILjava/lang/Object;)Lcom/eignex/klause/propagation/PropagationResult$Implied;
 }
 
 public final class com/eignex/klause/propagation/PropagationResult$Unsat : com/eignex/klause/propagation/PropagationResult {

@@ -597,7 +597,7 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
 
         val result = assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned))
 
-        assertEquals(1L, result.intMaxOrNullCompat(0))
+        assertEquals(1L, result.deductions.intMaxOrNull(0))
         assertEquals(true, result.boolValueOrNull(0))
     }
 

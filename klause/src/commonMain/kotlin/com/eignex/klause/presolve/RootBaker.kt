@@ -14,6 +14,7 @@ import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.runRootPropagation
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.util.ExecutionControl
@@ -152,26 +153,30 @@ object RootBaker {
     ) {
         fixedColumns = result.numBools + result.numInts - base.numBools - base.numInts
         val narrowed = IntHashSet()
-        for (i in result.intMinKeys.indices) {
-            val v = result.intMinKeys[i]
-            val previous = base.intMinOrNullCompat(v) ?: problem.rootIntDomain(v).min
-            if (result.intMinValues[i] > previous && result.intValueOrNull(v) == null) narrowed.add(v)
+        val known = base.deductions
+        val found = result.deductions
+        for (i in found.intMinKeys.indices) {
+            val v = found.intMinKeys[i]
+            val previous = known.intMinOrNull(v) ?: problem.rootIntDomain(v).min
+            if (found.intMinValues[i] > previous && result.intValueOrNull(v) == null) narrowed.add(v)
         }
-        for (i in result.intMaxKeys.indices) {
-            val v = result.intMaxKeys[i]
-            val previous = base.intMaxOrNullCompat(v) ?: problem.rootIntDomain(v).max
-            if (result.intMaxValues[i] < previous && result.intValueOrNull(v) == null) narrowed.add(v)
+        for (i in found.intMaxKeys.indices) {
+            val v = found.intMaxKeys[i]
+            val previous = known.intMaxOrNull(v) ?: problem.rootIntDomain(v).max
+            if (found.intMaxValues[i] < previous && result.intValueOrNull(v) == null) narrowed.add(v)
         }
         val previousHoles = HashMap<Int, LongHashSet>()
-        base.forEachIntHole { v, value -> previousHoles.getOrPut(v) { LongHashSet() }.add(value) }
-        result.forEachIntHole { v, value ->
+        known.forEachIntHole { v, value -> previousHoles.getOrPut(v) { LongHashSet() }.add(value) }
+        found.forEachIntHole { v, value ->
             if (result.intValueOrNull(v) == null && previousHoles[v]?.contains(value) != true) narrowed.add(v)
         }
-        for (i in result.intSetKeys.indices) {
-            val v = result.intSetKeys[i]
-            val previous = base.intSetKeys.binarySearchInt(v)
-            val size = result.intSetOffsets[i + 1] - result.intSetOffsets[i]
-            if (previous < 0 || size < base.intSetOffsets[previous + 1] - base.intSetOffsets[previous]) narrowed.add(v)
+        for (i in found.intSetKeys.indices) {
+            val v = found.intSetKeys[i]
+            val previous = known.intSetKeys.binarySearchInt(v)
+            val size = found.intSetOffsets[i + 1] - found.intSetOffsets[i]
+            if (previous < 0 || size < known.intSetOffsets[previous + 1] - known.intSetOffsets[previous]) {
+                narrowed.add(v)
+            }
         }
         narrowedColumns = result.numInts - base.numInts + narrowed.size
     }
@@ -188,13 +193,14 @@ object RootBaker {
         val prober = SacProber(problem, config, factorWeights, cancellation)
         prober.forEachOpenVariable(rng, { acc }) { v, curMin, curMax ->
             val orig = problem.rootIntDomain(v)
-            val setIdx = acc.intSetKeys.binarySearchInt(v)
-            val setStart = if (setIdx >= 0) acc.intSetOffsets[setIdx] else 0
-            val setEnd = if (setIdx >= 0) acc.intSetOffsets[setIdx + 1] else 0
+            val deductions = acc.deductions
+            val setIdx = deductions.intSetKeys.binarySearchInt(v)
+            val setStart = if (setIdx >= 0) deductions.intSetOffsets[setIdx] else 0
+            val setEnd = if (setIdx >= 0) deductions.intSetOffsets[setIdx + 1] else 0
             val accAsAssumptions = acc.toAssumptions()
             val existingHoles = LongHashSet()
-            for (i in 0 until acc.intHoleVarIds.size) {
-                if (acc.intHoleVarIds[i] == v) existingHoles.add(acc.intHoleValues[i])
+            for (i in 0 until deductions.intHoleVarIds.size) {
+                if (deductions.intHoleVarIds[i] == v) existingHoles.add(deductions.intHoleValues[i])
             }
             var changed = false
             var candidate = orig.higher(curMin)
@@ -205,7 +211,7 @@ object RootBaker {
                 val k = candidate
                 candidate = orig.higher(k)
                 if (k in existingHoles) continue
-                if (setIdx >= 0 && acc.intSetValues.binarySearchLong(k, setStart, setEnd) < 0) continue
+                if (setIdx >= 0 && acc.deductions.intSetValues.binarySearchLong(k, setStart, setEnd) < 0) continue
                 val pin = prober.probe(v, accAsAssumptions.withInt(v, k))
                 if (pin is PropagationResult.Unsat) {
                     val next = prober.commit(v, pin, acc.withHole(v, k), accAsAssumptions.withIntHole(v, k))
@@ -236,8 +242,8 @@ object RootBaker {
             if (cancellation()) return@DoubleArray Double.NEGATIVE_INFINITY
             if (acc.intValueOrNull(v) != null) return@DoubleArray Double.NEGATIVE_INFINITY
             val orig = problem.rootIntDomain(v)
-            val lo = acc.intMinOrNullCompat(v) ?: orig.min
-            val hi = acc.intMaxOrNullCompat(v) ?: orig.max
+            val lo = acc.deductions.intMinOrNull(v) ?: orig.min
+            val hi = acc.deductions.intMaxOrNull(v) ?: orig.max
             val dom = (hi - lo + 1).coerceAtLeast(1)
             var wdeg = 0.0
             val occ = intOccurrences[v]
@@ -435,8 +441,8 @@ private class SacProber(
                 if (spentOn(v)) continue
                 if (spent()) return
                 val orig = problem.rootIntDomain(v)
-                val curMin = effectiveMin(acc, v, orig.min)
-                val curMax = effectiveMax(acc, v, orig.max)
+                val curMin = effectiveMin(acc.deductions, v, orig.min)
+                val curMax = effectiveMax(acc.deductions, v, orig.max)
                 if (curMin < curMax && probeVariable(v, curMin, curMax)) changed = true
             }
         }
@@ -465,16 +471,16 @@ private class SacProber(
     }
 }
 
-private fun effectiveMin(acc: PropagationResult.Implied, v: Int, origMin: Long): Long =
-    maxOf(acc.intMinOrNullCompat(v) ?: origMin, listedBoundOrNull(acc, v, last = false) ?: Long.MIN_VALUE)
+private fun effectiveMin(deductions: DeducedRestrictions, v: Int, origMin: Long): Long =
+    maxOf(deductions.intMinOrNull(v) ?: origMin, listedBoundOrNull(deductions, v, last = false) ?: Long.MIN_VALUE)
 
-private fun effectiveMax(acc: PropagationResult.Implied, v: Int, origMax: Long): Long =
-    minOf(acc.intMaxOrNullCompat(v) ?: origMax, listedBoundOrNull(acc, v, last = true) ?: Long.MAX_VALUE)
+private fun effectiveMax(deductions: DeducedRestrictions, v: Int, origMax: Long): Long =
+    minOf(deductions.intMaxOrNull(v) ?: origMax, listedBoundOrNull(deductions, v, last = true) ?: Long.MAX_VALUE)
 
-private fun listedBoundOrNull(acc: PropagationResult.Implied, v: Int, last: Boolean): Long? {
-    val setIdx = acc.intSetKeys.binarySearchInt(v)
+private fun listedBoundOrNull(deductions: DeducedRestrictions, v: Int, last: Boolean): Long? {
+    val setIdx = deductions.intSetKeys.binarySearchInt(v)
     if (setIdx < 0) return null
-    val start = acc.intSetOffsets[setIdx]
-    val end = acc.intSetOffsets[setIdx + 1]
-    return if (start < end) acc.intSetValues[if (last) end - 1 else start] else null
+    val start = deductions.intSetOffsets[setIdx]
+    val end = deductions.intSetOffsets[setIdx + 1]
+    return if (start < end) deductions.intSetValues[if (last) end - 1 else start] else null
 }
