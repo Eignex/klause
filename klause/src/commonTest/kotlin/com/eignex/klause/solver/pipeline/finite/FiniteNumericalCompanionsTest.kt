@@ -12,7 +12,6 @@ import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.portfolio.EngineMix
@@ -23,9 +22,9 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.neighborhood.JointRepairObservation
+import com.eignex.klause.solver.neighborhood.minimizedSource
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.optimizeLinear
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -47,6 +46,26 @@ import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.TestTimeSource
 
 class FiniteNumericalCompanionsTest {
+    private val integerCost = LinearObjective(intCoefficients = longArrayOf(1))
+    private val ordinary = PortfolioScenario.sequential(Kind.COP)
+
+    private fun withUnitReal(vararg domains: IntDomain, bools: Int = 0, factors: Array<Factor> = emptyArray()) =
+        Problem(bools, domains.size, arrayOf(*domains), factors, numRealVars = 1,
+            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
+
+    private inner class CompanionSetup(count: Int, private val params: TheoryParams, vararg rows: Linear) {
+        private val model = Problem(0, count, Array(count) { IntDomain(0, 1) }, arrayOf(*rows), numRealVars = 1,
+            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0)).bake()
+        private val objective = LinearObjective(intCoefficients = LongArray(count) { 1L })
+        private val cost = finiteNumericalCompanionEligibility(model, ordinary, objective, params)
+            .requirements.construction
+        val plan = model.prepareExecutionPlan(objective, preferFinite = true)
+
+        fun companions(onObservation: ((Long, JointRepairObservation) -> Unit)? = null): FiniteNumericalCompanions =
+            assertNotNull(FiniteNumericalCompanions.prepare(model, objective, params, ExecutionControl.Never, cost,
+                onObservation = onObservation).companions)
+    }
+
     @Test
     fun `an integer MPS tolerance envelope taken without a request should seat no companions`() {
         val source = assertNotNull(Mps.parse(
@@ -64,27 +83,20 @@ class FiniteNumericalCompanionsTest {
 
     @Test
     fun `point delivery should control imported seeds for both companions`() {
-        val model = Problem(0, 4, Array(4) { IntDomain(0, 1) }, arrayOf(
-            Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.GE, 0),
-        ), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0)).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1, 1))
-        val plan = model.prepareExecutionPlan(objective, preferFinite = true)
-        val params = TheoryParams(maxFlips = 1)
-        val cost = finiteNumericalCompanionEligibility(model, PortfolioScenario.sequential(Kind.COP),
-            objective, params).requirements.construction
+        val setup = CompanionSetup(4, TheoryParams(maxFlips = 1),
+            Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.GE, 0))
         val center = Sample(BooleanArray(0), LongArray(4) { 1 }, doubleArrayOf(0.0),
             exactReals = listOf(BigFraction.ZERO))
 
         for (sharePoints in listOf(false, true)) {
             for (arm in 0..1) {
                 val events = mutableListOf<PortfolioLifecycleKind>()
-                val companions = assertNotNull(FiniteNumericalCompanions.prepare(model, objective, params,
-                    ExecutionControl.Never, cost).companions)
+                val companions = setup.companions()
                 companions.incumbents.exchange.offer(center, BigFraction.ofLong(4))
 
                 PortfolioInvocationResources(2, 1, 0, ExecutionControl.Never, null).use { resources ->
-                    companions.factories(plan, 0, sharePoints).elementAt(arm)
-                        .materialize(plan, resources.slots[arm]).use { worker ->
+                    companions.factories(setup.plan, 0, sharePoints).elementAt(arm)
+                        .materialize(setup.plan, resources.slots[arm]).use { worker ->
                             worker.onLifecycle = { kind, _ -> events += kind }
                             assertNotNull(worker.newResumableSearch(companions.incumbents::bound)).use { search ->
                                 repeat(4) {
@@ -107,21 +119,14 @@ class FiniteNumericalCompanionsTest {
 
     @Test
     fun `quiet companion workers should report proposals without comparison logging`() {
-        val model = Problem(0, 4, Array(4) { IntDomain(0, 1) }, arrayOf(
-            Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.GE, 0),
-        ), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0)).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1, 1))
-        val plan = model.prepareExecutionPlan(objective, preferFinite = true)
-        val params = TheoryParams(maxFlips = 1)
-        val cost = finiteNumericalCompanionEligibility(model, PortfolioScenario.sequential(Kind.COP),
-            objective, params).requirements.construction
+        val setup = CompanionSetup(4, TheoryParams(maxFlips = 1),
+            Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.GE, 0))
         val events = mutableListOf<Pair<Long, JointRepairObservation>>()
-        val companions = assertNotNull(FiniteNumericalCompanions.prepare(model, objective, params,
-            ExecutionControl.Never, cost, onObservation = { seed, event -> events += seed to event }).companions)
+        val companions = setup.companions { seed, event -> events += seed to event }
 
         PortfolioInvocationResources(2, 1, 0, ExecutionControl.Never, null).use { resources ->
             val slot = resources.slots[1]
-            companions.factories(plan, 0).last().materialize(plan, slot).use { worker ->
+            companions.factories(setup.plan, 0).last().materialize(setup.plan, slot).use { worker ->
                 assertNotNull(worker.newResumableSearch { Double.POSITIVE_INFINITY }).use { search ->
                     repeat(32) { if (!search.isDone) search.runSlice(ExecutionControl.Never, 1_000, 5_000) { } }
                 }
@@ -135,21 +140,14 @@ class FiniteNumericalCompanionsTest {
 
     @Test
     fun `a paused numerical companion should retain its global bound after retirement`() {
-        val model = Problem(0, 3, Array(3) { IntDomain(0, 1) }, arrayOf(
+        val setup = CompanionSetup(3, TheoryParams(sourceCuts = false),
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
             Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-        ), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0)).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
-        val plan = model.prepareExecutionPlan(objective, preferFinite = true)
-        val params = TheoryParams(sourceCuts = false)
-        val cost = finiteNumericalCompanionEligibility(model, PortfolioScenario.sequential(Kind.COP),
-            objective, params).requirements.construction
-        val companions = assertNotNull(FiniteNumericalCompanions.prepare(model, objective, params,
-            ExecutionControl.Never, cost).companions)
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1))
+        val companions = setup.companions()
 
         PortfolioInvocationResources(2, 1, 0, ExecutionControl.Never, null).use { resources ->
-            companions.factories(plan, 0).first().materialize(plan, resources.slots[0]).use { worker ->
+            companions.factories(setup.plan, 0).first().materialize(setup.plan, resources.slots[0]).use { worker ->
                 val search = assertNotNull(worker.newResumableSearch { Double.POSITIVE_INFINITY })
                 search.use {
                     repeat(32) {
@@ -168,18 +166,16 @@ class FiniteNumericalCompanionsTest {
     @Test
     fun `preparation should time ready and cancelled affine captures`() {
         for (ready in listOf(false, true)) {
-            val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray(), numRealVars = 1,
-                realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
-            val objective = LinearObjective(intCoefficients = longArrayOf(1))
-            val cost = finiteNumericalCompanionEligibility(model, PortfolioScenario.sequential(Kind.COP),
-                objective, TheoryParams()).requirements.construction
+            val model = withUnitReal(IntDomain(0, 1))
+            val cost = finiteNumericalCompanionEligibility(model, ordinary,
+                integerCost, TheoryParams()).requirements.construction
             val clock = TestTimeSource()
             val cancellation = ExecutionControl {
                 clock += 1.microseconds
                 !ready
             }
 
-            val prepared = FiniteNumericalCompanions.prepare(model, objective, TheoryParams(), cancellation, cost,
+            val prepared = FiniteNumericalCompanions.prepare(model, integerCost, TheoryParams(), cancellation, cost,
                 clock = clock)
 
             assertEquals(ready, prepared.companions != null)
@@ -192,13 +188,10 @@ class FiniteNumericalCompanionsTest {
         for (unavailable in listOf(false, true)) {
             val factors = if (unavailable) arrayOf<Factor>(Linear(intArrayOf(1), intArrayOf(0), LinearOp.NE, 0))
             else emptyArray()
-            val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), factors, numRealVars = 1,
-                realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
-            val objective = LinearObjective(intCoefficients = longArrayOf(1))
-            val plan = model.prepareExecutionPlan(objective, preferFinite = true)
-            val scenario = PortfolioScenario.sequential(Kind.COP)
+            val model = withUnitReal(IntDomain(0, 1), factors = factors)
+            val plan = model.prepareExecutionPlan(integerCost, preferFinite = true)
 
-            val result = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null,
+            val result = FinitePipeline.portfolioExecutor(model, ordinary, integerCost, null, null,
                 plan, ExecutionControl.Never, numericalCompletion = true,
                 numericalCompanions = FiniteNumericalOptions()).use {
                 it.minimize(ExecutionControl { true }, null)
@@ -215,12 +208,9 @@ class FiniteNumericalCompanionsTest {
 
     @Test
     fun `numerical admission should retain explicit finite recipes and pure integer coverage`() {
-        val binary = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
+        val binary = withUnitReal(IntDomain(0, 1))
         val integers = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray()).bake()
-        val general = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
-        val ordinary = PortfolioScenario.sequential(Kind.COP)
+        val general = withUnitReal(IntDomain(0, 2))
         val cases = listOf(
             Triple(binary, ordinary, true),
             Triple(integers, ordinary, false),
@@ -236,23 +226,21 @@ class FiniteNumericalCompanionsTest {
 
         for ((model, scenario, admitted) in cases) {
             assertEquals(admitted, finiteNumericalCompanionEligibility(model, scenario,
-                LinearObjective(intCoefficients = longArrayOf(1)), TheoryParams()).admitted)
+                integerCost, TheoryParams()).admitted)
         }
     }
 
     @Test
     fun `joint repair admits general integers and Booleans on any core count`() {
-        fun model(bools: Int, vararg domains: IntDomain, factors: Array<Factor> = emptyArray()) =
-            Problem(bools, domains.size, arrayOf(*domains), factors, numRealVars = 1,
-                realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
-        val general = model(0, IntDomain(0, 9))
-        val product = model(0, IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9), factors = arrayOf(Product(0, 1, 2)))
-        val ordinary = PortfolioScenario.sequential(Kind.COP)
+        val general = withUnitReal(IntDomain(0, 9))
+        val product = withUnitReal(
+            IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9), factors = arrayOf(Product(0, 1, 2)),
+        )
         val parallel = ordinary.copy(cores = 8, arms = autoArms(8))
         val cases = listOf(
             Triple(general, ordinary, true),
             Triple(general, parallel, true),
-            Triple(model(1), ordinary, true),
+            Triple(withUnitReal(bools = 1), ordinary, true),
             Triple(product, ordinary, false),
             Triple(general, ordinary.copy(explicitArms = true), false),
             Triple(general, ordinary.copy(kind = Kind.CSP), false),
@@ -266,16 +254,12 @@ class FiniteNumericalCompanionsTest {
 
     @Test
     fun `companion admission should explain its fragment and containing costs`() {
-        val general = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
-        val binary = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val scenario = PortfolioScenario.sequential(Kind.COP)
+        val general = withUnitReal(IntDomain(0, 2))
+        val binary = withUnitReal(IntDomain(0, 1))
         val params = TheoryParams(sourceLpWorkLimit = 100, sourceLpAllocationLimit = 200)
 
-        val declined = finiteNumericalCompanionEligibility(general, scenario, objective, params)
-        val admitted = finiteNumericalCompanionEligibility(binary, scenario, objective, params)
+        val declined = finiteNumericalCompanionEligibility(general, ordinary, integerCost, params)
+        val admitted = finiteNumericalCompanionEligibility(binary, ordinary, integerCost, params)
 
         assertEquals(listOf("binary-integers-required"), declined.declines)
         assertEquals(emptyList(), admitted.declines)
@@ -287,13 +271,10 @@ class FiniteNumericalCompanionsTest {
 
     @Test
     fun `integrated companions should report distinct proof authority and preserve finite workers`() {
-        val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val plan = model.prepareExecutionPlan(objective, preferFinite = true)
+        val model = withUnitReal(IntDomain(0, 1))
+        val plan = model.prepareExecutionPlan(integerCost, preferFinite = true)
         val events = mutableListOf<SearchEvent.WorkerAdmission>()
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-        val executor = FinitePipeline.portfolioExecutor(model, scenario, objective,
+        val executor = FinitePipeline.portfolioExecutor(model, ordinary, integerCost,
             { _, event -> if (event is SearchEvent.WorkerAdmission) events += event },
             null, plan, ExecutionControl.Never, numericalCompletion = true,
             numericalCompanions = FiniteNumericalOptions())
@@ -317,9 +298,7 @@ class FiniteNumericalCompanionsTest {
     @Test
     fun `a checked numerical optimum should complete the same finite working model`() {
         val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val context = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
+        val context = model.minimizedSource(integerCost)
         val result = OpenTheoryPipeline.optimizeLinear(context)
 
         val completed = finiteNumericalCompletion(result, context, ExecutionControl.Never)
@@ -329,14 +308,11 @@ class FiniteNumericalCompanionsTest {
 
     @Test
     fun `admitting numerical workers should append to the finite composition`() {
-        val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray(), numRealVars = 1,
-            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val plan = model.prepareExecutionPlan(objective, preferFinite = true)
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-        val baseline = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null,
+        val model = withUnitReal(IntDomain(0, 1))
+        val plan = model.prepareExecutionPlan(integerCost, preferFinite = true)
+        val baseline = FinitePipeline.portfolioExecutor(model, ordinary, integerCost, null, null,
             plan, ExecutionControl.Never, numericalCompletion = true)
-        val candidate = FinitePipeline.portfolioExecutor(model, scenario, objective, null, null,
+        val candidate = FinitePipeline.portfolioExecutor(model, ordinary, integerCost, null, null,
             plan, ExecutionControl.Never, numericalCompletion = true, numericalCompanions = FiniteNumericalOptions())
 
         baseline.use { before ->
@@ -347,9 +323,7 @@ class FiniteNumericalCompanionsTest {
     @Test
     fun `a restricted numerical proof should not finish its weaker finite invocation`() {
         val model = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val context = assertNotNull(model.linearAuthorityContext(objective, ObjectiveSense.MINIMIZE,
-            ExecutionControl.Never))
+        val context = model.minimizedSource(integerCost)
         val restricted = SourceProofContext(context.scope.copy(condition = SourceCondition(
             lower = mapOf(SourceCoordinate(SourceCoordinate.Kind.Integer, 0) to BigFraction.ONE))),
             context.coordinates, context.premises, context.objective, context.objectiveConstant)
