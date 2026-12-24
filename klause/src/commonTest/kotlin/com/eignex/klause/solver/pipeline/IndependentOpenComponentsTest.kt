@@ -10,12 +10,15 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.verifyOpenWitness
+import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
@@ -29,6 +32,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
@@ -245,5 +249,78 @@ class IndependentOpenComponentsTest {
         assertNotNull(bounded.incumbent)
         assertEquals(BigFraction.ZERO, bounded.value)
         assertEquals(TerminationReason.Timeout, bounded.reason)
+    }
+
+    @Test
+    fun `finite CP independent block solves through finite solver without spending open theory checks`() {
+        val source = Problem(
+            numBoolVars = 0,
+            numIntVars = 5,
+            intDomains = arrayOf(
+                IntDomain(0, 1), IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 4),
+            ),
+            factors = listOf(
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 5),
+                Cumulative(intArrayOf(1, 2, 3, 4), longArrayOf(1, 1, 1, 1), longArrayOf(1, 1, 1, 1), 1),
+                Linear(intArrayOf(2, 2, 2, 2), intArrayOf(1, 2, 3, 4), LinearOp.EQ, 18),
+                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 5),
+                Linear(intArrayOf(1, 1), intArrayOf(3, 4), LinearOp.GE, 4),
+            ),
+            openIntHi = booleanArrayOf(true, false, false, false, false),
+        )
+        val request = OpenTheoryRequest(source, componentPlan = source.componentPlan(), presolveConfig = PresolveConfig.NONE)
+
+        val execution = OpenTheoryPipeline.execute(
+            request,
+            TheoryParams(maxLeaves = 4L),
+            FiniteEngine.BACKTRACK,
+            cores = 1,
+        )
+
+        val sat = assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
+        assertIs<Verification.Accepted<*, *>>(verifyOpenWitness(source, sat.assignment.toSample(source)))
+    }
+
+    @Test
+    fun `open block composition preserves aggregated presolve telemetry alongside component stats`() {
+        val source = Problem(
+            0,
+            2,
+            Array(2) { IntDomain(0, 1) },
+            listOf(
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 3),
+            ),
+            openIntHi = booleanArrayOf(true, true),
+        )
+        val request = OpenTheoryRequest(source)
+        val layout = request.componentPlan.factorProjections.independentLayout(ExecutionControl.Never)
+        val blocks = assertNotNull(layout.selection.projectBlocks(layout.groups, ExecutionControl.Never))
+        val publication = SourcePublicationObserver(null)
+
+        val execution = composeOpenBlocks(request, layout, TheoryParams(), blocks, null, publication) { index, _ ->
+            val witness = OpenTheoryAssignment.Sampled(Sample(BooleanArray(0), longArrayOf(if (index == 0) 2L else 3L)))
+            val blockPresolve = if (index == 0) {
+                PresolveStats(
+                    passes = listOf("strengthen"),
+                    constraintsRemoved = 2,
+                    effort = PresolveConfig.DEFAULT.effortStats(null, 5.milliseconds),
+                )
+            } else {
+                PresolveStats(
+                    passes = listOf("affine"),
+                    constraintsRemoved = 3,
+                    effort = PresolveConfig.DEFAULT.effortStats(null, 7.milliseconds),
+                )
+            }
+            OpenTheoryExecution.Satisfy(OpenTheoryResult.Sat(witness, SolveStats(presolve = blockPresolve)))
+        }
+
+        val sat = assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
+        val presolve = assertNotNull(sat.stats.presolve)
+        assertEquals(listOf("strengthen", "affine"), presolve.passes)
+        assertEquals(5, presolve.constraintsRemoved)
+        assertEquals(12.milliseconds, assertNotNull(presolve.effort).elapsed)
+        assertEquals(listOf("SAT", "SAT"), assertNotNull(presolve.components).outcomes)
     }
 }
