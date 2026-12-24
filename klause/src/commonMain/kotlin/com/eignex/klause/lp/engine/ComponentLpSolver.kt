@@ -311,10 +311,7 @@ internal class ComponentLpSolver(
                 return false
             }
         } catch (_: LpProjectionStop) {
-            lastLocalEditDecline = if (token() || token.admission?.exhausted == true) {
-                LpComponentEditDecline.STOPPED
-            } else LpComponentEditDecline.PROJECTION_LIMIT
-            return false
+            return declineProjection(token)
         } finally {
             metrics += LpSolveMetrics(workOps = projection.work)
         }
@@ -351,10 +348,7 @@ internal class ComponentLpSolver(
                             solvers[scalarAncestor], parts[scalarAncestor].model, nextPart.model, token, staging,
                         )
                     } catch (_: LpProjectionStop) {
-                        lastLocalEditDecline = if (token() || token.admission?.exhausted == true) {
-                            LpComponentEditDecline.STOPPED
-                        } else LpComponentEditDecline.PROJECTION_LIMIT
-                        return false
+                        return declineProjection(token)
                     } finally {
                         metrics += staging.metrics
                         lastReservedConstructionWork += staging.reservedConstructionWork
@@ -375,10 +369,7 @@ internal class ComponentLpSolver(
                 val warm = try {
                     rowEditBasis(plan, index, warmProjection)
                 } catch (_: LpProjectionStop) {
-                    lastLocalEditDecline = if (token() || token.admission?.exhausted == true) {
-                        LpComponentEditDecline.STOPPED
-                    } else LpComponentEditDecline.PROJECTION_LIMIT
-                    return false
+                    return declineProjection(token)
                 } finally {
                     metrics += LpSolveMetrics(workOps = warmProjection.work)
                 }
@@ -432,10 +423,7 @@ internal class ComponentLpSolver(
                         metrics += LpSolveMetrics(componentScalarCopies = 1L)
                     }
                 } catch (_: LpProjectionStop) {
-                    lastLocalEditDecline = if (token() || token.admission?.exhausted == true) {
-                        LpComponentEditDecline.STOPPED
-                    } else LpComponentEditDecline.PROJECTION_LIMIT
-                    return false
+                    return declineProjection(token)
                 } finally {
                     activeStaging = null
                     metrics += staging.metrics
@@ -462,6 +450,13 @@ internal class ComponentLpSolver(
         } finally {
             if (!published) closeComponentSolvers(replacements, failure)
         }
+    }
+
+    private fun declineProjection(token: ExecutionControl): Boolean {
+        lastLocalEditDecline = if (token() || token.admission?.exhausted == true) {
+            LpComponentEditDecline.STOPPED
+        } else LpComponentEditDecline.PROJECTION_LIMIT
+        return false
     }
 
     private inline fun publishRowEdits(
@@ -577,25 +572,17 @@ internal class ComponentLpSolver(
             recessionDirection ?: DoubleArray(model.n).also { recessionDirection = it }
         for (j in isolated) {
             val c = model.costD(j)
-            val shifted = if (numericalDeductions) {
+            val shifted = if (numericalDeductions || model.exactState == null) {
                 val lower = if (model.hasFiniteLower(j)) model.lowerD(j) else Double.NEGATIVE_INFINITY
                 val upper = if (model.hasFiniteUpper(j)) model.upperD(j) else Double.POSITIVE_INFINITY
                 when {
                     c < 0.0 && upper.isFinite() -> upper
                     c > 0.0 && lower.isFinite() -> lower
                     else -> {
-                        if (c != 0.0) isolatedRay()[j] = if (c < 0.0) 1.0 else -1.0
-                        (-model.loShiftD(j)).coerceIn(lower, upper)
-                    }
-                }
-            } else if (model.exactState == null) {
-                val lower = if (model.hasFiniteLower(j)) model.lowerD(j) else Double.NEGATIVE_INFINITY
-                val upper = if (model.hasFiniteUpper(j)) model.upperD(j) else Double.POSITIVE_INFINITY
-                when {
-                    c < 0.0 && upper.isFinite() -> upper
-                    c > 0.0 && lower.isFinite() -> lower
-                    else -> {
-                        if (c != 0.0) liftedRay()[j] = if (c < 0.0) 1.0 else -1.0
+                        if (c != 0.0) {
+                            val ray = if (numericalDeductions) isolatedRay() else liftedRay()
+                            ray[j] = if (c < 0.0) 1.0 else -1.0
+                        }
                         (-model.loShiftD(j)).coerceIn(lower, upper)
                     }
                 }

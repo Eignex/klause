@@ -35,7 +35,7 @@ internal class LpSolveSession(
         check(!closed) { "LP solve session is closed" }
         check(activeSolve == null) { "LP solve session is suspended" }
         require(workLimit >= 0L)
-        try {
+        return releasingOnFailure {
             val previous = solver
             val current = prepare(model, cancellation, workLimit)
                 ?: return CertifiedLpResult(null, null, null, null, null, false, { null })
@@ -46,16 +46,9 @@ internal class LpSolveSession(
             } finally {
                 observer?.observeSolve(current.lastMetrics, current is ComponentLpSolverCapability)
             }
-            return certification.certify(model, current, result, cancellation, observer, counterResults,
+            certification.certify(model, current, result, cancellation, observer, counterResults,
                 refinementLimits, floatAccept, floatOffset, claim, acceptFloatInfeasibility, continuationLimits,
                 workLimit = workLimit)
-        } catch (primary: Throwable) {
-            try {
-                releaseSolvers()
-            } catch (cleanup: Throwable) {
-                primary.suppressSafely(cleanup)
-            }
-            throw primary
         }
     }
 
@@ -76,7 +69,7 @@ internal class LpSolveSession(
         require(workLimit >= 0L)
         requireNotNull(model.exactState) { "retained solves require immutable exact authority" }
         return LpSolveCursor<CertifiedLpResult>(completed = { activeSolve = null }) {
-            try {
+            releasingOnFailure {
                 val previous = solver
                 val current = prepare(model, cancellation, workLimit)
                     ?: return@LpSolveCursor cancelledResult()
@@ -97,15 +90,19 @@ internal class LpSolveSession(
                     acceptFloatInfeasibility = acceptFloatInfeasibility,
                     refinementLimits = refinementLimits, continuationLimits = continuationLimits,
                     workLimit = workLimit)
-            } catch (primary: Throwable) {
-                try {
-                    releaseSolvers()
-                } catch (cleanup: Throwable) {
-                    primary.suppressSafely(cleanup)
-                }
-                throw primary
             }
         }.also { activeSolve = it }
+    }
+
+    private inline fun <T> releasingOnFailure(block: () -> T): T = try {
+        block()
+    } catch (primary: Throwable) {
+        try {
+            releaseSolvers()
+        } catch (cleanup: Throwable) {
+            primary.suppressSafely(cleanup)
+        }
+        throw primary
     }
 
     // A refused float optimum starts no exact work.
@@ -119,7 +116,7 @@ internal class LpSolveSession(
         check(!closed && activeSolve == null) { "LP solve session is closed or suspended" }
         requireNotNull(model.exactState) { "retained solves require immutable exact authority" }
         return LpSolveCursor<FloatLpResult?>(completed = { activeSolve = null }) {
-            try {
+            releasingOnFailure {
                 val previous = solver
                 val current = prepare(model, cancellation, 0L) ?: return@LpSolveCursor null
                 observeQuery(model, current, current === previous, 0L, LpClaim.FEASIBLE_COMPLETION,
@@ -132,13 +129,6 @@ internal class LpSolveSession(
                 checkpoint(current.lastMetrics.workOps)
                 if (cancellation()) return@LpSolveCursor null
                 certification.acceptFloat(model, result, cancellation, observer, floatAccept, floatOffset)
-            } catch (primary: Throwable) {
-                try {
-                    releaseSolvers()
-                } catch (cleanup: Throwable) {
-                    primary.suppressSafely(cleanup)
-                }
-                throw primary
             }
         }.also { activeSolve = it }
     }
