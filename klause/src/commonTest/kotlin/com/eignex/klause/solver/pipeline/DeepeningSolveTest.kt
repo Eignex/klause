@@ -4,6 +4,7 @@ import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.pipeline.polynomial.DeepeningSolve
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats

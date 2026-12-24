@@ -9,7 +9,7 @@ class CliProfileTest {
     fun `polynomial checkpoint callers should retain the operation beneath cancellation adapters`() {
         val callers = CliProfile.cliPolynomialCheckpointCallers(listOf(
             "com.eignex.klause.util.OrCancellation.isCancelled",
-            "com.eignex.klause.solver.pipeline.QuadraticNativeScope.getStopped",
+            "com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope.getStopped",
             "com.eignex.klause.theory.qfnra.QfNraWork.isCancelled",
             "com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic.step",
             "com.eignex.klause.theory.qfnra.PolynomialSignPropagationKt.possibleSigns",

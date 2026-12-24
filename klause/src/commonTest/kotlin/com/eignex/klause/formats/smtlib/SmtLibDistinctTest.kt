@@ -9,9 +9,10 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.pipelineRequest
-import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.TheoryCompletion
+import com.eignex.klause.solver.pipeline.polynomial.execute
+import com.eignex.klause.solver.pipeline.transcendental.execute
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

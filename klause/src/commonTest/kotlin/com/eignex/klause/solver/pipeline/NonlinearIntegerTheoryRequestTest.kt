@@ -25,7 +25,11 @@ import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.pipeline.integer.NonlinearIntegerBnbSearch
+import com.eignex.klause.solver.pipeline.integer.NonlinearIntegerInvocation
+import com.eignex.klause.solver.pipeline.integer.execute
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source
 import com.eignex.klause.solver.source.SourceProblemRoute

@@ -1,0 +1,23 @@
+package com.eignex.klause.solver.pipeline.polynomial
+
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.result.QuadraticIncumbent
+import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.stats.SolveStats
+import com.eignex.util.numbers.BigFraction
+
+internal interface QuadraticPortfolioSearch : ResumableSearch {
+    val completion: QuadraticOptimizationResult?
+}
+
+internal fun quadraticScalar(
+    point: QuadraticIncumbent, sense: ObjectiveSense, stats: SolveStats,
+): MinimizeResult.BestFound {
+    val value = point.value.rational?.toDouble() ?: ((point.value.lowerBound + point.value.upperBound) *
+        BigFraction.ofLong(2).reciprocal()).toDouble()
+    return MinimizeResult.BestFound(point.sample, if (sense == ObjectiveSense.MINIMIZE) value else -value,
+        TerminationReason.BudgetExhausted, stats)
+}

@@ -1,0 +1,199 @@
+package com.eignex.klause.solver.pipeline.polynomial
+
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
+import com.eignex.klause.arithmetic.polynomial.PolynomialResource
+import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.arithmetic.quadratic.QuadraticControl
+import com.eignex.klause.arithmetic.quadratic.QuadraticInterrupted
+import com.eignex.klause.arithmetic.quadratic.QuadraticStop
+import com.eignex.klause.evidence.SourceDerivation
+import com.eignex.klause.ir.PolynomialExpression
+import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.theory.qfnra.PolynomialBooleanCondition
+import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.theory.qfnra.PolynomialIntegerRecession
+import com.eignex.klause.theory.qfnra.PolynomialObjectiveResult
+import com.eignex.klause.theory.qfnra.QfNraAssignment
+import com.eignex.klause.theory.qfnra.QfNraParams
+import com.eignex.klause.theory.qfnra.polynomialPointFixings
+import com.eignex.klause.theory.qfnra.preparePolynomialObjectiveImage
+import com.eignex.klause.theory.qfnra.tryConvexPolynomialOptimum
+import com.eignex.klause.theory.qfnra.tryPolynomialIntegerRecession
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RetainedArithmeticCursor
+import com.eignex.util.numbers.BigFraction
+
+internal sealed interface QuadraticRelaxationResult {
+    data class Minimum(
+        val assignment: QfNraAssignment,
+        val value: AlgebraicReal,
+        val attained: Boolean,
+        val proof: SourceDerivation,
+    ) : QuadraticRelaxationResult
+    data class Unbounded(val assignment: QfNraAssignment, val proof: SourceDerivation) : QuadraticRelaxationResult
+    data class Infeasible(val condition: PolynomialCondition) : QuadraticRelaxationResult
+    data class Unknown(val resource: PolynomialResource? = null) : QuadraticRelaxationResult
+}
+
+internal class QuadraticSourceRelaxation(
+    private val formula: PolynomialRealFormula,
+    private val objective: PolynomialExpression,
+    private val boolCount: Int,
+    private val numericCount: Int,
+    private val params: PolynomialTheoryParams,
+    private val native: QuadraticNativeScope,
+) {
+    private val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
+    private var operation: ExecutionControl = ExecutionControl.Never
+    private fun token(
+        parent: ExecutionControl,
+        stop: () -> ExecutionControl = { operation },
+    ): ExecutionControl = object : ExecutionControl() {
+        override val admission get() = parent.admission
+        override fun isCancelled(): Boolean = parent() || stop()()
+        override val accounting get() = parent.accounting
+        override fun deadline() = parent.deadline()?.let { outer ->
+            stop().deadline()?.let { inner -> minOf(outer, inner) } ?: outer
+        } ?: stop().deadline()
+    }
+    private val polynomial = token(native.polynomial)
+    private val numerical = token(native.numerical)
+    val arithmetic = PolynomialArithmetic(polynomial, limits)
+    val algebraic = AlgebraicArithmetic(arithmetic)
+    private var fixedPoints: Map<Int, BigFraction>? = null
+
+    fun integerRecession(
+        condition: PolynomialCondition,
+        assignment: QfNraAssignment,
+        integers: List<Int>,
+        cancellation: ExecutionControl,
+    ): PolynomialIntegerRecession? {
+        operation = cancellation
+        return try {
+            val conditioned = condition.apply(formula, boolCount, numericCount, arithmetic::step)
+            tryPolynomialIntegerRecession(
+                conditioned, objective, assignment, integers, arithmetic,
+                QuadraticControl(numerical, maximumMatrixCells = limits.optionalMatrixCells),
+            )
+        } catch (_: QuadraticInterrupted) {
+            null
+        } catch (_: PolynomialResourceLimit) {
+            null
+        } finally {
+            operation = ExecutionControl.Never
+        }
+    }
+
+    fun prepare(
+        proposed: PolynomialCondition,
+        cancellation: ExecutionControl,
+    ): RetainedArithmeticCursor<QuadraticRelaxationResult> = boundQuadraticCondition(
+        formula, objective, boolCount, numericCount, proposed, limits, native,
+        token(native.polynomial) { cancellation }, token(native.numerical) { cancellation },
+        { step ->
+            if (proposed.bools.isEmpty()) {
+                fixedPoints ?: polynomialPointFixings(formula, step).also { fixedPoints = it }
+            } else {
+                polynomialPointFixings(PolynomialBooleanCondition.apply(formula, proposed.bools, step), step)
+            }
+        },
+    ) { result, _, _ -> result }
+}
+
+// Bounds the objective under one condition. `conclude` learns whether the objective image was searched, and runs
+// under the same allowance, so an interruption while it captures a point ends in an unknown result.
+internal fun <R : Any> boundQuadraticCondition(
+    formula: PolynomialRealFormula,
+    objective: PolynomialExpression,
+    boolCount: Int,
+    numericCount: Int,
+    proposed: PolynomialCondition,
+    limits: PolynomialLimits,
+    native: QuadraticNativeScope,
+    polynomial: ExecutionControl,
+    numerical: ExecutionControl,
+    pointFixings: (step: () -> Unit) -> Map<Int, BigFraction>,
+    conclude: (result: QuadraticRelaxationResult, searched: Boolean, AlgebraicArithmetic) -> R,
+): RetainedArithmeticCursor<R> = RetainedArithmeticCursor { own ->
+    sequence {
+        val arithmetic = PolynomialArithmetic(polynomial, limits)
+        val algebraic = AlgebraicArithmetic(arithmetic)
+        val finished = try {
+            arithmetic.step()
+            val lower = proposed.lower.toMutableMap()
+            val upper = proposed.upper.toMutableMap()
+            for ((id, value) in pointFixings(arithmetic::step)) {
+                arithmetic.step()
+                lower[id] = lower[id]?.let { if (it > value) it else value } ?: value
+                upper[id] = upper[id]?.let { if (it < value) it else value } ?: value
+            }
+            val condition = PolynomialCondition(proposed.bools, lower, upper)
+            fun proof(bound: SourceDerivation) =
+                QuadraticEngineDerivation.Both(QuadraticEngineDerivation.Condition(condition), bound)
+            val conflicting = lower.any { (id, value) ->
+                arithmetic.step()
+                upper[id]?.let { value > it } == true
+            }
+            val convex = if (conflicting) null else try {
+                tryConvexPolynomialOptimum(
+                    condition.apply(formula, boolCount, numericCount, arithmetic::step), objective, boolCount,
+                    numericCount, condition.bools, arithmetic,
+                    QuadraticControl(numerical, maximumMatrixCells = limits.optionalMatrixCells),
+                )
+            } catch (stop: QuadraticInterrupted) {
+                if (stop.reason != QuadraticStop.MATRIX_LIMIT) throw stop
+                null
+            }
+            val result: QuadraticRelaxationResult = if (conflicting) {
+                QuadraticRelaxationResult.Infeasible(condition)
+            } else if (convex != null) {
+                QuadraticRelaxationResult.Minimum(
+                    convex.assignment, algebraic.rational(convex.certificate.bound.value), true,
+                    proof(QuadraticEngineDerivation.Convex(convex)),
+                )
+            } else {
+                val image = preparePolynomialObjectiveImage(
+                    formula, objective, boolCount, numericCount,
+                    QfNraParams(polynomial, polynomialLimits = limits), condition,
+                )
+                own(image)
+                var outcome = image.next()
+                while (outcome == null) {
+                    yield(null)
+                    outcome = image.next()
+                }
+                own(null)
+                native.observe(outcome.stats)
+                when (outcome) {
+                    is PolynomialObjectiveResult.Optimum -> QuadraticRelaxationResult.Minimum(
+                        outcome.assignment, outcome.value, true,
+                        proof(QuadraticEngineDerivation.Image(outcome.evidence)),
+                    )
+                    is PolynomialObjectiveResult.Infimum -> QuadraticRelaxationResult.Minimum(
+                        outcome.incumbent, outcome.value, false,
+                        proof(QuadraticEngineDerivation.Image(outcome.evidence)),
+                    )
+                    is PolynomialObjectiveResult.Unbounded -> QuadraticRelaxationResult.Unbounded(
+                        outcome.incumbent, proof(QuadraticEngineDerivation.Image(outcome.evidence)),
+                    )
+                    is PolynomialObjectiveResult.Infeasible -> QuadraticRelaxationResult.Infeasible(condition)
+                    is PolynomialObjectiveResult.Unknown -> QuadraticRelaxationResult.Unknown(outcome.resource)
+                }
+            }
+            conclude(result, !conflicting && convex == null, algebraic)
+        } catch (_: PolynomialInterrupted) {
+            conclude(QuadraticRelaxationResult.Unknown(), false, algebraic)
+        } catch (stop: PolynomialResourceLimit) {
+            conclude(QuadraticRelaxationResult.Unknown(stop.resource), false, algebraic)
+        } catch (_: QuadraticInterrupted) {
+            conclude(QuadraticRelaxationResult.Unknown(), false, algebraic)
+        }
+        yield(finished)
+    }.iterator()
+}

@@ -26,7 +26,10 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.pipeline.integer.minimize
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.polynomial.checkQuadraticSourceWitness
+import com.eignex.klause.solver.pipeline.polynomial.minimize
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.result.QuadraticOptimizationResult

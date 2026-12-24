@@ -14,6 +14,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.open.withNearestReals
+import com.eignex.klause.solver.pipeline.integer.minimize
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult

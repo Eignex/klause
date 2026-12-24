@@ -10,6 +10,9 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryResource
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticWorkerRuntime
+import com.eignex.klause.solver.pipeline.polynomial.quadraticNativeInstructions
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats

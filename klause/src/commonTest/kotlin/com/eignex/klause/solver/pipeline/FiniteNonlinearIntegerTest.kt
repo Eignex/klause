@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
+import com.eignex.klause.solver.pipeline.integer.FiniteNonlinearIntegerWork
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

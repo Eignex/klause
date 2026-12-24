@@ -3,7 +3,7 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.formats.smtlib.polynomialSource
 import com.eignex.klause.solver.open.PolynomialTheoryParams
-import com.eignex.klause.solver.pipeline.QuadraticNativeScope
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter

@@ -4,6 +4,8 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticNeighborhoodAllowance
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticNeighborhoodCursor
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

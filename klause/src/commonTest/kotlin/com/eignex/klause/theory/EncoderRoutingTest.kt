@@ -56,11 +56,11 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.polynomialRequest
-import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.linear.OpenPortfolio
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.linearNeighborhoodInvocation
 import com.eignex.klause.solver.pipeline.linear.search
+import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FactorOwner
 import com.eignex.klause.solver.plan.FiniteEngine
