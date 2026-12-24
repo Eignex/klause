@@ -5,10 +5,8 @@ import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceCheck
-import com.eignex.klause.evidence.SourceEvidenceVerifier
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
@@ -20,7 +18,7 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.atScope
-import com.eignex.klause.lp.optimization.withLinearAuthority
+import com.eignex.klause.lp.optimization.checkWitness
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -31,7 +29,6 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.workScheduled
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.round
 import kotlin.time.TimeSource
@@ -182,8 +179,7 @@ internal class JointLinearRepair(
             compare("center", "not-improving", completed = value, cutoff = cutoff)
             return null
         }
-        val checked = SourceEvidenceVerifier(source.withLinearAuthority()).verify(
-            SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness), stop)
+        val checked = source.checkWitness(sample, stop)
         if (checked != SourceEvidenceCheck.Checked) {
             observeExternal(if (checked is SourceEvidenceCheck.Rejected) "PointRejected" else "PointUnavailable")
             return null
@@ -222,10 +218,8 @@ internal class JointLinearRepair(
         var focusedRemaining = 0
         return ExactNeighborhood(
             model.numBoolVars, List(model.numIntVars + model.numRealVars) { BigFraction.ZERO }, this, objective,
-            coordinateValues = { sample ->
-                List(model.numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE) } +
-                    sample.exactReals.orEmpty()
-            }, adaptive = adaptive, seed = seed, nodeBudget = params.nodeBudget?.allowance,
+            coordinateValues = model::coordinateValues, adaptive = adaptive, seed = seed,
+            nodeBudget = params.nodeBudget?.allowance,
             maximumMoves = params.maxFlips, maximumInstructions = params.maxInstructions ?: Long.MAX_VALUE,
             maximumImprovementMoves = if (adaptive) params.alnsIterations.toLong() else null,
             nativeWork = { work }, completionStats = { stats }, onClose = ::close,
@@ -249,10 +243,7 @@ internal class JointLinearRepair(
                         onIncumbentImport?.invoke()
                     }
                 }
-                val from = pooled?.let { sample ->
-                    List(model.numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE) } +
-                        sample.exactReals.orEmpty()
-                } ?: centers
+                val from = pooled?.let(model::coordinateValues) ?: centers
                 val limit = current?.value ?: cutoff
                 if (sourceInputPass && !adaptive && limit != null && limit != focusedCutoff) {
                     focusedCutoff = limit
@@ -431,12 +422,11 @@ internal class JointLinearRepair(
             condition.cutoff == null || requireNotNull(objective).evaluateExact(it) < condition.cutoff
         }
         if (sample != null) {
-            val evidence = SourceEvidence(source.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
             // Full-source point verification has no retained cursor across slice boundaries.
             val verification = stop or (publicationLifetime ?: cancellation)
             val mark = TimeSource.Monotonic.markNow()
             observe("jointRepairPublicationChecks")
-            val checked = SourceEvidenceVerifier(source.withLinearAuthority()).verify(evidence, verification)
+            val checked = source.checkWitness(sample, verification)
             observation?.event(proposalSequence, observationQuery, "publication", when {
                 checked != SourceEvidenceCheck.Checked -> "source-unchecked"
                 else -> "checked"

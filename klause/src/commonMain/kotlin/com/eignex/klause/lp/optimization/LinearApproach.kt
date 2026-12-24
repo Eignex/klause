@@ -144,6 +144,10 @@ class LinearAuthoritySemantics(private val source: SourceProofContext) : SourceS
 fun SourceProofContext.withLinearAuthority(): SourceProofContext =
     view(checker = LinearAggregateAuthoritySemantics(LinearAuthoritySemantics(this)))
 
+internal fun SourceProofContext.checkWitness(sample: Sample, stop: ExecutionControl): SourceEvidenceCheck =
+    SourceEvidenceVerifier(withLinearAuthority()).verify(
+        SourceEvidence(scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness), stop)
+
 private class LinearAggregateAuthoritySemantics(delegate: SourceSemanticsChecker) :
     SourceSemanticsChecker by delegate, SourceIntegerAggregateSemantics
 

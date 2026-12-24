@@ -19,6 +19,7 @@ import com.eignex.klause.solver.neighborhood.ExactNeighborhood
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
+import com.eignex.klause.solver.neighborhood.coordinateValues
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
@@ -34,7 +35,6 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.EncodedTheoryFactor
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
@@ -155,16 +155,13 @@ internal class OpenExactNeighborhood(
         onClose: () -> Unit = ::close,
     ): ExactNeighborhood =
         ExactNeighborhood(model.numBoolVars, centers(), completion, objective,
-            coordinateValues = { sample -> coordinates(sample) }, adaptive = adaptive, seed = seed,
+            coordinateValues = model::coordinateValues, adaptive = adaptive, seed = seed,
             nodeBudget = params.nodeBudget?.allowance, maximumMoves = minOf(maximumMoves, params.maxFlips),
             maximumInstructions = params.maxInstructions ?: Long.MAX_VALUE,
             maximumImprovementMoves = maximumImprovementMoves, nativeWork = nativeWork,
             completionStats = completionStats, onClose = onClose,
             prepareBooleanCenter = if (completion === this) queries::prepareBooleanCenter else null,
             rootBooleanValue = queries::rootBooleanValue)
-
-    private fun coordinates(sample: Sample): List<BigFraction> =
-        List(model.numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE) } + sample.exactReals.orEmpty()
 
     private fun centers(): List<BigFraction> {
         val centers = MutableList(model.numIntVars + model.numRealVars) { BigFraction.ZERO }
