@@ -73,7 +73,7 @@ internal fun PreparedFactorProjections.linearTheoryModel(
     val factors = ArrayList<Factor>(request.indices.size)
     val origins = ArrayList<Int>()
     val allocator = EncodingRealAllocator(problem.numRealVars)
-    val conditions = EncodingConditions(request.fixedIntegers, request.fixedBooleans)
+    val conditions = EncodingConditions.of(request.fixedIntegers, request.fixedBooleans)
     for (position in request.indices.indices) {
         val index = request.indices[position]
         val relations = installSelectedLinearFactor(index, request.target, request.encoders[position],
@@ -125,7 +125,7 @@ private fun PreparedFactorProjections.installSelectedLinearFactor(
     allocator: EncodingRealAllocator,
     onDecline: (EncoderDecline) -> Unit,
     completeFiniteConditions: Boolean,
-    conditions: EncodingConditions = EncodingConditions(integerPins, booleanPins),
+    conditions: EncodingConditions = EncodingConditions.of(integerPins, booleanPins),
 ): List<EncodedTheoryFactor>? {
     if (cancellation.pollStop()) {
         onDecline(EncoderDecline.RESOURCE)
@@ -134,7 +134,8 @@ private fun PreparedFactorProjections.installSelectedLinearFactor(
     if (completeFiniteConditions && target == EncodingTarget.LINEAR &&
         selected.support == EncoderSupport.CONDITIONED &&
         selected.requiredIntegers.any { it !in integerPins }
-    ) return installConditionedLinearFactor(index, integerPins, booleanPins, cancellation, allocator, onDecline)
+    ) return installConditionedLinearFactor(index, integerPins, booleanPins, cancellation, allocator,
+        onDecline, conditions)
     val source = problem.factors[index]
     val sourceIndex = (source as? EncodedTheoryFactor)?.attribution?.sourceFactorIndex ?: index
     val booleans = source.boolVars.toMutableSet()

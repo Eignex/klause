@@ -20,6 +20,7 @@ import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingAttribution
+import com.eignex.klause.theory.EncodingConditions
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -122,6 +123,7 @@ internal fun Problem.integerPolynomialProjection(
         val strictScale by lazy(LazyThreadSafetyMode.NONE) { original.toleranceRowScale(request.cancellation) }
         val formulas = ArrayList<PolynomialRealFormula>()
         val attributions = ArrayList<EncodingAttribution>()
+        val conditions = EncodingConditions.of(request.fixedIntegers, request.fixedBooleans)
         fun integer(id: Int) = PolynomialExpression.Variable(SourceRealId(id))
         fun real(id: Int) = PolynomialExpression.Variable(SourceRealId(numIntVars + id))
         for ((position, index) in request.indices.withIndex()) {
@@ -131,7 +133,8 @@ internal fun Problem.integerPolynomialProjection(
             discreteEncoding = factor.variables.reals.isEmpty()
             val encoding = PolynomialEncodingContext(index, factor, lowering, request.cancellation,
                 integerCoordinate = { it }, realCoordinate = { numIntVars + it },
-                fixedIntegers = request.fixedIntegers, fixedBooleans = request.fixedBooleans)
+                fixedIntegers = request.fixedIntegers, fixedBooleans = request.fixedBooleans,
+                conditions = conditions)
             val decline = if (factor.statesStrictMargin(margin)) encoding.strictRow(margin, strictScale)
             else request.encoders[position].install(factor, encoding)
             if (decline != null || encoding.formulas.isEmpty()) {

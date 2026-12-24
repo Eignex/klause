@@ -6,7 +6,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.util.numbers.BigInt
 import kotlin.jvm.JvmInline
 
-// A linear installation shares this immutable condition snapshot across its relations,
+// An encoding installation shares this immutable condition snapshot across its relations,
 // so each attribution retains every premise without a copy of the complete assignment.
 internal class EncodingConditions(
     integers: Map<SourceIntId, BigInt>,
@@ -15,8 +15,17 @@ internal class EncodingConditions(
     private val integerPins = integers.toMap()
     private val booleanPins = booleans.toMap()
 
+    val isEmpty: Boolean get() = integerPins.isEmpty() && booleanPins.isEmpty()
+
     fun integers(): Map<SourceIntId, BigInt> = integerPins.toMap()
     fun booleans(): Map<SourceBoolId, Boolean> = booleanPins.toMap()
+
+    companion object {
+        val EMPTY = EncodingConditions(emptyMap(), emptyMap())
+
+        fun of(integers: Map<SourceIntId, BigInt>, booleans: Map<SourceBoolId, Boolean>): EncodingConditions =
+            if (integers.isEmpty() && booleans.isEmpty()) EMPTY else EncodingConditions(integers, booleans)
+    }
 }
 
 /** A real coordinate in a private theory projection, distinct from a source declaration. */
@@ -44,7 +53,7 @@ class EncodingAttribution internal constructor(
     booleanConditions: Map<SourceBoolId, Boolean> = emptyMap(),
     affineAuxiliaries: List<EncodingAffineExpression> = emptyList(),
     linearGuards: List<LinearEncodingFormula> = emptyList(),
-    private val conditions: EncodingConditions = EncodingConditions(integerConditions, booleanConditions),
+    internal val conditions: EncodingConditions = EncodingConditions.of(integerConditions, booleanConditions),
 ) {
     private val boolIds = booleans.toList()
     private val intIds = integers.toList()

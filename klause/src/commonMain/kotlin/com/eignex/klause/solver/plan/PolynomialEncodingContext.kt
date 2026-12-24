@@ -15,6 +15,7 @@ import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncodingAttribution
+import com.eignex.klause.theory.EncodingConditions
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.TheoryEncoding
 import com.eignex.klause.theory.TheoryRealId
@@ -31,6 +32,7 @@ internal class PolynomialEncodingContext(
     private val realCoordinate: (Int) -> Int,
     private val fixedIntegers: Map<SourceIntId, BigInt> = emptyMap(),
     private val fixedBooleans: Map<SourceBoolId, Boolean> = emptyMap(),
+    private val conditions: EncodingConditions = EncodingConditions.of(fixedIntegers, fixedBooleans),
 ) : TheoryEncoding {
     override val target = EncodingTarget.POLYNOMIAL
     val formulas = ArrayList<PolynomialRealFormula>()
@@ -101,6 +103,6 @@ internal class PolynomialEncodingContext(
     fun attribution(): EncodingAttribution = EncodingAttribution(
         sourceFactorIndex, factor.boolVars.map(::SourceBoolId), factor.intVars.map(::SourceIntId),
         factor.variables.reals.map(::SourceRealId), integerMapping, realMapping, auxiliaries,
-        fixedIntegers, fixedBooleans,
+        conditions = conditions,
     )
 }

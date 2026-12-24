@@ -22,6 +22,7 @@ import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingAttribution
+import com.eignex.klause.theory.EncodingConditions
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.qfnra.PolynomialTheoryService
 import com.eignex.klause.theory.qfnra.QfNraAssignment
@@ -141,6 +142,7 @@ internal class SharedPolynomialModel private constructor(
             sourceFormula?.let(formulas::add)
             val kept = ArrayList<Int>()
             val attributions = ArrayList<EncodingAttribution>()
+            val conditions = EncodingConditions.of(request.fixedIntegers, request.fixedBooleans)
             val installationStop = request.cancellation
             // An unconditional strict real row is stated as its closed margin row, the row acceptance and the finite
             // lane read.
@@ -161,7 +163,9 @@ internal class SharedPolynomialModel private constructor(
                 val selected = request.encoders[selectedIndex++]
                 val encoding = PolynomialEncodingContext(index, factor, lowering, installationStop,
                     integerCoordinate = { integerIds.getOrPut(it) { lowering.opaqueReal().id.index } },
-                    realCoordinate = { it })
+                    realCoordinate = { it },
+                    fixedIntegers = request.fixedIntegers, fixedBooleans = request.fixedBooleans,
+                    conditions = conditions)
                 val decline = try {
                     if (factor.statesStrictMargin(margin)) encoding.strictRow(margin, strictScale)
                     else selected.install(factor, encoding)
