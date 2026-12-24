@@ -10,7 +10,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -22,8 +21,7 @@ class PolynomialSignPropagationTest {
                 "(assert (> x 0)) (assert (> y 0)) (assert (< (* x y) 0))",
         )
         val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
+        val atoms = source.conjunctiveAtoms(arithmetic)
         val propagation = PolynomialSignPropagation(source.realCount, arithmetic)
         propagation.prepare(atoms.take(2)).asSequence().filterNotNull().single()
 
@@ -39,8 +37,7 @@ class PolynomialSignPropagationTest {
                 "(assert (< (* x y) 0)) (assert (> x 0)) (assert (>= y 0))",
         )
         val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
+        val atoms = source.conjunctiveAtoms(arithmetic)
         val propagation = PolynomialSignPropagation(source.realCount, arithmetic)
         for (atom in atoms.dropLast(1)) {
             propagation.prepare(listOf(atom)).asSequence().filterNotNull().single()
@@ -57,8 +54,7 @@ class PolynomialSignPropagationTest {
             "(declare-const x Real) (assert (>= x 0)) (assert (= (* x x) 0)) (assert (= x 0))",
         )
         val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
+        val atoms = source.conjunctiveAtoms(arithmetic)
         val propagation = PolynomialSignPropagation(source.realCount, arithmetic)
         for (atom in atoms.dropLast(1)) {
             propagation.prepare(listOf(atom)).asSequence().filterNotNull().single()
@@ -71,10 +67,7 @@ class PolynomialSignPropagationTest {
 
     @Test
     fun `nonpositive even power outputs retain their zero fiber`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (= x1 (* x0 x0))) (assert (<= x1 0)) (assert (= x0 0))",
-        )
+        val source = unprobedSource("(assert (= x1 (* x0 x0))) (assert (<= x1 0)) (assert (= x0 0))")
 
         val witness = source.satisfyingAssignment()
 
@@ -85,11 +78,7 @@ class PolynomialSignPropagationTest {
 
     @Test
     fun `opposite signed terms can cancel in a required zero`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (> x0 0)) (assert (< x1 0)) " +
-                "(assert (= x2 (+ x0 x1))) (assert (= x2 0))",
-        )
+        val source = unprobedSource("(assert (> x0 0)) (assert (< x1 0)) (assert (= x2 (+ x0 x1))) (assert (= x2 0))")
 
         val witness = source.satisfyingAssignment()
 
@@ -101,10 +90,7 @@ class PolynomialSignPropagationTest {
 
     @Test
     fun `negative coefficients retain even power contradiction direction`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (< x0 0)) (assert (= x1 (- (* x0 x0)))) (assert (>= x1 0))",
-        )
+        val source = unprobedSource("(assert (< x0 0)) (assert (= x1 (- (* x0 x0)))) (assert (>= x1 0))")
 
         val result = source.solve(QfNraParams(maximumWork = 50_000))
 
@@ -113,11 +99,7 @@ class PolynomialSignPropagationTest {
 
     @Test
     fun `a sign refuted region leaves a feasible Boolean alternative`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (or (and (> x0 0) (= x1 (* x0 x0)) (< x1 0)) " +
-                "(and (= x0 0) (= x1 0))))",
-        )
+        val source = unprobedSource("(assert (or (and (> x0 0) (= x1 (* x0 x0)) (< x1 0)) (and (= x0 0) (= x1 0))))")
 
         val witness = source.satisfyingAssignment()
 
@@ -130,8 +112,7 @@ class PolynomialSignPropagationTest {
     fun `interruption during sign propagation withholds the refutation`() {
         val source = SmtLibPolynomial.parse("(declare-const x Real) (assert (> x 0)) (assert (= (* x x) 0))")
         val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
+        val atoms = source.conjunctiveAtoms(arithmetic)
         var stopped = false
         val interrupted = PolynomialArithmetic(ExecutionControl { stopped })
         val pending = preparePolynomialSignRefutation(atoms, source.realCount, interrupted)
@@ -149,8 +130,7 @@ class PolynomialSignPropagationTest {
                 "(assert (> x 0)) (assert (= y (* x x))) (assert (< y 0)) (assert (> y 0))",
         )
         val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
+        val atoms = source.conjunctiveAtoms(arithmetic)
         val propagation = PolynomialSignPropagation(source.realCount, arithmetic)
         assertFalse(propagation.prepare(listOf(atoms[0])).asSequence().filterNotNull().single())
         val mark = propagation.checkpoint()
@@ -173,8 +153,7 @@ class PolynomialSignPropagationTest {
                 "(assert (= z (* y y))) (assert (< z 0)) (assert (> z 0))",
         )
         val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, 128))
+        val atoms = source.conjunctiveAtoms(arithmetic)
         val propagation = PolynomialSignPropagation(source.realCount, arithmetic)
         assertFalse(propagation.prepare(atoms.subList(0, 2)).asSequence().filterNotNull().single())
         val mark = propagation.checkpoint()

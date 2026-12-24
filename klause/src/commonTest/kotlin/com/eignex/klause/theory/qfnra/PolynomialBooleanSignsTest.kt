@@ -16,10 +16,7 @@ import kotlin.test.assertTrue
 class PolynomialBooleanSignsTest {
     @Test
     fun `globally true numeric alternatives need no projection boundaries`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) (assert (or b (>= (+ (* x0 x0) (* x1 x1)) 0)))",
-        )
+        val source = unprobedSource("(declare-const b Bool) (assert (or b (>= (+ (* x0 x0) (* x1 x1)) 0)))")
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
@@ -89,11 +86,8 @@ class PolynomialBooleanSignsTest {
 
     @Test
     fun `retracted pins discard sign consequences from guarded definitions`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) " +
-                "(assert (or (and b (> x0 0) (= x1 (* x0 x0))) " +
-                "(and (not b) (= x0 0) (= x1 0))))",
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (or (and b (> x0 0) (= x1 (* x0 x0))) (and (not b) (= x0 0) (= x1 0))))",
         )
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 

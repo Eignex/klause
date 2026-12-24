@@ -6,7 +6,6 @@ import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
-import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -72,11 +71,9 @@ class PolynomialConjunctionTest {
 
     @Test
     fun `equality remainder premises retract with a refuted Boolean region`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) " +
-                "(assert (or (and (not b) (= (* x0 x0) 1) (> (* x0 x0) 2)) " +
-                "(and b (= (* x0 x0) 4) (> (* x0 x0) 2))))",
+        val source = unprobedSource(
+            "(declare-const b Bool) " +
+                "(assert (or (and (not b) (= (* x0 x0) 1) (> (* x0 x0) 2)) (and b (= (* x0 x0) 4) (> (* x0 x0) 2))))",
         )
 
         val witness = source.satisfyingAssignment(QfNraParams(maximumWork = 100_000))
@@ -198,10 +195,7 @@ class PolynomialConjunctionTest {
 
     @Test
     fun `coincident product bounds retain a feasible zero factor fibre`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (<= (* x0 x1) 0) (>= (* x0 x1) 0) (= x1 0) (> x0 0)))",
-        )
+        val source = unprobedSource("(assert (and (<= (* x0 x1) 0) (>= (* x0 x1) 0) (= x1 0) (> x0 0)))")
 
         val witness = source.satisfyingAssignment(QfNraParams(maximumWork = 100_000))
 
@@ -224,10 +218,7 @@ class PolynomialConjunctionTest {
 
     @Test
     fun `containing work exhaustion withholds a completed conjunction refutation`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (<= (- x0 x1) 0) (>= (- x0 x1) 0) (distinct x0 x1)))",
-        )
+        val source = unprobedSource("(assert (and (<= (- x0 x1) 0) (>= (- x0 x1) 0) (distinct x0 x1)))")
         val completed = assertIs<QfNraResult.Unsatisfiable>(source.solve(QfNraParams(maximumWork = 100_000)))
 
         val result = source.solve(QfNraParams(maximumWork = completed.stats.workSpent - 1))

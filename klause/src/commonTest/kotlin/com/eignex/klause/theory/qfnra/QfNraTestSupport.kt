@@ -2,11 +2,17 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+
+// Parses `commands` after the declarations of the reals x0 to x32, one more than the witness probe admits, so that the
+// complete search decides the source.
+internal fun unprobedSource(commands: String): SmtLibPolynomialProblem =
+    SmtLibPolynomial.parse((0..32).joinToString(" ") { "(declare-const x$it Real)" } + " " + commands)
 
 // Solves the parsed formula over all of its declared Booleans and reals.
 internal fun SmtLibPolynomialProblem.solve(

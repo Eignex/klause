@@ -187,11 +187,8 @@ class PolynomialFormulaReductionTest {
 
     @Test
     fun `an unforced guarded graph retains an off graph witness`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) " +
-                "(assert (or (and b (= x0 (* x1 x1)) (> x1 0)) " +
-                "(and (not b) (= x0 1) (= x1 0))))",
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (or (and b (= x0 (* x1 x1)) (> x1 0)) (and (not b) (= x0 1) (= x1 0))))",
         )
 
         val point = source.satisfyingAssignment(QfNraParams(maximumWork = 500_000))
@@ -204,10 +201,7 @@ class PolynomialFormulaReductionTest {
     @Test
     fun `product equalities retain either singular coordinate fibre`() {
         for ((zero, positive) in listOf(0 to 1, 1 to 0)) {
-            val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-            val source = SmtLibPolynomial.parse(
-                "$declarations (assert (and (= (* x0 x1) 0) (= x$zero 0) (> x$positive 2)))",
-            )
+            val source = unprobedSource("(assert (and (= (* x0 x1) 0) (= x$zero 0) (> x$positive 2)))")
 
             val point = source.satisfyingAssignment(QfNraParams(maximumWork = 500_000))
 
@@ -218,11 +212,9 @@ class PolynomialFormulaReductionTest {
 
     @Test
     fun `mandatory opposite weak bounds retain their exact graph equality`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) " +
-                "(assert (and (>= (- x0 (* x1 x1)) 0) (<= (- x0 (* x1 x1)) 0) " +
-                "(< x0 0) (or b (not b))))",
+        val source = unprobedSource(
+            "(declare-const b Bool) " +
+                "(assert (and (>= (- x0 (* x1 x1)) 0) (<= (- x0 (* x1 x1)) 0) (< x0 0) (or b (not b))))",
         )
 
         val result = source.solve(QfNraParams(maximumWork = 500_000))
@@ -232,11 +224,7 @@ class PolynomialFormulaReductionTest {
 
     @Test
     fun `global coordinate constants retain the required source Boolean value`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) " +
-                "(assert (and (= x0 0) (= (* x1 x1) 0) (or b (> x0 0))))",
-        )
+        val source = unprobedSource("(declare-const b Bool) (assert (and (= x0 0) (= (* x1 x1) 0) (or b (> x0 0))))")
 
         val point = source.satisfyingAssignment(QfNraParams(maximumWork = 500_000))
 
@@ -246,11 +234,7 @@ class PolynomialFormulaReductionTest {
 
     @Test
     fun `dependent graph fibres reconstruct exact algebraic coordinates`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (and (= x0 (+ (* x1 x1) 1)) (= x2 (* x0 x0)) " +
-                "(= (* x1 x1) 2) (> x1 0)))",
-        )
+        val source = unprobedSource("(assert (and (= x0 (+ (* x1 x1) 1)) (= x2 (* x0 x0)) (= (* x1 x1) 2) (> x1 0)))")
 
         val point = source.satisfyingAssignment(QfNraParams(maximumWork = 500_000))
 
@@ -261,10 +245,8 @@ class PolynomialFormulaReductionTest {
 
     @Test
     fun `conditioned queries retain separate graph fibres`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) " +
-                "(assert (or (and b (= x0 (* x1 x1)) (= x1 2)) (and (not b) (= x0 7))))",
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (or (and b (= x0 (* x1 x1)) (= x1 2)) (and (not b) (= x0 7))))",
         )
         for ((truth, expected) in listOf(true to 4L, false to 7L)) {
             val condition = PolynomialCondition(bools = mapOf(0 to truth))

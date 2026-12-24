@@ -314,11 +314,9 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `partial exclusions retain a zero boundary through retracted guard pins`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const gate Bool) " +
-                "(assert (or (and (not gate) (> x0 0) (> x1 0) (< (* x0 x1) 0)) " +
-                "(and gate (= x0 0) (= x1 (- 1)))))",
+        val source = unprobedSource(
+            "(declare-const gate Bool) " +
+                "(assert (or (and (not gate) (> x0 0) (> x1 0) (< (* x0 x1) 0)) (and gate (= x0 0) (= x1 (- 1)))))",
         )
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
@@ -341,10 +339,8 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `observing partial conflict premises preserves native work`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const gate Bool) " +
-                "(assert (or gate (and (> x0 0) (> x1 0) (< (* x0 x1) 0))))",
+        val source = unprobedSource(
+            "(declare-const gate Bool) (assert (or gate (and (> x0 0) (> x1 0) (< (* x0 x1) 0))))",
         )
         val plain = source.solve()
         val query = QfNraQuery(source.formula, source.boolCount, source.realCount,
@@ -362,15 +358,14 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `constant atom truth preserves strict disequal and negated comparison polarity`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
         val fixed = mapOf(0 to BigFraction.ZERO)
         for ((operator, rhs, truth) in listOf(
             Triple("=", "0", true), Triple("distinct", "0", false),
             Triple("<", "1", true), Triple("<=", "(- 1)", false),
             Triple(">", "(- 1)", true), Triple(">=", "1", false),
         )) {
-            val source = SmtLibPolynomial.parse(
-                "$declarations (declare-const b Bool) (assert (or (not ($operator x0 $rhs)) (and b (= x1 3))))",
+            val source = unprobedSource(
+                "(declare-const b Bool) (assert (or (not ($operator x0 $rhs)) (and b (= x1 3))))",
             )
 
             val witness = source.satisfyingAssignment(
@@ -385,10 +380,7 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `constant facts retract with numeric source pins`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) (assert (or (not (= x0 0)) (and b (= x1 3))))",
-        )
+        val source = unprobedSource("(declare-const b Bool) (assert (or (not (= x0 0)) (and b (= x1 3))))")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
         service.invocation().use { invocation ->
@@ -405,12 +397,8 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `a refuted first region does not hide a later numeric root`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (or (and (not b) (= x0 0) (= x0 1)) (and b (= x0 3))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (or (and (not b) (= x0 0) (= x0 1)) (and b (= x0 3))))",
         )
 
         val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -421,12 +409,8 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `all numeric regions must be refuted before source exhaustion`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (or (and (not b) (= x0 0) (= x0 1)) (and b (> x0 0) (< x0 0))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (or (and (not b) (= x0 0) (= x0 1)) (and b (> x0 0) (< x0 0))))",
         )
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -436,13 +420,9 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `an indeterminate numeric region withholds source exhaustion`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (or (and (not b) (= (+ (* x0 x0) (* x1 x1)) 1))
-                        (and b (> x0 0) (< x0 0))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) " +
+                "(assert (or (and (not b) (= (+ (* x0 x0) (* x1 x1)) 1)) (and b (> x0 0) (< x0 0))))",
         )
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -454,12 +434,8 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `a refused first region permits a later checked numeric witness`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (or (and (not b) (= (+ (* x0 x0) (* x1 x1)) 1)) (and b (= x0 3))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (or (and (not b) (= (+ (* x0 x0) (* x1 x1)) 1)) (and b (= x0 3))))",
         )
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -473,10 +449,7 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `numeric disjunctions preserve alternatives without source Boolean variables`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (assert (or (and (= x0 0) (= x0 1)) (= x0 3)))",
-        )
+        val source = unprobedSource("(assert (or (and (= x0 0) (= x0 1)) (= x0 3)))")
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
@@ -485,12 +458,8 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `shared predicates retain their correlation across Boolean regions`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (and (or b (= x0 3)) (or (not b) (= x0 3)) (not (= x0 3))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (and (or b (= x0 3)) (or (not b) (= x0 3)) (not (= x0 3))))",
         )
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -500,12 +469,8 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `region checkpoints resume without repeating native work`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (or (and (not b) (= x0 0) (= x0 1)) (and b (= x0 3))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (or (and (not b) (= x0 0) (= x0 1)) (and b (= x0 3))))",
         )
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         val complete = service.invocation().use { it.check() }
@@ -522,12 +487,8 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `numeric regions share the containing work limit`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (or (and (not b) (= x0 0) (= x0 1)) (and b (= x0 3))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (or (and (not b) (= x0 0) (= x0 1)) (and b (= x0 3))))",
         )
         val complete = source.solve()
 
@@ -551,13 +512,10 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `fixed guards remove inactive boundaries while retaining every source coordinate`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" } +
-            (0..64).joinToString(" ") { "(declare-const b$it Bool)" }
+        val booleans = (0..64).joinToString(" ") { "(declare-const b$it Bool)" }
         for (truth in listOf(false, true)) {
             val guard = if (truth) "b0" else "(not b0)"
-            val source = SmtLibPolynomial.parse(
-                "$declarations (assert (and $guard (or $guard (= (+ (* x0 x0) (* x1 x1)) 1))))",
-            )
+            val source = unprobedSource("$booleans (assert (and $guard (or $guard (= (+ (* x0 x0) (* x1 x1)) 1))))")
 
             val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
@@ -571,12 +529,9 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `negated compounds can entail Boolean guards without choosing a branch`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const a Bool) (declare-const b Bool)
-            (assert (and (not (or (not a) (not b))) (or a (= (+ (* x0 x0) (* x1 x1)) 1))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const a Bool) (declare-const b Bool) " +
+                "(assert (and (not (or (not a) (not b))) (or a (= (+ (* x0 x0) (* x1 x1)) 1))))",
         )
 
         val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -587,10 +542,7 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `a refused numeric region does not suppress a feasible Boolean alternative`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) (assert (or b (= (+ (* x0 x0) (* x1 x1)) 1)))",
-        )
+        val source = unprobedSource("(declare-const b Bool) (assert (or b (= (+ (* x0 x0) (* x1 x1)) 1)))")
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
@@ -599,12 +551,8 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `reduced projection still solves every active numeric source constraint`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (and b (= x0 3) (or b (= (+ (* x1 x1) (* x2 x2)) 1))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (and b (= x0 3) (or b (= (+ (* x1 x1) (* x2 x2)) 1))))",
         )
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -614,12 +562,8 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `Boolean facts derived from numeric requirements retain those requirements`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (and (= x0 3) (= b (= x0 3)) (or b (= (+ (* x1 x1) (* x2 x2)) 1))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (and (= x0 3) (= b (= x0 3)) (or b (= (+ (* x1 x1) (* x2 x2)) 1))))",
         )
 
         val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -630,12 +574,8 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `active numeric contradictions remain refutable after inactive boundaries are removed`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            """
-            $declarations (declare-const b Bool)
-            (assert (and b (> x0 0) (< x0 0) (or b (= (+ (* x1 x1) (* x2 x2)) 1))))
-            """.trimIndent(),
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (and b (> x0 0) (< x0 0) (or b (= (+ (* x1 x1) (* x2 x2)) 1))))",
         )
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -645,10 +585,7 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `retracted Boolean pins restore the guarded projection family`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) (assert (or b (= (+ (* x0 x0) (* x1 x1)) 1)))",
-        )
+        val source = unprobedSource("(declare-const b Bool) (assert (or b (= (+ (* x0 x0) (* x1 x1)) 1)))")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
         service.invocation(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0))).use { invocation ->
@@ -661,10 +598,7 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `inactive boundaries do not discard fixed source coordinates`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) (assert (and b (or b (= (+ (* x0 x0) (* x1 x1)) 1))))",
-        )
+        val source = unprobedSource("(declare-const b Bool) (assert (and b (or b (= (+ (* x0 x0) (* x1 x1)) 1))))")
         val fixed = mapOf(1 to BigFraction.ofLong(7))
 
         val result = source.solve(
@@ -688,10 +622,7 @@ class PolynomialBooleanRegionsTest {
 
     @Test
     fun `the containing work limit withholds a reduced projection witness`() {
-        val declarations = (0..32).joinToString(" ") { "(declare-const x$it Real)" }
-        val source = SmtLibPolynomial.parse(
-            "$declarations (declare-const b Bool) (assert (and b (or b (= (+ (* x0 x0) (* x1 x1)) 1))))",
-        )
+        val source = unprobedSource("(declare-const b Bool) (assert (and b (or b (= (+ (* x0 x0) (* x1 x1)) 1))))")
         val complete = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
 
         val stopped = source.solve(
