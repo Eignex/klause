@@ -8,7 +8,6 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -31,9 +30,7 @@ class LinearNeighborhoodInvocationTest {
 
         val engines = listOf(FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS, FiniteEngine.MIXED)
         for (engine in engines) {
-            val result = assertIs<OpenTheoryExecution.Satisfy>(
-                OpenTheoryPipeline.execute(request, params, engine),
-            ).result
+            val result = request.satisfy(params, engine)
 
             assertEquals("1/3", assertIs<OpenTheoryResult.Sat>(result, "$engine: $result").assignment.realValue(0))
             if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
@@ -53,9 +50,7 @@ class LinearNeighborhoodInvocationTest {
         val params = TheoryParams(openWorkLimit = 1000, maxFlips = 30, randomSeed = 17)
 
         for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
-            val result = assertIs<OpenTheoryExecution.Satisfy>(
-                OpenTheoryPipeline.execute(request, params, engine),
-            ).result
+            val result = request.satisfy(params, engine)
 
             val witness = assertIs<OpenTheoryResult.Sat>(result, "$engine: $result").assignment
             assertEquals(parseBigInt("4"), parseBigInt(witness.intValue(0)) + parseBigInt(witness.intValue(1)))
@@ -77,9 +72,7 @@ class LinearNeighborhoodInvocationTest {
 
         val engines = listOf(FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS, FiniteEngine.MIXED)
         for (engine in engines) {
-            val result = assertIs<OpenTheoryExecution.Optimize>(
-                OpenTheoryPipeline.execute(request, params, engine),
-            ).result
+            val result = request.optimize(params, engine).result
 
             when (engine) {
                 FiniteEngine.BACKTRACK, FiniteEngine.MIXED ->
@@ -105,13 +98,7 @@ class LinearNeighborhoodInvocationTest {
 
         for (params in controls) {
             for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
-                val result = assertIs<OpenTheoryExecution.Satisfy>(
-                    OpenTheoryPipeline.execute(
-                        OpenTheoryRequest(source),
-                        params,
-                        engine,
-                    ),
-                ).result
+                val result = OpenTheoryRequest(source).satisfy(params, engine)
 
                 assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(result).reason)
                 assertEquals(0.0, result.stats.ls.completions.sum)

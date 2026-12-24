@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.evidence.SourceObjective
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
@@ -19,7 +18,6 @@ import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -98,12 +96,7 @@ class LinearRuntimeTerminalAcceptanceTest {
     fun `matching runtime labels should not erase execution pins from a terminal witness`() {
         val integerModel = Problem(
             numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(0),
-                Bits(1),
-                Bits(1).also { it.set(0) },
-            ),
+            intBounds = nonnegativeInteger(),
             factors = emptyArray(),
         )
         val cost = LinearObjective(intCoefficients = longArrayOf(1))
