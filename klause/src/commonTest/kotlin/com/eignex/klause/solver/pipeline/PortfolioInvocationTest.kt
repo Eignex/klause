@@ -11,6 +11,7 @@ import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.PortfolioWorker
+import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
@@ -29,28 +30,35 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 
 class PortfolioInvocationTest {
+    private val source = Problem(0, 0, emptyArray(), emptyArray())
+    private val plan = source.prepareExecutionPlan()
+    private val evidence = PortfolioEvidence(ModelIdentity.of(source), CandidateVerifier.trusting())
+
+    // A backtrack arm whose workers each run in an invocation of their own.
+    private fun boundFactory(create: (PortfolioWorkerSlot) -> PortfolioWorker) = PortfolioArmFactory(
+        plan,
+        0,
+        ArmFamily.Backtrack,
+        binding = { SourceWorkerBinding(EngineInvocation(plan, ModelIdentity.of(source))) },
+        create,
+    )
+
+    private fun undecidedWorker(onSolve: () -> Unit = {}) = PortfolioWorker.ofSolve("source", 0) { _, _ ->
+        onSolve()
+        SolveResult.Unknown(TerminationReason.BudgetExhausted)
+    }
+
     @Test
     fun `parallel construction should create seeded private slots and close them once`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-        val plan = source.prepareExecutionPlan()
         val seeds = mutableListOf<Long>()
         val closed = mutableListOf<Int>()
-        val factory = PortfolioArmFactory(
-            plan,
-            0,
-            ArmFamily.Backtrack,
-            binding = { SourceWorkerBinding(EngineInvocation(plan, ModelIdentity.of(source))) },
-        ) { slot ->
+        val factory = boundFactory { slot ->
             seeds += slot.seed
             slot.own(AutoCloseable { closed += slot.index })
-            PortfolioWorker.ofSolve("source", 0) { _, _ -> SolveResult.Unknown(TerminationReason.BudgetExhausted) }
+            undecidedWorker()
         }
-        val invocation = PortfolioInvocation(
-            plan,
-            listOf(factory),
-            PortfolioInvocationControls(parallelism = 4, seed = 17),
-            PortfolioEvidence(ModelIdentity.of(source), CandidateVerifier.trusting()),
-        )
+        val invocation = PortfolioInvocation(plan, listOf(factory),
+            PortfolioInvocationControls(parallelism = 4, seed = 17), evidence)
 
         invocation.close()
         invocation.close()
@@ -62,30 +70,18 @@ class PortfolioInvocationTest {
 
     @Test
     fun `construction failure should close private source state allocated by earlier slots`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-        val plan = source.prepareExecutionPlan()
         val foreign = Problem(0, 0, emptyArray(), emptyArray()).prepareExecutionPlan()
         var closed = 0
-        val first = PortfolioArmFactory(
-            plan,
-            0,
-            ArmFamily.Backtrack,
-            binding = { SourceWorkerBinding(EngineInvocation(plan, ModelIdentity.of(source))) },
-        ) { slot ->
+        val first = boundFactory { slot ->
             slot.own(AutoCloseable { closed++ })
-            PortfolioWorker.ofSolve("source", 0) { _, _ -> SolveResult.Unknown(TerminationReason.BudgetExhausted) }
+            undecidedWorker()
         }
         val second = PortfolioArmFactory(foreign, 1, ArmFamily.LocalSearch) {
             error("foreign plan cannot allocate private state")
         }
 
         assertFailsWith<IllegalArgumentException> {
-            PortfolioInvocation(
-                plan,
-                listOf(first, second),
-                PortfolioInvocationControls(),
-                PortfolioEvidence(ModelIdentity.of(source), CandidateVerifier.trusting()),
-            )
+            PortfolioInvocation(plan, listOf(first, second), PortfolioInvocationControls(), evidence)
         }
 
         assertEquals(1, closed)
@@ -93,26 +89,10 @@ class PortfolioInvocationTest {
 
     @Test
     fun `containing cancellation should prevent entry into an admitted worker`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-        val plan = source.prepareExecutionPlan()
         var entered = false
-        val factory = PortfolioArmFactory(
-            plan,
-            0,
-            ArmFamily.Backtrack,
-            binding = { SourceWorkerBinding(EngineInvocation(plan, ModelIdentity.of(source))) },
-        ) {
-            PortfolioWorker.ofSolve("source", 0) { _, _ ->
-                entered = true
-                SolveResult.Unknown(TerminationReason.BudgetExhausted)
-            }
-        }
-        val invocation = PortfolioInvocation(
-            plan,
-            listOf(factory),
-            PortfolioInvocationControls(cancellation = ExecutionControl { true }),
-            PortfolioEvidence(ModelIdentity.of(source), CandidateVerifier.trusting()),
-        )
+        val factory = boundFactory { undecidedWorker { entered = true } }
+        val invocation = PortfolioInvocation(plan, listOf(factory),
+            PortfolioInvocationControls(cancellation = ExecutionControl { true }), evidence)
 
         val result = invocation.use { it.solve(ExecutionControl.Never) }
 
@@ -122,8 +102,6 @@ class PortfolioInvocationTest {
 
     @Test
     fun `parallel replicas should install complete bindings before policy admission`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-        val plan = source.prepareExecutionPlan()
         val runtime = EngineInvocation(plan, ModelIdentity.of(source))
         val bindings = mutableListOf<SourceWorkerBinding>()
         val factory = PortfolioArmFactory(
@@ -135,12 +113,7 @@ class PortfolioInvocationTest {
             PortfolioWorker.ofSolve("replica", 0) { _, _ -> SolveResult.Unsat() }
         }
 
-        PortfolioInvocation(
-            plan,
-            listOf(factory),
-            PortfolioInvocationControls(parallelism = 3),
-            PortfolioEvidence(runtime.model, CandidateVerifier.trusting()),
-        ) { workers ->
+        PortfolioInvocation(plan, listOf(factory), PortfolioInvocationControls(parallelism = 3), evidence) { workers ->
             for (worker in workers) {
                 val binding = assertNotNull(worker.sourceBinding)
                 assertSame(runtime, binding.invocation)
@@ -156,8 +129,6 @@ class PortfolioInvocationTest {
 
     @Test
     fun `source scheduling should reject model only worker metadata before policy admission`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-        val plan = source.prepareExecutionPlan()
         var admitted = false
         val factory = PortfolioArmFactory(plan, 0, ArmFamily.Backtrack) {
             PortfolioWorker.ofSolve("incomplete", 0) { _, _ -> SolveResult.Unsat() }
@@ -165,12 +136,7 @@ class PortfolioInvocationTest {
         }
 
         assertFailsWith<IllegalArgumentException> {
-            PortfolioInvocation(
-                plan,
-                listOf(factory),
-                PortfolioInvocationControls(),
-                PortfolioEvidence(ModelIdentity.of(source), CandidateVerifier.trusting()),
-            ) {
+            PortfolioInvocation(plan, listOf(factory), PortfolioInvocationControls(), evidence) {
                 admitted = true
                 PortfolioInvocationPolicy()
             }
@@ -181,8 +147,6 @@ class PortfolioInvocationTest {
 
     @Test
     fun `failed replica binding should close workers before reversing private source owners`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-        val plan = source.prepareExecutionPlan()
         val runtime = EngineInvocation(plan, ModelIdentity.of(source))
         val foreign = EngineInvocation(source.prepareExecutionPlan(), runtime.model)
         val closed = mutableListOf<String>()
@@ -201,12 +165,7 @@ class PortfolioInvocationTest {
         }
 
         assertFailsWith<IllegalArgumentException> {
-            PortfolioInvocation(
-                plan,
-                listOf(factory),
-                PortfolioInvocationControls(parallelism = 2),
-                PortfolioEvidence(runtime.model, CandidateVerifier.trusting()),
-            )
+            PortfolioInvocation(plan, listOf(factory), PortfolioInvocationControls(parallelism = 2), evidence)
         }
 
         assertEquals(listOf("worker1", "worker0", "source1", "source0"), closed)
@@ -214,8 +173,6 @@ class PortfolioInvocationTest {
 
     @Test
     fun `binding failure should stay primary when worker close throws the same failure`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-        val plan = source.prepareExecutionPlan()
         val primary = IllegalArgumentException("invalid binding")
         var sourceClosed = false
         val delegate = BacktrackSolver(source.bake()).session()
@@ -231,12 +188,7 @@ class PortfolioInvocationTest {
         }
 
         val failure = assertFailsWith<IllegalArgumentException> {
-            PortfolioInvocation(
-                plan,
-                listOf(factory),
-                PortfolioInvocationControls(),
-                PortfolioEvidence(ModelIdentity.of(source), CandidateVerifier.trusting()),
-            )
+            PortfolioInvocation(plan, listOf(factory), PortfolioInvocationControls(), evidence)
         }
 
         assertSame(primary, failure)
