@@ -3,7 +3,7 @@ package com.eignex.klause.count
 import com.eignex.klause.ir.EffectiveSourceSemantics
 
 /**
- * Configuration for approximate model counting ([com.eignex.klause.solver.Solver.approximateCount]).
+ * Configuration for approximate model counting ([com.eignex.klause.engine.Solver.approximateCount]).
  *
  * XOR hashes are propagated jointly by Gauss-Jordan elimination (see [com.eignex.klause.factor.bool.GaussianXor]).
  * The result is correct within a multiplicative `(1 ± epsilon)` factor with probability at least `1 - delta`.
@@ -40,11 +40,11 @@ data class ApproxCountConfig(
 /**
  * A model-count answer as an interval `[lower, upper]` that contains the true (projected) count,
  * together with the [confidence] that it does. Produced by both counting entry points on
- * [com.eignex.klause.solver.Solver]:
+ * [com.eignex.klause.engine.Solver]:
  *
- *  - [com.eignex.klause.solver.Solver.approximateCount] (ApproxMC) fills a *probabilistic* interval
+ *  - [com.eignex.klause.engine.Solver.approximateCount] (ApproxMC) fills a *probabilistic* interval
  *    at [confidence] `1 - δ` around a median [estimate].
- *  - [com.eignex.klause.solver.Solver.exactCount] (anytime exact) fills a *deterministic* interval
+ *  - [com.eignex.klause.engine.Solver.exactCount] (anytime exact) fills a *deterministic* interval
  *    ([confidence] `1.0`) that tightens — [lower] only rises, [upper] only falls — until [exact].
  */
 data class Count(
@@ -70,7 +70,7 @@ data class Count(
 
 /**
  * Configuration for anytime exact (projected) model counting
- * ([com.eignex.klause.solver.Solver.exactCount]). Counting walks the projection variables in a
+ * ([com.eignex.klause.engine.Solver.exactCount]). Counting walks the projection variables in a
  * fixed order, proving each partial assignment feasible or not via the solver. Independent Boolean
  * clause components multiply their projected intervals under one shared feasibility-check budget;
  * components without projected variables contribute existential feasibility. The deterministic
@@ -95,7 +95,7 @@ data class ExactCountConfig(
 }
 
 /**
- * Configuration for the hybrid [com.eignex.klause.solver.Solver.count]: try exact counting first,
+ * Configuration for the hybrid [com.eignex.klause.engine.Solver.count]: try exact counting first,
  * fall back to ApproxMC if it doesn't converge within the budget. Carries a single projection used
  * by both phases so their bounds are comparable.
  */
@@ -132,9 +132,9 @@ data class CountConfig(
     )
 }
 
-/** Quality tier for [com.eignex.klause.solver.Solver.samples]. */
+/** Quality tier for [com.eignex.klause.engine.Solver.samples]. */
 enum class SampleQuality {
-    /** Fast, biased draws from the backend's own [com.eignex.klause.solver.Solver.samples]; no uniformity guarantee. */
+    /** Fast, biased draws from the backend's own [com.eignex.klause.engine.Solver.samples]; no uniformity guarantee. */
     CHEAP,
 
     /**
@@ -162,7 +162,7 @@ class SamplingStoppedException(
 ) : IllegalStateException("accurate sampling stopped: $reason")
 
 /**
- * Configuration for [com.eignex.klause.solver.Solver.samples] (the quality-tiered overload).
+ * Configuration for [com.eignex.klause.engine.Solver.samples] (the quality-tiered overload).
  * Defaults select the cheap production path.
  */
 data class SamplingConfig(

@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.brute.BruteForceParams
 import com.eignex.klause.brute.BruteForceSolver
+import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
@@ -22,7 +23,6 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.BatchObjective
 import com.eignex.klause.solver.objective.LinearObjective

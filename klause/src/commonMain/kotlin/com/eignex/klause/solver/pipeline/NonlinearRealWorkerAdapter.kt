@@ -8,6 +8,8 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.selector.SolutionGuided
+import com.eignex.klause.engine.ReseedGuard
+import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRelation
@@ -34,8 +36,6 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.ReseedGuard
-import com.eignex.klause.solver.ResumableSolve
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.Candidate

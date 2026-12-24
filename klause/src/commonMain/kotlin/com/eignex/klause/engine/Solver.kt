@@ -1,6 +1,5 @@
-package com.eignex.klause.solver
+package com.eignex.klause.engine
 
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.count.AnytimeCounter
 import com.eignex.klause.count.ApproxCountConfig
 import com.eignex.klause.count.ApproxMC
@@ -61,7 +60,7 @@ interface SolverParams {
  *    backends with a cheaper one-shot path may override.
  *  - [samples] — *with replacement*. Each yield is an independent draw; the same
  *    assignment may reappear. Dedup fields on [P] (where present) are ignored.
- *  - [enumerate] — *without replacement* for complete backends ([BacktrackSolver],
+ *  - [enumerate] — *without replacement* for complete backends ([com.eignex.klause.backtrack.BacktrackSolver],
  *    `BruteForceSolver`): distinct satisfying assignments, with optional
  *    rolling-window post-filter via `params.minHammingDistance` / `params.recentWindow`.
  *    Stochastic backends (`LocalSearchSolver`) cannot enumerate; their `enumerate` is

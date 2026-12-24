@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.configKey
+import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.cut.CutExchange
@@ -13,7 +14,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.StatelessSession
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl

@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.engine.Session
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioEvidence
@@ -10,7 +11,6 @@ import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.Session
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity

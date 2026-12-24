@@ -3,6 +3,8 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.SearchStream
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -14,8 +16,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.InstructionSlicedSearch
-import com.eignex.klause.solver.SearchStream
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl

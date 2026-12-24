@@ -1,14 +1,14 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.engine.GapBoundedSearch
+import com.eignex.klause.engine.ReseedGuard
+import com.eignex.klause.engine.SlicePausableSearch
+import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.propagation.PropagationPreparation
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.GapBoundedSearch
-import com.eignex.klause.solver.ReseedGuard
-import com.eignex.klause.solver.SlicePausableSearch
-import com.eignex.klause.solver.SliceWorkAccounting
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink

@@ -45,7 +45,7 @@ enum class TerminationReason {
 }
 
 /**
- * Result of [com.eignex.klause.solver.Solver.sample].
+ * Result of [com.eignex.klause.engine.Solver.sample].
  *
  *  - [Found] — a satisfying assignment.
  *  - [Infeasible] — the backend proved no satisfying assignment exists, including
@@ -88,7 +88,7 @@ sealed interface SampleResult {
 }
 
 /**
- * Result of [com.eignex.klause.solver.Optimizer.minimize], distinguishing feasible incumbents
+ * Result of [com.eignex.klause.engine.Optimizer.minimize], distinguishing feasible incumbents
  * from proven optimality.
  * Only complete backends (such as `BacktrackSolver`, `BruteForceSolver` and the open-theory route)
  * return [Optimal] or [Unbounded]. Local search returns [Infeasible] for a root-propagation refutation,

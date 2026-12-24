@@ -2,6 +2,9 @@ package com.eignex.klause.meta.alns
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.engine.RepairSearch
+import com.eignex.klause.engine.RepairSearchStep
+import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
@@ -10,9 +13,6 @@ import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.RepairSearch
-import com.eignex.klause.solver.RepairSearchStep
-import com.eignex.klause.solver.ResumableOptimizer
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.pipeline.WeightedClauseRelaxation

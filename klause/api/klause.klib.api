@@ -1335,69 +1335,69 @@ abstract fun interface com.eignex.klause.util/WorkMeter { // com.eignex.klause.u
     abstract fun charge(kotlin/Long) // com.eignex.klause.util/WorkMeter.charge|charge(kotlin.Long){}[0]
 }
 
-abstract interface <#A: com.eignex.klause.solver/SolverParams> com.eignex.klause.solver/Optimizer : com.eignex.klause.solver/Solver<#A> { // com.eignex.klause.solver/Optimizer|null[0]
-    abstract fun minimize(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.result/MinimizeResult // com.eignex.klause.solver/Optimizer.minimize|minimize(com.eignex.klause.solver.objective.Objective;1:0){}[0]
-    open fun improvements(com.eignex.klause.solver.objective/Objective, #A): kotlin.sequences/Sequence<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.solver/Optimizer.improvements|improvements(com.eignex.klause.solver.objective.Objective;1:0){}[0]
-    open fun openImprovements(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.solver/SearchStream<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.solver/Optimizer.openImprovements|openImprovements(com.eignex.klause.solver.objective.Objective;1:0){}[0]
+abstract interface <#A: com.eignex.klause.engine/SolverParams> com.eignex.klause.engine/Optimizer : com.eignex.klause.engine/Solver<#A> { // com.eignex.klause.engine/Optimizer|null[0]
+    abstract fun minimize(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.result/MinimizeResult // com.eignex.klause.engine/Optimizer.minimize|minimize(com.eignex.klause.solver.objective.Objective;1:0){}[0]
+    open fun improvements(com.eignex.klause.solver.objective/Objective, #A): kotlin.sequences/Sequence<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.engine/Optimizer.improvements|improvements(com.eignex.klause.solver.objective.Objective;1:0){}[0]
+    open fun openImprovements(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.engine/SearchStream<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.engine/Optimizer.openImprovements|openImprovements(com.eignex.klause.solver.objective.Objective;1:0){}[0]
 }
 
-abstract interface <#A: com.eignex.klause.solver/SolverParams> com.eignex.klause.solver/ResumableOptimizer : com.eignex.klause.solver/Optimizer<#A> { // com.eignex.klause.solver/ResumableOptimizer|null[0]
-    abstract fun resumable(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.solver/ResumableSearch // com.eignex.klause.solver/ResumableOptimizer.resumable|resumable(com.eignex.klause.solver.objective.Objective;1:0){}[0]
+abstract interface <#A: com.eignex.klause.engine/SolverParams> com.eignex.klause.engine/ResumableOptimizer : com.eignex.klause.engine/Optimizer<#A> { // com.eignex.klause.engine/ResumableOptimizer|null[0]
+    abstract fun resumable(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.engine/ResumableSearch // com.eignex.klause.engine/ResumableOptimizer.resumable|resumable(com.eignex.klause.solver.objective.Objective;1:0){}[0]
 }
 
-abstract interface <#A: com.eignex.klause.solver/SolverParams> com.eignex.klause.solver/ResumableSolver : com.eignex.klause.solver/Solver<#A> { // com.eignex.klause.solver/ResumableSolver|null[0]
-    abstract fun resumableSolve(#A): com.eignex.klause.solver/ResumableSolve // com.eignex.klause.solver/ResumableSolver.resumableSolve|resumableSolve(1:0){}[0]
+abstract interface <#A: com.eignex.klause.engine/SolverParams> com.eignex.klause.engine/ResumableSolver : com.eignex.klause.engine/Solver<#A> { // com.eignex.klause.engine/ResumableSolver|null[0]
+    abstract fun resumableSolve(#A): com.eignex.klause.engine/ResumableSolve // com.eignex.klause.engine/ResumableSolver.resumableSolve|resumableSolve(1:0){}[0]
 }
 
-abstract interface <#A: com.eignex.klause.solver/SolverParams> com.eignex.klause.solver/Session : kotlin/AutoCloseable { // com.eignex.klause.solver/Session|null[0]
-    abstract val depth // com.eignex.klause.solver/Session.depth|{}depth[0]
-        abstract fun <get-depth>(): kotlin/Int // com.eignex.klause.solver/Session.depth.<get-depth>|<get-depth>(){}[0]
-    abstract val solver // com.eignex.klause.solver/Session.solver|{}solver[0]
-        abstract fun <get-solver>(): com.eignex.klause.solver/Solver<#A> // com.eignex.klause.solver/Session.solver.<get-solver>|<get-solver>(){}[0]
-    open val problem // com.eignex.klause.solver/Session.problem|{}problem[0]
-        open fun <get-problem>(): com.eignex.klause.ir/Problem // com.eignex.klause.solver/Session.problem.<get-problem>|<get-problem>(){}[0]
+abstract interface <#A: com.eignex.klause.engine/SolverParams> com.eignex.klause.engine/Session : kotlin/AutoCloseable { // com.eignex.klause.engine/Session|null[0]
+    abstract val depth // com.eignex.klause.engine/Session.depth|{}depth[0]
+        abstract fun <get-depth>(): kotlin/Int // com.eignex.klause.engine/Session.depth.<get-depth>|<get-depth>(){}[0]
+    abstract val solver // com.eignex.klause.engine/Session.solver|{}solver[0]
+        abstract fun <get-solver>(): com.eignex.klause.engine/Solver<#A> // com.eignex.klause.engine/Session.solver.<get-solver>|<get-solver>(){}[0]
+    open val problem // com.eignex.klause.engine/Session.problem|{}problem[0]
+        open fun <get-problem>(): com.eignex.klause.ir/Problem // com.eignex.klause.engine/Session.problem.<get-problem>|<get-problem>(){}[0]
 
-    abstract fun enumerate(#A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/Session.enumerate|enumerate(1:0){}[0]
-    abstract fun pop() // com.eignex.klause.solver/Session.pop|pop(){}[0]
-    abstract fun push(com.eignex.klause.solution/Assumptions) // com.eignex.klause.solver/Session.push|push(com.eignex.klause.solution.Assumptions){}[0]
-    abstract fun samples(#A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/Session.samples|samples(1:0){}[0]
-    abstract fun solve(#A): com.eignex.klause.result/SolveResult // com.eignex.klause.solver/Session.solve|solve(1:0){}[0]
-    open fun approximateCount(com.eignex.klause.count/ApproxCountConfig = ...): com.eignex.klause.count/Count // com.eignex.klause.solver/Session.approximateCount|approximateCount(com.eignex.klause.count.ApproxCountConfig){}[0]
-    open fun close() // com.eignex.klause.solver/Session.close|close(){}[0]
-    open fun count(com.eignex.klause.count/CountConfig = ...): com.eignex.klause.count/Count // com.eignex.klause.solver/Session.count|count(com.eignex.klause.count.CountConfig){}[0]
-    open fun exactCount(com.eignex.klause.count/ExactCountConfig = ...): kotlin.sequences/Sequence<com.eignex.klause.count/Count> // com.eignex.klause.solver/Session.exactCount|exactCount(com.eignex.klause.count.ExactCountConfig){}[0]
-    open fun improvements(com.eignex.klause.solver.objective/Objective, #A): kotlin.sequences/Sequence<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.solver/Session.improvements|improvements(com.eignex.klause.solver.objective.Objective;1:0){}[0]
-    open fun minimize(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.result/MinimizeResult // com.eignex.klause.solver/Session.minimize|minimize(com.eignex.klause.solver.objective.Objective;1:0){}[0]
-    open fun openEnumerate(#A): com.eignex.klause.solver/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/Session.openEnumerate|openEnumerate(1:0){}[0]
-    open fun openExactCount(com.eignex.klause.count/ExactCountConfig = ...): com.eignex.klause.solver/SearchStream<com.eignex.klause.count/Count> // com.eignex.klause.solver/Session.openExactCount|openExactCount(com.eignex.klause.count.ExactCountConfig){}[0]
-    open fun openImprovements(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.solver/SearchStream<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.solver/Session.openImprovements|openImprovements(com.eignex.klause.solver.objective.Objective;1:0){}[0]
-    open fun openSamples(#A): com.eignex.klause.solver/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/Session.openSamples|openSamples(1:0){}[0]
-    open fun openSamples(com.eignex.klause.count/SamplingConfig, #A): com.eignex.klause.solver/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/Session.openSamples|openSamples(com.eignex.klause.count.SamplingConfig;1:0){}[0]
-    open fun resumable(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.solver/ResumableSearch? // com.eignex.klause.solver/Session.resumable|resumable(com.eignex.klause.solver.objective.Objective;1:0){}[0]
-    open fun resumableSolve(#A): com.eignex.klause.solver/ResumableSolve? // com.eignex.klause.solver/Session.resumableSolve|resumableSolve(1:0){}[0]
-    open fun sample(#A): com.eignex.klause.result/SampleResult // com.eignex.klause.solver/Session.sample|sample(1:0){}[0]
-    open fun samples(com.eignex.klause.count/SamplingConfig, #A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/Session.samples|samples(com.eignex.klause.count.SamplingConfig;1:0){}[0]
-    open fun satisfyUnderAssumptions(com.eignex.klause.solution/Assumptions, #A, kotlin/Boolean = ...): com.eignex.klause.result/SatisfyResult // com.eignex.klause.solver/Session.satisfyUnderAssumptions|satisfyUnderAssumptions(com.eignex.klause.solution.Assumptions;1:0;kotlin.Boolean){}[0]
+    abstract fun enumerate(#A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/Session.enumerate|enumerate(1:0){}[0]
+    abstract fun pop() // com.eignex.klause.engine/Session.pop|pop(){}[0]
+    abstract fun push(com.eignex.klause.solution/Assumptions) // com.eignex.klause.engine/Session.push|push(com.eignex.klause.solution.Assumptions){}[0]
+    abstract fun samples(#A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/Session.samples|samples(1:0){}[0]
+    abstract fun solve(#A): com.eignex.klause.result/SolveResult // com.eignex.klause.engine/Session.solve|solve(1:0){}[0]
+    open fun approximateCount(com.eignex.klause.count/ApproxCountConfig = ...): com.eignex.klause.count/Count // com.eignex.klause.engine/Session.approximateCount|approximateCount(com.eignex.klause.count.ApproxCountConfig){}[0]
+    open fun close() // com.eignex.klause.engine/Session.close|close(){}[0]
+    open fun count(com.eignex.klause.count/CountConfig = ...): com.eignex.klause.count/Count // com.eignex.klause.engine/Session.count|count(com.eignex.klause.count.CountConfig){}[0]
+    open fun exactCount(com.eignex.klause.count/ExactCountConfig = ...): kotlin.sequences/Sequence<com.eignex.klause.count/Count> // com.eignex.klause.engine/Session.exactCount|exactCount(com.eignex.klause.count.ExactCountConfig){}[0]
+    open fun improvements(com.eignex.klause.solver.objective/Objective, #A): kotlin.sequences/Sequence<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.engine/Session.improvements|improvements(com.eignex.klause.solver.objective.Objective;1:0){}[0]
+    open fun minimize(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.result/MinimizeResult // com.eignex.klause.engine/Session.minimize|minimize(com.eignex.klause.solver.objective.Objective;1:0){}[0]
+    open fun openEnumerate(#A): com.eignex.klause.engine/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/Session.openEnumerate|openEnumerate(1:0){}[0]
+    open fun openExactCount(com.eignex.klause.count/ExactCountConfig = ...): com.eignex.klause.engine/SearchStream<com.eignex.klause.count/Count> // com.eignex.klause.engine/Session.openExactCount|openExactCount(com.eignex.klause.count.ExactCountConfig){}[0]
+    open fun openImprovements(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.engine/SearchStream<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.engine/Session.openImprovements|openImprovements(com.eignex.klause.solver.objective.Objective;1:0){}[0]
+    open fun openSamples(#A): com.eignex.klause.engine/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/Session.openSamples|openSamples(1:0){}[0]
+    open fun openSamples(com.eignex.klause.count/SamplingConfig, #A): com.eignex.klause.engine/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/Session.openSamples|openSamples(com.eignex.klause.count.SamplingConfig;1:0){}[0]
+    open fun resumable(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.engine/ResumableSearch? // com.eignex.klause.engine/Session.resumable|resumable(com.eignex.klause.solver.objective.Objective;1:0){}[0]
+    open fun resumableSolve(#A): com.eignex.klause.engine/ResumableSolve? // com.eignex.klause.engine/Session.resumableSolve|resumableSolve(1:0){}[0]
+    open fun sample(#A): com.eignex.klause.result/SampleResult // com.eignex.klause.engine/Session.sample|sample(1:0){}[0]
+    open fun samples(com.eignex.klause.count/SamplingConfig, #A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/Session.samples|samples(com.eignex.klause.count.SamplingConfig;1:0){}[0]
+    open fun satisfyUnderAssumptions(com.eignex.klause.solution/Assumptions, #A, kotlin/Boolean = ...): com.eignex.klause.result/SatisfyResult // com.eignex.klause.engine/Session.satisfyUnderAssumptions|satisfyUnderAssumptions(com.eignex.klause.solution.Assumptions;1:0;kotlin.Boolean){}[0]
 }
 
-abstract interface <#A: com.eignex.klause.solver/SolverParams> com.eignex.klause.solver/Solver { // com.eignex.klause.solver/Solver|null[0]
-    abstract val problem // com.eignex.klause.solver/Solver.problem|{}problem[0]
-        abstract fun <get-problem>(): com.eignex.klause.propagation/BakedProblem // com.eignex.klause.solver/Solver.problem.<get-problem>|<get-problem>(){}[0]
+abstract interface <#A: com.eignex.klause.engine/SolverParams> com.eignex.klause.engine/Solver { // com.eignex.klause.engine/Solver|null[0]
+    abstract val problem // com.eignex.klause.engine/Solver.problem|{}problem[0]
+        abstract fun <get-problem>(): com.eignex.klause.propagation/BakedProblem // com.eignex.klause.engine/Solver.problem.<get-problem>|<get-problem>(){}[0]
 
-    abstract fun enumerate(#A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/Solver.enumerate|enumerate(1:0){}[0]
-    abstract fun samples(#A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/Solver.samples|samples(1:0){}[0]
-    abstract fun solve(#A): com.eignex.klause.result/SolveResult // com.eignex.klause.solver/Solver.solve|solve(1:0){}[0]
-    open fun approximateCount(com.eignex.klause.count/ApproxCountConfig = ...): com.eignex.klause.count/Count // com.eignex.klause.solver/Solver.approximateCount|approximateCount(com.eignex.klause.count.ApproxCountConfig){}[0]
-    open fun count(com.eignex.klause.count/CountConfig = ...): com.eignex.klause.count/Count // com.eignex.klause.solver/Solver.count|count(com.eignex.klause.count.CountConfig){}[0]
-    open fun describe(#A): kotlin/String // com.eignex.klause.solver/Solver.describe|describe(1:0){}[0]
-    open fun exactCount(com.eignex.klause.count/ExactCountConfig = ...): kotlin.sequences/Sequence<com.eignex.klause.count/Count> // com.eignex.klause.solver/Solver.exactCount|exactCount(com.eignex.klause.count.ExactCountConfig){}[0]
-    open fun openEnumerate(#A): com.eignex.klause.solver/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/Solver.openEnumerate|openEnumerate(1:0){}[0]
-    open fun openExactCount(com.eignex.klause.count/ExactCountConfig = ...): com.eignex.klause.solver/SearchStream<com.eignex.klause.count/Count> // com.eignex.klause.solver/Solver.openExactCount|openExactCount(com.eignex.klause.count.ExactCountConfig){}[0]
-    open fun openSamples(#A): com.eignex.klause.solver/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/Solver.openSamples|openSamples(1:0){}[0]
-    open fun openSamples(com.eignex.klause.count/SamplingConfig, #A): com.eignex.klause.solver/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/Solver.openSamples|openSamples(com.eignex.klause.count.SamplingConfig;1:0){}[0]
-    open fun sample(#A): com.eignex.klause.result/SampleResult // com.eignex.klause.solver/Solver.sample|sample(1:0){}[0]
-    open fun samples(com.eignex.klause.count/SamplingConfig, #A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/Solver.samples|samples(com.eignex.klause.count.SamplingConfig;1:0){}[0]
-    open fun session(): com.eignex.klause.solver/Session<#A> // com.eignex.klause.solver/Solver.session|session(){}[0]
+    abstract fun enumerate(#A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/Solver.enumerate|enumerate(1:0){}[0]
+    abstract fun samples(#A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/Solver.samples|samples(1:0){}[0]
+    abstract fun solve(#A): com.eignex.klause.result/SolveResult // com.eignex.klause.engine/Solver.solve|solve(1:0){}[0]
+    open fun approximateCount(com.eignex.klause.count/ApproxCountConfig = ...): com.eignex.klause.count/Count // com.eignex.klause.engine/Solver.approximateCount|approximateCount(com.eignex.klause.count.ApproxCountConfig){}[0]
+    open fun count(com.eignex.klause.count/CountConfig = ...): com.eignex.klause.count/Count // com.eignex.klause.engine/Solver.count|count(com.eignex.klause.count.CountConfig){}[0]
+    open fun describe(#A): kotlin/String // com.eignex.klause.engine/Solver.describe|describe(1:0){}[0]
+    open fun exactCount(com.eignex.klause.count/ExactCountConfig = ...): kotlin.sequences/Sequence<com.eignex.klause.count/Count> // com.eignex.klause.engine/Solver.exactCount|exactCount(com.eignex.klause.count.ExactCountConfig){}[0]
+    open fun openEnumerate(#A): com.eignex.klause.engine/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/Solver.openEnumerate|openEnumerate(1:0){}[0]
+    open fun openExactCount(com.eignex.klause.count/ExactCountConfig = ...): com.eignex.klause.engine/SearchStream<com.eignex.klause.count/Count> // com.eignex.klause.engine/Solver.openExactCount|openExactCount(com.eignex.klause.count.ExactCountConfig){}[0]
+    open fun openSamples(#A): com.eignex.klause.engine/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/Solver.openSamples|openSamples(1:0){}[0]
+    open fun openSamples(com.eignex.klause.count/SamplingConfig, #A): com.eignex.klause.engine/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/Solver.openSamples|openSamples(com.eignex.klause.count.SamplingConfig;1:0){}[0]
+    open fun sample(#A): com.eignex.klause.result/SampleResult // com.eignex.klause.engine/Solver.sample|sample(1:0){}[0]
+    open fun samples(com.eignex.klause.count/SamplingConfig, #A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/Solver.samples|samples(com.eignex.klause.count.SamplingConfig;1:0){}[0]
+    open fun session(): com.eignex.klause.engine/Session<#A> // com.eignex.klause.engine/Solver.session|session(){}[0]
 }
 
 abstract interface <#A: kotlin/Any> com.eignex.klause.solver.search/TypedSearchValueKey : com.eignex.klause.solver.search/SearchValueKey { // com.eignex.klause.solver.search/TypedSearchValueKey|null[0]
@@ -1420,11 +1420,11 @@ abstract interface <#A: kotlin/Any?> com.eignex.klause.solver.search/VariableBra
     open fun onUnassign(com.eignex.klause.solver.search/VarRef) // com.eignex.klause.solver.search/VariableBranching.onUnassign|onUnassign(com.eignex.klause.solver.search.VarRef){}[0]
 }
 
-abstract interface <#A: out kotlin/Any> com.eignex.klause.solver/SearchStream : kotlin.collections/Iterator<#A>, kotlin.sequences/Sequence<#A>, kotlin/AutoCloseable { // com.eignex.klause.solver/SearchStream|null[0]
-    abstract val isDone // com.eignex.klause.solver/SearchStream.isDone|{}isDone[0]
-        abstract fun <get-isDone>(): kotlin/Boolean // com.eignex.klause.solver/SearchStream.isDone.<get-isDone>|<get-isDone>(){}[0]
+abstract interface <#A: out kotlin/Any> com.eignex.klause.engine/SearchStream : kotlin.collections/Iterator<#A>, kotlin.sequences/Sequence<#A>, kotlin/AutoCloseable { // com.eignex.klause.engine/SearchStream|null[0]
+    abstract val isDone // com.eignex.klause.engine/SearchStream.isDone|{}isDone[0]
+        abstract fun <get-isDone>(): kotlin/Boolean // com.eignex.klause.engine/SearchStream.isDone.<get-isDone>|<get-isDone>(){}[0]
 
-    abstract fun close() // com.eignex.klause.solver/SearchStream.close|close(){}[0]
+    abstract fun close() // com.eignex.klause.engine/SearchStream.close|close(){}[0]
 }
 
 abstract interface <#A: out kotlin/Any?> com.eignex.klause.theory/Theory { // com.eignex.klause.theory/Theory|null[0]
@@ -1450,6 +1450,46 @@ abstract interface com.eignex.klause.backtrack.selector/VariableSelector : com.e
     open fun onPropagation(com.eignex.klause.propagation/PropagationResult.Implied) // com.eignex.klause.backtrack.selector/VariableSelector.onPropagation|onPropagation(com.eignex.klause.propagation.PropagationResult.Implied){}[0]
     open fun onSessionCreated(com.eignex.klause.propagation/PropagationSession) // com.eignex.klause.backtrack.selector/VariableSelector.onSessionCreated|onSessionCreated(com.eignex.klause.propagation.PropagationSession){}[0]
     open fun onSolution(com.eignex.klause.solution/Sample) // com.eignex.klause.backtrack.selector/VariableSelector.onSolution|onSolution(com.eignex.klause.solution.Sample){}[0]
+}
+
+abstract interface com.eignex.klause.engine/ResumableSearch : kotlin/AutoCloseable { // com.eignex.klause.engine/ResumableSearch|null[0]
+    abstract val isDone // com.eignex.klause.engine/ResumableSearch.isDone|{}isDone[0]
+        abstract fun <get-isDone>(): kotlin/Boolean // com.eignex.klause.engine/ResumableSearch.isDone.<get-isDone>|<get-isDone>(){}[0]
+    abstract val stats // com.eignex.klause.engine/ResumableSearch.stats|{}stats[0]
+        abstract fun <get-stats>(): com.eignex.klause.stats/SolveStats // com.eignex.klause.engine/ResumableSearch.stats.<get-stats>|<get-stats>(){}[0]
+    open val initialWork // com.eignex.klause.engine/ResumableSearch.initialWork|{}initialWork[0]
+        open fun <get-initialWork>(): kotlin/Long // com.eignex.klause.engine/ResumableSearch.initialWork.<get-initialWork>|<get-initialWork>(){}[0]
+    open val preparationPending // com.eignex.klause.engine/ResumableSearch.preparationPending|{}preparationPending[0]
+        open fun <get-preparationPending>(): kotlin/Boolean // com.eignex.klause.engine/ResumableSearch.preparationPending.<get-preparationPending>|<get-preparationPending>(){}[0]
+    open val work // com.eignex.klause.engine/ResumableSearch.work|{}work[0]
+        open fun <get-work>(): kotlin/Long // com.eignex.klause.engine/ResumableSearch.work.<get-work>|<get-work>(){}[0]
+
+    abstract fun runSlice(com.eignex.klause.util/ExecutionControl, kotlin/Long, kotlin/Long, kotlin/Function1<com.eignex.klause.result/MinimizeResult.WithSample, kotlin/Unit>): com.eignex.klause.result/MinimizeResult? // com.eignex.klause.engine/ResumableSearch.runSlice|runSlice(com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Long;kotlin.Function1<com.eignex.klause.result.MinimizeResult.WithSample,kotlin.Unit>){}[0]
+    open fun close() // com.eignex.klause.engine/ResumableSearch.close|close(){}[0]
+    open fun runSlice(com.eignex.klause.util/ExecutionControl, kotlin/Long, kotlin/Function1<com.eignex.klause.result/MinimizeResult.WithSample, kotlin/Unit>): com.eignex.klause.result/MinimizeResult? // com.eignex.klause.engine/ResumableSearch.runSlice|runSlice(com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Function1<com.eignex.klause.result.MinimizeResult.WithSample,kotlin.Unit>){}[0]
+}
+
+abstract interface com.eignex.klause.engine/ResumableSolve : kotlin/AutoCloseable { // com.eignex.klause.engine/ResumableSolve|null[0]
+    abstract val isDone // com.eignex.klause.engine/ResumableSolve.isDone|{}isDone[0]
+        abstract fun <get-isDone>(): kotlin/Boolean // com.eignex.klause.engine/ResumableSolve.isDone.<get-isDone>|<get-isDone>(){}[0]
+    abstract val stats // com.eignex.klause.engine/ResumableSolve.stats|{}stats[0]
+        abstract fun <get-stats>(): com.eignex.klause.stats/SolveStats // com.eignex.klause.engine/ResumableSolve.stats.<get-stats>|<get-stats>(){}[0]
+    open val initialWork // com.eignex.klause.engine/ResumableSolve.initialWork|{}initialWork[0]
+        open fun <get-initialWork>(): kotlin/Long // com.eignex.klause.engine/ResumableSolve.initialWork.<get-initialWork>|<get-initialWork>(){}[0]
+    open val work // com.eignex.klause.engine/ResumableSolve.work|{}work[0]
+        open fun <get-work>(): kotlin/Long // com.eignex.klause.engine/ResumableSolve.work.<get-work>|<get-work>(){}[0]
+
+    abstract fun runSlice(com.eignex.klause.util/ExecutionControl, kotlin/Long, kotlin/Long): com.eignex.klause.result/SolveResult? // com.eignex.klause.engine/ResumableSolve.runSlice|runSlice(com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Long){}[0]
+    open fun close() // com.eignex.klause.engine/ResumableSolve.close|close(){}[0]
+}
+
+abstract interface com.eignex.klause.engine/SolverParams { // com.eignex.klause.engine/SolverParams|null[0]
+    open val assumptions // com.eignex.klause.engine/SolverParams.assumptions|{}assumptions[0]
+        open fun <get-assumptions>(): com.eignex.klause.solution/Assumptions // com.eignex.klause.engine/SolverParams.assumptions.<get-assumptions>|<get-assumptions>(){}[0]
+
+    open fun withAssumptions(com.eignex.klause.solution/Assumptions): com.eignex.klause.engine/SolverParams // com.eignex.klause.engine/SolverParams.withAssumptions|withAssumptions(com.eignex.klause.solution.Assumptions){}[0]
+    open fun withCancellation(com.eignex.klause.util/ExecutionControl): com.eignex.klause.engine/SolverParams // com.eignex.klause.engine/SolverParams.withCancellation|withCancellation(com.eignex.klause.util.ExecutionControl){}[0]
+    open fun withLifetimeCancellation(com.eignex.klause.util/ExecutionControl): com.eignex.klause.engine/SolverParams // com.eignex.klause.engine/SolverParams.withLifetimeCancellation|withLifetimeCancellation(com.eignex.klause.util.ExecutionControl){}[0]
 }
 
 abstract interface com.eignex.klause.evidence/SourceSemanticsChecker { // com.eignex.klause.evidence/SourceSemanticsChecker|null[0]
@@ -1980,46 +2020,6 @@ abstract interface com.eignex.klause.solver.search/SourceBoundPredicate : com.ei
 abstract interface com.eignex.klause.solver.search/SourceCoordinateAgreement { // com.eignex.klause.solver.search/SourceCoordinateAgreement|null[0]
     abstract fun checkSourceCoordinates(com.eignex.klause.solver.search/AssembledSearchModel, com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.solver.search/SourceCoordinateAgreement.checkSourceCoordinates|checkSourceCoordinates(com.eignex.klause.solver.search.AssembledSearchModel;com.eignex.klause.solver.search.SearchContext){}[0]
     abstract fun shareSourcePredicates(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/SourceCoordinateAgreement.shareSourcePredicates|shareSourcePredicates(com.eignex.klause.solver.search.SearchContext){}[0]
-}
-
-abstract interface com.eignex.klause.solver/ResumableSearch : kotlin/AutoCloseable { // com.eignex.klause.solver/ResumableSearch|null[0]
-    abstract val isDone // com.eignex.klause.solver/ResumableSearch.isDone|{}isDone[0]
-        abstract fun <get-isDone>(): kotlin/Boolean // com.eignex.klause.solver/ResumableSearch.isDone.<get-isDone>|<get-isDone>(){}[0]
-    abstract val stats // com.eignex.klause.solver/ResumableSearch.stats|{}stats[0]
-        abstract fun <get-stats>(): com.eignex.klause.stats/SolveStats // com.eignex.klause.solver/ResumableSearch.stats.<get-stats>|<get-stats>(){}[0]
-    open val initialWork // com.eignex.klause.solver/ResumableSearch.initialWork|{}initialWork[0]
-        open fun <get-initialWork>(): kotlin/Long // com.eignex.klause.solver/ResumableSearch.initialWork.<get-initialWork>|<get-initialWork>(){}[0]
-    open val preparationPending // com.eignex.klause.solver/ResumableSearch.preparationPending|{}preparationPending[0]
-        open fun <get-preparationPending>(): kotlin/Boolean // com.eignex.klause.solver/ResumableSearch.preparationPending.<get-preparationPending>|<get-preparationPending>(){}[0]
-    open val work // com.eignex.klause.solver/ResumableSearch.work|{}work[0]
-        open fun <get-work>(): kotlin/Long // com.eignex.klause.solver/ResumableSearch.work.<get-work>|<get-work>(){}[0]
-
-    abstract fun runSlice(com.eignex.klause.util/ExecutionControl, kotlin/Long, kotlin/Long, kotlin/Function1<com.eignex.klause.result/MinimizeResult.WithSample, kotlin/Unit>): com.eignex.klause.result/MinimizeResult? // com.eignex.klause.solver/ResumableSearch.runSlice|runSlice(com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Long;kotlin.Function1<com.eignex.klause.result.MinimizeResult.WithSample,kotlin.Unit>){}[0]
-    open fun close() // com.eignex.klause.solver/ResumableSearch.close|close(){}[0]
-    open fun runSlice(com.eignex.klause.util/ExecutionControl, kotlin/Long, kotlin/Function1<com.eignex.klause.result/MinimizeResult.WithSample, kotlin/Unit>): com.eignex.klause.result/MinimizeResult? // com.eignex.klause.solver/ResumableSearch.runSlice|runSlice(com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Function1<com.eignex.klause.result.MinimizeResult.WithSample,kotlin.Unit>){}[0]
-}
-
-abstract interface com.eignex.klause.solver/ResumableSolve : kotlin/AutoCloseable { // com.eignex.klause.solver/ResumableSolve|null[0]
-    abstract val isDone // com.eignex.klause.solver/ResumableSolve.isDone|{}isDone[0]
-        abstract fun <get-isDone>(): kotlin/Boolean // com.eignex.klause.solver/ResumableSolve.isDone.<get-isDone>|<get-isDone>(){}[0]
-    abstract val stats // com.eignex.klause.solver/ResumableSolve.stats|{}stats[0]
-        abstract fun <get-stats>(): com.eignex.klause.stats/SolveStats // com.eignex.klause.solver/ResumableSolve.stats.<get-stats>|<get-stats>(){}[0]
-    open val initialWork // com.eignex.klause.solver/ResumableSolve.initialWork|{}initialWork[0]
-        open fun <get-initialWork>(): kotlin/Long // com.eignex.klause.solver/ResumableSolve.initialWork.<get-initialWork>|<get-initialWork>(){}[0]
-    open val work // com.eignex.klause.solver/ResumableSolve.work|{}work[0]
-        open fun <get-work>(): kotlin/Long // com.eignex.klause.solver/ResumableSolve.work.<get-work>|<get-work>(){}[0]
-
-    abstract fun runSlice(com.eignex.klause.util/ExecutionControl, kotlin/Long, kotlin/Long): com.eignex.klause.result/SolveResult? // com.eignex.klause.solver/ResumableSolve.runSlice|runSlice(com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Long){}[0]
-    open fun close() // com.eignex.klause.solver/ResumableSolve.close|close(){}[0]
-}
-
-abstract interface com.eignex.klause.solver/SolverParams { // com.eignex.klause.solver/SolverParams|null[0]
-    open val assumptions // com.eignex.klause.solver/SolverParams.assumptions|{}assumptions[0]
-        open fun <get-assumptions>(): com.eignex.klause.solution/Assumptions // com.eignex.klause.solver/SolverParams.assumptions.<get-assumptions>|<get-assumptions>(){}[0]
-
-    open fun withAssumptions(com.eignex.klause.solution/Assumptions): com.eignex.klause.solver/SolverParams // com.eignex.klause.solver/SolverParams.withAssumptions|withAssumptions(com.eignex.klause.solution.Assumptions){}[0]
-    open fun withCancellation(com.eignex.klause.util/ExecutionControl): com.eignex.klause.solver/SolverParams // com.eignex.klause.solver/SolverParams.withCancellation|withCancellation(com.eignex.klause.util.ExecutionControl){}[0]
-    open fun withLifetimeCancellation(com.eignex.klause.util/ExecutionControl): com.eignex.klause.solver/SolverParams // com.eignex.klause.solver/SolverParams.withLifetimeCancellation|withLifetimeCancellation(com.eignex.klause.util.ExecutionControl){}[0]
 }
 
 abstract interface com.eignex.klause.theory/TheoryContext { // com.eignex.klause.theory/TheoryContext|null[0]
@@ -6694,7 +6694,7 @@ final class com.eignex.klause.backtrack.selector/SolutionGuided : com.eignex.kla
     final fun values(com.eignex.klause.propagation/PropagationSession, com.eignex.klause.solver.search/VarRef, kotlin.random/Random): kotlin.sequences/Sequence<kotlin/Long> // com.eignex.klause.backtrack.selector/SolutionGuided.values|values(com.eignex.klause.propagation.PropagationSession;com.eignex.klause.solver.search.VarRef;kotlin.random.Random){}[0]
 }
 
-final class com.eignex.klause.backtrack/BacktrackParams : com.eignex.klause.solver/SolverParams { // com.eignex.klause.backtrack/BacktrackParams|null[0]
+final class com.eignex.klause.backtrack/BacktrackParams : com.eignex.klause.engine/SolverParams { // com.eignex.klause.backtrack/BacktrackParams|null[0]
     constructor <init>(kotlin/Function0<kotlin.collections/List<com.eignex.klause.solver.search/SearchComponent>>? = ..., kotlin/Long = ..., kotlin/Long? = ..., com.eignex.klause.backtrack/NodeBudget? = ..., kotlin/Long? = ..., com.eignex.klause.solution/Assumptions = ..., com.eignex.klause.backtrack.selector/VariableSelector = ..., com.eignex.klause.backtrack.selector/ValueSelector = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin/Int? = ..., kotlin/Long? = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Function0<kotlin/Double>? = ..., com.eignex.klause.solver.incumbent/IncumbentSource<com.eignex.klause.solution/Sample, *>? = ..., kotlin/Function1<kotlin/Double, kotlin/Unit>? = ..., kotlin/Function0<kotlin/Double>? = ..., kotlin/Function2<com.eignex.klause.solution/Sample, kotlin/Double, kotlin/Unit>? = ..., com.eignex.klause.solver.incumbent/IncumbentSource<com.eignex.klause.solution/Sample, kotlin/Double>? = ..., kotlin/Function3<kotlin/Int, kotlin/Long, kotlin/Long, kotlin/Unit>? = ..., kotlin/Function1<kotlin/Int, kotlin/Long>? = ..., kotlin/Function1<kotlin/Int, kotlin/Long>? = ..., kotlin/Function2<kotlin/Int, kotlin/Boolean, kotlin/Unit>? = ..., kotlin/Function2<com.eignex.klause.stats/SharingChannel, kotlin/Long, kotlin/Unit>? = ..., com.eignex.klause.lp.bounding/LpConfig? = ..., com.eignex.klause.lp.bounding/LpPlan = ..., kotlin/Boolean = ..., com.eignex.klause.lp.engine/LpZeroObjectivePricing = ..., kotlin/Function1<com.eignex.klause.solution/Sample, kotlin/Boolean>? = ..., com.eignex.klause.solver.objective/OptimalityGap? = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Int = ..., kotlin/Long? = ..., kotlin/Function1<com.eignex.klause.solver.result/SearchEvent, kotlin/Unit>? = ..., com.eignex.klause.propagation/ClauseExchange? = ..., com.eignex.klause.lp.cut/CutExchange? = ..., kotlin/Boolean? = ..., kotlin/Boolean? = ..., kotlin/Boolean? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.solver.search/SearchBranchAttemptObserver? = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // com.eignex.klause.backtrack/BacktrackParams.<init>|<init>(kotlin.Function0<kotlin.collections.List<com.eignex.klause.solver.search.SearchComponent>>?;kotlin.Long;kotlin.Long?;com.eignex.klause.backtrack.NodeBudget?;kotlin.Long?;com.eignex.klause.solution.Assumptions;com.eignex.klause.backtrack.selector.VariableSelector;com.eignex.klause.backtrack.selector.ValueSelector;kotlin.Int;kotlin.Int;kotlin.Long?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Long;kotlin.Boolean;kotlin.Int?;kotlin.Long?;kotlin.Long;kotlin.Long;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Int;kotlin.Long;kotlin.Function0<kotlin.Double>?;com.eignex.klause.solver.incumbent.IncumbentSource<com.eignex.klause.solution.Sample,*>?;kotlin.Function1<kotlin.Double,kotlin.Unit>?;kotlin.Function0<kotlin.Double>?;kotlin.Function2<com.eignex.klause.solution.Sample,kotlin.Double,kotlin.Unit>?;com.eignex.klause.solver.incumbent.IncumbentSource<com.eignex.klause.solution.Sample,kotlin.Double>?;kotlin.Function3<kotlin.Int,kotlin.Long,kotlin.Long,kotlin.Unit>?;kotlin.Function1<kotlin.Int,kotlin.Long>?;kotlin.Function1<kotlin.Int,kotlin.Long>?;kotlin.Function2<kotlin.Int,kotlin.Boolean,kotlin.Unit>?;kotlin.Function2<com.eignex.klause.stats.SharingChannel,kotlin.Long,kotlin.Unit>?;com.eignex.klause.lp.bounding.LpConfig?;com.eignex.klause.lp.bounding.LpPlan;kotlin.Boolean;com.eignex.klause.lp.engine.LpZeroObjectivePricing;kotlin.Function1<com.eignex.klause.solution.Sample,kotlin.Boolean>?;com.eignex.klause.solver.objective.OptimalityGap?;com.eignex.klause.util.ExecutionControl;kotlin.Int;kotlin.Long?;kotlin.Function1<com.eignex.klause.solver.result.SearchEvent,kotlin.Unit>?;com.eignex.klause.propagation.ClauseExchange?;com.eignex.klause.lp.cut.CutExchange?;kotlin.Boolean?;kotlin.Boolean?;kotlin.Boolean?;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.solver.search.SearchBranchAttemptObserver?;kotlin.Long;kotlin.Boolean;kotlin.Long;kotlin.Boolean;kotlin.Boolean;kotlin.Long;kotlin.Long;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
 
     final val adaptiveRestart // com.eignex.klause.backtrack/BacktrackParams.adaptiveRestart|{}adaptiveRestart[0]
@@ -6957,7 +6957,7 @@ final class com.eignex.klause.backtrack/BacktrackRecipe { // com.eignex.klause.b
         final fun <get-label>(): kotlin/String // com.eignex.klause.backtrack/BacktrackRecipe.label.<get-label>|<get-label>(){}[0]
 }
 
-final class com.eignex.klause.backtrack/BacktrackSession : com.eignex.klause.solver/StatelessSession<com.eignex.klause.backtrack/BacktrackParams> { // com.eignex.klause.backtrack/BacktrackSession|null[0]
+final class com.eignex.klause.backtrack/BacktrackSession : com.eignex.klause.engine/StatelessSession<com.eignex.klause.backtrack/BacktrackParams> { // com.eignex.klause.backtrack/BacktrackSession|null[0]
     constructor <init>(com.eignex.klause.backtrack/BacktrackSolver) // com.eignex.klause.backtrack/BacktrackSession.<init>|<init>(com.eignex.klause.backtrack.BacktrackSolver){}[0]
 
     final val solver // com.eignex.klause.backtrack/BacktrackSession.solver|{}solver[0]
@@ -6968,7 +6968,7 @@ final class com.eignex.klause.backtrack/BacktrackSession : com.eignex.klause.sol
     final fun solve(com.eignex.klause.backtrack/BacktrackParams): com.eignex.klause.result/SolveResult // com.eignex.klause.backtrack/BacktrackSession.solve|solve(com.eignex.klause.backtrack.BacktrackParams){}[0]
 }
 
-final class com.eignex.klause.backtrack/BacktrackSolver : com.eignex.klause.solver/Optimizer<com.eignex.klause.backtrack/BacktrackParams>, com.eignex.klause.solver/ResumableOptimizer<com.eignex.klause.backtrack/BacktrackParams>, com.eignex.klause.solver/ResumableSolver<com.eignex.klause.backtrack/BacktrackParams>, com.eignex.klause.solver/Solver<com.eignex.klause.backtrack/BacktrackParams> { // com.eignex.klause.backtrack/BacktrackSolver|null[0]
+final class com.eignex.klause.backtrack/BacktrackSolver : com.eignex.klause.engine/Optimizer<com.eignex.klause.backtrack/BacktrackParams>, com.eignex.klause.engine/ResumableOptimizer<com.eignex.klause.backtrack/BacktrackParams>, com.eignex.klause.engine/ResumableSolver<com.eignex.klause.backtrack/BacktrackParams>, com.eignex.klause.engine/Solver<com.eignex.klause.backtrack/BacktrackParams> { // com.eignex.klause.backtrack/BacktrackSolver|null[0]
     constructor <init>(com.eignex.klause.propagation/BakedProblem) // com.eignex.klause.backtrack/BacktrackSolver.<init>|<init>(com.eignex.klause.propagation.BakedProblem){}[0]
 
     final val problem // com.eignex.klause.backtrack/BacktrackSolver.problem|{}problem[0]
@@ -6980,10 +6980,10 @@ final class com.eignex.klause.backtrack/BacktrackSolver : com.eignex.klause.solv
     final fun improvements(com.eignex.klause.solver.objective/Objective, com.eignex.klause.backtrack/BacktrackParams): kotlin.sequences/Sequence<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.backtrack/BacktrackSolver.improvements|improvements(com.eignex.klause.solver.objective.Objective;com.eignex.klause.backtrack.BacktrackParams){}[0]
     final fun minimize(com.eignex.klause.solver.objective/Objective): com.eignex.klause.result/MinimizeResult // com.eignex.klause.backtrack/BacktrackSolver.minimize|minimize(com.eignex.klause.solver.objective.Objective){}[0]
     final fun minimize(com.eignex.klause.solver.objective/Objective, com.eignex.klause.backtrack/BacktrackParams): com.eignex.klause.result/MinimizeResult // com.eignex.klause.backtrack/BacktrackSolver.minimize|minimize(com.eignex.klause.solver.objective.Objective;com.eignex.klause.backtrack.BacktrackParams){}[0]
-    final fun openEnumerate(com.eignex.klause.backtrack/BacktrackParams): com.eignex.klause.solver/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.backtrack/BacktrackSolver.openEnumerate|openEnumerate(com.eignex.klause.backtrack.BacktrackParams){}[0]
-    final fun openImprovements(com.eignex.klause.solver.objective/Objective, com.eignex.klause.backtrack/BacktrackParams): com.eignex.klause.solver/SearchStream<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.backtrack/BacktrackSolver.openImprovements|openImprovements(com.eignex.klause.solver.objective.Objective;com.eignex.klause.backtrack.BacktrackParams){}[0]
-    final fun resumable(com.eignex.klause.solver.objective/Objective, com.eignex.klause.backtrack/BacktrackParams): com.eignex.klause.solver/ResumableSearch // com.eignex.klause.backtrack/BacktrackSolver.resumable|resumable(com.eignex.klause.solver.objective.Objective;com.eignex.klause.backtrack.BacktrackParams){}[0]
-    final fun resumableSolve(com.eignex.klause.backtrack/BacktrackParams): com.eignex.klause.solver/ResumableSolve // com.eignex.klause.backtrack/BacktrackSolver.resumableSolve|resumableSolve(com.eignex.klause.backtrack.BacktrackParams){}[0]
+    final fun openEnumerate(com.eignex.klause.backtrack/BacktrackParams): com.eignex.klause.engine/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.backtrack/BacktrackSolver.openEnumerate|openEnumerate(com.eignex.klause.backtrack.BacktrackParams){}[0]
+    final fun openImprovements(com.eignex.klause.solver.objective/Objective, com.eignex.klause.backtrack/BacktrackParams): com.eignex.klause.engine/SearchStream<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.backtrack/BacktrackSolver.openImprovements|openImprovements(com.eignex.klause.solver.objective.Objective;com.eignex.klause.backtrack.BacktrackParams){}[0]
+    final fun resumable(com.eignex.klause.solver.objective/Objective, com.eignex.klause.backtrack/BacktrackParams): com.eignex.klause.engine/ResumableSearch // com.eignex.klause.backtrack/BacktrackSolver.resumable|resumable(com.eignex.klause.solver.objective.Objective;com.eignex.klause.backtrack.BacktrackParams){}[0]
+    final fun resumableSolve(com.eignex.klause.backtrack/BacktrackParams): com.eignex.klause.engine/ResumableSolve // com.eignex.klause.backtrack/BacktrackSolver.resumableSolve|resumableSolve(com.eignex.klause.backtrack.BacktrackParams){}[0]
     final fun sample(): com.eignex.klause.result/SampleResult // com.eignex.klause.backtrack/BacktrackSolver.sample|sample(){}[0]
     final fun samples(): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.backtrack/BacktrackSolver.samples|samples(){}[0]
     final fun samples(com.eignex.klause.backtrack/BacktrackParams): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.backtrack/BacktrackSolver.samples|samples(com.eignex.klause.backtrack.BacktrackParams){}[0]
@@ -7056,7 +7056,7 @@ final class com.eignex.klause.backtrack/TieredVariableSelector : com.eignex.klau
     final fun pick(com.eignex.klause.propagation/PropagationSession, kotlin.random/Random): com.eignex.klause.solver.search/VarRef? // com.eignex.klause.backtrack/TieredVariableSelector.pick|pick(com.eignex.klause.propagation.PropagationSession;kotlin.random.Random){}[0]
 }
 
-final class com.eignex.klause.brute/BruteForceParams : com.eignex.klause.solver/SolverParams { // com.eignex.klause.brute/BruteForceParams|null[0]
+final class com.eignex.klause.brute/BruteForceParams : com.eignex.klause.engine/SolverParams { // com.eignex.klause.brute/BruteForceParams|null[0]
     constructor <init>(kotlin/Long? = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long? = ...) // com.eignex.klause.brute/BruteForceParams.<init>|<init>(kotlin.Long?;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long?){}[0]
 
     final val maxInstructions // com.eignex.klause.brute/BruteForceParams.maxInstructions|{}maxInstructions[0]
@@ -7081,7 +7081,7 @@ final class com.eignex.klause.brute/BruteForceParams : com.eignex.klause.solver/
     final fun toString(): kotlin/String // com.eignex.klause.brute/BruteForceParams.toString|toString(){}[0]
 }
 
-final class com.eignex.klause.brute/BruteForceSolver : com.eignex.klause.solver/Optimizer<com.eignex.klause.brute/BruteForceParams>, com.eignex.klause.solver/Solver<com.eignex.klause.brute/BruteForceParams> { // com.eignex.klause.brute/BruteForceSolver|null[0]
+final class com.eignex.klause.brute/BruteForceSolver : com.eignex.klause.engine/Optimizer<com.eignex.klause.brute/BruteForceParams>, com.eignex.klause.engine/Solver<com.eignex.klause.brute/BruteForceParams> { // com.eignex.klause.brute/BruteForceSolver|null[0]
     constructor <init>(com.eignex.klause.propagation/BakedProblem) // com.eignex.klause.brute/BruteForceSolver.<init>|<init>(com.eignex.klause.propagation.BakedProblem){}[0]
 
     final val problem // com.eignex.klause.brute/BruteForceSolver.problem|{}problem[0]
@@ -10843,7 +10843,7 @@ final class com.eignex.klause.localsearch/LocalSearchMoveInspection { // com.eig
         final fun <get-weightedNetDelta>(): kotlin/Double // com.eignex.klause.localsearch/LocalSearchMoveInspection.weightedNetDelta.<get-weightedNetDelta>|<get-weightedNetDelta>(){}[0]
 }
 
-final class com.eignex.klause.localsearch/LocalSearchParams : com.eignex.klause.solver/SolverParams { // com.eignex.klause.localsearch/LocalSearchParams|null[0]
+final class com.eignex.klause.localsearch/LocalSearchParams : com.eignex.klause.engine/SolverParams { // com.eignex.klause.localsearch/LocalSearchParams|null[0]
     constructor <init>(kotlin/Long = ..., kotlin/Long? = ..., com.eignex.klause.backtrack/NodeBudget? = ..., kotlin/Long? = ..., com.eignex.klause.solution/Assumptions = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Function1<com.eignex.klause.solver.result/SearchEvent, kotlin/Unit>? = ..., com.eignex.klause.localsearch/CostShaping = ..., com.eignex.klause.solver.objective/IncrementalObjective? = ..., com.eignex.klause.solution/Sample? = ..., com.eignex.klause.solver.incumbent/IncumbentExchange<com.eignex.klause.solution/Sample, kotlin/Double>? = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.localsearch/ObjectiveGuidance = ...) // com.eignex.klause.localsearch/LocalSearchParams.<init>|<init>(kotlin.Long;kotlin.Long?;com.eignex.klause.backtrack.NodeBudget?;kotlin.Long?;com.eignex.klause.solution.Assumptions;com.eignex.klause.util.ExecutionControl;kotlin.Function1<com.eignex.klause.solver.result.SearchEvent,kotlin.Unit>?;com.eignex.klause.localsearch.CostShaping;com.eignex.klause.solver.objective.IncrementalObjective?;com.eignex.klause.solution.Sample?;com.eignex.klause.solver.incumbent.IncumbentExchange<com.eignex.klause.solution.Sample,kotlin.Double>?;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.localsearch.ObjectiveGuidance){}[0]
 
     final val assumptions // com.eignex.klause.localsearch/LocalSearchParams.assumptions|{}assumptions[0]
@@ -10920,7 +10920,7 @@ final class com.eignex.klause.localsearch/LocalSearchProblem { // com.eignex.kla
         final fun <get-realOccurrences>(): kotlin/Array<kotlin/IntArray> // com.eignex.klause.localsearch/LocalSearchProblem.realOccurrences.<get-realOccurrences>|<get-realOccurrences>(){}[0]
 }
 
-final class com.eignex.klause.localsearch/LocalSearchSession : com.eignex.klause.solver/StatelessSession<com.eignex.klause.localsearch/LocalSearchParams> { // com.eignex.klause.localsearch/LocalSearchSession|null[0]
+final class com.eignex.klause.localsearch/LocalSearchSession : com.eignex.klause.engine/StatelessSession<com.eignex.klause.localsearch/LocalSearchParams> { // com.eignex.klause.localsearch/LocalSearchSession|null[0]
     constructor <init>(com.eignex.klause.localsearch/LocalSearchSolver) // com.eignex.klause.localsearch/LocalSearchSession.<init>|<init>(com.eignex.klause.localsearch.LocalSearchSolver){}[0]
 
     final val solver // com.eignex.klause.localsearch/LocalSearchSession.solver|{}solver[0]
@@ -10931,15 +10931,15 @@ final class com.eignex.klause.localsearch/LocalSearchSession : com.eignex.klause
     final fun improvements(com.eignex.klause.solver.objective/Objective, com.eignex.klause.localsearch/LocalSearchParams): kotlin.sequences/Sequence<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.localsearch/LocalSearchSession.improvements|improvements(com.eignex.klause.solver.objective.Objective;com.eignex.klause.localsearch.LocalSearchParams){}[0]
     final fun minimize(com.eignex.klause.solver.objective/Objective, com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.result/MinimizeResult // com.eignex.klause.localsearch/LocalSearchSession.minimize|minimize(com.eignex.klause.solver.objective.Objective;com.eignex.klause.localsearch.LocalSearchParams){}[0]
     final fun reset() // com.eignex.klause.localsearch/LocalSearchSession.reset|reset(){}[0]
-    final fun resumable(com.eignex.klause.solver.objective/Objective, com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.solver/ResumableSearch // com.eignex.klause.localsearch/LocalSearchSession.resumable|resumable(com.eignex.klause.solver.objective.Objective;com.eignex.klause.localsearch.LocalSearchParams){}[0]
-    final fun resumableSolve(com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.solver/ResumableSolve // com.eignex.klause.localsearch/LocalSearchSession.resumableSolve|resumableSolve(com.eignex.klause.localsearch.LocalSearchParams){}[0]
+    final fun resumable(com.eignex.klause.solver.objective/Objective, com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.engine/ResumableSearch // com.eignex.klause.localsearch/LocalSearchSession.resumable|resumable(com.eignex.klause.solver.objective.Objective;com.eignex.klause.localsearch.LocalSearchParams){}[0]
+    final fun resumableSolve(com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.engine/ResumableSolve // com.eignex.klause.localsearch/LocalSearchSession.resumableSolve|resumableSolve(com.eignex.klause.localsearch.LocalSearchParams){}[0]
     final fun sample(com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.result/SampleResult // com.eignex.klause.localsearch/LocalSearchSession.sample|sample(com.eignex.klause.localsearch.LocalSearchParams){}[0]
     final fun samples(com.eignex.klause.count/SamplingConfig, com.eignex.klause.localsearch/LocalSearchParams): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.localsearch/LocalSearchSession.samples|samples(com.eignex.klause.count.SamplingConfig;com.eignex.klause.localsearch.LocalSearchParams){}[0]
     final fun samples(com.eignex.klause.localsearch/LocalSearchParams): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.localsearch/LocalSearchSession.samples|samples(com.eignex.klause.localsearch.LocalSearchParams){}[0]
     final fun solve(com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.result/SolveResult // com.eignex.klause.localsearch/LocalSearchSession.solve|solve(com.eignex.klause.localsearch.LocalSearchParams){}[0]
 }
 
-final class com.eignex.klause.localsearch/LocalSearchSolver : com.eignex.klause.solver/ResumableOptimizer<com.eignex.klause.localsearch/LocalSearchParams>, com.eignex.klause.solver/ResumableSolver<com.eignex.klause.localsearch/LocalSearchParams> { // com.eignex.klause.localsearch/LocalSearchSolver|null[0]
+final class com.eignex.klause.localsearch/LocalSearchSolver : com.eignex.klause.engine/ResumableOptimizer<com.eignex.klause.localsearch/LocalSearchParams>, com.eignex.klause.engine/ResumableSolver<com.eignex.klause.localsearch/LocalSearchParams> { // com.eignex.klause.localsearch/LocalSearchSolver|null[0]
     constructor <init>(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.localsearch.strategy/SourceDrivenStrategy = ..., com.eignex.klause.localsearch.strategy/SourceDrivenStrategy? = ..., com.eignex.klause.localsearch/RestartPolicy = ..., kotlin/Boolean = ..., com.eignex.klause.localsearch/DefinitionalSweep? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.localsearch/CandidateCompletion? = ...) // com.eignex.klause.localsearch/LocalSearchSolver.<init>|<init>(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.localsearch.strategy.SourceDrivenStrategy;com.eignex.klause.localsearch.strategy.SourceDrivenStrategy?;com.eignex.klause.localsearch.RestartPolicy;kotlin.Boolean;com.eignex.klause.localsearch.DefinitionalSweep?;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.localsearch.CandidateCompletion?){}[0]
 
     final val completion // com.eignex.klause.localsearch/LocalSearchSolver.completion|{}completion[0]
@@ -10967,12 +10967,12 @@ final class com.eignex.klause.localsearch/LocalSearchSolver : com.eignex.klause.
     final fun improvements(com.eignex.klause.solver.objective/Objective, com.eignex.klause.localsearch/LocalSearchParams): kotlin.sequences/Sequence<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.localsearch/LocalSearchSolver.improvements|improvements(com.eignex.klause.solver.objective.Objective;com.eignex.klause.localsearch.LocalSearchParams){}[0]
     final fun minimize(com.eignex.klause.solver.objective/Objective): com.eignex.klause.result/MinimizeResult // com.eignex.klause.localsearch/LocalSearchSolver.minimize|minimize(com.eignex.klause.solver.objective.Objective){}[0]
     final fun minimize(com.eignex.klause.solver.objective/Objective, com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.result/MinimizeResult // com.eignex.klause.localsearch/LocalSearchSolver.minimize|minimize(com.eignex.klause.solver.objective.Objective;com.eignex.klause.localsearch.LocalSearchParams){}[0]
-    final fun openEnumerate(com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.solver/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.localsearch/LocalSearchSolver.openEnumerate|openEnumerate(com.eignex.klause.localsearch.LocalSearchParams){}[0]
-    final fun openImprovements(com.eignex.klause.solver.objective/Objective, com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.solver/SearchStream<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.localsearch/LocalSearchSolver.openImprovements|openImprovements(com.eignex.klause.solver.objective.Objective;com.eignex.klause.localsearch.LocalSearchParams){}[0]
-    final fun openSamples(com.eignex.klause.count/SamplingConfig, com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.solver/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.localsearch/LocalSearchSolver.openSamples|openSamples(com.eignex.klause.count.SamplingConfig;com.eignex.klause.localsearch.LocalSearchParams){}[0]
-    final fun openSamples(com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.solver/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.localsearch/LocalSearchSolver.openSamples|openSamples(com.eignex.klause.localsearch.LocalSearchParams){}[0]
-    final fun resumable(com.eignex.klause.solver.objective/Objective, com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.solver/ResumableSearch // com.eignex.klause.localsearch/LocalSearchSolver.resumable|resumable(com.eignex.klause.solver.objective.Objective;com.eignex.klause.localsearch.LocalSearchParams){}[0]
-    final fun resumableSolve(com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.solver/ResumableSolve // com.eignex.klause.localsearch/LocalSearchSolver.resumableSolve|resumableSolve(com.eignex.klause.localsearch.LocalSearchParams){}[0]
+    final fun openEnumerate(com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.engine/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.localsearch/LocalSearchSolver.openEnumerate|openEnumerate(com.eignex.klause.localsearch.LocalSearchParams){}[0]
+    final fun openImprovements(com.eignex.klause.solver.objective/Objective, com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.engine/SearchStream<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.localsearch/LocalSearchSolver.openImprovements|openImprovements(com.eignex.klause.solver.objective.Objective;com.eignex.klause.localsearch.LocalSearchParams){}[0]
+    final fun openSamples(com.eignex.klause.count/SamplingConfig, com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.engine/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.localsearch/LocalSearchSolver.openSamples|openSamples(com.eignex.klause.count.SamplingConfig;com.eignex.klause.localsearch.LocalSearchParams){}[0]
+    final fun openSamples(com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.engine/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.localsearch/LocalSearchSolver.openSamples|openSamples(com.eignex.klause.localsearch.LocalSearchParams){}[0]
+    final fun resumable(com.eignex.klause.solver.objective/Objective, com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.engine/ResumableSearch // com.eignex.klause.localsearch/LocalSearchSolver.resumable|resumable(com.eignex.klause.solver.objective.Objective;com.eignex.klause.localsearch.LocalSearchParams){}[0]
+    final fun resumableSolve(com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.engine/ResumableSolve // com.eignex.klause.localsearch/LocalSearchSolver.resumableSolve|resumableSolve(com.eignex.klause.localsearch.LocalSearchParams){}[0]
     final fun sample(): com.eignex.klause.result/SampleResult // com.eignex.klause.localsearch/LocalSearchSolver.sample|sample(){}[0]
     final fun samples(): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.localsearch/LocalSearchSolver.samples|samples(){}[0]
     final fun samples(com.eignex.klause.localsearch/LocalSearchParams): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.localsearch/LocalSearchSolver.samples|samples(com.eignex.klause.localsearch.LocalSearchParams){}[0]
@@ -14025,13 +14025,13 @@ final class com.eignex.klause.portfolio/PortfolioWorker : kotlin/AutoCloseable {
 
     final fun close() // com.eignex.klause.portfolio/PortfolioWorker.close|close(){}[0]
     final fun improvements(kotlin/Function0<kotlin/Double>, com.eignex.klause.util/ExecutionControl, com.eignex.klause.solution/Sample? = ..., kotlin/Long? = ...): kotlin.sequences/Sequence<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.portfolio/PortfolioWorker.improvements|improvements(kotlin.Function0<kotlin.Double>;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solution.Sample?;kotlin.Long?){}[0]
-    final fun newResumableSearch(kotlin/Function0<kotlin/Double>): com.eignex.klause.solver/ResumableSearch? // com.eignex.klause.portfolio/PortfolioWorker.newResumableSearch|newResumableSearch(kotlin.Function0<kotlin.Double>){}[0]
-    final fun newResumableSolve(): com.eignex.klause.solver/ResumableSolve? // com.eignex.klause.portfolio/PortfolioWorker.newResumableSolve|newResumableSolve(){}[0]
+    final fun newResumableSearch(kotlin/Function0<kotlin/Double>): com.eignex.klause.engine/ResumableSearch? // com.eignex.klause.portfolio/PortfolioWorker.newResumableSearch|newResumableSearch(kotlin.Function0<kotlin.Double>){}[0]
+    final fun newResumableSolve(): com.eignex.klause.engine/ResumableSolve? // com.eignex.klause.portfolio/PortfolioWorker.newResumableSolve|newResumableSolve(){}[0]
     final fun samples(com.eignex.klause.util/ExecutionControl): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.portfolio/PortfolioWorker.samples|samples(com.eignex.klause.util.ExecutionControl){}[0]
     final fun solve(com.eignex.klause.util/ExecutionControl, kotlin/Long? = ...): com.eignex.klause.result/SolveResult // com.eignex.klause.portfolio/PortfolioWorker.solve|solve(com.eignex.klause.util.ExecutionControl;kotlin.Long?){}[0]
 
     final object Companion { // com.eignex.klause.portfolio/PortfolioWorker.Companion|null[0]
-        final fun <#A2: com.eignex.klause.solver/SolverParams> of(kotlin/String, kotlin/Int, com.eignex.klause.solver/Session<#A2>, #A2, com.eignex.klause.solver.objective/Objective? = ..., kotlin/Function2<#A2, com.eignex.klause.solution/Sample, #A2>? = ..., kotlin/Function2<#A2, kotlin/Long, #A2>? = ..., kotlin/Function2<#A2, com.eignex.klause.solver.incumbent/IncumbentSource<com.eignex.klause.solution/Sample, *>, #A2>? = ..., kotlin/Function2<#A2, kotlin/Function0<kotlin/Double>, #A2>? = ...): com.eignex.klause.portfolio/PortfolioWorker // com.eignex.klause.portfolio/PortfolioWorker.Companion.of|of(kotlin.String;kotlin.Int;com.eignex.klause.solver.Session<0:0>;0:0;com.eignex.klause.solver.objective.Objective?;kotlin.Function2<0:0,com.eignex.klause.solution.Sample,0:0>?;kotlin.Function2<0:0,kotlin.Long,0:0>?;kotlin.Function2<0:0,com.eignex.klause.solver.incumbent.IncumbentSource<com.eignex.klause.solution.Sample,*>,0:0>?;kotlin.Function2<0:0,kotlin.Function0<kotlin.Double>,0:0>?){0§<com.eignex.klause.solver.SolverParams>}[0]
+        final fun <#A2: com.eignex.klause.engine/SolverParams> of(kotlin/String, kotlin/Int, com.eignex.klause.engine/Session<#A2>, #A2, com.eignex.klause.solver.objective/Objective? = ..., kotlin/Function2<#A2, com.eignex.klause.solution/Sample, #A2>? = ..., kotlin/Function2<#A2, kotlin/Long, #A2>? = ..., kotlin/Function2<#A2, com.eignex.klause.solver.incumbent/IncumbentSource<com.eignex.klause.solution/Sample, *>, #A2>? = ..., kotlin/Function2<#A2, kotlin/Function0<kotlin/Double>, #A2>? = ...): com.eignex.klause.portfolio/PortfolioWorker // com.eignex.klause.portfolio/PortfolioWorker.Companion.of|of(kotlin.String;kotlin.Int;com.eignex.klause.engine.Session<0:0>;0:0;com.eignex.klause.solver.objective.Objective?;kotlin.Function2<0:0,com.eignex.klause.solution.Sample,0:0>?;kotlin.Function2<0:0,kotlin.Long,0:0>?;kotlin.Function2<0:0,com.eignex.klause.solver.incumbent.IncumbentSource<com.eignex.klause.solution.Sample,*>,0:0>?;kotlin.Function2<0:0,kotlin.Function0<kotlin.Double>,0:0>?){0§<com.eignex.klause.engine.SolverParams>}[0]
     }
 }
 
@@ -19100,36 +19100,36 @@ final value class com.eignex.klause.theory/TheoryRealId { // com.eignex.klause.t
     final fun toString(): kotlin/String // com.eignex.klause.theory/TheoryRealId.toString|toString(){}[0]
 }
 
-open class <#A: com.eignex.klause.solver/SolverParams> com.eignex.klause.solver/StatelessSession : com.eignex.klause.solver/Session<#A> { // com.eignex.klause.solver/StatelessSession|null[0]
-    constructor <init>(com.eignex.klause.solver/Solver<#A>) // com.eignex.klause.solver/StatelessSession.<init>|<init>(com.eignex.klause.solver.Solver<1:0>){}[0]
+open class <#A: com.eignex.klause.engine/SolverParams> com.eignex.klause.engine/StatelessSession : com.eignex.klause.engine/Session<#A> { // com.eignex.klause.engine/StatelessSession|null[0]
+    constructor <init>(com.eignex.klause.engine/Solver<#A>) // com.eignex.klause.engine/StatelessSession.<init>|<init>(com.eignex.klause.engine.Solver<1:0>){}[0]
 
-    open val depth // com.eignex.klause.solver/StatelessSession.depth|{}depth[0]
-        open fun <get-depth>(): kotlin/Int // com.eignex.klause.solver/StatelessSession.depth.<get-depth>|<get-depth>(){}[0]
-    open val solver // com.eignex.klause.solver/StatelessSession.solver|{}solver[0]
-        open fun <get-solver>(): com.eignex.klause.solver/Solver<#A> // com.eignex.klause.solver/StatelessSession.solver.<get-solver>|<get-solver>(){}[0]
+    open val depth // com.eignex.klause.engine/StatelessSession.depth|{}depth[0]
+        open fun <get-depth>(): kotlin/Int // com.eignex.klause.engine/StatelessSession.depth.<get-depth>|<get-depth>(){}[0]
+    open val solver // com.eignex.klause.engine/StatelessSession.solver|{}solver[0]
+        open fun <get-solver>(): com.eignex.klause.engine/Solver<#A> // com.eignex.klause.engine/StatelessSession.solver.<get-solver>|<get-solver>(){}[0]
 
-    final fun applyStack(#A): #A // com.eignex.klause.solver/StatelessSession.applyStack|applyStack(1:0){}[0]
-    final fun ensureAvailable() // com.eignex.klause.solver/StatelessSession.ensureAvailable|ensureAvailable(){}[0]
-    open fun approximateCount(com.eignex.klause.count/ApproxCountConfig): com.eignex.klause.count/Count // com.eignex.klause.solver/StatelessSession.approximateCount|approximateCount(com.eignex.klause.count.ApproxCountConfig){}[0]
-    open fun close() // com.eignex.klause.solver/StatelessSession.close|close(){}[0]
-    open fun count(com.eignex.klause.count/CountConfig): com.eignex.klause.count/Count // com.eignex.klause.solver/StatelessSession.count|count(com.eignex.klause.count.CountConfig){}[0]
-    open fun enumerate(#A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/StatelessSession.enumerate|enumerate(1:0){}[0]
-    open fun exactCount(com.eignex.klause.count/ExactCountConfig): kotlin.sequences/Sequence<com.eignex.klause.count/Count> // com.eignex.klause.solver/StatelessSession.exactCount|exactCount(com.eignex.klause.count.ExactCountConfig){}[0]
-    open fun improvements(com.eignex.klause.solver.objective/Objective, #A): kotlin.sequences/Sequence<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.solver/StatelessSession.improvements|improvements(com.eignex.klause.solver.objective.Objective;1:0){}[0]
-    open fun minimize(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.result/MinimizeResult // com.eignex.klause.solver/StatelessSession.minimize|minimize(com.eignex.klause.solver.objective.Objective;1:0){}[0]
-    open fun openEnumerate(#A): com.eignex.klause.solver/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/StatelessSession.openEnumerate|openEnumerate(1:0){}[0]
-    open fun openExactCount(com.eignex.klause.count/ExactCountConfig): com.eignex.klause.solver/SearchStream<com.eignex.klause.count/Count> // com.eignex.klause.solver/StatelessSession.openExactCount|openExactCount(com.eignex.klause.count.ExactCountConfig){}[0]
-    open fun openImprovements(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.solver/SearchStream<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.solver/StatelessSession.openImprovements|openImprovements(com.eignex.klause.solver.objective.Objective;1:0){}[0]
-    open fun openSamples(#A): com.eignex.klause.solver/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/StatelessSession.openSamples|openSamples(1:0){}[0]
-    open fun openSamples(com.eignex.klause.count/SamplingConfig, #A): com.eignex.klause.solver/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/StatelessSession.openSamples|openSamples(com.eignex.klause.count.SamplingConfig;1:0){}[0]
-    open fun pop() // com.eignex.klause.solver/StatelessSession.pop|pop(){}[0]
-    open fun push(com.eignex.klause.solution/Assumptions) // com.eignex.klause.solver/StatelessSession.push|push(com.eignex.klause.solution.Assumptions){}[0]
-    open fun resumable(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.solver/ResumableSearch? // com.eignex.klause.solver/StatelessSession.resumable|resumable(com.eignex.klause.solver.objective.Objective;1:0){}[0]
-    open fun resumableSolve(#A): com.eignex.klause.solver/ResumableSolve? // com.eignex.klause.solver/StatelessSession.resumableSolve|resumableSolve(1:0){}[0]
-    open fun samples(#A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/StatelessSession.samples|samples(1:0){}[0]
-    open fun samples(com.eignex.klause.count/SamplingConfig, #A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.solver/StatelessSession.samples|samples(com.eignex.klause.count.SamplingConfig;1:0){}[0]
-    open fun satisfyUnderAssumptions(com.eignex.klause.solution/Assumptions, #A, kotlin/Boolean): com.eignex.klause.result/SatisfyResult // com.eignex.klause.solver/StatelessSession.satisfyUnderAssumptions|satisfyUnderAssumptions(com.eignex.klause.solution.Assumptions;1:0;kotlin.Boolean){}[0]
-    open fun solve(#A): com.eignex.klause.result/SolveResult // com.eignex.klause.solver/StatelessSession.solve|solve(1:0){}[0]
+    final fun applyStack(#A): #A // com.eignex.klause.engine/StatelessSession.applyStack|applyStack(1:0){}[0]
+    final fun ensureAvailable() // com.eignex.klause.engine/StatelessSession.ensureAvailable|ensureAvailable(){}[0]
+    open fun approximateCount(com.eignex.klause.count/ApproxCountConfig): com.eignex.klause.count/Count // com.eignex.klause.engine/StatelessSession.approximateCount|approximateCount(com.eignex.klause.count.ApproxCountConfig){}[0]
+    open fun close() // com.eignex.klause.engine/StatelessSession.close|close(){}[0]
+    open fun count(com.eignex.klause.count/CountConfig): com.eignex.klause.count/Count // com.eignex.klause.engine/StatelessSession.count|count(com.eignex.klause.count.CountConfig){}[0]
+    open fun enumerate(#A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/StatelessSession.enumerate|enumerate(1:0){}[0]
+    open fun exactCount(com.eignex.klause.count/ExactCountConfig): kotlin.sequences/Sequence<com.eignex.klause.count/Count> // com.eignex.klause.engine/StatelessSession.exactCount|exactCount(com.eignex.klause.count.ExactCountConfig){}[0]
+    open fun improvements(com.eignex.klause.solver.objective/Objective, #A): kotlin.sequences/Sequence<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.engine/StatelessSession.improvements|improvements(com.eignex.klause.solver.objective.Objective;1:0){}[0]
+    open fun minimize(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.result/MinimizeResult // com.eignex.klause.engine/StatelessSession.minimize|minimize(com.eignex.klause.solver.objective.Objective;1:0){}[0]
+    open fun openEnumerate(#A): com.eignex.klause.engine/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/StatelessSession.openEnumerate|openEnumerate(1:0){}[0]
+    open fun openExactCount(com.eignex.klause.count/ExactCountConfig): com.eignex.klause.engine/SearchStream<com.eignex.klause.count/Count> // com.eignex.klause.engine/StatelessSession.openExactCount|openExactCount(com.eignex.klause.count.ExactCountConfig){}[0]
+    open fun openImprovements(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.engine/SearchStream<com.eignex.klause.result/MinimizeResult> // com.eignex.klause.engine/StatelessSession.openImprovements|openImprovements(com.eignex.klause.solver.objective.Objective;1:0){}[0]
+    open fun openSamples(#A): com.eignex.klause.engine/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/StatelessSession.openSamples|openSamples(1:0){}[0]
+    open fun openSamples(com.eignex.klause.count/SamplingConfig, #A): com.eignex.klause.engine/SearchStream<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/StatelessSession.openSamples|openSamples(com.eignex.klause.count.SamplingConfig;1:0){}[0]
+    open fun pop() // com.eignex.klause.engine/StatelessSession.pop|pop(){}[0]
+    open fun push(com.eignex.klause.solution/Assumptions) // com.eignex.klause.engine/StatelessSession.push|push(com.eignex.klause.solution.Assumptions){}[0]
+    open fun resumable(com.eignex.klause.solver.objective/Objective, #A): com.eignex.klause.engine/ResumableSearch? // com.eignex.klause.engine/StatelessSession.resumable|resumable(com.eignex.klause.solver.objective.Objective;1:0){}[0]
+    open fun resumableSolve(#A): com.eignex.klause.engine/ResumableSolve? // com.eignex.klause.engine/StatelessSession.resumableSolve|resumableSolve(1:0){}[0]
+    open fun samples(#A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/StatelessSession.samples|samples(1:0){}[0]
+    open fun samples(com.eignex.klause.count/SamplingConfig, #A): kotlin.sequences/Sequence<com.eignex.klause.solution/Sample> // com.eignex.klause.engine/StatelessSession.samples|samples(com.eignex.klause.count.SamplingConfig;1:0){}[0]
+    open fun satisfyUnderAssumptions(com.eignex.klause.solution/Assumptions, #A, kotlin/Boolean): com.eignex.klause.result/SatisfyResult // com.eignex.klause.engine/StatelessSession.satisfyUnderAssumptions|satisfyUnderAssumptions(com.eignex.klause.solution.Assumptions;1:0;kotlin.Boolean){}[0]
+    open fun solve(#A): com.eignex.klause.result/SolveResult // com.eignex.klause.engine/StatelessSession.solve|solve(1:0){}[0]
 }
 
 open class com.eignex.klause.formats.flatzinc/FlatZincParseException : com.eignex.klause.formats/FormatException { // com.eignex.klause.formats.flatzinc/FlatZincParseException|null[0]
@@ -20022,7 +20022,7 @@ final fun (kotlin/Int).com.eignex.klause.schema/rem(com.eignex.klause.model/IntT
 final fun (kotlin/Int).com.eignex.klause.schema/times(com.eignex.klause.model/IntTerm): com.eignex.klause.model/IntExpr // com.eignex.klause.schema/times|times@kotlin.Int(com.eignex.klause.model.IntTerm){}[0]
 final fun (kotlin/Int).com.eignex.klause.schema/times(com.eignex.klause.schema/FloatTerm): com.eignex.klause.schema/FloatExpr // com.eignex.klause.schema/times|times@kotlin.Int(com.eignex.klause.schema.FloatTerm){}[0]
 final fun (kotlin/String).com.eignex.klause.schema/inSet(com.eignex.klause.model/SetTerm): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/inSet|inSet@kotlin.String(com.eignex.klause.model.SetTerm){}[0]
-final fun <#A: com.eignex.klause.solver/SolverParams> (com.eignex.klause.solver/Solver<#A>).com.eignex.klause.solver.result/satisfyUnderAssumptions(com.eignex.klause.solution/Assumptions, #A, kotlin/Boolean = ...): com.eignex.klause.result/SatisfyResult // com.eignex.klause.solver.result/satisfyUnderAssumptions|satisfyUnderAssumptions@com.eignex.klause.solver.Solver<0:0>(com.eignex.klause.solution.Assumptions;0:0;kotlin.Boolean){0§<com.eignex.klause.solver.SolverParams>}[0]
+final fun <#A: com.eignex.klause.engine/SolverParams> (com.eignex.klause.engine/Solver<#A>).com.eignex.klause.engine/satisfyUnderAssumptions(com.eignex.klause.solution/Assumptions, #A, kotlin/Boolean = ...): com.eignex.klause.result/SatisfyResult // com.eignex.klause.engine/satisfyUnderAssumptions|satisfyUnderAssumptions@com.eignex.klause.engine.Solver<0:0>(com.eignex.klause.solution.Assumptions;0:0;kotlin.Boolean){0§<com.eignex.klause.engine.SolverParams>}[0]
 final fun com.eignex.klause.backtrack.selector/Vsids(kotlin/Double = ..., kotlin/Double = ...): com.eignex.klause.backtrack.selector/VariableSelector // com.eignex.klause.backtrack.selector/Vsids|Vsids(kotlin.Double;kotlin.Double){}[0]
 final fun com.eignex.klause.config/klausePropertyKey(kotlin/String): kotlin/String // com.eignex.klause.config/klausePropertyKey|klausePropertyKey(kotlin.String){}[0]
 final fun com.eignex.klause.config/propertyKnob(): kotlin.properties/PropertyDelegateProvider<kotlin/Any?, kotlin.properties/ReadOnlyProperty<kotlin/Any?, kotlin/String>> // com.eignex.klause.config/propertyKnob|propertyKnob(){}[0]

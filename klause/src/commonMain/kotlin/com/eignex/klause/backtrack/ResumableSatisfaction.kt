@@ -1,13 +1,13 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.RetainedBooleanClause
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl

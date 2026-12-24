@@ -2,6 +2,16 @@ package com.eignex.klause.meta.alns
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.engine.IncumbentBootstrapSearch
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.Optimizer
+import com.eignex.klause.engine.RepairSearch
+import com.eignex.klause.engine.ResumableOptimizer
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.ResumableSolver
+import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSession
@@ -11,16 +21,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.IncumbentBootstrapSearch
-import com.eignex.klause.solver.InstructionSlicedSearch
-import com.eignex.klause.solver.Optimizer
-import com.eignex.klause.solver.RepairSearch
-import com.eignex.klause.solver.ResumableOptimizer
-import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.ResumableSolver
-import com.eignex.klause.solver.SearchInitializationCancelled
-import com.eignex.klause.solver.SliceWorkAccounting
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.Verification

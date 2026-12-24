@@ -1,5 +1,8 @@
 package com.eignex.klause.brute
 
+import com.eignex.klause.engine.Optimizer
+import com.eignex.klause.engine.Solver
+import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.propagation.BakedProblem
@@ -8,9 +11,6 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.Optimizer
-import com.eignex.klause.solver.Solver
-import com.eignex.klause.solver.SolverParams
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScore

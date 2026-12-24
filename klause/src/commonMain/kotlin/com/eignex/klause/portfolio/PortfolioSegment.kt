@@ -1,6 +1,6 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.SearchInitializationCancelled
+import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 

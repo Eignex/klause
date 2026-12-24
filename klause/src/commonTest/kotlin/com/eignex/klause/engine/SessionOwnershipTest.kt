@@ -1,4 +1,4 @@
-package com.eignex.klause.solver
+package com.eignex.klause.engine
 
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.stats.SolveStats

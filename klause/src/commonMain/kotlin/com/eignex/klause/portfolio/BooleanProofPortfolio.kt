@@ -3,6 +3,8 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BooleanSatisfactionRepair
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
@@ -14,8 +16,6 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.SearchInitializationCancelled
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.search.BooleanProofContext
 import com.eignex.klause.stats.SolveStats

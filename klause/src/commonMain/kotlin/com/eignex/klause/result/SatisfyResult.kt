@@ -5,7 +5,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 
 /**
- * Result of [com.eignex.klause.solver.result.satisfyUnderAssumptions]:
+ * Result of [com.eignex.klause.engine.satisfyUnderAssumptions]:
  * a satisfying model, a contradiction among the assumptions and the
  * hard constraints, an indeterminate stop, or a problem unsat independent of the assumptions.
  */
