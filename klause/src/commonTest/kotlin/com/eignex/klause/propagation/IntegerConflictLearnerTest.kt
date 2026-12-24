@@ -28,6 +28,7 @@ import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FinitePipelineRequest
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchConflictResolution
@@ -431,6 +432,60 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
         shared.popTo(fallback.decisionLevel)
         fallback.apply(shared)
         assertTrue(native.explanationState.learned.integerRows.isNullOrEmpty())
+    }
+
+    @Test
+    fun `an unavailable premise on an unused bound side should still admit a derived integer row`() {
+        val native = guardedSourcesSession()
+        val peer = object : SearchComponent {
+            override fun initialize(context: SearchContext): ComponentResult {
+                val upper = context.publish(SearchDecision.IntAtMost(4, 5))
+                return if (upper is ComponentResult.Consistent) context.publish(SearchDecision.IntAtLeast(9, 1))
+                else upper
+            }
+        }
+        val cp = CpSearchComponent(native, intArrayOf(4, 7, 9, 12))
+        val shared = SearchSession(listOf(peer, cp), atoms = SearchAtomRegistry(2))
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(1, true))))
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(12, 11)))
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(4, 2)))
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
+
+        assertTrue(cp.prefersNativeConflictAnalysis)
+
+        val learned = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(shared)).conflict
+        shared.popTo(learned.decisionLevel)
+        learned.apply(shared)
+        assertFalse(native.explanationState.learned.integerRows.isNullOrEmpty())
+    }
+
+    @Test
+    fun `a deep active bound premise within default search limit should admit a derived integer row`() {
+        val native = guardedSourcesSession()
+        var deep: SearchAtomPremise = SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(1, true)))
+        repeat(150) { deep = SearchAtomPremise.All(listOf(deep)) }
+        val peer = object : SearchComponent {
+            override fun propagate(context: SearchContext): ComponentResult =
+                if (context.boolValue(1) == true && (context.intUpperBound(12) ?: Long.MAX_VALUE) > 11L) {
+                    context.publish(SearchDecision.IntAtMost(12, 11), deep)
+                } else ComponentResult.Consistent
+        }
+        val cp = CpSearchComponent(native, intArrayOf(4, 7, 9, 12))
+        val shared = SearchSession(listOf(peer, cp), atoms = SearchAtomRegistry(2))
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(1, true))))
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(4, 2)))
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
+
+        assertTrue(cp.prefersNativeConflictAnalysis)
+
+        val learned = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(shared)).conflict
+        shared.popTo(learned.decisionLevel)
+        learned.apply(shared)
+        assertFalse(native.explanationState.learned.integerRows.isNullOrEmpty())
     }
 
     @Test
