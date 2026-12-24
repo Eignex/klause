@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.lp.bounding.LpRootPointObservation
@@ -29,7 +28,6 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.TranscendentalOptimizationExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
-import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.finite.FiniteSolveRequest
@@ -40,12 +38,6 @@ import com.eignex.klause.solver.pipeline.finite.requestsNumericalJointRepair
 import com.eignex.klause.solver.pipeline.finite.solve
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.executeNumericalOpenLinear
-import com.eignex.klause.solver.pipeline.polynomial.NumericalPolynomialResult
-import com.eignex.klause.solver.pipeline.polynomial.afterSourcePreparation
-import com.eignex.klause.solver.pipeline.polynomial.execute
-import com.eignex.klause.solver.pipeline.polynomial.executeNumericalPolynomial
-import com.eignex.klause.solver.pipeline.polynomial.optimize
-import com.eignex.klause.solver.pipeline.polynomial.prepareSource
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -60,6 +52,7 @@ import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.containingDeadline
 import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.solver.source.workingGapTolerance
 import com.eignex.klause.solver.source.workingLinearObjective
@@ -654,53 +647,7 @@ private fun executeCapturedSource(
                     gapTolerance = requireNotNull(invocation.linearSource).workingGapTolerance(),
                 )
             }
-            val params = request.polynomial.boundTo(invocation)
-            if (original.resolvedModel().source.semantics.relaxesFeasibility &&
-                invocation.linearSource?.acceptedModelExact != true
-            ) {
-                val numerical = executeNumericalPolynomial(invocation, original, params, request.nodeBudget,
-                    callbacks.onLinearIncumbent)
-                return when (numerical) {
-                    NumericalPolynomialResult.Unsupported ->
-                        SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
-                    is NumericalPolynomialResult.Satisfaction ->
-                        SourceExecutionResult.Polynomial(invocation, numerical.execution)
-                    is NumericalPolynomialResult.Optimization ->
-                        SourceExecutionResult.Linear(invocation, numerical.execution)
-                }
-            }
-            val objective = invocation.workingLinearObjective
-            val sense = if (invocation.maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
-            val source = original.prepareSource(
-                request.presolveConfig ?: PresolveConfig.DEFAULT,
-                objective?.let { if (invocation.maximizeSourceObjective) it.negated() else it },
-                request.presolveCancellation.includingStop(params.cancellation).includingStop(params.timeout),
-                invocation.cancellation.includingStop(params.cancellation).includingStop(params.timeout),
-                request.presolveBudget,
-            )
-            if (source.infeasible) {
-                return SourceExecutionResult.Refuted(invocation).also { it.preparationStats = source.stats }
-            }
-            val prepared = original.afterSourcePreparation(source, params.cancellation.includingStop( params.timeout))
-                ?: return SourceExecutionResult.Declined(invocation, TerminationReason.BudgetExhausted).also {
-                    it.preparationStats = source.stats
-                }
-            val result = if (objective == null) {
-                val exact = OpenTheoryPipeline.execute(prepared, params, engine, request.cores)
-                SourceExecutionResult.Polynomial(invocation, exact)
-            } else {
-                val exact = OpenTheoryPipeline.optimize(
-                    prepared,
-                    objective,
-                    params,
-                    engine,
-                    sense,
-                    request.cores,
-                    callbacks.onQuadraticIncumbent,
-                )
-                SourceExecutionResult.Quadratic(invocation, exact)
-            }
-            result.also { it.preparationStats = source.stats }
+            executePolynomialSource(request, original, invocation.workingLinearObjective, null, callbacks)
         }
 
         is SourceProblemRoute.UnsupportedOpen -> {
@@ -745,16 +692,3 @@ internal fun TheoryParams.boundTo(invocation: PreparedSourceInvocation): TheoryP
     ).includingStop( invocation.cancellation),
     timeout = timeout.includingStop( invocation.containingDeadline(timeout)),
 )
-
-private fun PolynomialTheoryParams.boundTo(invocation: PreparedSourceInvocation): PolynomialTheoryParams = copy(
-    cancellation = cancellation.withAccounting(
-        if (cancellation.accounting != null) cancellation else invocation.cancellation,
-    ).includingStop(invocation.cancellation),
-    timeout = timeout.includingStop( invocation.containingDeadline(timeout)),
-)
-
-private fun PreparedSourceInvocation.containingDeadline(timeout: ExecutionControl): ExecutionControl {
-    val end =
-        cancellation.deadline() ?: return ExecutionControl.Never
-    return if (timeout.deadline() == end) ExecutionControl.Never else ExecutionControl.until(end)
-}

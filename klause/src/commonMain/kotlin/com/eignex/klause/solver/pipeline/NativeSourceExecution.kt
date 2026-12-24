@@ -1,18 +1,16 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.presolve.presolveBudget
+import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
-import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.preparationStopReason
-import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.finite.SourceWitnessPublication
 import com.eignex.klause.solver.pipeline.integer.execute
 import com.eignex.klause.solver.pipeline.integer.minimize
@@ -20,11 +18,9 @@ import com.eignex.klause.solver.pipeline.integer.numericalProjection
 import com.eignex.klause.solver.pipeline.integer.optimizeNumerically
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.checkIndependentComponents
-import com.eignex.klause.solver.pipeline.polynomial.afterSourcePreparation
-import com.eignex.klause.solver.pipeline.polynomial.execute
-import com.eignex.klause.solver.pipeline.polynomial.minimize
-import com.eignex.klause.solver.pipeline.polynomial.optimize
-import com.eignex.klause.solver.pipeline.polynomial.prepareSource
+import com.eignex.klause.solver.pipeline.polynomial.PolynomialRouteExecution
+import com.eignex.klause.solver.pipeline.polynomial.boundTo
+import com.eignex.klause.solver.pipeline.polynomial.executePolynomialRoute
 import com.eignex.klause.solver.pipeline.transcendental.asQuadraticExecution
 import com.eignex.klause.solver.pipeline.transcendental.execute
 import com.eignex.klause.solver.pipeline.transcendental.optimizeTranscendental
@@ -93,68 +89,12 @@ internal fun executeNativeSource(
     val quadratic = invocation.sourceQuadraticObjective
     val affine = invocation.sourceObjective
     return when (native) {
-        is NativeSourceExecution.Polynomial -> {
-            val params = request.polynomial.nativeBoundTo(invocation)
-            val source = if (invocation.canonicalPolynomial) {
-                val model = native.request.resolvedModel().source
-                val protection = if (quadratic == null) {
-                    affine?.let { if (invocation.maximizeSourceObjective) it.negated() else it }
-                } else {
-                    // A nonlinear objective has no coefficient sign for dual fixing.
-                    LinearObjective(boolWeights = LongArray(model.numBoolVars) { 1L },
-                        intCoefficients = LongArray(model.numIntVars) { 1L })
-                }
-                native.request.prepareSource(request.presolveConfig ?: PresolveConfig.DEFAULT, protection,
-                    request.presolveCancellation, params.cancellation or params.timeout, request.presolveBudget,
-                    solutionSetSensitive = quadratic != null)
-            } else null
-            if (source?.infeasible == true) return SourceExecutionResult.Refuted(invocation).also {
-                it.preparationStats = source.stats
-            }
-            val prepared = if (source == null) native.request else {
-                native.request.afterSourcePreparation(source, params.cancellation or params.timeout)
-                    ?: return SourceExecutionResult.Declined(invocation, TerminationReason.BudgetExhausted).also {
-                        it.preparationStats = source.stats
-                    }
-            }
-            val result = when {
-                quadratic != null -> SourceExecutionResult.Quadratic(
-                    invocation,
-                    OpenTheoryPipeline.minimize(
-                        prepared,
-                        quadratic,
-                        params,
-                        engine,
-                        sense,
-                        request.cores,
-                        callbacks.onQuadraticIncumbent,
-                    ),
-                )
-
-                affine != null -> SourceExecutionResult.Quadratic(
-                    invocation,
-                    OpenTheoryPipeline.optimize(
-                        prepared,
-                        affine,
-                        params,
-                        engine,
-                        sense,
-                        request.cores,
-                        callbacks.onQuadraticIncumbent,
-                    ),
-                )
-
-                else -> SourceExecutionResult.Polynomial(
-                    invocation,
-                    OpenTheoryPipeline.execute(prepared, params, engine, request.cores),
-                )
-            }
-            result.also { it.preparationStats = source?.stats }
-        }
+        is NativeSourceExecution.Polynomial ->
+            executePolynomialSource(request, native.request, affine, quadratic, callbacks)
 
         is NativeSourceExecution.IntegerPolynomial -> {
             val controls = request.nonlinearInteger ?: NonlinearIntegerTheoryParams(polynomial = request.polynomial)
-            val params = controls.copy(polynomial = controls.polynomial.nativeBoundTo(invocation),
+            val params = controls.copy(polynomial = controls.polynomial.boundTo(invocation),
                 nodeBudget = controls.nodeBudget ?: request.nodeBudget)
             val numerical = native.request.numericalProjection
             if (affine != null && numerical != null) {
@@ -228,12 +168,29 @@ internal fun executeNativeSource(
     }
 }
 
-private fun PolynomialTheoryParams.nativeBoundTo(invocation: PreparedSourceInvocation): PolynomialTheoryParams = copy(
-    cancellation = cancellation.withAccounting(
-        if (cancellation.accounting != null) cancellation else invocation.cancellation,
-    ) or invocation.cancellation,
-    timeout = timeout or invocation.nativeDeadline(),
-)
+internal fun executePolynomialSource(
+    request: SourceExecutionRequest,
+    polynomial: PolynomialTheoryRequest,
+    affine: LinearObjective?,
+    quadratic: QuadraticObjectiveSpec?,
+    callbacks: SourceExecutionCallbacks,
+): SourceExecutionResult {
+    val invocation = request.invocation
+    val execution = executePolynomialRoute(
+        invocation, polynomial, affine, quadratic, request.polynomial,
+        request.presolveConfig, request.presolveCancellation, request.presolveBudget,
+        request.cores, request.nodeBudget, callbacks.onLinearIncumbent, callbacks.onQuadraticIncumbent,
+    )
+    val result = when (execution) {
+        is PolynomialRouteExecution.Refuted -> SourceExecutionResult.Refuted(invocation)
+        is PolynomialRouteExecution.Declined -> SourceExecutionResult.Declined(invocation, execution.reason)
+        is PolynomialRouteExecution.Satisfaction -> SourceExecutionResult.Polynomial(invocation, execution.execution)
+        is PolynomialRouteExecution.Optimization -> SourceExecutionResult.Quadratic(invocation, execution.execution)
+        is PolynomialRouteExecution.NumericalOptimization ->
+            SourceExecutionResult.Linear(invocation, execution.execution)
+    }
+    return result.also { it.preparationStats = execution.preparationStats }
+}
 
 internal fun PreparedSourceInvocation.nativeDeadline(): ExecutionControl =
     cancellation.deadline()?.let { ExecutionControl.until(it) } ?: ExecutionControl.Never

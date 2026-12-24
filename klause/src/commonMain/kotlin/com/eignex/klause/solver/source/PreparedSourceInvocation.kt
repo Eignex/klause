@@ -165,3 +165,8 @@ class PreparedSourceInvocation internal constructor(
         }
     }
 }
+
+internal fun PreparedSourceInvocation.containingDeadline(timeout: ExecutionControl): ExecutionControl {
+    val end = cancellation.deadline() ?: return ExecutionControl.Never
+    return if (timeout.deadline() == end) ExecutionControl.Never else ExecutionControl.until(end)
+}
