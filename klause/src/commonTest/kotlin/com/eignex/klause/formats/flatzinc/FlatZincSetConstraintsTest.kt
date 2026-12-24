@@ -6,6 +6,7 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -138,6 +139,18 @@ class FlatZincSetConstraintsTest {
                 val expected = isExpected(e)
                 assertEquals(expected, sat.assignment.bools[layout.indicatorBoolIds[i]], "element $e")
             }
+        }
+    }
+
+    @Test
+    fun `out of range set var array access should report a parse error`() {
+        for (index in listOf(0, 2)) {
+            val src = """
+                array [1..1] of var set of 1..2: a;
+                constraint set_card(a[$index], 1);
+                solve satisfy;
+            """.trimIndent()
+            assertFailsWith<FlatZincParseException> { parseFlatZinc(src) }
         }
     }
 }
