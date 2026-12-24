@@ -33,8 +33,9 @@ class MiniZincInstallerTest {
             val mscText = mscFile.readText()
             assertMentions(
                 mscText,
-                "\"id\": \"${BuildInfo.ID}\"", "\"version\": \"${BuildInfo.VERSION}\"",
-                "\"executable\": \"/usr/local/bin/klause\"", "\"mznlib\": \"../klause\"", "\"--engine\"", "\"--exact\"",
+                """"id": "${BuildInfo.ID}"""", """"version": "${BuildInfo.VERSION}"""",
+                """"executable": "/usr/local/bin/klause"""", """"mznlib": "../klause"""",
+                """"--engine"""", """"--exact"""",
             )
 
             acceptedCli("minizinc", "uninstall", "--dir", tempDir.absolutePath)
