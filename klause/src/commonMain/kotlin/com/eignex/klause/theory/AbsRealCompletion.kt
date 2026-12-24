@@ -5,15 +5,11 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveCursor
@@ -37,7 +33,6 @@ import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.counting
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 // Completes the real coordinates of a fixed discrete point by an exact search over the linear encodings of the
@@ -86,19 +81,7 @@ internal class AbsRealCompletion(
         encoders.finiteLinearModel(sample, cancellation)
 
     fun prepareSearch(sample: Sample, encoding: Problem, stop: ExecutionControl): PreparedLeafRealSearch? {
-        val factors = ArrayList<Factor>()
-        factors.addAll(encoding.factors)
-        for (id in 0 until source.numBoolVars) {
-            if (stop()) return null
-            stop.charge(1)
-            factors += Clause(intArrayOf(Lit.make(id, sample.boolValue(id))))
-        }
-        for (id in 0 until source.numIntVars) {
-            if (stop()) return null
-            stop.charge(1)
-            factors += ExactSearchRow.of(intArrayOf(Term.ofIntVar(id)), listOf(BigFraction.ONE), LinearOp.EQ,
-                BigFraction.of(sample.exactIntValue(id), BIG_ONE))
-        }
+        val factors = factorsFixing(source, sample, encoding, stop) ?: return null
         val model = encoding.rebindEncoding(encoding, factors.toTypedArray(), null)
         val factory = prepareExactLiraSource(model, stop) ?: return null
         return PreparedLeafRealSearch(factory, model.numBoolVars, source.numRealVars)

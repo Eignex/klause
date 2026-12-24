@@ -150,31 +150,35 @@ internal class PolynomialFormula private constructor(
         arithmetic: PolynomialArithmetic,
     ): BooleanArray? {
         if (booleanVariables.isEmpty()) {
-            return if (truth(EMPTY_INT_ARRAY, atomValues, arithmetic) == TRUE) {
-                BooleanArray(boolCount) {
-                    arithmetic.step()
-                    false
-                }
-            } else null
+            return if (truth(EMPTY_INT_ARRAY, atomValues, arithmetic) == TRUE) allFalse(boolCount, arithmetic) else null
         }
-        val initial = evaluateFixedAtoms(atomValues, arithmetic)
+        val initial = evaluate(atomValues, arithmetic) { UNASSIGNED }
         return when (initial[root]) {
-            TRUE -> BooleanArray(boolCount) {
-                arithmetic.step()
-                false
-            }
+            TRUE -> allFalse(boolCount, arithmetic)
             FALSE -> null
             else -> solveResidualBooleans(extractResidual(initial, arithmetic), boolCount, arithmetic)
         }
     }
 
-    private fun evaluateFixedAtoms(atomValues: IntArray, arithmetic: PolynomialArithmetic): IntArray {
+    private fun allFalse(boolCount: Int, arithmetic: PolynomialArithmetic) = BooleanArray(boolCount) {
+        arithmetic.step()
+        false
+    }
+
+    fun truth(bools: IntArray, atomValues: IntArray, arithmetic: PolynomialArithmetic): Int =
+        evaluate(atomValues, arithmetic) { bools[it] }[root]
+
+    private inline fun evaluate(
+        atomValues: IntArray,
+        arithmetic: PolynomialArithmetic,
+        boolValue: (Int) -> Int,
+    ): IntArray {
         val values = IntArray(nodes.size)
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()
             values[index] = when (node) {
                 is FormulaNode.Constant -> if (node.value) TRUE else FALSE
-                is FormulaNode.BooleanVariable -> UNASSIGNED
+                is FormulaNode.BooleanVariable -> boolValue(node.variable)
                 is FormulaNode.Atom -> atomValues[node.atom]
                 is FormulaNode.Not -> when (values[node.child]) {
                     FALSE -> TRUE
@@ -294,10 +298,7 @@ internal class PolynomialFormula private constructor(
                 continue
             }
             if (state.witnessed(residual.root)) {
-                val result = BooleanArray(boolCount) {
-                    arithmetic.step()
-                    false
-                }
+                val result = allFalse(boolCount, arithmetic)
                 for ((index, node) in residual.nodes.withIndex()) {
                     arithmetic.step()
                     if (node is FormulaNode.BooleanVariable && state.value(index) == TRUE) {
@@ -311,38 +312,6 @@ internal class PolynomialFormula private constructor(
     }
 
     private class ResidualFormula(val nodes: List<FormulaNode>, val root: Int)
-
-    fun truth(bools: IntArray, atomValues: IntArray, arithmetic: PolynomialArithmetic): Int {
-        val values = IntArray(nodes.size)
-        for ((index, node) in nodes.withIndex()) {
-            arithmetic.step()
-            values[index] = when (node) {
-                is FormulaNode.Constant -> if (node.value) TRUE else FALSE
-                is FormulaNode.BooleanVariable -> bools[node.variable]
-                is FormulaNode.Atom -> atomValues[node.atom]
-                is FormulaNode.Not -> when (values[node.child]) {
-                    FALSE -> TRUE
-                    TRUE -> FALSE
-                    else -> UNASSIGNED
-                }
-                is FormulaNode.Junction -> {
-                    val decisive = if (node.conjunction) FALSE else TRUE
-                    var result = if (node.conjunction) TRUE else FALSE
-                    for (child in node.children) {
-                        arithmetic.step()
-                        val value = values[child]
-                        if (value == decisive) {
-                            result = decisive
-                            break
-                        }
-                        if (value == UNASSIGNED) result = UNASSIGNED
-                    }
-                    result
-                }
-            }
-        }
-        return values[root]
-    }
 
     companion object {
         const val UNASSIGNED: Int = -1
