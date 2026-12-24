@@ -37,6 +37,7 @@ internal object Compiler {
 
         internal val intDomains = ArrayList<PresolveDomain>()
         internal val divModTerms = HashMap<SmtDivModKey, Pair<IntComb, IntComb>>()
+        internal val differenceEqualities = HashMap<DifferenceEqualityKey, Int>()
         internal val realPredicates = SmtRealPredicates(sourceCancellation)
 
         internal val iteChains = IteChainTable()

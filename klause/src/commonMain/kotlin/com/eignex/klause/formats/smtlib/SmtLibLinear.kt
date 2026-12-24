@@ -91,11 +91,42 @@ internal fun Compiler.Builder.reifyRelation(op: String, a: IntComb, b: IntComb):
     }
 }
 
+internal data class DifferenceEqualityKey(val lowVar: Int, val highVar: Int, val bound: Long)
+
 private fun Compiler.Builder.reifyIntegerRelation(rel: LinRelation.LongRel, op: LinearOp): Int {
     val difference = rel.vars.size == 2 && (rel.coeffs[0] == 1L || rel.coeffs[0] == -1L) &&
         rel.coeffs[1] == -rel.coeffs[0]
     if (!difference || (op != LinearOp.EQ && op != LinearOp.NE)) {
         return reifyLinear(rel.coeffs, rel.vars, op, rel.bound)
+    }
+    var lowVar = rel.vars[0]
+    var highVar = rel.vars[1]
+    var lowCoeff = rel.coeffs[0]
+    var bound = rel.bound
+    if (lowVar > highVar) {
+        val tmp = lowVar
+        lowVar = highVar
+        highVar = tmp
+        lowCoeff = -lowCoeff
+    }
+    val canonicalKey = when {
+        lowCoeff == 1L -> DifferenceEqualityKey(lowVar, highVar, bound)
+        bound != Long.MIN_VALUE -> DifferenceEqualityKey(lowVar, highVar, -bound)
+        else -> null
+    }
+    if (canonicalKey != null) {
+        val cached = differenceEqualities[canonicalKey]
+        if (cached != null) return if (op == LinearOp.EQ) cached else Lit.negate(cached)
+        val start = factors.size
+        val eqLit = reifyDifferenceLinear(
+            longArrayOf(1L, -1L),
+            intArrayOf(canonicalKey.lowVar, canonicalKey.highVar),
+            LinearOp.EQ,
+            canonicalKey.bound,
+        )
+        conditionalEqualities.definePredicate(Lit.variable(eqLit), factors.subList(start, factors.size))
+        differenceEqualities[canonicalKey] = eqLit
+        return if (op == LinearOp.EQ) eqLit else Lit.negate(eqLit)
     }
     val start = factors.size
     val literal = reifyDifferenceLinear(rel.coeffs, rel.vars, op, rel.bound)
