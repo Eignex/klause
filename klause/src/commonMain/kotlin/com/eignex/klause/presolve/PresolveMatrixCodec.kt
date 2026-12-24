@@ -650,9 +650,10 @@ internal object PresolveMatrixCodec {
             return emitReifiedBoolInterval(
                 activator = activator,
                 lits = lits,
-                weights = weights,
-                lower = if (hasLower) lower else null,
-                upper = if (hasUpper) upper else null,
+                weights = Array(n) { bigIntOf(weights[it]) },
+                allUnit = allUnit,
+                lower = if (hasLower) bigIntOf(lower) else null,
+                upper = if (hasUpper) bigIntOf(upper) else null,
             )
         }
         if (hasLower && hasUpper && lower == upper) {
@@ -664,59 +665,6 @@ internal object PresolveMatrixCodec {
         }
     }
 
-    private fun emitReifiedBoolInterval(
-        activator: Int,
-        lits: IntArray,
-        weights: LongArray,
-        lower: Long?,
-        upper: Long?,
-    ): List<Factor> {
-        var totalWeight = 0L
-        var overflow = false
-        var allUnit = true
-        for (w in weights) {
-            if (w != 1L) allUnit = false
-            val next = addExactOrNull(totalWeight, w)
-            if (next == null) {
-                overflow = true
-            } else if (!overflow) {
-                totalWeight = next
-            }
-        }
-        if ((lower != null && upper != null && lower > upper) ||
-            (upper != null && upper < 0L) ||
-            (lower != null && !overflow && lower > totalWeight)
-        ) {
-            return listOf(Clause(intArrayOf(Lit.make(activator, false))))
-        }
-        if ((lower == null || lower <= 0L) && (upper == null || (!overflow && upper >= totalWeight))) {
-            return listOf(Clause(intArrayOf(Lit.make(activator, true))))
-        }
-        val hasEffectiveLower = lower != null && lower > 0L
-        val hasEffectiveUpper = upper != null && (overflow || upper < totalWeight)
-        val minClamped = if (hasEffectiveLower) checkNotNull(lower) else 0L
-        val maxClamped = if (hasEffectiveUpper) checkNotNull(upper) else totalWeight
-        if (allUnit) {
-            return listOf(ReifiedCardinality(activator, lits, minClamped.toInt(), maxClamped.toInt()))
-        }
-        val singleOp = singleIntervalOp(hasEffectiveLower, hasEffectiveUpper, minClamped == maxClamped)
-        if (singleOp != null) {
-            val rhs = if (singleOp == LinearOp.LE) maxClamped else minClamped
-            return listOf(emitSingleReifiedBoolLong(activator, lits, weights, singleOp, rhs))
-        }
-        if (!overflow && totalWeight <= Int.MAX_VALUE.toLong()) {
-            return listOf(
-                ReifiedCardinality(
-                    auxBoolVar = activator,
-                    terms = CountedLiterals.ofWeighted(lits, weights, totalWeight.toInt()),
-                    min = minClamped.toInt(),
-                    max = maxClamped.toInt(),
-                ),
-            )
-        }
-        error("cannot materialize reified two-sided Boolean interval with weight sum exceeding Int.MAX_VALUE")
-    }
-
     private fun singleIntervalOp(hasLower: Boolean, hasUpper: Boolean, equal: Boolean): LinearOp? = when {
         hasLower && hasUpper && equal -> LinearOp.EQ
         hasLower && !hasUpper -> LinearOp.GE
@@ -724,22 +672,7 @@ internal object PresolveMatrixCodec {
         else -> null
     }
 
-    private fun emitSingleReifiedBoolLong(
-        activator: Int,
-        lits: IntArray,
-        weights: LongArray,
-        op: LinearOp,
-        rhs: Long,
-    ): Factor {
-        if (lits.none { Lit.variable(it) == activator }) {
-            return ReifiedPseudoBoolean(activator, weights, lits, op.toPbOp(), rhs)
-        }
-        val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
-        val coeffs = List(weights.size) { BigFraction.ofLong(weights[it]) }
-        return exactRow(refs, coeffs, op, BigFraction.ofLong(rhs), strict = false, activator = activator)
-    }
-
-    private fun emitSingleReifiedBoolWide(
+    private fun emitSingleReifiedBool(
         activator: Int,
         lits: IntArray,
         weights: Array<BigInt>,
@@ -769,7 +702,7 @@ internal object PresolveMatrixCodec {
             return listOf(exactRow(refs, coeffs, LinearOp.NE, rhs, strict = false, activator = activator))
         }
         if (activator != LinearRow.ALWAYS) {
-            return emitReifiedBoolWideInterval(activator, lits, weights, lower, upper)
+            return emitReifiedBoolInterval(activator, lits, weights, allUnit = false, lower, upper)
         }
         if (lower != null && upper != null && lower == upper) {
             return listOf(PseudoBoolean(weights, lits, PbOp.EQ, lower))
@@ -780,10 +713,11 @@ internal object PresolveMatrixCodec {
         }
     }
 
-    private fun emitReifiedBoolWideInterval(
+    private fun emitReifiedBoolInterval(
         activator: Int,
         lits: IntArray,
         weights: Array<BigInt>,
+        allUnit: Boolean,
         lower: BigInt?,
         upper: BigInt?,
     ): List<Factor> {
@@ -802,10 +736,14 @@ internal object PresolveMatrixCodec {
         val hasEffectiveUpper = upper != null && upper < totalWeight
         val minClamped = if (hasEffectiveLower) checkNotNull(lower) else BIG_ZERO
         val maxClamped = if (hasEffectiveUpper) checkNotNull(upper) else totalWeight
+        if (allUnit) {
+            val min = minClamped.toLongExact().toInt()
+            return listOf(ReifiedCardinality(activator, lits, min, maxClamped.toLongExact().toInt()))
+        }
         val singleOp = singleIntervalOp(hasEffectiveLower, hasEffectiveUpper, minClamped == maxClamped)
         if (singleOp != null) {
             val rhs = if (singleOp == LinearOp.LE) maxClamped else minClamped
-            return listOf(emitSingleReifiedBoolWide(activator, lits, weights, singleOp, rhs))
+            return listOf(emitSingleReifiedBool(activator, lits, weights, singleOp, rhs))
         }
         if (totalWeight <= bigIntOf(Int.MAX_VALUE)) {
             return listOf(
@@ -821,7 +759,7 @@ internal object PresolveMatrixCodec {
                 ),
             )
         }
-        error("cannot materialize reified two-sided wide Boolean interval with weight sum exceeding Int.MAX_VALUE")
+        error("cannot materialize reified two-sided Boolean interval with weight sum exceeding Int.MAX_VALUE")
     }
 
     private fun materializeIntRow(row: MatrixRow): List<Factor> = when (row) {
