@@ -23,19 +23,7 @@ internal object Suites {
         listOf(
             handwrittenCore, slackAllDifferent, dimacsCore, wcnfCore, opbCore, schemaCore,
             smtlibCore, xcsp3Core, mpsCore, mznSmoke, satCrafted, lpComponentSplit, productAliases,
-        ) + QfNraSuites.all + QfNraCanonicalSuite.suite + QfNraPartialConflictSuite.suite +
-            QfNraCoupledSuite.suite + QfNraPreparedSupportSuite.suite + TranscendentalLinearizationSuite.suite +
-            TranscendentalConfirmationSuite.suite +
-            NonlinearIntegerSuite.suite + NonlinearIntegerCellSuite.suite + NonlinearIntegerResidueSuite.suite +
-            NonlinearIntegerImageSuite.suite +
-            NonlinearIntegerBooleanResidueSuite.suite +
-            DivModSuite.suite + AbsSuite.suite + SchedulingCompletionSuite.suite +
-            ContinuousArithmeticSuite.suite + MpsLinearSourceSuite.suite + SourceFormatSuites.all +
-            LpLifecycleSuite.suite + LpLifecycleSuite.heldoutSuite + LpLifecycleSuite.reuseSuite +
-            SourceOwnershipSuite.suite + RewriteStructureSuite.suite + RewriteStructureSuite.canonicalSuite +
-            ExactGlobalsSuite.suite +
-            SourceEqualitySuite.suite +
-            IntegerAggregateSuite.suite + QuadraticProposalSuite.suite
+        ) + QfNraSuites.all + SmtlibFixtureSuites.all + SourceFormatSuites.all
     }
 
     // Providers fetch the collection on first resolve.

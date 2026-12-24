@@ -78,31 +78,15 @@ internal object QfNraSuites {
         suite("smtlib-qfnra-extensions-v1", "Explicit nonpolynomial, mixed-sort and session controls") {
             format = Format.SMTLIB
             license = FIXTURE_LICENSE
-            vendored(
-                "division/symbolic-divisor", expected = Expected.Unknown,
-                relPath = "qfnra-v1/extensions/division/symbolic-divisor.smt2",
-                tags = setOf("division-by-variable", "qfnra-extensions-v1"),
-            )
-            vendored(
-                "mixed/integer-real", expected = Expected.Unknown,
-                relPath = "qfnra-v1/extensions/mixed/integer-real.smt2",
-                tags = setOf("mixed-integer", "qfnra-extensions-v1"),
-            )
-            vendored(
-                "nonpolynomial/negative-power", expected = Expected.Unknown,
-                relPath = "qfnra-v1/extensions/nonpolynomial/negative-power.smt2",
-                tags = setOf("negative-power", "qfnra-extensions-v1"),
-            )
-            vendored(
-                "nonpolynomial/transcendental", expected = Expected.Unknown,
-                relPath = "qfnra-v1/extensions/nonpolynomial/transcendental.smt2",
-                tags = setOf("transcendental", "qfnra-extensions-v1"),
-            )
-            vendored(
-                "session/multiple-queries", expected = Expected.Unknown,
-                relPath = "qfnra-v1/extensions/session/multiple-queries.smt2",
-                tags = setOf("multiple-queries", "qfnra-extensions-v1"),
-            )
+            for ((name, feature) in listOf(
+                "division/symbolic-divisor" to "division-by-variable",
+                "mixed/integer-real" to "mixed-integer",
+                "nonpolynomial/negative-power" to "negative-power",
+                "nonpolynomial/transcendental" to "transcendental",
+                "session/multiple-queries" to "multiple-queries",
+            )) {
+                vendored(name, relPath = "qfnra-v1/extensions/$name.smt2", tags = setOf(feature, "qfnra-extensions-v1"))
+            }
         },
     )
 }
