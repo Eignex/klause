@@ -66,11 +66,7 @@ internal class QuadraticNativeScope private constructor(
     }
 
     fun decline(resource: PolynomialResource) {
-        representationDecline.store(when (resource) {
-            PolynomialResource.DENSE_COEFFICIENTS -> PolynomialTheoryResource.DenseCoefficients
-            PolynomialResource.MATRIX_CELLS -> PolynomialTheoryResource.MatrixCells
-            PolynomialResource.DEGREE_OVERFLOW -> PolynomialTheoryResource.DegreeOverflow
-        })
+        representationDecline.store(resource.theoryResource)
     }
 
     fun reason(): TerminationReason = when {
@@ -151,3 +147,10 @@ internal class QuadraticNativeScope private constructor(
             coupledWorkDeclines.value.takeIf { it >= 0L }, dyadicPreExtractionDeclines.value.takeIf { it >= 0L })
     }
 }
+
+internal val PolynomialResource.theoryResource: PolynomialTheoryResource
+    get() = when (this) {
+        PolynomialResource.DENSE_COEFFICIENTS -> PolynomialTheoryResource.DenseCoefficients
+        PolynomialResource.MATRIX_CELLS -> PolynomialTheoryResource.MatrixCells
+        PolynomialResource.DEGREE_OVERFLOW -> PolynomialTheoryResource.DegreeOverflow
+    }
