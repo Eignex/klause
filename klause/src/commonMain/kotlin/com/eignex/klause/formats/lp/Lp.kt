@@ -173,7 +173,6 @@ class LpModel internal constructor(
 
     private fun captureSource(cancellation: ExecutionControl): CapturedLpSource? {
         if (cancellation()) return null
-        val logicalBinaries = collectLogicalBinaries(cancellation) ?: return null
         val columnIndices = HashMap<String, Int>(columns.size)
         val variables = ArrayList<LinearSourceVariable>(columns.size)
         val binaryColumns = HashSet<Int>()
@@ -182,17 +181,9 @@ class LpModel internal constructor(
             cancellation.charge(1L)
             if (cancellation()) return null
             columnIndices[column.name] = column.index
-            val logicalBinary = column.name in logicalBinaries
-            if (logicalBinary && column.semi) {
-                lpError("a logical operand cannot be semi-continuous")
-            }
-            val declaredBinary = column.declaredBinary || logicalBinary
-            if (declaredBinary && column.semi) {
-                lpError("column '${column.name}' cannot be both binary and semi-continuous")
-            }
-            val binary = declaredBinary || column.guarded
+            val binary = column.declaredBinary || column.guarded
             if (binary) binaryColumns.add(column.index)
-            val declaration = columnDeclaration(column, declaredBinary, binary)
+            val declaration = columnDeclaration(column, binary)
             variables += if (column.semi) {
                 declaration.captureSemiRange(column.index, extensions, ::lpError)
             } else declaration
@@ -228,53 +219,22 @@ class LpModel internal constructor(
         return CapturedLpSource(affine, quadraticRows, quadraticObjective)
     }
 
-    private fun collectLogicalBinaries(cancellation: ExecutionControl): Set<String>? {
-        val logicalBinaries = HashSet<String>()
-        for (constraint in generalConstraints) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
-            for (name in constraint.binaryColumns) {
-                cancellation.charge(1L)
-                if (cancellation()) return null
-                logicalBinaries.add(name)
-            }
-        }
-        return logicalBinaries
-    }
-
     private fun captureExtensions(
         columnIndices: Map<String, Int>,
         extensions: MutableList<LinearSourceExtension>,
         cancellation: ExecutionControl,
     ): Boolean {
-        for (set in orderedSets) {
+        for (relation in orderedSets + generalConstraints) {
             cancellation.charge(1L)
             if (cancellation()) return false
-            extensions += set.capture(
-                column = { name -> columnIndices.getValue(name) },
-                cancellation = cancellation,
-                error = ::lpError,
-            ) ?: return false
-        }
-        for (constraint in generalConstraints) {
-            cancellation.charge(1L)
-            if (cancellation()) return false
-            extensions += constraint.capture(
-                column = { name -> columnIndices.getValue(name) },
-                cancellation = cancellation,
-                error = ::lpError,
-            ) ?: return false
+            extensions += relation.capture(columnIndices::getValue, cancellation, ::lpError) ?: return false
         }
         return true
     }
 
-    private fun columnDeclaration(
-        column: LpParsedColumn,
-        declaredBinary: Boolean,
-        binary: Boolean,
-    ): LinearSourceVariable {
+    private fun columnDeclaration(column: LpParsedColumn, binary: Boolean): LinearSourceVariable {
         if (!binary) return nonbinaryDeclaration(column)
-        val integerDeclaration = if (column.general && !declaredBinary) {
+        val integerDeclaration = if (column.general && !column.declaredBinary) {
             nonbinaryDeclaration(column)
         } else null
         val lower = integerDeclaration?.lower ?: column.lower?.semantic()

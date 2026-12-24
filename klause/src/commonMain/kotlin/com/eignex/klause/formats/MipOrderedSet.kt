@@ -9,8 +9,8 @@ internal data class MipOrderedSet(
     val adjacentPair: Boolean,
     val members: List<Pair<String, BigFraction?>>,
     val explicitWeights: Boolean = true,
-) {
-    fun capture(
+) : MipGeneralRelation {
+    override fun capture(
         column: (String) -> Int,
         cancellation: ExecutionControl,
         error: (String) -> Nothing,
