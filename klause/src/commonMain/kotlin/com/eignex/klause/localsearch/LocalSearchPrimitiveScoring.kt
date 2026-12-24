@@ -39,19 +39,10 @@ private fun LocalSearchState.feasibleShapedObjectiveAt(sink: MoveSink, index: In
 
 internal fun LocalSearchState.breakScoreAt(sink: MoveSink, index: Int): Int {
     if (feedsDefinitionsAt(sink, index)) return evaluateMove(sink.moveAt(index)).breakScore
-    return when {
-        sink.isIntSetAt(index) -> {
-            var count = 0
-            forEachIntFactorDelta(sink.varIdAt(index), sink.intValueAt(index)) { _, d -> if (d > 0) count++ }
-            count
-        }
-        sink.isRealSetAt(index) -> {
-            var count = 0
-            forEachRealFactorDelta(sink.varIdAt(index), sink.realValueAt(index)) { _, d -> if (d > 0) count++ }
-            count
-        }
-        else -> boolBreakCount[sink.varIdAt(index)]
-    }
+    if (sink.isBoolFlipAt(index)) return boolBreakCount[sink.varIdAt(index)]
+    var count = 0
+    forEachFactorDeltaAt(sink, index) { _, d -> if (d > 0) count++ }
+    return count
 }
 
 internal fun LocalSearchState.shapedBreakScoreAt(sink: MoveSink, index: Int): Double =
