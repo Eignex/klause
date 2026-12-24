@@ -1,6 +1,8 @@
 package com.eignex.klause.meta.alns
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -57,9 +59,7 @@ class DestroyOperatorTest {
 
     @Test
     fun `reseeding should skip a variable already reached by a previous component`() {
-        val problem = Problem(4, 0, emptyArray(), arrayOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-        )).bake()
+        val problem = boolProblem(4, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake()
         val incumbent = Sample(BooleanArray(4) { true }, LongArray(0))
         val draws = intArrayOf(0, 1, 1).iterator()
         val rng = object : Random() {
@@ -94,12 +94,7 @@ class DestroyOperatorTest {
     @Test
     fun `overlapping wide factors should preserve the seeded connected neighborhood`() {
         val count = 1024
-        val problem = Problem(
-            count,
-            0,
-            emptyArray(),
-            List(32) { Clause(IntArray(count) { Lit.make(it, true) }) },
-        ).bake()
+        val problem = boolProblem(count, *Array<Factor>(32) { Clause(IntArray(count) { Lit.make(it, true) }) }).bake()
         val incumbent = Sample(BooleanArray(count) { true }, LongArray(0))
         val seed = Random(17).nextInt(count)
 
