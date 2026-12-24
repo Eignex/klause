@@ -1,12 +1,11 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intPlusRealProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
@@ -52,19 +51,7 @@ class ResumableMinimizeObjectiveReplacementTest {
 
     @Test
     fun `mixed objective replacement should recertify real coordinates from the original region`() {
-        val problem = realProblem(
-            Linear(
-                intVars = intArrayOf(0),
-                intCoeffs = doubleArrayOf(1.0),
-                realVars = intArrayOf(0),
-                realCoeffs = doubleArrayOf(1.0),
-                op = LinearOp.EQ,
-                bound = 1.5,
-            ),
-            intDomains = arrayOf(IntDomain(0, 1)),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0),
-        ).bake()
+        val problem = intPlusRealProblem(LinearOp.EQ, 1.5, IntDomain(0, 1), realUpper = 2.0).bake()
         val params = BacktrackParams(lpPlan = LpPlan(bounding = true), randomSeed = 17L)
         val first = ResumableMinimize(
             BacktrackSolver(problem),

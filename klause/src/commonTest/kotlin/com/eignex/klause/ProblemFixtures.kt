@@ -38,6 +38,20 @@ internal fun realProblem(
     )
 }
 
+// The single row `x + r op bound` over one integer column in `domain` and one real column in `[0, realUpper]`.
+internal fun intPlusRealProblem(
+    op: LinearOp,
+    bound: Double,
+    domain: IntDomain,
+    realUpper: Double,
+    strict: Boolean = false,
+): Problem = realProblem(
+    Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), op, bound, strict),
+    intDomains = arrayOf(domain),
+    realLower = doubleArrayOf(0.0),
+    realUpper = doubleArrayOf(realUpper),
+)
+
 // One factor over integer columns alone, one column per domain.
 internal fun intProblem(factor: Factor, vararg domains: IntDomain): Problem = Problem(
     numBoolVars = 0,

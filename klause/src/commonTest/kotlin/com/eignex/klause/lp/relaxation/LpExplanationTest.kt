@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intPlusRealProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -169,14 +170,7 @@ class LpExplanationTest {
     @Test
     fun `row residue reasons should cite the prior target endpoint`() {
         val problem = realProblem(
-            Linear(
-                intArrayOf(0, 1),
-                doubleArrayOf(3.0, 4.0),
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                LinearOp.EQ,
-                5.0,
-            ),
+            Linear(intArrayOf(0, 1), doubleArrayOf(3.0, 4.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 5.0),
             intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
@@ -201,19 +195,7 @@ class LpExplanationTest {
     @Test
     fun `row projection reasons should withhold a separately scoped continuous endpoint`() {
         for (endpoint in listOf(0.0, 0.25)) {
-            val problem = realProblem(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.0,
-                ),
-                intDomains = arrayOf(IntDomain(0, 1)),
-                realLower = doubleArrayOf(0.0),
-                realUpper = doubleArrayOf(1.0),
-            )
+            val problem = intPlusRealProblem(LinearOp.GE, 1.0, IntDomain(0, 1), realUpper = 1.0)
             val session = PropagationSession(problem)
             val original = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L))).build(session)
             val trail = LpBoundTrail(assertNotNull(original.model.authoritativeModel()))

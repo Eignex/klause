@@ -2,6 +2,7 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.backtrack.lp.LpHints
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intPlusRealProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -36,22 +37,8 @@ class LpBoundingMixedRowTest {
     fun `dense mixed row deductions should retract with a defining integer branch`() {
         for (learn in listOf(false, true)) {
             val problem = realProblem(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(-1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.EQ,
-                    0.0,
-                ),
-                Linear(
-                    intArrayOf(1),
-                    doubleArrayOf(-1.0),
-                    intArrayOf(1),
-                    doubleArrayOf(1.0),
-                    LinearOp.EQ,
-                    0.0,
-                ),
+                Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
+                Linear(intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
                 realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 0.75),
                 intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
                 realLower = doubleArrayOf(0.0, 0.0),
@@ -78,22 +65,8 @@ class LpBoundingMixedRowTest {
     fun `learned mixed row implications should propagate when a supporting branch is revisited`() {
         for (learn in listOf(false, true)) {
             val problem = realProblem(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    1.25,
-                ),
-                Linear(
-                    intArrayOf(1),
-                    doubleArrayOf(-1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    0.25,
-                ),
+                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.25),
+                Linear(intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.25),
                 intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
                 realLower = doubleArrayOf(0.0),
             )
@@ -120,26 +93,9 @@ class LpBoundingMixedRowTest {
     @Test
     fun `mixed row deductions should consume newly tightened integer endpoints in one node pass`() {
         for (learn in listOf(false, true)) {
-            val problem = realProblem(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    0.75,
-                ),
-                Linear(
-                    intArrayOf(1, 0),
-                    doubleArrayOf(1.0, -1.0),
-                    intArrayOf(1),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    -0.25,
-                ),
-                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-                realLower = doubleArrayOf(0.0, 0.0),
-                realUpper = doubleArrayOf(0.25, 0.25),
+            val problem = followUpProblem(
+                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.75),
+                integers = 2,
             )
             val objective = LinearObjective(realCoefficients = doubleArrayOf(0.5, 0.5))
             val session = PropagationSession(problem)
@@ -157,26 +113,9 @@ class LpBoundingMixedRowTest {
     @Test
     fun `follow-up mixed row deductions should retract with their supporting branch`() {
         for (learn in listOf(false, true)) {
-            val problem = realProblem(
-                Linear(
-                    intArrayOf(0, 2),
-                    doubleArrayOf(1.0, 1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    0.75,
-                ),
-                Linear(
-                    intArrayOf(1, 0),
-                    doubleArrayOf(1.0, -1.0),
-                    intArrayOf(1),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    -0.25,
-                ),
-                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1)),
-                realLower = doubleArrayOf(0.0, 0.0),
-                realUpper = doubleArrayOf(0.25, 0.25),
+            val problem = followUpProblem(
+                Linear(intArrayOf(0, 2), doubleArrayOf(1.0, 1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.75),
+                integers = 3,
             )
             val objective = LinearObjective(realCoefficients = doubleArrayOf(0.5, 0.5))
             val session = PropagationSession(problem)
@@ -448,47 +387,19 @@ class LpBoundingMixedRowTest {
     @Test
     fun `a feasible strict precheck should preserve objective variable propagation`() {
         val problem = strictMixedProblem()
-        val sink = SolveStatsSink(backend = "strict-precheck")
         val session = PropagationSession(problem)
-        val params = LpParams(lpPlan = LpPlan(bounding = true))
-        LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1L)), params, sink).use { engine ->
-            val result = engine.sparseSafePrune(
-                assertNotNull(engine.lpRelaxer),
-                session,
-                Double.POSITIVE_INFINITY,
-                sink,
-                ExecutionControl.Never,
-                0,
-                true,
-            )
 
-            assertFalse(result.prune)
-            assertEquals(2L, session.intDomain(0).min)
-        }
+        assertFalse(strictPrecheckPrunes(problem, session, hints = null))
+        assertEquals(2L, session.intDomain(0).min)
     }
 
     @Test
     fun `a feasible strict precheck should preserve fractional branching hints`() {
         val problem = strictMixedProblem()
-        val sink = SolveStatsSink(backend = "strict-precheck")
-        val session = PropagationSession(problem)
         val hints = LpHints(1, 0)
-        val params = LpParams(lpPlan = LpPlan(bounding = true))
-        LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1L)), params, sink).use { engine ->
-            val result = engine.sparseSafePrune(
-                assertNotNull(engine.lpRelaxer),
-                session,
-                Double.POSITIVE_INFINITY,
-                sink,
-                ExecutionControl.Never,
-                0,
-                true,
-                hints = hints,
-            )
 
-            assertFalse(result.prune)
-            assertTrue(hints.branchScore(VarRef.IntVar(0)).isFinite())
-        }
+        assertFalse(strictPrecheckPrunes(problem, PropagationSession(problem), hints))
+        assertTrue(hints.branchScore(VarRef.IntVar(0)).isFinite())
     }
 
     @Test
@@ -541,6 +452,15 @@ private fun mixedBox(domain: IntDomain) = realProblem(
     realUpper = doubleArrayOf(1.25),
 )
 
+// `first` bounds x0 from below, and x1 - x0 + r1 >= -0.25 carries that bound on to x1.
+private fun followUpProblem(first: Linear, integers: Int) = realProblem(
+    first,
+    Linear(intArrayOf(1, 0), doubleArrayOf(1.0, -1.0), intArrayOf(1), doubleArrayOf(1.0), LinearOp.GE, -0.25),
+    intDomains = Array(integers) { IntDomain(0, 1) },
+    realLower = doubleArrayOf(0.0, 0.0),
+    realUpper = doubleArrayOf(0.25, 0.25),
+)
+
 // x0 + x1 + r <= 1.5 with r in [0, 0.25].
 private fun packingProblem() = realProblem(
     Linear(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.5),
@@ -565,12 +485,24 @@ private fun definedReal(domain: IntDomain, slope: Double, lower: Double, upper: 
     realUpper = doubleArrayOf(upper),
 )
 
-private fun strictMixedProblem() = realProblem(
-    Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.5, strict = true),
-    intDomains = arrayOf(IntDomain(0, 5)),
-    realLower = doubleArrayOf(0.0),
-    realUpper = doubleArrayOf(1.0),
-)
+private fun strictMixedProblem() = intPlusRealProblem(LinearOp.GE, 2.5, IntDomain(0, 5), realUpper = 1.0, strict = true)
+
+private fun strictPrecheckPrunes(problem: Problem, session: PropagationSession, hints: LpHints?): Boolean {
+    val sink = SolveStatsSink(backend = "strict-precheck")
+    val params = LpParams(lpPlan = LpPlan(bounding = true))
+    return LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1L)), params, sink).use { engine ->
+        engine.sparseSafePrune(
+            assertNotNull(engine.lpRelaxer),
+            session,
+            Double.POSITIVE_INFINITY,
+            sink,
+            ExecutionControl.Never,
+            0,
+            true,
+            hints = hints,
+        ).prune
+    }
+}
 
 private fun noncanonicalModel(): LpModel = LpBuilder().apply {
     addVar(0L, 10L, cost = 1L)

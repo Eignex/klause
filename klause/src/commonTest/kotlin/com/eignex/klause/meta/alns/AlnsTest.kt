@@ -9,6 +9,7 @@ import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.scheduling.Diffn
+import com.eignex.klause.intPlusRealProblem
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -264,12 +265,7 @@ class AlnsTest {
 
     @Test
     fun `a mixed seed should reach an improving exact source witness through neighborhood repair`() {
-        val problem = realProblem(
-            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
-            intDomains = arrayOf(IntDomain(0, 1)),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        ).bake()
+        val problem = intPlusRealProblem(LinearOp.GE, 1.0, IntDomain(0, 1), realUpper = 1.0).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1), realCoefficients = doubleArrayOf(10.0))
         val seed = Sample(BooleanArray(0), longArrayOf(0), doubleArrayOf(1.0), listOf(BigFraction.ONE))
         for (shared in listOf(false, true)) {

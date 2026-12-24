@@ -366,14 +366,7 @@ class CpLpAdapterTest {
     @Test
     fun `mixed integer real tableau route should decline both cut families`() {
         val problem = realProblem(
-            Linear(
-                intArrayOf(0, 1),
-                doubleArrayOf(2.0, 2.0),
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                LinearOp.LE,
-                7.0,
-            ),
+            Linear(intArrayOf(0, 1), doubleArrayOf(2.0, 2.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 7.0),
             intDomains = arrayOf(IntDomain(1, 5), IntDomain(1, 5)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(1.0),
@@ -742,23 +735,9 @@ class CpLpAdapterTest {
                     BigFraction.ofLong(4L),
                 ),
                 // y1 - x <= 2 with y1 in (-inf, +inf)
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(-1.0),
-                    intArrayOf(1),
-                    doubleArrayOf(1.0),
-                    LinearOp.LE,
-                    2.0,
-                ),
+                Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(1), doubleArrayOf(1.0), LinearOp.LE, 2.0),
                 // x - y2 >= 0.5 with y2 in (-inf, 1.5]
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(2),
-                    doubleArrayOf(-1.0),
-                    LinearOp.GE,
-                    0.5,
-                ),
+                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(2), doubleArrayOf(-1.0), LinearOp.GE, 0.5),
             ),
             numRealVars = 3,
             realLower = doubleArrayOf(0.5, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
@@ -895,14 +874,7 @@ class CpLpAdapterTest {
             numIntVars = 1,
             intDomains = arrayOf(IntDomain(0, 100)),
             factors = arrayOf(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    2.5,
-                ),
+                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.5),
             ),
             numRealVars = 1,
             realLower = doubleArrayOf(0.0),
@@ -1009,14 +981,7 @@ class CpLpAdapterTest {
     fun `mixed integer region emission should record no template preparation declines`() {
         val problem = realProblem(
             Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
-            Linear(
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                LinearOp.GE,
-                2.0,
-            ),
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0),
             numBoolVars = 1,
             intDomains = arrayOf(IntDomain(0, 10)),
             realLower = doubleArrayOf(0.0),
