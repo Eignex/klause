@@ -157,12 +157,8 @@ class IntegerDualBoundTest {
         }.build(Sense.MINIMIZE)
         val continuous = LpBuilder().apply { addRealVar(0.0, 2.0, cost = 1.0) }.build(Sense.MINIMIZE)
 
-        val fractionalModel = assertNotNull(
-            LpExactState(assertNotNull(fractional.authoritativeModel())).toWorkingModel(),
-        )
-        val continuousModel = assertNotNull(
-            LpExactState(assertNotNull(continuous.authoritativeModel())).toWorkingModel(),
-        )
+        val fractionalModel = fractional.authorityWorkingModel()
+        val continuousModel = continuous.authorityWorkingModel()
         assertNull(integerCertify(fractionalModel, doubleArrayOf(0.0)))
         assertNull(integerCertify(continuousModel, doubleArrayOf()))
     }

@@ -56,7 +56,7 @@ class LpDirectionalProbeFundingTest {
         val up = builder.addVar(0, 1, cost = 10L)
         builder.addRow(intArrayOf(split, short, down, up), longArrayOf(4, 1, 4, -4), Relation.EQ,
             4L * origin + 2L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         return assertNotNull(state.ownerWorkingModel()) to split
     }
 
@@ -65,7 +65,7 @@ class LpDirectionalProbeFundingTest {
         val builder = LpBuilder()
         val split = builder.addVar(0, 2)
         builder.addRow(intArrayOf(split), longArrayOf(2L), Relation.GE, 1L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         RevisedSimplex(model).use { solver ->
             assertNotNull(solver.solve())

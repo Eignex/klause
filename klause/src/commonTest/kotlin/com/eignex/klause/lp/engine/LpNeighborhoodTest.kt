@@ -21,7 +21,7 @@ class LpNeighborhoodTest {
     @Test
     fun `short rebinds observe cancellation before returning an unchanged state`() {
         val (base, columns) = chain()
-        val state = LpExactState(assertNotNull(base.authoritativeModel()))
+        val state = base.authorityState()
         val working = assertNotNull(state.ownerWorkingModel())
         val neighborhood = working.columnNeighborhood(intArrayOf(columns[0]), 16, working.rowIndex())
         var observations = 0
@@ -78,7 +78,7 @@ class LpNeighborhoodTest {
     @Test
     fun `exact neighborhoods should retain full support when traversal reverses row order`() {
         val (base, x) = chain()
-        val state = LpExactState(assertNotNull(base.authoritativeModel()))
+        val state = base.authorityState()
         val working = assertNotNull(state.toWorkingModel())
         assertNotNull(working.doubleView).colVal.fill(0.0)
 

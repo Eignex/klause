@@ -17,7 +17,7 @@ class RevisedSimplexScratchTest {
     @Test
     fun `exact adoption should retire an old ray before the next solve`() {
         val model = singleRowLp(longArrayOf(1L), Relation.GE, 2L) { addVar(0L, 1L, cost = 1L) }
-        val initial = LpExactState(assertNotNull(model.authoritativeModel()))
+        val initial = model.authorityState()
         RevisedSimplex(assertNotNull(initial.toWorkingModel())).use { solver ->
             assertNull(solver.solve())
             assertNotNull(solver.infeasibleRay)

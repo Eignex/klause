@@ -74,12 +74,7 @@ class LpScopedSolverTest {
 
     @Test
     fun `coarsened owners should reuse an unchanged group after a bound edit`() {
-        val builder = LpBuilder()
-        repeat(12) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = separateCovers(12, coefficient = 2L).authorityState()
         val admission = object : LpComponentAdmission {
             override val ownerMergeWork = 13L
             override fun accepts(shape: LpComponentShape): Boolean = true
@@ -98,12 +93,7 @@ class LpScopedSolverTest {
 
     @Test
     fun `a joining row should preserve a separate coarsened owner`() {
-        val builder = LpBuilder()
-        repeat(12) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = separateCovers(12, coefficient = 2L).authorityState()
         val admission = object : LpComponentAdmission {
             override val ownerMergeWork = 13L
             override fun accepts(shape: LpComponentShape): Boolean = true
@@ -129,7 +119,7 @@ class LpScopedSolverTest {
         builder.addVar(0L, 4L, cost = -3L)
         repeat(8) { builder.addRow(intArrayOf(it, it + 8), longArrayOf(1L, 1L), Relation.GE, 1L) }
         builder.addRow(intArrayOf(), longArrayOf(), Relation.GE, 0L)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         val admission = object : LpComponentAdmission {
             override val ownerMergeWork = 19L
             override fun accepts(shape: LpComponentShape): Boolean = true
@@ -145,12 +135,7 @@ class LpScopedSolverTest {
 
     @Test
     fun `mixed scalar and local row replacements should retain the live scalar basis`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = separateCovers(3, coefficient = 2L).authorityState()
         LpScopedSolver(state, componentSplit = true).use { owner ->
             assertNotNull(owner.solve())
             val before = owner.metrics.preparationRefactorizations
@@ -173,11 +158,6 @@ class LpScopedSolverTest {
 
     @Test
     fun `a partially reported initial collection should retain its full construction charge`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
         var children = 0
         val factory = persistentEngineFactory { request ->
             val child = request.production()
@@ -186,7 +166,7 @@ class LpScopedSolverTest {
                 override fun prepareLogicals(token: ExecutionControl): Basis? = error("preparation failed")
             }
         }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = separateCovers(2, coefficient = 2L).authorityState()
         LpScopedSolver(state, context = LpSolveContext(factory), componentSplit = true).use { owner ->
             assertFailsWith<IllegalStateException> { owner.prepare() }
 
@@ -199,11 +179,6 @@ class LpScopedSolverTest {
 
     @Test
     fun `child preparation should preserve its primary when reporting also fails`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
         val primary = IllegalArgumentException("preparation failed")
         val report = IllegalStateException("report failed")
         val factory = persistentEngineFactory { request ->
@@ -213,7 +188,7 @@ class LpScopedSolverTest {
                 override val lastMetrics: LpSolveMetrics get() = throw report
             }
         }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = separateCovers(2, coefficient = 2L).authorityState()
         LpScopedSolver(state, context = LpSolveContext(factory), componentSplit = true).use { owner ->
             val failure = assertFailsWith<IllegalArgumentException> { owner.prepare() }
 
@@ -339,12 +314,7 @@ class LpScopedSolverTest {
 
     @Test
     fun `retained queries can finish after an earlier invocation token expires`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val source = assertNotNull(separateCovers(2, coefficient = 2L).authoritativeModel())
         for (components in listOf(false, true)) {
             var expired = false
             val firstToken = ExecutionControl { expired }
@@ -364,12 +334,7 @@ class LpScopedSolverTest {
 
     @Test
     fun `initial prepared row revisions should preserve separable component admission`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val source = assertNotNull(separateCovers(2).authoritativeModel())
         val trail = LpBoundTrail(source)
         assertTrue(trail.append(LpScopedRow(2L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-2L),
             exactColumn(0L)), false))
@@ -388,18 +353,14 @@ class LpScopedSolverTest {
             override val basisEntryLimit = 32L
         })) {
             for (rowOnly in listOf(false, true)) {
-                val builder = LpBuilder()
-                repeat(2) {
-                    val column = builder.addVar(0L, 5L, cost = 1L)
-                    builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-                }
-                if (rowOnly) builder.addRow(intArrayOf(), longArrayOf(), Relation.LE, 0L)
                 val limits = ArrayList<Long>()
                 val factory = persistentEngineFactory { request ->
                     limits += request.pricing.basisEntryLimit
                     request.production()
                 }
-                val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+                val source = assertNotNull(separateCovers(2) {
+                    if (rowOnly) addRow(intArrayOf(), longArrayOf(), Relation.LE, 0L)
+                }.authoritativeModel())
                 LpScopedSolver(LpExactState(source), context = LpSolveContext(factory),
                     pricing = LpPricingOptions(basisEntryLimit = 64L), componentSplit = true,
                     componentAdmission = admission).use { owner ->
@@ -415,12 +376,7 @@ class LpScopedSolverTest {
 
     @Test
     fun `a local cut should replace only its component and retract with its scope`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val source = assertNotNull(separateCovers(2, coefficient = 2L).authoritativeModel())
         val factory = RecordingLpEngineFactory()
         LpScopedSolver(LpExactState(source), context = LpSolveContext(factory), componentSplit = true).use { owner ->
             assertNotNull(owner.solve())
@@ -442,12 +398,7 @@ class LpScopedSolverTest {
 
     @Test
     fun `new structural columns should allow later reuse of unchanged components`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
         LpScopedSolver(LpExactState(source), componentSplit = true).use { owner ->
             assertNotNull(owner.solve())
             val one = ExactLpNumber.of(1L)
@@ -531,7 +482,7 @@ class LpScopedSolverTest {
             ExactLpNumber.of(-2L),
             exactColumn(0L),
         )
-        LpScopedSolver(LpExactState(assertNotNull(source.authoritativeModel()))).use { owner ->
+        LpScopedSolver(source.authorityState()).use { owner ->
             assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
             assertTrue(owner.push())
             val before = owner.state
@@ -561,7 +512,7 @@ class LpScopedSolverTest {
             LpScopedRow(0L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-1L), logical),
             LpScopedRow(1L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-2L), logical),
         )
-        LpScopedSolver(LpExactState(assertNotNull(source.authoritativeModel()))).use { owner ->
+        LpScopedSolver(source.authorityState()).use { owner ->
             assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
             assertTrue(owner.push())
 
@@ -607,12 +558,7 @@ class LpScopedSolverTest {
 
     @Test
     fun `a funded warm refinement should honor its remaining pivot allowance`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
         val state = LpExactState(source)
         val logicals = Basis(IntArray(source.m) { source.n + it },
             Array(source.numVars) { if (it < source.n) VarStatus.AT_LOWER else VarStatus.BASIC })
@@ -975,7 +921,7 @@ class LpScopedSolverTest {
     fun `a warm hint with an explicit allowance should be rejected before preparation`() {
         val builder = LpBuilder()
         builder.addVar(0, 1)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         LpScopedSolver(state).use { owner ->
             assertFailsWith<IllegalArgumentException> {
                 owner.solveFloat(Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER)), allowance = LpFloatAllowance(1L, 1))

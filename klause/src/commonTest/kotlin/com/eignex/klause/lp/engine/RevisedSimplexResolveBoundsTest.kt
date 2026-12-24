@@ -74,7 +74,7 @@ class RevisedSimplexResolveBoundsTest {
     @Test
     fun `a bound-only revision should re-solve without rebuilding the factorization`() {
         val model = base()
-        val initial = LpExactState(assertNotNull(model.authoritativeModel()))
+        val initial = model.authorityState()
         val simplex = RevisedSimplex(assertNotNull(initial.toWorkingModel()))
         assertNotNull(simplex.solve(null))
 
@@ -119,13 +119,13 @@ class RevisedSimplexResolveBoundsTest {
 
     @Test
     fun `a model with a different matrix should be refused rather than reused`() {
-        val initial = LpExactState(assertNotNull(base().authoritativeModel()))
+        val initial = base().authorityState()
         val simplex = RevisedSimplex(assertNotNull(initial.toWorkingModel()))
         assertNotNull(simplex.solve(null))
         val changed = base()
         changed.csc.colVal[0] = -2L
 
-        assertFalse(simplex.adopt(LpExactState(assertNotNull(changed.authoritativeModel())), ExecutionControl.Never))
+        assertFalse(simplex.adopt(changed.authorityState(), ExecutionControl.Never))
         assertEquals(3.0, assertNotNull(simplex.resolveBounds()).objective)
     }
 

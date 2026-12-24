@@ -486,7 +486,7 @@ class MixedDualBoundTest {
     }
 
     private fun mixedModel(build: LpBuilder.() -> Unit): LpModel =
-        assertNotNull(LpBuilder().apply(build).build(Sense.MINIMIZE).authorityState().toWorkingModel())
+        LpBuilder().apply(build).build(Sense.MINIMIZE).authorityWorkingModel()
 
     private fun nodeCertificate(
         model: LpModel,

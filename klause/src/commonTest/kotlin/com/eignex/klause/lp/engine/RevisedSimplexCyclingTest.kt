@@ -119,7 +119,7 @@ class RevisedSimplexCyclingTest {
 
     @Test
     fun `cancellation during a primal cycle should withhold the exact state`() {
-        val working = assertNotNull(LpExactState(assertNotNull(model.authoritativeModel())).toWorkingModel())
+        val working = model.authorityWorkingModel()
         lateinit var solver: RevisedSimplex
         solver = RevisedSimplex(
             working,
