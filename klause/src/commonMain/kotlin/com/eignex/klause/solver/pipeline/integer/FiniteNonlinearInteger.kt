@@ -41,9 +41,7 @@ import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.saturatedMul
-import com.eignex.util.numbers.toLongExact
 
 internal fun executeFiniteNonlinearInteger(
     request: NonlinearIntegerTheoryRequest,
@@ -248,11 +246,7 @@ private class FiniteNonlinearIntegerComponent(
             if (local < 0) requireNotNull(assignment.realValue(column).rational).num
             else bigIntOf(requireNotNull(context.intLowerBound(local)))
         }
-        val reals = source.realCoordinates.map(assignment::realValue)
-        val longs = if (ints.all { it.fitsLong() }) LongArray(ints.size) { ints[it].toLongExact() }
-        else longArrayOf()
-        return Sample(assignment.bools, longs, DoubleArray(reals.size) { reals[it].guideDouble },
-            exactInts = ints, algebraicReals = reals)
+        return algebraicSample(assignment.bools, ints, source.realCoordinates.map(assignment::realValue))
     }
 
     override fun contributeModel(model: SearchModel, context: SearchContext) {

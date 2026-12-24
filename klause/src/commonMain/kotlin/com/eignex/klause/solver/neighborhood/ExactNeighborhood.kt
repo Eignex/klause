@@ -21,6 +21,18 @@ internal data class ExactNeighborhoodCondition(
     val cutoff: BigFraction? = null,
 )
 
+// The tighter value of every coordinate that `bounds` or `fixed` limits, on the lower or the upper side.
+internal fun tightestBounds(
+    bounds: Map<Int, BigFraction>, fixed: Map<Int, BigFraction>, lower: Boolean,
+): Map<Int, BigFraction> {
+    val result = bounds.toMutableMap()
+    for ((id, value) in fixed) {
+        val old = result[id]
+        if (old == null || if (lower) value > old else value < old) result[id] = value
+    }
+    return result
+}
+
 internal sealed interface ExactNeighborhoodResult {
     data class Witness(val sample: Sample) : ExactNeighborhoodResult
     data object Refuted : ExactNeighborhoodResult

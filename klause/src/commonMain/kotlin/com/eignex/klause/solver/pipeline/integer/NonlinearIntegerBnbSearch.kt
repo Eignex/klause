@@ -31,6 +31,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryResource
+import com.eignex.klause.solver.pipeline.polynomial.theoryResource
 import com.eignex.klause.solver.resources.NodeAllowance
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
@@ -701,12 +702,7 @@ private class NonlinearIntegerBnbAdapter(
     }
 
     private fun recordResource(declined: PolynomialResource) {
-        if (resource != null) return
-        resource = when (declined) {
-            PolynomialResource.DENSE_COEFFICIENTS -> PolynomialTheoryResource.DenseCoefficients
-            PolynomialResource.MATRIX_CELLS -> PolynomialTheoryResource.MatrixCells
-            PolynomialResource.DEGREE_OVERFLOW -> PolynomialTheoryResource.DegreeOverflow
-        }
+        if (resource == null) resource = declined.theoryResource
     }
 
     override fun onNodeClosed(node: BnbNode, prunedByBound: Boolean, exactEvidence: Any?) {

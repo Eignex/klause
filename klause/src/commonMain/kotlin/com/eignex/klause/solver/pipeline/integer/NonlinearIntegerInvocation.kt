@@ -18,6 +18,7 @@ import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.neighborhood.exactNeighborhoodWorker
+import com.eignex.klause.solver.neighborhood.tightestBounds
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
@@ -31,6 +32,7 @@ import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.polynomial.theoryResource
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FactorPolynomialProjection
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -50,6 +52,8 @@ import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.QfNraStats
+import com.eignex.klause.theory.qfnra.followedBy
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -309,25 +313,13 @@ internal class NonlinearIntegerInvocation(
             require(id in source.integerCoordinates.indices) { "nonlinear neighborhood coordinate out of range" }
             plan.integerCoordinate(id)
         }
-        fun intersect(
-            bounds: Map<Int, BigFraction>,
-            fixed: Map<Int, BigFraction>,
-            lower: Boolean,
-        ): Map<Int, BigFraction> {
-            val result = bounds.toMutableMap()
-            for ((id, value) in fixed) {
-                val old = result[id]
-                result[id] = if (old == null || if (lower) value > old else value < old) value else old
-            }
-            return result
-        }
         if (condition.bools.any { (id, value) -> pins.bools[id]?.let { it != value } == true }) {
             return ExactNeighborhoodResult.Refuted
         }
         val constrained = PolynomialCondition(
             condition.bools + pins.bools,
-            intersect(remap(condition.lower), pins.lower, true),
-            intersect(remap(condition.upper), pins.upper, false),
+            tightestBounds(remap(condition.lower), pins.lower, true),
+            tightestBounds(remap(condition.upper), pins.upper, false),
         )
         val checked =
             query(constrained, minOf(params.maximumCandidates, NONLINEAR_NEIGHBORHOOD_CANDIDATES), cancellation)
@@ -364,45 +356,8 @@ internal class NonlinearIntegerInvocation(
             ),
             condition,
         )
-        val observed = execution.stats.polynomial
-        native = QfNraStats(
-            saturatedAdd(native.projectedPolynomials, observed.projectedPolynomials),
-            saturatedAdd(native.liftedCells, observed.liftedCells),
-            saturatedAdd(native.workSpent, observed.workSpent),
-            if (native.dyadicAttempts == null && observed.dyadicAttempts == null) {
-                null
-            } else {
-                saturatedAdd(native.dyadicAttempts ?: 0, observed.dyadicAttempts ?: 0)
-            },
-            if (native.dyadicBases == null && observed.dyadicBases == null) {
-                null
-            } else {
-                saturatedAdd(native.dyadicBases ?: 0, observed.dyadicBases ?: 0)
-            },
-            if (native.coupledWorkDeclines == null && observed.coupledWorkDeclines == null) {
-                null
-            } else {
-                saturatedAdd(native.coupledWorkDeclines ?: 0, observed.coupledWorkDeclines ?: 0)
-            },
-            if (native.dyadicPreExtractionDeclines == null && observed.dyadicPreExtractionDeclines == null) {
-                null
-            } else {
-                saturatedAdd(native.dyadicPreExtractionDeclines ?: 0, observed.dyadicPreExtractionDeclines ?: 0)
-            },
-        )
-        val declined = execution.result as? QfNraResult.Unknown
-        resource = declined?.resource?.let {
-            when (it) {
-                com.eignex.klause.arithmetic.polynomial.PolynomialResource.DENSE_COEFFICIENTS ->
-                    PolynomialTheoryResource.DenseCoefficients
-
-                com.eignex.klause.arithmetic.polynomial.PolynomialResource.MATRIX_CELLS ->
-                    PolynomialTheoryResource.MatrixCells
-
-                com.eignex.klause.arithmetic.polynomial.PolynomialResource.DEGREE_OVERFLOW ->
-                    PolynomialTheoryResource.DegreeOverflow
-            }
-        } ?: resource
+        native = native.followedBy(execution.stats.polynomial)
+        resource = (execution.result as? QfNraResult.Unknown)?.resource?.theoryResource ?: resource
         return execution.result
     }
 
@@ -411,17 +366,7 @@ internal class NonlinearIntegerInvocation(
             requireNotNull(assignment.realValue(plan.integerCoordinate(it)).rational).num
         }
         val reals = (0 until plan.sourceRealCount).map { assignment.realValue(plan.realCoordinate(it)) }
-        return Sample(
-            assignment.bools,
-            if (integers.all { it.fitsLong() }) {
-                LongArray(integers.size) { integers[it].toLongExact() }
-            } else {
-                longArrayOf()
-            },
-            DoubleArray(reals.size) { reals[it].guideDouble },
-            exactInts = integers,
-            algebraicReals = reals,
-        ).also { sample ->
+        return algebraicSample(assignment.bools, integers, reals).also { sample ->
             val publication = CompletedEnginePublication.Witness(binding, sample, null)
             sample.witnessCertificate = EvidenceCertificate.published(publication)
         }
@@ -434,6 +379,14 @@ internal class NonlinearIntegerInvocation(
         else -> TerminationReason.BudgetExhausted
     }
 }
+
+internal fun algebraicSample(bools: BooleanArray, integers: List<BigInt>, reals: List<AlgebraicReal>): Sample = Sample(
+    bools,
+    if (integers.all { it.fitsLong() }) LongArray(integers.size) { integers[it].toLongExact() } else longArrayOf(),
+    DoubleArray(reals.size) { reals[it].guideDouble },
+    exactInts = integers,
+    algebraicReals = reals,
+)
 
 internal fun nonlinearIntegerAssignment(sample: Sample): OpenTheoryAssignment = OpenTheoryAssignment.Rebuilt(
     OpenTheoryAssignment.ExactNra(ExactNraAssignment(sample.bools, requireNotNull(sample.algebraicReals))),

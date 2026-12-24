@@ -26,6 +26,7 @@ import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.neighborhood.exactNeighborhoodWorker
+import com.eignex.klause.solver.neighborhood.tightestBounds
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
@@ -359,18 +360,8 @@ internal class TranscendentalWorkerAdapter(
         if (condition.bools.any { (id, value) -> pins.bools[id]?.let { it != value } == true }) {
             return ExactNeighborhoodResult.Refuted
         }
-        fun intersection(
-            current: Map<Int, BigFraction>, fixed: Map<Int, BigFraction>, lower: Boolean,
-        ): Map<Int, BigFraction> {
-            val result = current.toMutableMap()
-            for ((id, value) in fixed) {
-                val previous = result[id]
-                if (previous == null || if (lower) value > previous else value < previous) result[id] = value
-            }
-            return result
-        }
-        val lower = intersection(condition.lower, pins.lower, true)
-        val upper = intersection(condition.upper, pins.upper, false)
+        val lower = tightestBounds(condition.lower, pins.lower, true)
+        val upper = tightestBounds(condition.upper, pins.upper, false)
         val scoped = TranscendentalCondition(PolynomialCondition(condition.bools + pins.bools, lower, upper),
             root.lowerStrict.filter { lower[it] == pins.lower[it] }.toSet(),
             root.upperStrict.filter { upper[it] == pins.upper[it] }.toSet())
