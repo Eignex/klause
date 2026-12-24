@@ -752,6 +752,3 @@ internal data class Attribution(
     val elapsedMs: Long,
     val processElapsedMs: Long? = null,
 )
-
-internal fun solveTimeMs(stats: Map<String, String>): Long? = stats["solveTime"]?.toDoubleOrNull()
-    ?.takeIf { it.isFinite() && it >= 0 }?.let { (it * 1000).toLong() }

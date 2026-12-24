@@ -266,22 +266,7 @@ internal object CorpusFetcher {
     }
 
     private fun gitClone(c: ExternalCollection, m: FetchMethod.GitClone, dir: File) {
-        if (m.sparsePath != null) {
-            run(
-                "git",
-                "clone",
-                "--filter=blob:none",
-                "--no-checkout",
-                "--depth",
-                m.depth.toString(),
-                c.url,
-                dir.absolutePath,
-            )
-            run(dir, "git", "sparse-checkout", "set", m.sparsePath)
-            run(dir, "git", "checkout")
-        } else {
-            run("git", "clone", "--depth", m.depth.toString(), c.url, dir.absolutePath)
-        }
+        run("git", "clone", "--depth", m.depth.toString(), c.url, dir.absolutePath)
     }
 
     private fun tarball(c: ExternalCollection, dir: File) {
@@ -333,7 +318,7 @@ internal object CorpusFetcher {
                 plain.parentFile.mkdirs()
                 val packed = File(plain.path + ".xz")
                 downloads.fetch(URI(c.url.trimEnd('/') + "/file/" + instance.hash), packed)
-                runCmd(null, listOf("unxz", "-q", "-f", packed.absolutePath))
+                runCmd(listOf("unxz", "-q", "-f", packed.absolutePath))
                 val hash = plain.inputStream().use(GbdHash::of)
                 require(hash == instance.hash) {
                     "${c.id}: ${instance.relPath} has content hash $hash, not the pinned ${instance.hash}"
@@ -497,7 +482,7 @@ internal object CorpusFetcher {
             val packed = dir.walkTopDown().filter { it.isFile && it.extension == ext }.map { it.absolutePath }.toList()
             if (packed.isEmpty()) continue
             log("decompressing ${packed.size} .$ext instance(s) in '${dir.name}'")
-            for (chunk in packed.chunked(500)) runCmd(null, listOf(tool, "-q", "-f") + chunk)
+            for (chunk in packed.chunked(500)) runCmd(listOf(tool, "-q", "-f") + chunk)
         }
     }
 
@@ -514,14 +499,10 @@ internal object CorpusFetcher {
         if (done.files > 0) log("compressed ${done.files} instance(s) in '${dir.name}'")
     }
 
-    private fun run(vararg cmd: String) = runCmd(null, cmd.asList())
+    private fun run(vararg cmd: String) = runCmd(cmd.asList())
 
-    private fun run(workdir: File?, vararg cmd: String) = runCmd(workdir, cmd.asList())
-
-    private fun runCmd(workdir: File?, cmd: List<String>) {
-        val pb = ProcessBuilder(cmd).inheritIO()
-        if (workdir != null) pb.directory(workdir)
-        val rc = pb.start().waitFor()
+    private fun runCmd(cmd: List<String>) {
+        val rc = ProcessBuilder(cmd).inheritIO().start().waitFor()
         require(rc == 0) { "command failed (exit $rc): ${cmd.joinToString(" ")}" }
     }
 

@@ -55,15 +55,6 @@ internal object ExternalCollections {
         reason = "1000-instance set; fetched rather than vendored wholesale",
         fetch = FetchMethod.Tarball,
     )
-    val satlibUuf50 = ExternalCollection(
-        id = "satlib-uuf50-218",
-        url = "https://www.cs.ubc.ca/~hoos/SATLIB/Benchmarks/SAT/RND3SAT/uuf50-218.tar.gz",
-        license = "SATLIB (public benchmarks)",
-        reason = "1000-instance set; fetched rather than vendored wholesale",
-        fetch = FetchMethod.Tarball,
-    )
-
-    val all = listOf(minizincChallenge, libminizincTests, hakank, satlibUf20, satlibUuf50)
 
     // 2022-2025 come from the curated main-track aggregates instead of the overlapping per-year archives.
     private fun xcsp(year: Int, mb: Int) = ExternalCollection(
