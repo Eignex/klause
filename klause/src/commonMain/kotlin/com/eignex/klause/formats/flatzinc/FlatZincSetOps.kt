@@ -20,39 +20,41 @@ internal fun FlatZincCompiler.emitAllDisjoint(c: FznConstraint) {
         for (j in i + 1 until sets.size) {
             val a = sets[i]
             val b = sets[j]
-            for (ai in a.elements.indices) {
-                val bi = b.layout.indexOf(a.elements[ai])
-                if (bi >= 0) addClause(Lit.make(a.indicatorBoolIds[ai], false), Lit.make(b.indicatorBoolIds[bi], false))
-            }
+            a.forEachMember { e, inA -> b.literal(e)?.let { addClause(Lit.negate(inA), Lit.negate(it)) } }
         }
     }
 }
 
-private fun FlatZincCompiler.addClause(vararg literals: Int) {
+internal inline fun SetVarLayout.forEachMember(action: (element: Int, literal: Int) -> Unit) {
+    for (i in elements.indices) action(elements[i], Lit.make(indicatorBoolIds[i], true))
+}
+
+// Null when [element] is outside the universe, so never a member.
+internal fun SetVarLayout.literal(element: Int): Int? =
+    layout.indexOf(element).takeIf { it >= 0 }?.let { Lit.make(indicatorBoolIds[it], true) }
+
+internal fun FlatZincCompiler.addClause(vararg literals: Int) {
     factors.add(Clause(literals))
 }
 
-// The indicators for [element] in the sets that can hold it.
-private fun membershipLiterals(sets: List<SetVarLayout>, element: Int): IntArray {
-    val literals = IntArrayList()
-    for (s in sets) {
-        val index = s.layout.indexOf(element)
-        if (index >= 0) literals.add(Lit.make(s.indicatorBoolIds[index], true))
-    }
-    return literals.toIntArray()
+// A null literal is false and drops out. The caller posts no clause that holds because one is false.
+internal fun FlatZincCompiler.addKnownClause(vararg literals: Int?) {
+    factors.add(Clause(literals.filterNotNull().toIntArray()))
 }
 
+// The indicators for [element] in the sets that can hold it.
+private fun membershipLiterals(sets: List<SetVarLayout>, element: Int): IntArray =
+    sets.mapNotNull { it.literal(element) }.toIntArray()
+
 // left ↔ right.
-private fun FlatZincCompiler.addEquivalence(left: Int, right: Int) {
+internal fun FlatZincCompiler.addEquivalence(left: Int, right: Int) {
     addClause(Lit.negate(left), right)
     addClause(left, Lit.negate(right))
 }
 
 // Elements of [set] outside [container]'s universe are never selected.
-private fun FlatZincCompiler.excludeOutside(set: SetVarLayout, container: SetVarLayout) {
-    for (i in set.elements.indices) {
-        if (container.layout.indexOf(set.elements[i]) < 0) addClause(Lit.make(set.indicatorBoolIds[i], false))
-    }
+internal fun FlatZincCompiler.excludeOutside(set: SetVarLayout, container: SetVarLayout) {
+    set.forEachMember { e, inSet -> if (container.literal(e) == null) addClause(Lit.negate(inSet)) }
 }
 
 internal fun FlatZincCompiler.emitSetPartitionInto(c: FznConstraint) {
@@ -62,11 +64,10 @@ internal fun FlatZincCompiler.emitSetPartitionInto(c: FznConstraint) {
     val uExpr = c.args[1]
     val universe: IntArray = if (uExpr is FznExpr.Ident && setVarsByName.containsKey(uExpr.name)) {
         val u = setVarsByName.getValue(uExpr.name)
-        for (i in u.elements.indices) {
-            val uBit = u.indicatorBoolIds[i]
-            val parts = membershipLiterals(sets, u.elements[i])
-            addClause(Lit.make(uBit, false), *parts)
-            for (part in parts) addClause(Lit.negate(part), Lit.make(uBit, true))
+        u.forEachMember { e, inU ->
+            val parts = membershipLiterals(sets, e)
+            addClause(Lit.negate(inU), *parts)
+            for (part in parts) addClause(Lit.negate(part), inU)
         }
         u.elements
     } else {
@@ -82,9 +83,7 @@ internal fun FlatZincCompiler.emitSetPartitionInto(c: FznConstraint) {
         uniq
     }
     for (s in sets) {
-        for (i in s.elements.indices) {
-            if (universe.binarySearchInt(s.elements[i]) < 0) addClause(Lit.make(s.indicatorBoolIds[i], false))
-        }
+        s.forEachMember { e, inS -> if (universe.binarySearchInt(e) < 0) addClause(Lit.negate(inS)) }
     }
 }
 
@@ -92,23 +91,19 @@ internal fun FlatZincCompiler.emitSetPartitionInto(c: FznConstraint) {
 internal fun FlatZincCompiler.emitSetEqChannel(s: SetVarLayout, t: SetVarLayout, r: Int) {
     val auxes = IntArrayList()
     fun newAux() = Lit.make(newBool(), true).also { auxes.add(it) }
-    for (i in s.elements.indices) {
-        val inS = Lit.make(s.indicatorBoolIds[i], true)
-        val tIdx = t.layout.indexOf(s.elements[i])
+    s.forEachMember { e, inS ->
+        val inT = t.literal(e)
         val aux = newAux()
-        if (tIdx < 0) {
+        if (inT == null) {
             addEquivalence(aux, Lit.negate(inS))
         } else {
-            val inT = Lit.make(t.indicatorBoolIds[tIdx], true)
             addClause(inS, inT, aux)
             addClause(inS, Lit.negate(inT), Lit.negate(aux))
             addClause(Lit.negate(inS), inT, Lit.negate(aux))
             addClause(Lit.negate(inS), Lit.negate(inT), aux)
         }
     }
-    for (i in t.elements.indices) {
-        if (s.layout.indexOf(t.elements[i]) < 0) addEquivalence(newAux(), Lit.make(t.indicatorBoolIds[i], false))
-    }
+    t.forEachMember { e, inT -> if (s.literal(e) == null) addEquivalence(newAux(), Lit.negate(inT)) }
     reifyAndOfLits(auxes.toIntArray(), r)
 }
 
@@ -151,9 +146,8 @@ internal fun FlatZincCompiler.emitSetUnion(c: FznConstraint) {
     val t = resolveSetVar(c.args[1])
     val u = resolveSetVar(c.args[2])
     val inputs = listOf(s, t)
-    for (i in u.elements.indices) {
-        val inU = Lit.make(u.indicatorBoolIds[i], true)
-        val parts = membershipLiterals(inputs, u.elements[i])
+    u.forEachMember { e, inU ->
+        val parts = membershipLiterals(inputs, e)
         when (parts.size) {
             0 -> addClause(Lit.negate(inU))
 
@@ -174,26 +168,20 @@ internal fun FlatZincCompiler.emitSetIntersect(c: FznConstraint) {
     val s = resolveSetVar(c.args[0])
     val t = resolveSetVar(c.args[1])
     val u = resolveSetVar(c.args[2])
-    for (i in u.elements.indices) {
-        val e = u.elements[i]
-        val uBit = u.indicatorBoolIds[i]
-        val sIdx = s.layout.indexOf(e)
-        val tIdx = t.layout.indexOf(e)
-        if (sIdx >= 0 && tIdx >= 0) {
-            val sBit = s.indicatorBoolIds[sIdx]
-            val tBit = t.indicatorBoolIds[tIdx]
-            addClause(Lit.make(uBit, false), Lit.make(sBit, true))
-            addClause(Lit.make(uBit, false), Lit.make(tBit, true))
-            addClause(Lit.make(sBit, false), Lit.make(tBit, false), Lit.make(uBit, true))
+    u.forEachMember { e, inU ->
+        val inS = s.literal(e)
+        val inT = t.literal(e)
+        if (inS != null && inT != null) {
+            addClause(Lit.negate(inU), inS)
+            addClause(Lit.negate(inU), inT)
+            addClause(Lit.negate(inS), Lit.negate(inT), inU)
         } else {
-            addClause(Lit.make(uBit, false))
+            addClause(Lit.negate(inU))
         }
     }
-    for (i in s.elements.indices) {
-        val element = s.elements[i]
-        if (u.layout.indexOf(element) >= 0) continue
-        val tIdx = t.layout.indexOf(element)
-        if (tIdx >= 0) addClause(Lit.make(s.indicatorBoolIds[i], false), Lit.make(t.indicatorBoolIds[tIdx], false))
+    s.forEachMember { e, inS ->
+        val inT = t.literal(e)
+        if (inT != null && u.literal(e) == null) addClause(Lit.negate(inS), Lit.negate(inT))
     }
 }
 
@@ -202,35 +190,20 @@ internal fun FlatZincCompiler.emitSetDiff(c: FznConstraint) {
     val s = resolveSetVar(c.args[0])
     val t = resolveSetVar(c.args[1])
     val u = resolveSetVar(c.args[2])
-    for (i in u.elements.indices) {
-        val e = u.elements[i]
-        val inU = Lit.make(u.indicatorBoolIds[i], true)
-        val sIdx = s.layout.indexOf(e)
-        if (sIdx < 0) {
-            addClause(Lit.negate(inU))
-            continue
-        }
-        val inS = Lit.make(s.indicatorBoolIds[sIdx], true)
-        val tIdx = t.layout.indexOf(e)
-        if (tIdx < 0) {
-            addEquivalence(inS, inU)
-        } else {
-            val inT = Lit.make(t.indicatorBoolIds[tIdx], true)
-            addClause(Lit.negate(inU), inS)
-            addClause(Lit.negate(inU), Lit.negate(inT))
-            addClause(Lit.negate(inS), inT, inU)
+    u.forEachMember { e, inU ->
+        val inS = s.literal(e)
+        val inT = t.literal(e)
+        when {
+            inS == null -> addClause(Lit.negate(inU))
+
+            inT == null -> addEquivalence(inS, inU)
+
+            else -> {
+                addClause(Lit.negate(inU), inS)
+                addClause(Lit.negate(inU), Lit.negate(inT))
+                addClause(Lit.negate(inS), inT, inU)
+            }
         }
     }
-    for (i in s.elements.indices) {
-        val e = s.elements[i]
-        if (u.layout.indexOf(e) >= 0) continue
-        val notS = Lit.make(s.indicatorBoolIds[i], false)
-        val tIdx = t.layout.indexOf(e)
-        val lits = if (tIdx >= 0) {
-            intArrayOf(notS, Lit.make(t.indicatorBoolIds[tIdx], true))
-        } else {
-            intArrayOf(notS)
-        }
-        factors.add(Clause(lits))
-    }
+    s.forEachMember { e, inS -> if (u.literal(e) == null) addKnownClause(Lit.negate(inS), t.literal(e)) }
 }

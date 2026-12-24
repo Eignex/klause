@@ -7,6 +7,7 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lowering.reifyLinear
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 
@@ -108,7 +109,7 @@ private fun FlatZincCompiler.emitSetInLiteral(elem: FznExpr, values: IntArray, r
         val isMember = v in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() && values.binarySearchInt(v.toInt()) >= 0
         if (rExpr != null) {
             val r = resolveBoolLit(rExpr)
-            factors.add(Clause(intArrayOf(if (isMember) r else Lit.negate(r))))
+            addClause(if (isMember) r else Lit.negate(r))
         } else {
             if (!isMember) postFalseFactor()
         }
@@ -116,107 +117,47 @@ private fun FlatZincCompiler.emitSetInLiteral(elem: FznExpr, values: IntArray, r
     }
     val xVar = resolveIntVar(elem)
     val dom = intDomains[xVar]
-    val membershipLits = IntArrayList()
-    for (v in values) {
-        // Skip hole values to avoid dead channels and unnecessary reifications.
-        if (v.toLong() !in dom) continue
-        val chan = newBool()
-        factors.add(
-            Linear.reified(
-                activatorLit = Lit.make(chan, true),
-                coeffs = intArrayOf(1),
-                vars = intArrayOf(xVar),
-                op = LinearOp.EQ,
-                bound = v,
-            ),
-        )
-        membershipLits.add(Lit.make(chan, true))
-    }
+    // Skip hole values to avoid dead channels and unnecessary reifications.
+    val membershipLits = values.filter { it.toLong() in dom }
+        .map { reifyLinear(intArrayOf(1), intArrayOf(xVar), LinearOp.EQ, it) }.toIntArray()
     if (rExpr == null) {
-        if (membershipLits.isEmpty()) {
-            postFalseFactor()
-            return
-        }
-        factors.add(Cardinality.atLeastOne(membershipLits.toIntArray()))
+        if (membershipLits.isEmpty()) postFalseFactor() else factors.add(Cardinality.atLeastOne(membershipLits))
         return
     }
     val r = resolveBoolLit(rExpr)
     if (membershipLits.isEmpty()) {
-        factors.add(Clause(intArrayOf(Lit.negate(r))))
-        return
-    }
-    factors.add(
-        ReifiedCardinality(
-            auxBoolVar = Lit.variable(r),
-            literals = membershipLits.toIntArray(),
-            min = 1,
-            max = membershipLits.size,
-        ),
-    )
-    if (!Lit.isPositive(r)) {
-        factors.removeAt(factors.size - 1)
-        factors.add(
-            ReifiedCardinality(
-                auxBoolVar = Lit.variable(r),
-                literals = membershipLits.toIntArray(),
-                min = 0,
-                max = 0,
-            ),
-        )
+        addClause(Lit.negate(r))
+    } else {
+        factors.add(ReifiedCardinality(Lit.variable(r), membershipLits, min = 1, max = membershipLits.size))
     }
 }
 
 private fun FlatZincCompiler.emitSetInConst(xConst: Long, layout: SetVarLayout, rExpr: FznExpr?) {
-    val idx = if (xConst in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) {
-        layout.layout.indexOf(xConst.toInt())
-    } else {
-        -1
-    }
-    if (idx < 0) {
-        if (rExpr != null) {
-            val r = resolveBoolLit(rExpr)
-            factors.add(Clause(intArrayOf(Lit.negate(r))))
-        } else {
-            postFalseFactor()
-        }
+    val inRange = xConst in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()
+    val member = if (inRange) layout.literal(xConst.toInt()) else null
+    if (rExpr == null) {
+        if (member == null) postFalseFactor() else addClause(member)
         return
     }
-    val indicator = layout.indicatorBoolIds[idx]
-    if (rExpr != null) {
-        val r = resolveBoolLit(rExpr)
-        factors.add(Clause(intArrayOf(Lit.negate(r), Lit.make(indicator, true))))
-        factors.add(Clause(intArrayOf(r, Lit.make(indicator, false))))
-    } else {
-        factors.add(Clause(intArrayOf(Lit.make(indicator, true))))
-    }
+    val r = resolveBoolLit(rExpr)
+    if (member == null) addClause(Lit.negate(r)) else addEquivalence(r, member)
 }
 
 private fun FlatZincCompiler.emitSetInVarInt(xVar: Int, layout: SetVarLayout, rExpr: FznExpr?) {
     val membershipLits = IntArrayList()
     val domain = intDomains[xVar]
-    for (i in layout.elements.indices) {
-        val v = layout.elements[i]
-        if (v.toLong() !in domain) continue
-        val chan = newBool()
-        factors.add(
-            Linear.reified(
-                activatorLit = Lit.make(chan, true),
-                coeffs = intArrayOf(1),
-                vars = intArrayOf(xVar),
-                op = LinearOp.EQ,
-                bound = v,
-            ),
-        )
-        val ind = layout.indicatorBoolIds[i]
+    layout.forEachMember { v, inSet ->
+        if (v.toLong() !in domain) return@forEachMember
+        val chosen = reifyLinear(intArrayOf(1), intArrayOf(xVar), LinearOp.EQ, v)
         if (rExpr == null) {
-            factors.add(Clause(intArrayOf(Lit.make(chan, false), Lit.make(ind, true))))
-            membershipLits.add(Lit.make(chan, true))
+            addClause(Lit.negate(chosen), inSet)
+            membershipLits.add(chosen)
         } else {
-            val aux = newBool()
-            factors.add(Clause(intArrayOf(Lit.make(aux, false), Lit.make(chan, true))))
-            factors.add(Clause(intArrayOf(Lit.make(aux, false), Lit.make(ind, true))))
-            factors.add(Clause(intArrayOf(Lit.make(aux, true), Lit.make(chan, false), Lit.make(ind, false))))
-            membershipLits.add(Lit.make(aux, true))
+            val aux = Lit.make(newBool(), true)
+            addClause(Lit.negate(aux), chosen)
+            addClause(Lit.negate(aux), inSet)
+            addClause(aux, Lit.negate(chosen), Lit.negate(inSet))
+            membershipLits.add(aux)
         }
     }
     if (rExpr == null) {
@@ -231,33 +172,21 @@ internal fun FlatZincCompiler.emitSetSubset(c: FznConstraint, reified: Boolean) 
     val s = resolveSetVar(c.args[0])
     val t = resolveSetVar(c.args[1])
     if (!reified) {
-        for (i in s.elements.indices) {
-            val e = s.elements[i]
-            val sBit = s.indicatorBoolIds[i]
-            val tIdx = t.layout.indexOf(e)
-            if (tIdx < 0) {
-                factors.add(Clause(intArrayOf(Lit.make(sBit, false))))
-            } else {
-                factors.add(Clause(intArrayOf(Lit.make(sBit, false), Lit.make(t.indicatorBoolIds[tIdx], true))))
-            }
-        }
+        s.forEachMember { e, inS -> addKnownClause(Lit.negate(inS), t.literal(e)) }
         return
     }
     val r = resolveBoolLit(c.args[2])
     val auxes = IntArrayList(s.elements.size)
-    for (i in s.elements.indices) {
-        val sBit = s.indicatorBoolIds[i]
-        val tIdx = t.layout.indexOf(s.elements[i])
-        val aux = newBool()
-        auxes.add(Lit.make(aux, true))
-        if (tIdx < 0) {
-            factors.add(Clause(intArrayOf(Lit.make(aux, false), Lit.make(sBit, false))))
-            factors.add(Clause(intArrayOf(Lit.make(aux, true), Lit.make(sBit, true))))
+    s.forEachMember { e, inS ->
+        val inT = t.literal(e)
+        val aux = Lit.make(newBool(), true)
+        auxes.add(aux)
+        if (inT == null) {
+            addEquivalence(aux, Lit.negate(inS))
         } else {
-            val tBit = t.indicatorBoolIds[tIdx]
-            factors.add(Clause(intArrayOf(Lit.make(aux, false), Lit.make(sBit, false), Lit.make(tBit, true))))
-            factors.add(Clause(intArrayOf(Lit.make(sBit, true), Lit.make(aux, true))))
-            factors.add(Clause(intArrayOf(Lit.make(tBit, false), Lit.make(aux, true))))
+            addClause(Lit.negate(aux), Lit.negate(inS), inT)
+            addClause(inS, aux)
+            addClause(Lit.negate(inT), aux)
         }
     }
     reifyAndOfLits(auxes.toIntArray(), r)
@@ -266,13 +195,13 @@ internal fun FlatZincCompiler.emitSetSubset(c: FznConstraint, reified: Boolean) 
 // r ↔ ⋀ lits.
 internal fun FlatZincCompiler.reifyAndOfLits(lits: IntArray, r: Int) {
     factors.add(Clause(lits.map { Lit.negate(it) }.toIntArray() + intArrayOf(r)))
-    for (l in lits) factors.add(Clause(intArrayOf(Lit.negate(r), l)))
+    for (l in lits) addClause(Lit.negate(r), l)
 }
 
 // r ↔ ⋁ lits.
 internal fun FlatZincCompiler.reifyOrOfLits(lits: IntArray, r: Int) {
-    factors.add(Clause(intArrayOf(Lit.negate(r)) + lits))
-    for (l in lits) factors.add(Clause(intArrayOf(Lit.negate(l), r)))
+    addClause(Lit.negate(r), *lits)
+    for (l in lits) addClause(Lit.negate(l), r)
 }
 
 internal fun FlatZincCompiler.emitSetEq(c: FznConstraint, reified: Boolean) {
@@ -280,23 +209,11 @@ internal fun FlatZincCompiler.emitSetEq(c: FznConstraint, reified: Boolean) {
     val s = resolveSetVar(c.args[0])
     val t = resolveSetVar(c.args[1])
     if (!reified) {
-        for (i in s.elements.indices) {
-            val e = s.elements[i]
-            val sBit = s.indicatorBoolIds[i]
-            val tIdx = t.layout.indexOf(e)
-            if (tIdx < 0) {
-                factors.add(Clause(intArrayOf(Lit.make(sBit, false))))
-            } else {
-                val tBit = t.indicatorBoolIds[tIdx]
-                factors.add(Clause(intArrayOf(Lit.make(sBit, false), Lit.make(tBit, true))))
-                factors.add(Clause(intArrayOf(Lit.make(sBit, true), Lit.make(tBit, false))))
-            }
+        s.forEachMember { e, inS ->
+            val inT = t.literal(e)
+            if (inT == null) addClause(Lit.negate(inS)) else addEquivalence(inS, inT)
         }
-        for (i in t.elements.indices) {
-            if (s.layout.indexOf(t.elements[i]) < 0) {
-                factors.add(Clause(intArrayOf(Lit.make(t.indicatorBoolIds[i], false))))
-            }
-        }
+        excludeOutside(t, s)
         return
     }
     emitSetEqChannel(s, t, resolveBoolLit(c.args[2]))
@@ -308,8 +225,8 @@ internal fun FlatZincCompiler.emitSetNe(c: FznConstraint, reified: Boolean) {
     val t = resolveSetVar(c.args[1])
     val r = if (reified) resolveBoolLit(c.args[2]) else null
     val eqLit = Lit.make(newBool(), true)
-    if (r != null) factors.add(Clause(intArrayOf(r, eqLit)))
-    factors.add(Clause(listOfNotNull(r, eqLit).map { Lit.negate(it) }.toIntArray()))
+    if (r != null) addClause(r, eqLit)
+    addKnownClause(r?.let(Lit::negate), Lit.negate(eqLit))
     emitSetEqChannel(s, t, eqLit)
 }
 
@@ -332,8 +249,7 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
     if (universe.isEmpty()) {
         if (reified) {
             val r = resolveBoolLit(c.args[2])
-            val lit = if (strict) Lit.negate(r) else r
-            factors.add(Clause(intArrayOf(lit)))
+            addClause(if (strict) Lit.negate(r) else r)
         } else if (strict) {
             postFalseFactor()
         }
@@ -344,227 +260,89 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
     }
     val lo = universe.first() - 1
     val hi = universe.last()
-    fun maxOf(set: SetVarLayout): Int {
-        val channels = IntArray(set.elements.size)
-        for (i in set.elements.indices) {
-            val elem = set.elements[i]
-            val ind = set.indicatorBoolIds[i]
-            val ch = newInt(lo.toLong(), hi.toLong())
-            channels[i] = ch
-            factors.add(
-                Linear.reified(
-                    Lit.make(ind, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(ch),
-                    op = LinearOp.EQ,
-                    bound = elem,
-                ),
-            )
-            val negInd = newBool()
-            factors.add(
-                Clause(
-                    intArrayOf(
-                        Lit.make(ind, true),
-                        Lit.make(negInd, true),
-                    ),
-                ),
-            )
-            factors.add(
-                Clause(
-                    intArrayOf(
-                        Lit.make(ind, false),
-                        Lit.make(negInd, false),
-                    ),
-                ),
-            )
-            factors.add(
-                Linear.reified(
-                    Lit.make(negInd, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(ch),
-                    op = LinearOp.EQ,
-                    bound = lo,
-                ),
-            )
-        }
-        val maxVar = newInt(lo.toLong(), hi.toLong())
-        if (channels.isEmpty()) {
-            factors.add(Linear(intArrayOf(1), intArrayOf(maxVar), LinearOp.EQ, lo))
-        } else {
-            factors.add(ArrayMinMax(maxVar, channels, max = true))
-        }
-        return maxVar
-    }
-    val xmax = maxOf(s)
-    val ymax = maxOf(t)
-    val b = IntArray(universe.size) { newBool() }
-    val emptyLit = Lit
-
-    fun indicator(set: SetVarLayout, elem: Int): Int? {
-        val idx = set.layout.indexOf(elem)
-        return if (idx < 0) null else set.indicatorBoolIds[idx]
-    }
-    run {
-        val last = universe.size - 1
-        val sLit = indicator(s, universe[last])
-        val tLit = indicator(t, universe[last])
-        val sHas = if (sLit != null) Lit.make(sLit, true) else null
-        val tHas = if (tLit != null) Lit.make(tLit, true) else null
-        when {
-            sHas == null && tHas == null -> {
-                factors.add(Clause(intArrayOf(emptyLit.make(b[last], true))))
-            }
-
-            sHas == null -> {
-                factors.add(Clause(intArrayOf(emptyLit.make(b[last], true))))
-            }
-
-            tHas == null -> {
-                factors.add(Clause(intArrayOf(emptyLit.make(b[last], true), sHas)))
-                factors.add(
-                    Clause(
-                        intArrayOf(emptyLit.make(b[last], false), emptyLit.negate(sHas)),
-                    ),
-                )
-            }
-
-            else -> {
-                factors.add(
-                    Clause(
-                        intArrayOf(emptyLit.make(b[last], false), emptyLit.negate(sHas), tHas),
-                    ),
-                )
-                factors.add(Clause(intArrayOf(emptyLit.make(b[last], true), sHas)))
-                factors.add(
-                    Clause(
-                        intArrayOf(emptyLit.make(b[last], true), emptyLit.negate(tHas)),
-                    ),
-                )
-            }
-        }
-    }
+    val sMax = setMaximum(s, lo, hi)
+    val tMax = setMaximum(t, lo, hi)
+    // ordered[i]: s ≤ t on the elements from universe[i] up.
+    val ordered = IntArray(universe.size) { Lit.make(newBool(), true) }
+    postLastElementOrder(s.literal(hi), t.literal(hi), ordered.last())
     for (i in universe.size - 2 downTo 0) {
         val elem = universe[i]
-        val sLit = indicator(s, elem)
-        val tLit = indicator(t, elem)
-        val xmaxLessLit: Int by lazy {
-            val aux = newBool()
-            factors.add(Linear.reified(Lit.make(aux, true), intArrayOf(1), intArrayOf(xmax), LinearOp.LE, elem - 1))
-            emptyLit.make(aux, true)
+        val inS = s.literal(elem)
+        val inT = t.literal(elem)
+        val here = ordered[i]
+        val next = ordered[i + 1]
+        addKnownClause(inS, inT, Lit.negate(here), next)
+        addKnownClause(inS, inT, here, Lit.negate(next))
+        if (inT != null) {
+            val sEnds = reifyLinear(intArrayOf(1), intArrayOf(sMax), LinearOp.LE, elem - 1)
+            addKnownClause(inS, Lit.negate(inT), Lit.negate(here), sEnds)
+            addKnownClause(inS, Lit.negate(inT), here, Lit.negate(sEnds))
         }
-        val ymaxGreaterLit: Int by lazy {
-            val aux = newBool()
-            factors.add(
-                Linear.reified(Lit.make(aux, true), intArrayOf(-1), intArrayOf(ymax), LinearOp.LE, -(elem + 1)),
-            )
-            emptyLit.make(aux, true)
+        if (inS != null) {
+            val tContinues = reifyLinear(intArrayOf(-1), intArrayOf(tMax), LinearOp.LE, -(elem + 1))
+            addKnownClause(Lit.negate(inS), inT, Lit.negate(here), tContinues)
+            addKnownClause(Lit.negate(inS), inT, here, Lit.negate(tContinues))
         }
-        val bi = emptyLit.make(b[i], true)
-        val nbi = emptyLit.make(b[i], false)
-        val bn = emptyLit.make(b[i + 1], true)
-        val nbn = emptyLit.make(b[i + 1], false)
-        val sHas = if (sLit != null) emptyLit.make(sLit, true) else null
-        val tHas = if (tLit != null) emptyLit.make(tLit, true) else null
-        when {
-            sHas == null && tHas == null -> {
-                factors.add(Clause(intArrayOf(nbi, bn)))
-                factors.add(Clause(intArrayOf(bi, nbn)))
-            }
-
-            sHas == null -> {
-                factors.add(Clause(intArrayOf(requireNotNull(tHas), nbi, bn)))
-                factors.add(Clause(intArrayOf(tHas, bi, nbn)))
-                factors.add(Clause(intArrayOf(emptyLit.negate(tHas), nbi, xmaxLessLit)))
-                factors.add(
-                    Clause(
-                        intArrayOf(emptyLit.negate(tHas), bi, emptyLit.negate(xmaxLessLit)),
-                    ),
-                )
-            }
-
-            tHas == null -> {
-                factors.add(Clause(intArrayOf(sHas, nbi, bn)))
-                factors.add(Clause(intArrayOf(sHas, bi, nbn)))
-                factors.add(
-                    Clause(intArrayOf(emptyLit.negate(sHas), nbi, ymaxGreaterLit)),
-                )
-                factors.add(
-                    Clause(
-                        intArrayOf(emptyLit.negate(sHas), bi, emptyLit.negate(ymaxGreaterLit)),
-                    ),
-                )
-            }
-
-            else -> {
-                factors.add(Clause(intArrayOf(sHas, tHas, nbi, bn)))
-                factors.add(Clause(intArrayOf(sHas, tHas, bi, nbn)))
-                factors.add(
-                    Clause(intArrayOf(sHas, emptyLit.negate(tHas), nbi, xmaxLessLit)),
-                )
-                factors.add(
-                    Clause(
-                        intArrayOf(sHas, emptyLit.negate(tHas), bi, emptyLit.negate(xmaxLessLit)),
-                    ),
-                )
-                factors.add(
-                    Clause(
-                        intArrayOf(emptyLit.negate(sHas), tHas, nbi, ymaxGreaterLit),
-                    ),
-                )
-                factors.add(
-                    Clause(
-                        intArrayOf(emptyLit.negate(sHas), tHas, bi, emptyLit.negate(ymaxGreaterLit)),
-                    ),
-                )
-                factors.add(
-                    Clause(
-                        intArrayOf(emptyLit.negate(sHas), emptyLit.negate(tHas), nbi, bn),
-                    ),
-                )
-                factors.add(
-                    Clause(
-                        intArrayOf(emptyLit.negate(sHas), emptyLit.negate(tHas), bi, nbn),
-                    ),
-                )
-            }
+        if (inS != null && inT != null) {
+            addClause(Lit.negate(inS), Lit.negate(inT), Lit.negate(here), next)
+            addClause(Lit.negate(inS), Lit.negate(inT), here, Lit.negate(next))
         }
     }
-    val verdict = b[0]
-    if (!strict && !reified) {
-        factors.add(Clause(intArrayOf(emptyLit.make(verdict, true))))
-    } else if (!strict && reified) {
+    val holds = if (strict) strictOrder(s, t, ordered[0]) else ordered[0]
+    if (reified) {
         val r = resolveBoolLit(c.args[2])
-        factors.add(Clause(intArrayOf(r, emptyLit.make(verdict, false))))
-        factors.add(
-            Clause(intArrayOf(emptyLit.negate(r), emptyLit.make(verdict, true))),
-        )
+        addClause(r, Lit.negate(holds))
+        addClause(Lit.negate(r), holds)
     } else {
-        val eqAux = newBool()
-        emitSetEqChannel(s, t, emptyLit.make(eqAux, true))
-        val strictAux = newBool()
-        factors.add(
-            Clause(
-                intArrayOf(emptyLit.make(strictAux, false), emptyLit.make(verdict, true)),
-            ),
-        )
-        factors.add(
-            Clause(
-                intArrayOf(emptyLit.make(strictAux, false), emptyLit.make(eqAux, false)),
-            ),
-        )
-        factors.add(
-            Clause(
-                intArrayOf(emptyLit.make(strictAux, true), emptyLit.make(verdict, false), emptyLit.make(eqAux, true)),
-            ),
-        )
-        if (reified) {
-            val r = resolveBoolLit(c.args[2])
-            factors.add(Clause(intArrayOf(r, emptyLit.make(strictAux, false))))
-            factors.add(
-                Clause(intArrayOf(emptyLit.negate(r), emptyLit.make(strictAux, true))),
-            )
-        } else {
-            factors.add(Clause(intArrayOf(emptyLit.make(strictAux, true))))
+        addClause(holds)
+    }
+}
+
+// `lo`, below every element, stands for the maximum of the empty set.
+private fun FlatZincCompiler.setMaximum(set: SetVarLayout, lo: Int, hi: Int): Int {
+    val channels = IntArrayList(set.elements.size)
+    set.forEachMember { elem, present ->
+        val channel = newInt(lo.toLong(), hi.toLong())
+        channels.add(channel)
+        factors.add(Linear.reified(present, intArrayOf(1), intArrayOf(channel), LinearOp.EQ, elem))
+        val absent = Lit.make(newBool(), true)
+        addClause(present, absent)
+        addClause(Lit.negate(present), Lit.negate(absent))
+        factors.add(Linear.reified(absent, intArrayOf(1), intArrayOf(channel), LinearOp.EQ, lo))
+    }
+    val maximum = newInt(lo.toLong(), hi.toLong())
+    if (channels.isEmpty()) {
+        factors.add(Linear(intArrayOf(1), intArrayOf(maximum), LinearOp.EQ, lo))
+    } else {
+        factors.add(ArrayMinMax(maximum, channels.toIntArray(), max = true))
+    }
+    return maximum
+}
+
+// ordered ↔ (inS → inT).
+private fun FlatZincCompiler.postLastElementOrder(inS: Int?, inT: Int?, ordered: Int) {
+    when {
+        inS == null -> addClause(ordered)
+
+        inT == null -> {
+            addClause(ordered, inS)
+            addClause(Lit.negate(ordered), Lit.negate(inS))
+        }
+
+        else -> {
+            addClause(Lit.negate(ordered), Lit.negate(inS), inT)
+            addClause(ordered, inS)
+            addClause(ordered, Lit.negate(inT))
         }
     }
+}
+
+private fun FlatZincCompiler.strictOrder(s: SetVarLayout, t: SetVarLayout, ordered: Int): Int {
+    val equal = Lit.make(newBool(), true)
+    emitSetEqChannel(s, t, equal)
+    val strict = Lit.make(newBool(), true)
+    addClause(Lit.negate(strict), ordered)
+    addClause(Lit.negate(strict), Lit.negate(equal))
+    addClause(strict, Lit.negate(ordered), equal)
+    return strict
 }
