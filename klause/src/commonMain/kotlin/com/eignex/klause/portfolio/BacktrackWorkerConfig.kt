@@ -47,7 +47,7 @@ import com.eignex.klause.util.ExecutionControl
 
 // The recipe owns the search config; this adapter owns only the run-time wiring (shared pools, bound
 // pruning, event sink).
-internal class BacktrackWorkerConfig(
+internal data class BacktrackWorkerConfig(
     val recipe: BacktrackRecipe,
     internal val zeroObjectivePricing: LpZeroObjectivePricing = LpZeroObjectivePricing.MIN_BOUND_SUPPORT,
     private val toleranceCheck: ((Sample) -> Boolean)? = null,
@@ -59,37 +59,24 @@ internal class BacktrackWorkerConfig(
     private val onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
 ) : WorkerConfig {
 
-    fun withToleranceCheck(check: (Sample) -> Boolean): BacktrackWorkerConfig =
-        BacktrackWorkerConfig(recipe, zeroObjectivePricing, check, coreRefinement, onLpQuery, onGuidance, numericalLp,
-            optimalityGap, onRootPoint)
+    fun withToleranceCheck(check: (Sample) -> Boolean): BacktrackWorkerConfig = copy(toleranceCheck = check)
 
-    override fun withNumericalLp(): BacktrackWorkerConfig =
-        BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery, onGuidance, true,
-            optimalityGap, onRootPoint)
+    override fun withNumericalLp(): BacktrackWorkerConfig = copy(numericalLp = true)
 
-    fun withOptimalityGap(gap: OptimalityGap): BacktrackWorkerConfig =
-        BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery, onGuidance,
-            numericalLp, gap, onRootPoint)
+    fun withOptimalityGap(gap: OptimalityGap): BacktrackWorkerConfig = copy(optimalityGap = gap)
 
-    override fun withNodeBudget(budget: NodeBudget): WorkerConfig =
-        BacktrackWorkerConfig(recipe.spending(budget), zeroObjectivePricing, toleranceCheck, coreRefinement,
-            onLpQuery, onGuidance, numericalLp, optimalityGap, onRootPoint)
+    override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(recipe = recipe.spending(budget))
 
-    override fun withCoreRefinement(mode: CoreRefinementMode): BacktrackWorkerConfig =
-        BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, mode, onLpQuery, onGuidance, numericalLp,
-            optimalityGap, onRootPoint)
+    override fun withCoreRefinement(mode: CoreRefinementMode): BacktrackWorkerConfig = copy(coreRefinement = mode)
 
     fun withLpQueryObserver(observer: (String, Double?, LpQueryObservation) -> Unit): BacktrackWorkerConfig =
-        BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, observer, onGuidance,
-            numericalLp, optimalityGap, onRootPoint)
+        copy(onLpQuery = observer)
 
     fun withGuidanceObserver(observer: (String, PooledGuidanceObservation) -> Unit): BacktrackWorkerConfig =
-        BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery, observer,
-            numericalLp, optimalityGap, onRootPoint)
+        copy(onGuidance = observer)
 
     fun withRootPointObserver(observer: (String, LpRootPointObservation) -> Unit): BacktrackWorkerConfig =
-        BacktrackWorkerConfig(recipe, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery, onGuidance,
-            numericalLp, optimalityGap, observer)
+        copy(onRootPoint = observer)
 
     fun withSessionObserver(observer: (String, PropagationSession) -> Unit): BacktrackWorkerConfig {
         fun observing(delegate: VariableSelector): VariableSelector = object : VariableSelector by delegate {
@@ -102,8 +89,7 @@ internal class BacktrackWorkerConfig(
         val observed = BacktrackRecipe(recipe.origin, recipe.label) { seed, events ->
             recipe.build(seed, events).let { it.copy(variableSelector = observing(it.variableSelector)) }
         }
-        return BacktrackWorkerConfig(observed, zeroObjectivePricing, toleranceCheck, coreRefinement, onLpQuery,
-            onGuidance, numericalLp, optimalityGap, onRootPoint)
+        return copy(recipe = observed)
     }
 
     val arm: BacktrackArm? get() = recipe.arm

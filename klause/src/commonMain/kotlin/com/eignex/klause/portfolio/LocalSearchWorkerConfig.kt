@@ -28,50 +28,29 @@ import com.eignex.klause.stats.ProblemClass
 
 // Materialises a `LocalSearchRecipe` into a `LocalSearchSession` worker. The recipe owns the search axes; this
 // adapter owns only the run-time wiring (λ-shaping, warm-start, event sink, node budget).
-internal class LocalSearchWorkerConfig private constructor(
+internal data class LocalSearchWorkerConfig(
     val recipe: LocalSearchRecipe,
-    val nodeBudget: NodeBudget?,
-    private val reportResiduals: Boolean,
-    private val reportPhaseTimes: Boolean,
-    private val numericalCompletion: Boolean,
-    private val toleranceCheck: ((Sample) -> Boolean)?,
+    val nodeBudget: NodeBudget? = null,
+    private val reportResiduals: Boolean = false,
+    private val reportPhaseTimes: Boolean = false,
+    private val numericalCompletion: Boolean = false,
+    private val toleranceCheck: ((Sample) -> Boolean)? = null,
     private val numericalLp: Boolean = false,
-) :
-    WorkerConfig {
+) : WorkerConfig {
 
-    constructor(
-        recipe: LocalSearchRecipe,
-        nodeBudget: NodeBudget? = null,
-        reportResiduals: Boolean = false,
-        reportPhaseTimes: Boolean = false,
-        numericalCompletion: Boolean = false,
-    ) : this(recipe, nodeBudget, reportResiduals, reportPhaseTimes, numericalCompletion, null)
+    fun withToleranceCheck(check: (Sample) -> Boolean): LocalSearchWorkerConfig = copy(toleranceCheck = check)
 
-    fun withToleranceCheck(check: (Sample) -> Boolean): LocalSearchWorkerConfig =
-        LocalSearchWorkerConfig(recipe, nodeBudget, reportResiduals, reportPhaseTimes,
-            numericalCompletion, check, numericalLp)
+    override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(nodeBudget = budget)
 
-    override fun withNodeBudget(budget: NodeBudget): WorkerConfig =
-        LocalSearchWorkerConfig(recipe, budget, reportResiduals, reportPhaseTimes,
-            numericalCompletion, toleranceCheck, numericalLp)
+    fun withNumericalCompletion(): LocalSearchWorkerConfig = copy(numericalCompletion = true)
 
-    fun withNumericalCompletion(): LocalSearchWorkerConfig =
-        LocalSearchWorkerConfig(recipe, nodeBudget, reportResiduals, reportPhaseTimes, true,
-            toleranceCheck, numericalLp)
-
-    override fun withNumericalLp(): LocalSearchWorkerConfig =
-        LocalSearchWorkerConfig(recipe, nodeBudget, reportResiduals, reportPhaseTimes, numericalCompletion,
-            toleranceCheck, true)
+    override fun withNumericalLp(): LocalSearchWorkerConfig = copy(numericalLp = true)
 
     override val label: String get() = recipe.label
 
-    override fun withLsResiduals(): LocalSearchWorkerConfig =
-        LocalSearchWorkerConfig(recipe, nodeBudget, true, reportPhaseTimes,
-            numericalCompletion, toleranceCheck, numericalLp)
+    override fun withLsResiduals(): LocalSearchWorkerConfig = copy(reportResiduals = true)
 
-    override fun withLsPhaseTimes(): LocalSearchWorkerConfig =
-        LocalSearchWorkerConfig(recipe, nodeBudget, reportResiduals, true,
-            numericalCompletion, toleranceCheck, numericalLp)
+    override fun withLsPhaseTimes(): LocalSearchWorkerConfig = copy(reportPhaseTimes = true)
 
     internal fun materializeWeighted(
         problem: BakedProblem,
