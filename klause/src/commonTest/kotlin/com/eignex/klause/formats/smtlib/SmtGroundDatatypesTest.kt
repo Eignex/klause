@@ -646,6 +646,23 @@ class SmtGroundDatatypesTest {
         )
     }
 
+    @Test
+    fun `passthrough function declarations beside datatypes expand sort aliases`() {
+        val parsed = admitSmt(
+            """
+            (declare-datatype Tag ((tag)))
+            (define-sort W () (_ BitVec 8))
+            (declare-fun f (W) W)
+            (assert (= (f #x00) #x01))
+            """.trimIndent(),
+        )
+
+        val sat = assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
+        val model = parsed.reconstructModel(sat.assignment)
+        val fValue = assertIs<SmtValue.Function>(model.values.single { it.first.name == "f" }.second)
+        assertEquals(SmtValue.BitVector(8, "1"), fValue.entries.single().second)
+    }
+
     private fun <T> retained(parsed: SmtLibProblem, assignment: OpenTheoryAssignment,
         action: (SmtModelValues) -> T): T = withSmtModelValues(parsed, assignment::boolValue, assignment::intValue,
         { assignment.smtRealValue(it, ExecutionControl.Never) }, ExecutionControl.Never,
