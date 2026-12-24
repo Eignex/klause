@@ -1,20 +1,15 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.backtrack.selector.IndomainMin
+import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.configKey
 import com.eignex.klause.engine.StatelessSession
-import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.lp.cut.CutExchange
-import com.eignex.klause.lp.engine.LpZeroObjectivePricing
-import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.runAll
@@ -147,126 +142,43 @@ private class RetainedSearch(
     val traversal: CpSatisfactionTraversal = buildTraversal(liveCancellation)
 }
 
+// The parameters that decide whether a retained search may serve a query. A change in any parameter that is not
+// reset below discards the retained search, so every parameter a query may vary freely is reset.
 private data class RetainedSearchConfig(
-    val randomSeed: Long?,
     val variableSelectorKey: Any,
     val valueSelectorKey: Any,
-    val lubyRestartBase: Long?,
-    val adaptiveRestart: Boolean,
-    val emaRestart: Boolean,
-    val phaseSaving: Boolean,
-    val targetPhasing: Boolean,
-    val rephaseInterval: Long,
-    val solutionPhasing: Boolean,
-    val maxLearnedClauses: Int?,
-    val learnedMemoryBytes: Long?,
-    val learnedMemoryWork: Long,
-    val learnedMemoryScratchBytes: Long,
-    val lbdGlueThreshold: Int,
-    val tieredLearnedDb: Boolean,
-    val midLbdThreshold: Int,
-    val vivification: Boolean,
-    val vivifyBatch: Int,
-    val subsumption: Boolean,
-    val subsumeBatch: Int,
-    val inprocessingCadence: Int,
-    val rootSimplification: Boolean,
-    val rootSimplifyBatch: Int,
-    val rootProbeBatch: Int,
-    val rootProbeWork: Long,
-    val inprocessingWork: Long,
-    val inprocessingRootWork: Long,
-    val inprocessingProbeWork: Long,
-    val inprocessingSubsumeWork: Long,
-    val inprocessingVivifyWork: Long,
-    val inprocessingInterval: Long,
-    val inprocessingGrowth: Int,
-    val inprocessingCooldown: Long,
-    val inprocessingWarmupWork: Long,
-    val rootProbeImplications: Boolean,
-    val inprocessingProbeInterval: Long,
-    val rootProbeBinaryGate: Boolean,
-    val rootProbeGeneralGate: Boolean,
-    val lpConfig: LpConfig?,
-    val lpPlan: LpPlan,
-    val lpDirectionalGains: Boolean,
-    val lpDirectionalAdvice: Boolean,
-    val zeroObjectivePricing: LpZeroObjectivePricing,
-    val toleranceCheck: ((Sample) -> Boolean)?,
-    val propagationCancelFloor: Int,
-    val solveBudgetMillis: Long?,
-    val clauseExchange: ClauseExchange?,
-    val cutExchange: CutExchange?,
-    val pooledIncumbents: IncumbentSource<Sample, Double>?,
-    val nativeSat: Boolean?,
-    val pbLearning: Boolean?,
-    val integerRowLearning: Boolean?,
-    val integerRowAdmission: Boolean,
-    val integerRowReuse: Boolean,
-    val arithmeticLearningWork: Long,
-    val arithmeticLearningAllocationBytes: Long,
-    val costAwarePropagation: Boolean,
+    val shared: BacktrackParams,
 ) {
     companion object {
         fun of(params: BacktrackParams): RetainedSearchConfig = RetainedSearchConfig(
-            randomSeed = params.randomSeed,
             variableSelectorKey = params.variableSelector.configKey(),
             valueSelectorKey = params.valueSelector.configKey(),
-            lubyRestartBase = params.lubyRestartBase,
-            adaptiveRestart = params.adaptiveRestart,
-            emaRestart = params.emaRestart,
-            phaseSaving = params.phaseSaving,
-            targetPhasing = params.targetPhasing,
-            rephaseInterval = params.rephaseInterval,
-            solutionPhasing = params.solutionPhasing,
-            maxLearnedClauses = params.maxLearnedClauses,
-            learnedMemoryBytes = params.learnedMemoryBytes,
-            learnedMemoryWork = params.learnedMemoryWork,
-            learnedMemoryScratchBytes = params.learnedMemoryScratchBytes,
-            lbdGlueThreshold = params.lbdGlueThreshold,
-            tieredLearnedDb = params.tieredLearnedDb,
-            midLbdThreshold = params.midLbdThreshold,
-            vivification = params.vivification,
-            vivifyBatch = params.vivifyBatch,
-            subsumption = params.subsumption,
-            subsumeBatch = params.subsumeBatch,
-            inprocessingCadence = params.inprocessingCadence,
-            rootSimplification = params.rootSimplification,
-            rootSimplifyBatch = params.rootSimplifyBatch,
-            rootProbeBatch = params.rootProbeBatch,
-            rootProbeWork = params.rootProbeWork,
-            inprocessingWork = params.inprocessingWork,
-            inprocessingRootWork = params.inprocessingRootWork,
-            inprocessingProbeWork = params.inprocessingProbeWork,
-            inprocessingSubsumeWork = params.inprocessingSubsumeWork,
-            inprocessingVivifyWork = params.inprocessingVivifyWork,
-            inprocessingInterval = params.inprocessingInterval,
-            inprocessingGrowth = params.inprocessingGrowth,
-            inprocessingCooldown = params.inprocessingCooldown,
-            inprocessingWarmupWork = params.inprocessingWarmupWork,
-            rootProbeImplications = params.rootProbeImplications,
-            inprocessingProbeInterval = params.inprocessingProbeInterval,
-            rootProbeBinaryGate = params.rootProbeBinaryGate,
-            rootProbeGeneralGate = params.rootProbeGeneralGate,
-            lpConfig = params.lpConfig,
-            lpPlan = params.lpPlan,
-            lpDirectionalGains = params.lpDirectionalGains,
-            lpDirectionalAdvice = params.lpDirectionalAdvice,
-            zeroObjectivePricing = params.zeroObjectivePricing,
-            toleranceCheck = params.toleranceCheck,
-            propagationCancelFloor = params.propagationCancelFloor,
-            solveBudgetMillis = params.solveBudgetMillis,
-            clauseExchange = params.clauseExchange,
-            cutExchange = params.cutExchange,
-            pooledIncumbents = params.pooledIncumbents,
-            nativeSat = params.nativeSat,
-            pbLearning = params.pbLearning,
-            integerRowLearning = params.integerRowLearning,
-            integerRowAdmission = params.integerRowAdmission,
-            integerRowReuse = params.integerRowReuse,
-            arithmeticLearningWork = params.arithmeticLearningWork,
-            arithmeticLearningAllocationBytes = params.arithmeticLearningAllocationBytes,
-            costAwarePropagation = params.costAwarePropagation,
+            shared = params.copy(
+                variableSelector = InputOrder,
+                valueSelector = IndomainMin,
+                componentFactory = null,
+                assumptions = Assumptions.None,
+                cancellation = ExecutionControl.Never,
+                maxDecisions = Long.MAX_VALUE,
+                maxInstructions = null,
+                nodeBudget = null,
+                minHammingDistance = 0,
+                recentWindow = 0,
+                objectiveBoundSupplier = null,
+                objectiveLowerBoundSink = null,
+                objectiveLowerBoundSupplier = null,
+                sharedIncumbents = null,
+                improvedSolutionSink = null,
+                globalVarBoundSink = null,
+                globalVarLowerSupplier = null,
+                globalVarUpperSupplier = null,
+                globalVarImportSink = null,
+                sharingTimer = null,
+                optimalityGap = null,
+                objectiveGuidedValues = false,
+                onEvent = null,
+                branchObserver = null,
+            ),
         )
     }
 }
