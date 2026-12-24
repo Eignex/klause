@@ -118,25 +118,9 @@ internal class SmtFixedModel(
         model.values.forEach { work += it.second }
         work.addAll(queryValues)
         while (work.isNotEmpty()) {
-            when (val value = work.removeLast()) {
-                is SmtValue.Uninterpreted -> put(symbol(value.identity), value.sort)
-                is SmtValue.Application -> work.addAll(value.arguments)
-                is SmtValue.Array -> {
-                    work += value.default
-                    value.entries.forEach { (index, element) ->
-                        work += index
-                        work += element
-                    }
-                }
-                is SmtValue.Function -> {
-                    work += value.default
-                    value.entries.forEach { (arguments, result) ->
-                        work.addAll(arguments)
-                        work += result
-                    }
-                }
-                else -> Unit
-            }
+            val value = work.removeLast()
+            if (value is SmtValue.Uninterpreted) put(symbol(value.identity), value.sort)
+            work.addAll(value.parts())
         }
     }
 

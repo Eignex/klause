@@ -56,25 +56,9 @@ private fun captureSmtSessionModel(
         work += value
         while (work.isNotEmpty()) {
             checkpoint()
-            when (val item = work.removeLast()) {
-                is SmtValue.Real -> values.exactReal(item)?.let { authorities[item] = it }
-                is SmtValue.Application -> work.addAll(item.arguments)
-                is SmtValue.Function -> {
-                    work += item.default
-                    item.entries.forEach { (arguments, result) ->
-                        work.addAll(arguments)
-                        work += result
-                    }
-                }
-                is SmtValue.Array -> {
-                    work += item.default
-                    item.entries.forEach { (index, element) ->
-                        work += index
-                        work += element
-                    }
-                }
-                else -> Unit
-            }
+            val item = work.removeLast()
+            if (item is SmtValue.Real) values.exactReal(item)?.let { authorities[item] = it }
+            work.addAll(item.parts())
         }
     }
     for (name in problem.encodingBoolVarNames.keys) capture(name, SmtValue.Boolean(values.boolean(name)))

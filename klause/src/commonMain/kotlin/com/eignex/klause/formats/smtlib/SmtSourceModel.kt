@@ -177,6 +177,14 @@ sealed interface SmtValue {
     }
 }
 
+// The values directly inside this one.
+internal fun SmtValue.parts(): List<SmtValue> = when (this) {
+    is SmtValue.Application -> arguments
+    is SmtValue.Array -> listOf(default) + entries.flatMap { (index, element) -> listOf(index, element) }
+    is SmtValue.Function -> listOf(default) + entries.flatMap { (arguments, result) -> arguments + result }
+    else -> emptyList()
+}
+
 /** Named access to retained coordinates and composed reconstruction bindings. */
 interface SmtModelValues {
     /** Current solve or reconstruction allowance, shared by all source checks. */
@@ -305,18 +313,13 @@ internal fun <T> withSmtModelValues(
         cancellation.charge(units)
         if (cancellation()) throw CancellationException("SMT model reconstruction interrupted")
     }
-    val booleans = problem.encodingBoolVarNames.mapKeys {
+    fun canonicalNames(names: Map<String, Int>) = names.mapKeys {
         checkpoint()
         polynomialSymbol(it.key)
     }
-    val integers = problem.encodingIntVarNames.mapKeys {
-        checkpoint()
-        polynomialSymbol(it.key)
-    }
-    val reals = problem.encodingRealVarNames.mapKeys {
-        checkpoint()
-        polynomialSymbol(it.key)
-    }
+    val booleans = canonicalNames(problem.encodingBoolVarNames)
+    val integers = canonicalNames(problem.encodingIntVarNames)
+    val reals = canonicalNames(problem.encodingRealVarNames)
     val recipes = problem.privateBindings.mapKeys { polynomialSymbol(it.key) }.toMutableMap()
     for (binding in problem.sourceBindings) recipes[polynomialSymbol(binding.key)] = binding.reconstruction
     val cache = HashMap<String, SmtValue>()

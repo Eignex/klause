@@ -40,16 +40,9 @@ internal fun topLevelAssertionName(term: SExpr): String? {
 }
 
 internal fun containsPartialLog(expression: SExpr): Boolean {
-    val work = ArrayDeque<SExpr>()
-    work.addLast(expression)
-    while (work.isNotEmpty()) {
-        when (val node = work.removeLast()) {
-            is SExpr.Atom -> Unit
-            is SExpr.SList -> {
-                if ((node.items.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSessionSymbol) == "log") return true
-                node.items.forEach(work::addLast)
-            }
-        }
+    listOf(expression).forEachNode({}) {
+        val head = (it as? SExpr.SList)?.items?.firstOrNull() as? SExpr.Atom
+        if (head?.text?.let(::smtSessionSymbol) == "log") return true
     }
     return false
 }

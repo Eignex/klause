@@ -144,11 +144,7 @@ private fun Compiler.Builder.equalityDisjunctionBounds(
 // Lowering such a subterm allocates variables, which the bound arrays of the read-only inference are not sized
 // for. A `define-fun` body may contain any of them.
 private fun Compiler.Builder.hasSideEffectingTerm(t: SExpr): Boolean {
-    val work = ArrayDeque<SExpr>()
-    work.addLast(t)
-    while (work.isNotEmpty()) {
-        sourceCancellation.polynomialSourceCheckpoint()
-        val n = work.removeLast()
+    listOf(t).forEachNode({ sourceCancellation.polynomialSourceCheckpoint() }) { n ->
         when (n) {
             is SExpr.Atom -> if (macros.containsKey(n.text)) return true
 
@@ -159,7 +155,6 @@ private fun Compiler.Builder.hasSideEffectingTerm(t: SExpr): Boolean {
                 ) {
                     return true
                 }
-                for (c in n.items) work.addLast(c)
             }
         }
     }

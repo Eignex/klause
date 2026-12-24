@@ -157,12 +157,9 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
     private val circuit = BitVectorCircuit(gates)
 
     fun reduce(): SmtBitVectorReduction {
-        val pending = ArrayDeque<SExpr>()
-        pending.addAll(source)
         var active = false
-        while (pending.isNotEmpty()) {
-            cancellation.polynomialSourceCheckpoint(1)
-            when (val expression = pending.removeLast()) {
+        source.forEachNode({ cancellation.polynomialSourceCheckpoint(1) }) { expression ->
+            when (expression) {
                 is SExpr.Atom -> {
                     val symbol = polynomialSymbol(expression.text)
                     reserved.add(symbol)
@@ -170,11 +167,8 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                     if (symbol == "BitVec" || expression.text.startsWith("#b") ||
                         expression.text.startsWith("#x")) active = true
                 }
-                is SExpr.SList -> {
-                    pending.addAll(expression.items)
-                    if (head(expression) == "_" && (expression.items.getOrNull(1) as? SExpr.Atom)
-                            ?.text?.let(::polynomialSymbol)?.startsWith("bv") == true) active = true
-                }
+                is SExpr.SList -> if (head(expression) == "_" && (expression.items.getOrNull(1) as? SExpr.Atom)
+                        ?.text?.let(::polynomialSymbol)?.startsWith("bv") == true) active = true
             }
         }
         if (!active) return SmtBitVectorReduction(source, emptyMap())
@@ -864,21 +858,13 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
     }
 
     private fun containsLog(expression: SExpr): Boolean {
-        val pending = ArrayDeque<SExpr>()
-        pending.addLast(expression)
-        while (pending.isNotEmpty()) {
-            cancellation.polynomialSourceCheckpoint(1)
-            when (val node = pending.removeLast()) {
-                is SExpr.Atom -> Unit
-                is SExpr.SList -> {
-                    val first = node.items.firstOrNull()
-                    if (head(node) == "log" ||
-                        (first is SExpr.SList && head(first) == "as" &&
-                            (first.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::polynomialSymbol) == "log")
-                    ) return true
-                    pending.addAll(node.items)
-                }
-            }
+        listOf(expression).forEachNode({ cancellation.polynomialSourceCheckpoint(1) }) { node ->
+            if (node !is SExpr.SList) return@forEachNode
+            val first = node.items.firstOrNull()
+            if (head(node) == "log" ||
+                (first is SExpr.SList && head(first) == "as" &&
+                    (first.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::polynomialSymbol) == "log")
+            ) return true
         }
         return false
     }
