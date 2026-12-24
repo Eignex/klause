@@ -29,6 +29,7 @@ import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpScopedRow
@@ -96,7 +97,7 @@ class BnbEngineTest {
     @Test
     fun `restart preserves all open nodes and persistent global dual bound`() {
         val model = binaryKnapsackModel()
-        val driver = BnbNodeLpDriver(LpScopedSolver(LpExactState(model), context = LpSolveContext.finite(true)))
+        val driver = numericalDriver(model)
         val adapter = SimpleMipAdapter(driver, model)
         val engine = BnbEngine(
             adapter = adapter,
@@ -125,37 +126,21 @@ class BnbEngineTest {
     @Test
     fun `node carries real column box updates and local linear rows before warm started LP solve`() {
         // Minimize -x_0 (real in [0, 4]) subject to x_0 <= 4, with a local row x_0 <= 1.5 and box [0.5, 2.0].
-        val x0 = exactColumn(0L, 4L, integral = false)
-        val s0 = exactColumn(0L, integral = false)
-        val model = exactModel(
-            listOf(x0, s0), matrix = listOf(exactEntries(1L)), rhs = longArrayOf(4L), costs = longArrayOf(-1L, 0L),
-        )
-        BnbNodeLpDriver(LpScopedSolver(LpExactState(model), context = LpSolveContext.finite(true))).use { driver ->
+        numericalDriver(boxedRealModel()).use { driver ->
             val root = rootNode()
-            assertEquals(true, driver.syncTo(root))
-            val (_, rootRes) = driver.solveCurrentFloat(root, null, ExecutionControl.Never)
-            assertEquals(-4.0, requireNotNull(rootRes).objective, 1e-6)
+            val rootRes = driver.assertOptimum(-4.0, root, null)
 
-            val localRow = upperRow(id = 100L, column = 0, rhs = ExactLpNumber.ofIeee(1.5))
-            val child = BnbNode(
-                id = 2L, parent = root, depth = 1,
+            val child = childNode(
+                id = 2L, parent = root, warm = rootRes, localRow = ExactLpNumber.ofIeee(1.5),
                 boundChanges = listOf(
                     BnbBoundChange(0, upper = false, ExactLpNumber.ofIeee(0.5)),
                     BnbBoundChange(0, upper = true, ExactLpNumber.ofIeee(2.0)),
                 ),
-                localRows = listOf(BnbLocalRow(localRow)),
-                dualBound = -4.0, exactDualBound = null, warmBasis = rootRes.basis,
-                branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
-                parentLpObjective = -4.0, estimate = -4.0,
             )
-            assertEquals(true, driver.syncTo(child))
-            val (_, childRes) = driver.solveCurrentFloat(child, child.warmBasis, ExecutionControl.Never)
-            assertEquals(-1.5, requireNotNull(childRes).objective, 1e-6)
+            driver.assertOptimum(-1.5, child, child.warmBasis)
 
             // Switching back to root pops both the real box update and the local linear row.
-            assertEquals(true, driver.syncTo(root))
-            val (_, backRes) = driver.solveCurrentFloat(root, rootRes.basis, ExecutionControl.Never)
-            assertEquals(-4.0, requireNotNull(backRes).objective, 1e-6)
+            driver.assertOptimum(-4.0, root, rootRes.basis)
         }
     }
 
@@ -171,8 +156,7 @@ class BnbEngineTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(-5, -4, -4, -3, -3))
         for (numerical in listOf(true, false)) {
             finiteSearch(problem, objective, numerical = numerical).use { search ->
-                val res = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
-                val opt = assertIs<MinimizeResult.Optimal>(res)
+                val opt = search.optimum()
                 assertEquals(-8.0, opt.objective, 1e-6)
                 val telemetry = opt.stats.search.learning
                 val nodes = telemetry["bnbNodes"] ?: 0L
@@ -203,10 +187,7 @@ class BnbEngineTest {
         val params = BacktrackParams(randomSeed = 0L, lpConfig = config,
             toleranceCheck = if (numerical) FiniteSourceAcceptance(accepts, true) else null)
         return finiteSearch(problem.bake(), objective, config, params, numerical).use { search ->
-            assertIs<MinimizeResult.Optimal>(
-                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
-                "numerical = $numerical",
-            )
+            search.optimum("numerical = $numerical")
         }
     }
 
@@ -369,8 +350,7 @@ class BnbEngineTest {
             assertTrue(pausedNodes < 5L, "expected LP work to pause before 5 B&B nodes, got $pausedNodes")
             pausedWork = it.work
             assertTrue(pausedWork >= 5L, "expected charged work ($pausedWork) to reach the 5-node slice budget")
-            val done = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = -1L) {}
-            val opt = assertIs<MinimizeResult.Optimal>(done)
+            val opt = it.optimum()
             assertEquals(-6.0, opt.objective, 1e-6)
             opt
         }
@@ -441,51 +421,27 @@ class BnbEngineTest {
         var externalCutoff = Double.POSITIVE_INFINITY
         val adapter = object : IntegerNodeAdapter(numColumns = 1, upper = 1.0) {
             override fun externalIncumbentCutoff(): Double = externalCutoff
-            override fun solveNodeLp(
-                node: BnbNode,
-                warm: Basis?,
-                stop: ExecutionControl,
-            ): BnbNodeLpResult = when (node.depth) {
-                0 -> BnbNodeLpResult.Optimal(8.0, 8.0, null, doubleArrayOf(0.5), DoubleArray(0), null, 1)
-                else -> {
-                    val isLeft = node.boundChanges.first().upper
-                    val obj = if (isLeft) 15.0 else 12.0
-                    val x = if (isLeft) 0.0 else 1.0
-                    BnbNodeLpResult.Optimal(obj, obj, null, doubleArrayOf(x), DoubleArray(0), null, 1)
-                }
+            override fun relaxation(node: BnbNode): BnbNodeLpResult = when {
+                node.depth == 0 -> relaxationOptimum(8.0, doubleArrayOf(0.5))
+                node.boundChanges.first().upper -> relaxationOptimum(15.0, doubleArrayOf(0.0))
+                else -> relaxationOptimum(12.0, doubleArrayOf(1.0))
             }
-            override fun checkPrimalPoint(
-                node: BnbNode,
-                result: BnbNodeLpResult.Optimal,
-                stop: ExecutionControl,
-            ): BnbIncumbentCheck {
+            override fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck {
                 if (node.depth == 0) return BnbIncumbentCheck.NeedsBranching()
                 // Left child gives local incumbent 15.0, then a peer publishes external cutoff 10.0.
                 externalCutoff = 10.0
                 return BnbIncumbentCheck.Feasible(result.objective, null, "w")
             }
             override fun children(node: BnbNode): List<BnbBranchChild> = listOf(
-                BnbBranchChild(
+                halfChild(0, upper = true).copy(
                     boundChanges = listOf(BnbBoundChange(0, upper = true, ExactLpNumber.of(0L))),
-                    preferred = true,
-                    branchColumn = 0,
-                    branchUpper = true,
-                    branchFraction = 0.5,
                 ),
-                BnbBranchChild(
+                halfChild(0, upper = false).copy(
                     boundChanges = listOf(BnbBoundChange(0, upper = false, ExactLpNumber.of(1L))),
-                    preferred = false,
-                    branchColumn = 0,
-                    branchUpper = false,
-                    branchFraction = 0.5,
                 ),
             )
         }
-        val engine = BnbEngine(
-            adapter = adapter,
-            config = BnbConfig(branchingMode = BnbBranchingMode.FIRST_FRACTIONAL, rootCutRounds = false),
-        )
-        val terminal = engine.run(ExecutionControl.Never)
+        val terminal = BnbEngine(adapter, firstFractional).run(ExecutionControl.Never)
         val exhausted = assertIs<BnbTerminal.ExhaustedByCutoff>(terminal)
         assertEquals(10.0, exhausted.cutoff, 1e-9)
         assertEquals(15.0, exhausted.incumbentObjective ?: Double.NaN, 1e-9)
@@ -500,39 +456,23 @@ class BnbEngineTest {
                 bound: Double,
                 exactBound: BigFraction?,
             ): Boolean = incumbent - bound <= 2.0
-            override fun solveNodeLp(
-                node: BnbNode,
-                warm: Basis?,
-                stop: ExecutionControl,
-            ): BnbNodeLpResult = when (node.depth) {
-                0 -> BnbNodeLpResult.Optimal(5.0, 5.0, null, doubleArrayOf(0.5), DoubleArray(0), null, 1)
+            override fun relaxation(node: BnbNode): BnbNodeLpResult = when (node.depth) {
+                0 -> relaxationOptimum(5.0, doubleArrayOf(0.5))
                 else -> when (node.branchColumn) {
-                    0 -> BnbNodeLpResult.Optimal(11.0, 11.0, null, doubleArrayOf(0.0), DoubleArray(0), null, 1)
-                    1 -> BnbNodeLpResult.Optimal(9.5, 9.5, null, doubleArrayOf(1.5), DoubleArray(0), null, 1)
+                    0 -> relaxationOptimum(11.0, doubleArrayOf(0.0))
+                    1 -> relaxationOptimum(9.5, doubleArrayOf(1.5))
                     else -> BnbNodeLpResult.Infeasible(exactCertified = false)
                 }
             }
-            override fun checkPrimalPoint(
-                node: BnbNode,
-                result: BnbNodeLpResult.Optimal,
-                stop: ExecutionControl,
-            ): BnbIncumbentCheck = when {
+            override fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck = when {
                 node.depth == 0 -> BnbIncumbentCheck.NeedsBranching()
                 node.branchColumn == 0 -> BnbIncumbentCheck.Feasible(11.0, null, "w11")
                 else -> BnbIncumbentCheck.NeedsBranching()
             }
-            override fun children(node: BnbNode): List<BnbBranchChild> = listOf(
-                BnbBranchChild(preferred = true, branchColumn = 0, branchUpper = true, branchFraction = 0.5),
-                BnbBranchChild(preferred = false, branchColumn = 1, branchUpper = false, branchFraction = 0.5),
-                BnbBranchChild(preferred = false, branchColumn = 2, branchUpper = false, branchFraction = 0.5),
-            )
+            override fun children(node: BnbNode): List<BnbBranchChild> =
+                listOf(halfChild(0, upper = true), halfChild(1, upper = false), halfChild(2, upper = false))
         }
-        val engine = BnbEngine(
-            adapter = adapter,
-            config = BnbConfig(branchingMode = BnbBranchingMode.FIRST_FRACTIONAL, rootCutRounds = false),
-        )
-        val terminal = engine.run(ExecutionControl.Never)
-        val opt = assertIs<BnbTerminal.Optimal>(terminal)
+        val opt = assertIs<BnbTerminal.Optimal>(BnbEngine(adapter, firstFractional).run(ExecutionControl.Never))
         assertTrue(opt.gapClosed)
         assertEquals(11.0, opt.objective, 1e-9)
         assertEquals(9.5, opt.dualBound, 1e-9)
@@ -545,52 +485,21 @@ class BnbEngineTest {
             override fun onDualBoundImproved(bound: Double, exactBound: BigFraction?) {
                 if (bound > maxDualObservedDuringRoot) maxDualObservedDuringRoot = bound
             }
-            override fun solveNodeLp(
-                node: BnbNode,
-                warm: Basis?,
-                stop: ExecutionControl,
-            ): BnbNodeLpResult = when (node.depth) {
-                0 -> BnbNodeLpResult.Optimal(4.0, 4.0, null, doubleArrayOf(0.5), DoubleArray(0), null, 1)
-                else -> if (node.branchUpper) {
-                    BnbNodeLpResult.Optimal(5.0, 5.0, null, doubleArrayOf(0.5), DoubleArray(0), null, 1)
-                } else {
-                    BnbNodeLpResult.Optimal(8.0, 8.0, null, doubleArrayOf(1.0), DoubleArray(0), null, 1)
-                }
+            override fun relaxation(node: BnbNode): BnbNodeLpResult = when {
+                node.depth == 0 -> relaxationOptimum(4.0, doubleArrayOf(0.5))
+                node.branchUpper -> relaxationOptimum(5.0, doubleArrayOf(0.5))
+                else -> relaxationOptimum(8.0, doubleArrayOf(1.0))
             }
-            override fun checkPrimalPoint(
-                node: BnbNode,
-                result: BnbNodeLpResult.Optimal,
-                stop: ExecutionControl,
-            ): BnbIncumbentCheck = when {
+            override fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck = when {
                 node.depth == 0 -> BnbIncumbentCheck.NeedsBranching()
                 // Node with dualBound=5 finds heuristic incumbent 7.0 while sibling has dualBound=8 (pruned!).
                 node.depth == 1 && node.branchUpper -> BnbIncumbentCheck.Feasible(7.0, null, "heur")
                 else -> BnbIncumbentCheck.Feasible(result.objective, null, "leaf")
             }
-            override fun children(node: BnbNode): List<BnbBranchChild> = if (node.depth == 0) {
-                listOf(
-                    BnbBranchChild(preferred = true, branchColumn = 0, branchUpper = true, branchFraction = 0.5),
-                    BnbBranchChild(preferred = false, branchColumn = 0, branchUpper = false, branchFraction = 0.5),
-                )
-            } else {
-                listOf(
-                    BnbBranchChild(
-                        preferred = true,
-                        branchColumn = 0,
-                        branchUpper = true,
-                        branchFraction = 0.5,
-                    ),
-                )
-            }
+            override fun children(node: BnbNode): List<BnbBranchChild> =
+                listOfNotNull(halfChild(0, upper = true), halfChild(0, upper = false).takeIf { node.depth == 0 })
         }
-        val engine = BnbEngine(
-            adapter = adapter,
-            config = BnbConfig(
-                branchingMode = BnbBranchingMode.FIRST_FRACTIONAL,
-                rootCutRounds = false,
-                plungeLimit = 1,
-            ),
-        )
+        val engine = BnbEngine(adapter, firstFractional.copy(plungeLimit = 1))
         // Step through root + first child (which accepts heuristic incumbent 7.0 while active dualBound is 5.0).
         engine.runSlice(ExecutionControl.Never, sliceNodes = 2L)
         assertTrue(engine.globalDualBound <= 5.0 + 1e-9, "globalDualBound ${engine.globalDualBound} jumped past 5.0")
@@ -599,45 +508,20 @@ class BnbEngineTest {
 
     @Test
     fun `driver syncs across sibling tree jump that pops and re pushes local linear rows`() {
-        val x0 = exactColumn(0L, 4L, integral = false)
-        val s0 = exactColumn(0L, integral = false)
-        val model = exactModel(
-            listOf(x0, s0), matrix = listOf(exactEntries(1L)), rhs = longArrayOf(4L), costs = longArrayOf(-1L, 0L),
-        )
-        BnbNodeLpDriver(LpScopedSolver(LpExactState(model), context = LpSolveContext.finite(true))).use { driver ->
+        numericalDriver(boxedRealModel()).use { driver ->
             val root = rootNode()
-            assertEquals(true, driver.syncTo(root))
-            val (_, rootRes) = driver.solveCurrentFloat(root, null, ExecutionControl.Never)
-            assertEquals(-4.0, requireNotNull(rootRes).objective, 1e-6)
+            val rootRes = driver.assertOptimum(-4.0, root, null)
 
-            // Same caller row id (100L) reused on two siblings -> driver must re-stamp monotonic ids on re-push.
-            val rowB1 = upperRow(id = 100L, column = 0, rhs = ExactLpNumber.ofIeee(1.5))
-            val rowB2 = upperRow(id = 100L, column = 0, rhs = ExactLpNumber.ofIeee(2.5))
-            val b1 = BnbNode(
-                id = 2L, parent = root, depth = 1, boundChanges = emptyList(), localRows = listOf(BnbLocalRow(rowB1)),
-                dualBound = -4.0, exactDualBound = null, warmBasis = rootRes.basis,
-                branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
-                parentLpObjective = -4.0, estimate = -4.0,
-            )
-            val b2 = BnbNode(
-                id = 3L, parent = root, depth = 1, boundChanges = emptyList(), localRows = listOf(BnbLocalRow(rowB2)),
-                dualBound = -4.0, exactDualBound = null, warmBasis = rootRes.basis,
-                branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
-                parentLpObjective = -4.0, estimate = -4.0,
-            )
-            assertEquals(true, driver.syncTo(b1))
-            val (_, r1) = driver.solveCurrentFloat(b1, b1.warmBasis, ExecutionControl.Never)
-            assertEquals(-1.5, requireNotNull(r1).objective, 1e-6)
+            // Same caller row id reused on two siblings -> driver must re-stamp monotonic ids on re-push.
+            val b1 = childNode(id = 2L, parent = root, warm = rootRes, localRow = ExactLpNumber.ofIeee(1.5))
+            val b2 = childNode(id = 3L, parent = root, warm = rootRes, localRow = ExactLpNumber.ofIeee(2.5))
+            driver.assertOptimum(-1.5, b1, b1.warmBasis)
 
-            // Jump B1 -> B2 pops rowB1 and pushes rowB2 (same caller id 100L).
-            assertEquals(true, driver.syncTo(b2))
-            val (_, r2) = driver.solveCurrentFloat(b2, b2.warmBasis, ExecutionControl.Never)
-            assertEquals(-2.5, requireNotNull(r2).objective, 1e-6)
+            // Jump B1 -> B2 pops the row of B1 and pushes the row of B2 (same caller id).
+            driver.assertOptimum(-2.5, b2, b2.warmBasis)
 
-            // Jump back B2 -> B1 re-pushes rowB1.
-            assertEquals(true, driver.syncTo(b1))
-            val (_, r1Again) = driver.solveCurrentFloat(b1, b1.warmBasis, ExecutionControl.Never)
-            assertEquals(-1.5, requireNotNull(r1Again).objective, 1e-6)
+            // Jump back B2 -> B1 re-pushes the row of B1.
+            driver.assertOptimum(-1.5, b1, b1.warmBasis)
         }
     }
 
@@ -661,9 +545,7 @@ class BnbEngineTest {
         var polls = 0
         do {
             var remaining = polls++
-            val applied = BnbNodeLpDriver(
-                LpScopedSolver(LpExactState(model), context = LpSolveContext.finite(true)),
-            ).use { driver ->
+            val applied = numericalDriver(model).use { driver ->
                 assertEquals(true, driver.syncTo(root))
                 requireNotNull(driver.solveCurrentFloat(root, null, ExecutionControl.Never).second)
                 val outcome = driver.applyNodeEdits(emptyList(), rows, ExecutionControl { remaining-- <= 0 })
@@ -689,16 +571,8 @@ class BnbEngineTest {
         assertFalse(store.isReliable(1))
 
         val adapter = object : IntegerNodeAdapter(numColumns = 2, upper = 1.0) {
-            override fun solveNodeLp(
-                node: BnbNode,
-                warm: Basis?,
-                stop: ExecutionControl,
-            ): BnbNodeLpResult = error("unused")
-            override fun checkPrimalPoint(
-                node: BnbNode,
-                result: BnbNodeLpResult.Optimal,
-                stop: ExecutionControl,
-            ): BnbIncumbentCheck = error("unused")
+            override fun relaxation(node: BnbNode): BnbNodeLpResult = error("unused")
+            override fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck = error("unused")
             override fun children(node: BnbNode): List<BnbBranchChild> = emptyList()
             override fun probeColumn(
                 node: BnbNode,
@@ -714,15 +588,7 @@ class BnbEngineTest {
         }
         val brancher = ReliabilityBrancher(store, BnbConfig(reliabilityThreshold = 2))
         val root = rootNode(bound = 0.0)
-        val lpRes = BnbNodeLpResult.Optimal(
-            objective = 0.0,
-            certifiedBound = 0.0,
-            exactBound = null,
-            primal = doubleArrayOf(0.5, 0.5),
-            duals = DoubleArray(0),
-            basis = null,
-            iterations = 1,
-        )
+        val lpRes = relaxationOptimum(0.0, doubleArrayOf(0.5, 0.5))
         val sel = brancher.select(root, lpRes, adapter, BnbStats(), ExecutionControl.Never)
         val split = assertIs<BranchSelection.Split>(sel)
         assertEquals(0, split.column)
@@ -742,9 +608,7 @@ class BnbEngineTest {
         val params = BacktrackParams(randomSeed = 0L)
         val search = finiteSearch(problem, objective, params = params, externalBound = 2_000_000.0)
         search.use {
-            val res = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
-            val opt = assertIs<MinimizeResult.Optimal>(res)
-            assertEquals(1_999_999.0, opt.objective, 1e-6)
+            assertEquals(1_999_999.0, it.optimum().objective, 1e-6)
         }
     }
 
@@ -915,11 +779,7 @@ class BnbEngineTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(2L, 100L))
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         finiteSearch(problem, objective, lpConfig, externalBound = 3.0).use { search ->
-            val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
-            val opt = assertIs<com.eignex.klause.result.MinimizeResult.Optimal>(
-                result,
-                "Expected Optimal after RC fixing propagated all fractional columns, got $result",
-            )
+            val opt = search.optimum("RC fixing propagated all fractional columns")
             assertEquals(2.0, opt.objective, 1e-6)
         }
     }
@@ -995,11 +855,35 @@ class BnbEngineTest {
         globalBoundsOnly = true,
     )
 
-    private fun rootNode(bound: Double = Double.NEGATIVE_INFINITY) = BnbNode(
-        id = 1L, parent = null, depth = 0, boundChanges = emptyList(), localRows = emptyList(),
-        dualBound = bound, exactDualBound = null, warmBasis = null,
+    // Minimize -x_0 (real in [0, 4]) subject to x_0 <= 4.
+    private fun boxedRealModel() = exactModel(
+        listOf(exactColumn(0L, 4L, integral = false), exactColumn(0L, integral = false)),
+        matrix = listOf(exactEntries(1L)), rhs = longArrayOf(4L), costs = longArrayOf(-1L, 0L),
+    )
+
+    private fun numericalDriver(model: ExactLpModel) =
+        BnbNodeLpDriver(LpScopedSolver(LpExactState(model), context = LpSolveContext.finite(true)))
+
+    private fun BnbNodeLpDriver.assertOptimum(expected: Double, node: BnbNode, warm: Basis?): FloatLpResult {
+        assertEquals(true, syncTo(node))
+        val solved = requireNotNull(solveCurrentFloat(node, warm, ExecutionControl.Never).second)
+        assertEquals(expected, solved.objective, 1e-6)
+        return solved
+    }
+
+    // A child of `parent` that bounds column 0 by `localRow`; every child gives that row the same caller id.
+    private fun childNode(
+        id: Long,
+        parent: BnbNode,
+        warm: FloatLpResult,
+        localRow: ExactLpNumber,
+        boundChanges: List<BnbBoundChange> = emptyList(),
+    ) = BnbNode(
+        id = id, parent = parent, depth = 1, boundChanges = boundChanges,
+        localRows = listOf(BnbLocalRow(upperRow(id = 100L, column = 0, rhs = localRow))),
+        dualBound = -4.0, exactDualBound = null, warmBasis = warm.basis,
         branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
-        parentLpObjective = bound, estimate = bound,
+        parentLpObjective = -4.0, estimate = -4.0,
     )
 
     private fun upperRow(id: Long, column: Int, rhs: ExactLpNumber) = LpScopedRow(
@@ -1026,17 +910,21 @@ class BnbEngineTest {
         readExternalBound = { externalBound },
     )
 
+    private fun FiniteBnbSearch.optimum(message: String? = null): MinimizeResult.Optimal =
+        assertIs<MinimizeResult.Optimal>(runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}, message)
+
     private fun openAdapter(
         problem: Problem,
         intCoefficients: LongArray,
         externalBound: Double,
         stop: ExecutionControl,
+        lpConfig: LpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false)),
+        params: BacktrackParams = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
     ): FiniteBnbAdapter {
-        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val opened = FiniteBnbAdapter.open(
             problem = problem.bake(),
             objective = LinearObjective(intCoefficients = intCoefficients),
-            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            params = params,
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(numerical = true),
             sink = SolveStatsSink("bnb", LpRoute.NODE),
@@ -1061,14 +949,21 @@ class BnbEngineTest {
         return exactModel(vars, matrix = matrix, rhs = longArrayOf(5L), objective = ExactLpObjective(objCosts))
     }
 
-    @Test
-    fun `preempted finite branch and bound root LP resumes across slices without restarting from scratch`() {
-        val n = 20
+    // Minimize the sum of 20 integers in [0, 10] with 2 x_i + x_{i+1} >= 6 around a cycle: the optimum is 40.
+    private val cycleCosts = LongArray(20) { 1L }
+
+    private fun cycleProblem(): Problem {
+        val n = cycleCosts.size
         val factors = Array<Factor>(n) { row ->
             Linear(intArrayOf(2, 1), intArrayOf(row, (row + 1) % n), LinearOp.GE, 6)
         }
-        val problem = intProblem(Array(n) { IntDomain(0, 10) }, *factors).bake()
-        val objective = LinearObjective(intCoefficients = LongArray(n) { 1L })
+        return intProblem(Array(n) { IntDomain(0, 10) }, *factors)
+    }
+
+    @Test
+    fun `preempted finite branch and bound root LP resumes across slices without restarting from scratch`() {
+        val problem = cycleProblem().bake()
+        val objective = LinearObjective(intCoefficients = cycleCosts)
         val params = BacktrackParams(randomSeed = 1L)
 
         val expected = finiteSearch(problem, objective, LpConfig.AUTO, params).use { search ->
@@ -1101,30 +996,10 @@ class BnbEngineTest {
 
     @Test
     fun `deadline preempted root LP resumes from its suspended simplex cursor`() {
-        val n = 20
-        val factors = Array<Factor>(n) { row ->
-            Linear(intArrayOf(2, 1), intArrayOf(row, (row + 1) % n), LinearOp.GE, 6)
-        }
-        val problem = intProblem(Array(n) { IntDomain(0, 10) }, *factors).bake()
-        val objective = LinearObjective(intCoefficients = LongArray(n) { 1L })
-        val params = BacktrackParams(randomSeed = 1L)
-        val context = LpSolveContext.finite(true)
-        val sink = SolveStatsSink("bnb", LpRoute.NODE)
-        val opened = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(
-            FiniteBnbAdapter.open(
-                problem = problem,
-                objective = objective,
-                params = params,
-                lpConfig = LpConfig.AUTO,
-                solveContext = context,
-                sink = sink,
-                boundSupplier = { Double.POSITIVE_INFINITY },
-                onLocalIncumbent = { _, _ -> },
-                onDualBound = {},
-                stop = ExecutionControl.Never,
-            ),
-        )
-        opened.adapter.use { adapter ->
+        openAdapter(
+            cycleProblem(), cycleCosts, externalBound = Double.POSITIVE_INFINITY, ExecutionControl.Never,
+            LpConfig.AUTO, BacktrackParams(randomSeed = 1L),
+        ).use { adapter ->
             val engine = BnbEngine(adapter, BnbConfig(rootCutRounds = false))
             var pausedSlices = 0
             var terminal: BnbTerminal? = null
@@ -1146,6 +1021,13 @@ class BnbEngineTest {
         }
     }
 
+    private val firstFractional =
+        BnbConfig(branchingMode = BnbBranchingMode.FIRST_FRACTIONAL, rootCutRounds = false)
+
+    // A child branching on `column` at one half, preferred when it tightens the upper bound.
+    private fun halfChild(column: Int, upper: Boolean) =
+        BnbBranchChild(preferred = upper, branchColumn = column, branchUpper = upper, branchFraction = 0.5)
+
     private abstract class IntegerNodeAdapter(
         override val numColumns: Int,
         private val upper: Double,
@@ -1157,7 +1039,13 @@ class BnbEngineTest {
         override fun columnUpper(column: Int) = upper
         override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
 
+        abstract fun relaxation(node: BnbNode): BnbNodeLpResult
+        abstract fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck
         abstract fun children(node: BnbNode): List<BnbBranchChild>
+
+        override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl) = relaxation(node)
+        override fun checkPrimalPoint(node: BnbNode, result: BnbNodeLpResult.Optimal, stop: ExecutionControl) =
+            check(node, result)
 
         override fun createIntegerChildren(
             node: BnbNode,
