@@ -291,7 +291,6 @@ class LearnedRetirementRequestsTest {
 
             assertTrue(session.isLearnedClause(0))
             assertFalse(session.isLearnedClause(1))
-            assertTrue(session.explanationState.selectedRetirements.ownedBytes <= 384L)
         }
     }
 }

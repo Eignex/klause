@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -99,9 +100,7 @@ class NativeLearnedPayloadsTest {
             assertTrue(budget.work <= 40L)
         }
 
-        val idle = ReclamationPreparation(24L, 256L, { false }, {})
-        payloads.sweepDirectory(idle)
-        assertEquals(0L, idle.work)
+        assertTrue(sweepFinished(payloads::sweepDirectory))
         assertSame(first, payloads[0])
         assertEquals(0, payloads.length(64))
     }
@@ -117,9 +116,10 @@ class NativeLearnedPayloadsTest {
         assertFailsWith<ReclamationPreparation.Deferred> { payloads.sweepDirectory(cancelled) }
 
         assertEquals(24L, work)
-        val retry = ReclamationPreparation(24L, 256L, { false }, {})
-        payloads.sweepDirectory(retry)
-        assertEquals(24L, retry.work)
+        assertFalse(sweepFinished(payloads::sweepDirectory))
+        payloads.sweepDirectory(ReclamationPreparation(1_000L, 256L, { false }, {}))
+        assertTrue(sweepFinished(payloads::sweepDirectory))
+        assertEquals(2, payloads.length(0))
     }
 
     @Test
@@ -145,9 +145,9 @@ class NativeLearnedPayloadsTest {
 
         payloads.release(63)
 
-        val unlink = ReclamationPreparation(12L, 256L, { false }, {})
-        payloads.sweepDirectory(unlink)
-        assertEquals(12L, unlink.work)
+        assertFalse(sweepFinished(payloads::sweepDirectory))
+        payloads.sweepDirectory(ReclamationPreparation(1_000L, 256L, { false }, {}))
+        assertTrue(sweepFinished(payloads::sweepDirectory))
         assertEquals(0, payloads.length(0))
     }
 

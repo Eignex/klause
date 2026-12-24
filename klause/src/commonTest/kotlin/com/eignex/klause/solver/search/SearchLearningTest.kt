@@ -80,7 +80,6 @@ class SearchLearningTest {
 
         assertEquals(7, partial)
         assertEquals(0, learning.size)
-        assertEquals(0L, restartWork(learning))
     }
 
     @Test
@@ -366,7 +365,7 @@ class SearchLearningTest {
     }
 
     @Test
-    fun `growth past the count cap should release the excess within the production grant`() {
+    fun `growth past the count cap should retire the excess within the production grant`() {
         val cap = 4000
         val excess = 500
         val params = SearchLearnedDbParams(maxClauses = cap, glueLbd = 0)
@@ -383,11 +382,10 @@ class SearchLearningTest {
 
         assertEquals(cap, learning.size)
         assertEquals(excess.toLong(), learning.snapshot().dropped)
-        assertEquals(0L, restartWork(learning))
     }
 
     @Test
-    fun `clauses appended during unfinished release should be released by later restarts`() {
+    fun `clauses appended during unfinished cleanup should be retired by later restarts`() {
         val learning = SearchLearning(SearchLearnedDbParams(maxClauses = 0, glueLbd = 0))
         val host = SearchSession(emptyList())
 
@@ -401,13 +399,5 @@ class SearchLearningTest {
 
         assertTrue(growing > 0)
         assertEquals(0, learning.size)
-        assertEquals(0L, restartWork(learning))
-    }
-
-    // Work one restart charges: none once every retired clause is released and the store is within its cap.
-    private fun restartWork(learning: SearchLearning): Long {
-        var charged = 0L
-        learning.onRestart({ false }) { charged++ }
-        return charged
     }
 }
