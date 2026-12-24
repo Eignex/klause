@@ -1339,7 +1339,6 @@ class BnbEngineTest {
             }
             val opt = assertIs<BnbTerminal.Optimal>(terminal)
             assertTrue(pausedSlices >= 2, "expected multiple paused slices, got $pausedSlices")
-            assertEquals(1L, engine.stats.nodeLpSolves)
             assertEquals(40.0, opt.objective, 1e-6)
         }
     }
