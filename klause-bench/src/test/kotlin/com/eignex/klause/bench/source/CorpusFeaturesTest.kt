@@ -10,6 +10,7 @@ import com.eignex.klause.bench.catalog.corpus
 import com.eignex.klause.bench.lab.CorpusFeaturesSuite
 import com.eignex.klause.bench.lab.KlauseLabSuite
 import com.eignex.klause.bench.metric.InstanceClassifier
+import com.eignex.klause.bench.withSystemProperties
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchRequest
 import com.eignex.lab.bench.BenchStatus
@@ -133,18 +134,15 @@ class CorpusFeaturesTest {
         val workspace = root.resolve("ws").toFile().apply { mkdirs() }
         val corpusRoot = root.resolve("corpus").toFile().apply { mkdirs() }
         val out = root.resolve("out").apply { Files.createDirectories(this) }
-        val savedWorkspace = System.getProperty("klause.workspace.root")
-        try {
-            val col = corpusRoot.resolve("demo").apply { mkdirs() }
-            col.resolve("a.xml").writeText(
-                "<instance><constraints><sum><list>x</list></sum></constraints></instance>\n",
-            )
-            col.resolve("b.xml").writeText(
-                "<instance><constraints><circuit>x</circuit></constraints></instance>\n",
-            )
-            CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources("demo", col), workspace)
-            System.setProperty("klause.workspace.root", workspace.path)
-
+        val col = corpusRoot.resolve("demo").apply { mkdirs() }
+        col.resolve("a.xml").writeText(
+            "<instance><constraints><sum><list>x</list></sum></constraints></instance>\n",
+        )
+        col.resolve("b.xml").writeText(
+            "<instance><constraints><circuit>x</circuit></constraints></instance>\n",
+        )
+        CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources("demo", col), workspace)
+        withSystemProperties("klause.workspace.root" to workspace.path) {
             val cases = CorpusFeaturesSuite.plan(BenchRequest(mapOf("collection" to "demo", "paths" to "a.xml,b.xml")))
             val result = CorpusFeaturesSuite.run(
                 cases.single(),
@@ -156,9 +154,6 @@ class CorpusFeaturesTest {
             assertEquals("demo.tsv.gz", result.artifacts.single().path)
             assertEquals(setOf("finite-cp"), loaded.entry("a.xml")?.themes)
             assertEquals(setOf("routing"), loaded.entry("b.xml")?.themes)
-        } finally {
-            if (savedWorkspace == null) System.clearProperty("klause.workspace.root")
-            else System.setProperty("klause.workspace.root", savedWorkspace)
         }
     }
 
@@ -167,15 +162,12 @@ class CorpusFeaturesTest {
         val workspace = root.resolve("ws").toFile().apply { mkdirs() }
         val corpusRoot = root.resolve("corpus").toFile().apply { mkdirs() }
         val out = root.resolve("out").apply { Files.createDirectories(this) }
-        val savedWorkspace = System.getProperty("klause.workspace.root")
-        try {
-            val col = corpusRoot.resolve("demo").apply { mkdirs() }
-            val dir = col.resolve("2010/bacp").apply { mkdirs() }
-            dir.resolve("curriculum.mzn.model").writeText("var int: total;\nconstraint all_different([total]);\n")
-            dir.resolve("bacp-1.mzn").writeText("include \"curriculum.mzn.model\";\nconstraint total >= 0;\n")
-            CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources("demo", col), workspace)
-            System.setProperty("klause.workspace.root", workspace.path)
-
+        val col = corpusRoot.resolve("demo").apply { mkdirs() }
+        val dir = col.resolve("2010/bacp").apply { mkdirs() }
+        dir.resolve("curriculum.mzn.model").writeText("var int: total;\nconstraint all_different([total]);\n")
+        dir.resolve("bacp-1.mzn").writeText("include \"curriculum.mzn.model\";\nconstraint total >= 0;\n")
+        CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources("demo", col), workspace)
+        withSystemProperties("klause.workspace.root" to workspace.path) {
             val cases = CorpusFeaturesSuite.plan(
                 BenchRequest(mapOf("collection" to "demo", "paths" to "2010/bacp/bacp-1.mzn")),
             )
@@ -188,9 +180,6 @@ class CorpusFeaturesTest {
             assertEquals(BenchStatus.SUCCESS, result.status)
             assertEquals(listOf("2010/bacp/bacp-1.mzn"), loaded.entries.map { it.path })
             assertEquals(setOf("globals", "open-int"), loaded.entry("2010/bacp/bacp-1.mzn")?.themes)
-        } finally {
-            if (savedWorkspace == null) System.clearProperty("klause.workspace.root")
-            else System.setProperty("klause.workspace.root", savedWorkspace)
         }
     }
 }

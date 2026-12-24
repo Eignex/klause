@@ -6,6 +6,7 @@ import com.eignex.klause.bench.catalog.FetchMethod
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.catalog.RemoteFile
+import com.eignex.klause.bench.withSystemProperties
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -23,13 +24,11 @@ import kotlin.test.assertFalse
 class CorpusFetcherTest {
     @Test
     fun `declared input discovery includes indexed members absent from a local subset`(@TempDir root: File) {
-        val properties = listOf(
-            "klause.bench.corpusCache", "klause.bench.corpus.shared", "klause.bench.declaredInputs",
-        ).associateWith(System::getProperty)
-        try {
-            System.setProperty("klause.bench.corpusCache", root.path)
-            System.setProperty("klause.bench.corpus.shared", "false")
-            System.setProperty("klause.bench.declaredInputs", "true")
+        withSystemProperties(
+            "klause.bench.corpusCache" to root.path,
+            "klause.bench.corpus.shared" to "false",
+            "klause.bench.declaredInputs" to "true",
+        ) {
             val pack = File(root, "pack").apply { mkdirs() }
             File(pack, "present.mps").writeText("present source")
             File(pack, "missing.mps").writeText("missing source")
@@ -46,10 +45,6 @@ class CorpusFetcherTest {
             )
 
             assertEquals(setOf("missing", "present"), selected.map { it.name }.toSet())
-        } finally {
-            properties.forEach { (name, value) ->
-                if (value == null) System.clearProperty(name) else System.setProperty(name, value)
-            }
         }
     }
 
@@ -122,13 +117,11 @@ class CorpusFetcherTest {
 
     @Test
     fun `selective HTTP member reuses already unpacked plain file without redownloading`(@TempDir root: File) {
-        val properties = listOf(
-            "klause.bench.corpusCache", "klause.bench.corpus.shared", "klause.bench.declaredInputs",
-        ).associateWith(System::getProperty)
-        try {
-            System.setProperty("klause.bench.corpusCache", root.path)
-            System.setProperty("klause.bench.corpus.shared", "false")
-            System.setProperty("klause.bench.declaredInputs", "false")
+        withSystemProperties(
+            "klause.bench.corpusCache" to root.path,
+            "klause.bench.corpus.shared" to "false",
+            "klause.bench.declaredInputs" to "false",
+        ) {
             val dir = File(root, "http-reuse").apply { mkdirs() }
             File(dir, CorpusStore.SELECTIVE).writeText("")
             val unpacked = File(dir, "qap15.mps").apply { writeText("NAME QAP15") }
@@ -143,10 +136,6 @@ class CorpusFetcherTest {
             val resolved = CorpusFetcher.resolve(ProblemSource.External(collection, "qap15.mps.zst"))
 
             assertEquals(unpacked.canonicalFile, resolved.canonicalFile)
-        } finally {
-            properties.forEach { (name, value) ->
-                if (value == null) System.clearProperty(name) else System.setProperty(name, value)
-            }
         }
     }
 }
