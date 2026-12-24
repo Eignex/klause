@@ -819,35 +819,8 @@ private fun verifyDiscreteBatch(
     boolValue: (Int) -> Boolean,
     intValue: (Int) -> Long,
 ): BatchCheck {
-    val factors = IntArrayList()
-    val bools = IntArrayList()
-    val ints = IntArrayList()
-    for (group in groups) {
-        for (f in group.factors) factors.add(f)
-        for (b in group.bools) bools.add(b)
-        for (x in group.ints) ints.add(x)
-    }
-    val merged = GroupCoordinates(factors.toIntArray(), bools.toIntArray(), ints.toIntArray(), IntArray(0))
-    val projection = selection.projectGroup(merged, stop) ?: return BatchCheck.Indeterminate
-    val model = projection.selection.problem
-    val pinnedIds = IntArrayList()
-    for (local in projection.bools.indices) {
-        if (root.boolValueOrNull(projection.bools[local]) != null) pinnedIds.add(local)
-    }
-    val pins = PropagationResult.Implied(
-        pinnedIds.toIntArray(),
-        BooleanArray(pinnedIds.size) { requireNotNull(root.boolValueOrNull(projection.bools[pinnedIds[it]])) },
-        IntArray(0),
-        LongArray(0),
-    )
-    val baked = BakedProblem(
-        model.numBoolVars, model.numIntVars, Array(projection.ints.size) { parent.rootIntDomain(projection.ints[it]) },
-        model.factors, pins, model.impliedFactorMask, model.hasSymmetryBreaking,
-        0, DoubleArray(0), DoubleArray(0),
-        modelBounds = model.intBounds, cancellation = stop, settings = model.settings,
-        projectionProviders = projection.selection.providers, projectionSelection = projection.selection::forEngineView,
-        semantics = model.semantics,
-    )
+    val projection = selection.projectGroup(mergeGroups(groups), stop) ?: return BatchCheck.Indeterminate
+    val baked = projection.bakeFrom(parent, root, stop)
     if (stop()) return BatchCheck.Indeterminate
     val sample = Sample(
         BooleanArray(projection.bools.size) { boolValue(projection.bools[it]) },
@@ -858,6 +831,32 @@ private fun verifyDiscreteBatch(
         is Verification.Rejected -> BatchCheck.Rejected
         is Verification.Indeterminate -> BatchCheck.Indeterminate
     }
+}
+
+private fun IndependentSourceProjection.bakeFrom(
+    parent: BakedProblem,
+    root: PropagationResult.Implied,
+    cancellation: ExecutionControl,
+): BakedProblem {
+    val model = selection.problem
+    val fixed = IntArrayList()
+    for (local in bools.indices) {
+        if (root.boolValueOrNull(bools[local]) != null) fixed.add(local)
+    }
+    val pins = PropagationResult.Implied(
+        fixed.toIntArray(),
+        BooleanArray(fixed.size) { requireNotNull(root.boolValueOrNull(bools[fixed[it]])) },
+        IntArray(0),
+        LongArray(0),
+    )
+    return BakedProblem(
+        model.numBoolVars, model.numIntVars, Array(ints.size) { parent.rootIntDomain(ints[it]) },
+        model.factors, pins, model.impliedFactorMask, model.hasSymmetryBreaking,
+        model.numRealVars, model.realLower, model.realUpper,
+        modelBounds = model.intBounds, cancellation = cancellation, settings = model.settings,
+        projectionProviders = selection.providers, projectionSelection = selection::forEngineView,
+        semantics = model.semantics,
+    )
 }
 
 private fun deadlineSliceMillis(stop: ExecutionControl, parts: Int): Long {
@@ -921,25 +920,7 @@ private fun FiniteExecutionRequest.child(
     childBudget: NodeBudget? = nodeBudget?.trackedChild(),
     blockHints: ProjectedDefinitionHints? = null,
 ): FiniteExecutionRequest? {
-    val model = block.selection.problem
-    val fixed = IntArrayList()
-    for (local in block.bools.indices) {
-        if (root.boolValueOrNull(block.bools[local]) != null) fixed.add(local)
-    }
-    val pins = PropagationResult.Implied(
-        fixed.toIntArray(),
-        BooleanArray(fixed.size) { requireNotNull(root.boolValueOrNull(block.bools[fixed[it]])) },
-        IntArray(0),
-        LongArray(0),
-    )
-    val baked = BakedProblem(
-        model.numBoolVars, model.numIntVars, Array(block.ints.size) { problem.rootIntDomain(block.ints[it]) },
-        model.factors, pins, model.impliedFactorMask, model.hasSymmetryBreaking,
-        model.numRealVars, model.realLower, model.realUpper,
-        modelBounds = model.intBounds, cancellation = childCancellation, settings = model.settings,
-        projectionProviders = block.selection.providers, projectionSelection = block.selection::forEngineView,
-        semantics = model.semantics,
-    )
+    val baked = block.bakeFrom(problem, root, childCancellation)
     if (childCancellation()) return null
     val cost = if (childOptimize) objective?.let(block::objective) else null
     val plan = baked.prepareExecutionPlan(cost, preferFinite = true, cancellation = childCancellation)

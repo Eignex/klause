@@ -312,30 +312,14 @@ private fun executeSourceFinite(
                 toleranceCheck = request.toleranceCheck,
             )
         )
-        is SourceFiniteControls.LocalSearch -> {
-            val completion = if (request.problem.numRealVars > 0) {
-                LeafRealCompletion(
-                    request.problem, null, request.toleranceCheck,
-                    numericalLp = request.lpSolveContext.numericalDeductions,
-                )
-            } else null
-            try {
-                LocalSearchSolver(request.problem, completion = completion).solve(
-                    controls.params.copy(cancellation = controls.cancellation.includingStop(request.cancellation)),
-                )
-            } finally {
-                completion?.close()
-            }
+        is SourceFiniteControls.LocalSearch -> request.withLocalSearch(null) {
+            it.solve(controls.params.copy(cancellation = controls.cancellation.includingStop(request.cancellation)))
         }
     }
     val sample = (solved as? SolveResult.Sat)?.assignment
     if (sample != null) callbacks.onSample(sample)
     return FiniteExecutionResult.Completed(
-        when (solved) {
-            is SolveResult.Sat -> FiniteExecutionVerdict.SAT
-            is SolveResult.Unsat -> FiniteExecutionVerdict.UNSAT
-            is SolveResult.Unknown -> FiniteExecutionVerdict.UNKNOWN
-        },
+        solved.finitePortfolioVerdict(),
         solved.stats,
         if (sample == null) 0L else 1L,
         sample,
@@ -343,6 +327,20 @@ private fun executeSourceFinite(
         nativeSourceResult = solved,
         terminationReason = (solved as? SolveResult.Unknown)?.reason,
     )
+}
+
+private inline fun <T> FiniteExecutionRequest.withLocalSearch(
+    objective: LinearObjective?,
+    run: (LocalSearchSolver) -> T,
+): T {
+    val completion = if (problem.numRealVars > 0) {
+        LeafRealCompletion(problem, objective, toleranceCheck, numericalLp = lpSolveContext.numericalDeductions)
+    } else null
+    return try {
+        run(LocalSearchSolver(problem, completion = completion))
+    } finally {
+        completion?.close()
+    }
 }
 
 private fun executeSourceMinimum(
@@ -357,13 +355,7 @@ private fun executeSourceMinimum(
     val sample = result.assignment
     if (sample != null) callbacks.onSample(sample)
     return FiniteExecutionResult.Completed(
-        when (result) {
-            is MinimizeResult.Optimal -> FiniteExecutionVerdict.OPTIMAL
-            is MinimizeResult.BestFound -> FiniteExecutionVerdict.BEST_FOUND
-            is MinimizeResult.Unbounded -> FiniteExecutionVerdict.UNBOUNDED
-            is MinimizeResult.Infeasible -> FiniteExecutionVerdict.UNSAT
-            is MinimizeResult.Unknown -> FiniteExecutionVerdict.UNKNOWN
-        },
+        result.finitePortfolioVerdict(),
         result.stats,
         if (sample == null) 0L else 1L,
         sample,
@@ -386,21 +378,11 @@ private fun executeSourceLinearMinimum(
                 toleranceCheck = request.toleranceCheck, optimalityGap = request.optimalityGap,
             )
         )
-        is SourceFiniteControls.LocalSearch -> {
-            val completion = if (request.problem.numRealVars > 0) {
-                LeafRealCompletion(
-                    request.problem, objective, request.toleranceCheck,
-                    numericalLp = request.lpSolveContext.numericalDeductions,
-                )
-            } else null
-            try {
-                LocalSearchSolver(request.problem, completion = completion).minimize(
-                    objective,
-                    controls.params.copy(cancellation = controls.cancellation.includingStop(request.cancellation)),
-                )
-            } finally {
-                completion?.close()
-            }
+        is SourceFiniteControls.LocalSearch -> request.withLocalSearch(objective) {
+            it.minimize(
+                objective,
+                controls.params.copy(cancellation = controls.cancellation.includingStop(request.cancellation)),
+            )
         }
     }
 }
@@ -506,27 +488,7 @@ private fun executeFixedSatisfy(
 ): FiniteExecutionResult.Completed {
     val enumerating = request.allSolutions || (request.solutionCap ?: 1L) > 1L
     val limit = if (enumerating) request.solutionCap ?: Long.MAX_VALUE else 1L
-    if (!enumerating) {
-        val result = solver.solve(params)
-        val verdict = when (result) {
-            is SolveResult.Sat -> {
-                callbacks.onSample(result.assignment)
-                FiniteExecutionVerdict.SAT
-            }
-
-            is SolveResult.Unsat -> FiniteExecutionVerdict.UNSAT
-
-            is SolveResult.Unknown -> FiniteExecutionVerdict.UNKNOWN
-        }
-        return FiniteExecutionResult.Completed(
-            verdict = verdict,
-            stats = result.stats,
-            solutions = if (result is SolveResult.Sat) 1 else 0,
-            bestSample = null,
-            elapsedMs = start.elapsedNow().inWholeMilliseconds,
-            terminationReason = (result as? SolveResult.Unknown)?.reason,
-        )
-    }
+    if (!enumerating) return completeSatisfy(solver.solve(params), callbacks, start)
 
     var solutions = 0L
     var timedOut = false
@@ -807,7 +769,7 @@ private fun executePortfolio(
                 val result = it.minimize(request.cancellation, onImprovement)
                 executePortfolioOptimize(result, streamed, callbacks, start)
             } else {
-                executePortfolioSatisfy(it.solve(request.cancellation), callbacks, start)
+                completeSatisfy(it.solve(request.cancellation), callbacks, start)
             }
             completed.nativeObjectiveBound = finiteObjectiveBound(it.nativeObjectiveBound, request.sourceMapping)
             completed.withCompleteSearch(it.completeSearchAdmitted)
@@ -831,7 +793,7 @@ internal fun clausalDefaultScenario(
     return scenario.copy(arms = 2)
 }
 
-private fun executePortfolioSatisfy(
+private fun completeSatisfy(
     result: SolveResult,
     callbacks: FiniteExecutionCallbacks,
     start: TimeMark,

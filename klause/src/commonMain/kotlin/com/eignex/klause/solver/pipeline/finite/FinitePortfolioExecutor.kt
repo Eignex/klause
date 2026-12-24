@@ -69,19 +69,7 @@ internal fun FinitePipeline.portfolioExecutor(
     onFault: ((ArmFault) -> Unit)?,
     preparedPlan: PreparedSourcePlan,
     cancellation: ExecutionControl,
-): PortfolioExecutor = portfolioExecutor(
-    problem, scenario, objective, onEvent, onFault, preparedPlan, cancellation, false,
-)
-
-internal fun FinitePipeline.portfolioExecutor(
-    problem: BakedProblem,
-    scenario: PortfolioScenario,
-    objective: LinearObjective?,
-    onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-    onFault: ((ArmFault) -> Unit)?,
-    preparedPlan: PreparedSourcePlan,
-    cancellation: ExecutionControl,
-    numericalCompletion: Boolean,
+    numericalCompletion: Boolean = false,
     sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
     numericalCompanions: FiniteNumericalOptions? = null,
     improvementProofShare: Double = 0.5,
