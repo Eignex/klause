@@ -1072,6 +1072,62 @@ class LinearSourceExecutionTest {
         assertTrue(outcome.nominalSourceExact)
     }
 
+    @Test
+    fun `numerical open linear search should close triangle packing roots with source cuts`() {
+        val source = assertNotNull(Mps.parse(
+            """
+            ROWS
+             N COST
+             L A01
+             L A12
+             L A20
+             L B01
+             L B12
+             L B20
+             G LINK
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             X0 COST -2 A01 1 A20 1 LINK -1
+             X1 COST -1 A01 1 A12 1
+             X2 COST -1 A12 1 A20 1
+             Y0 COST -2 B01 1 B20 1 LINK -1
+             Y1 COST -1 B01 1 B12 1
+             Y2 COST -1 B12 1 B20 1
+             Z COST 1 LINK 1
+             M1 'MARKER' 'INTEND'
+            RHS
+             RHS A01 1 A12 1
+             RHS A20 1 B01 1
+             RHS B12 1 B20 1
+            BOUNDS
+             UP B X0 1
+             UP B X1 1
+             UP B X2 1
+             UP B Y0 1
+             UP B Y1 1
+             UP B Y2 1
+             LI B Z 0
+            ENDATA
+            """.trimIndent(),
+        ).toLinearSourceProblem())
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
+        fun solve(cuts: Boolean) = SourceSetup.execute(
+            SourceExecutionRequest(
+                invocation,
+                ExecutionOptions(ExecutionOption.sourceCuts(cuts), ExecutionOption.nodeLimit(1L)),
+                presolveConfig = PresolveConfig.NONE,
+                nodeBudget = NodeBudget(1L),
+            ),
+        )
+
+        val withCuts = assertNotNull(assertIs<SourceExecutionResult.Linear>(solve(cuts = true)).linearSource)
+        val withoutCuts = assertNotNull(assertIs<SourceExecutionResult.Linear>(solve(cuts = false)).linearSource)
+
+        assertEquals(LinearSourceConclusion.OPTIMAL, withCuts.conclusion)
+        assertEquals(BigFraction.ofLong(-2L), withCuts.incumbent?.objective)
+        assertFalse(withoutCuts.conclusion == LinearSourceConclusion.OPTIMAL)
+    }
+
     private fun openMpsResult(text: String): SourceExecutionResult {
         val source = checkNotNull(Mps.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
             .toLinearSourceProblem())

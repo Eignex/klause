@@ -53,7 +53,7 @@ internal class LinearAuthorityInvocation(
     guidance: Boolean = false,
     private val funding: SourceLpFunding = borrowedAuthority?.funding
         ?: SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit),
-    cuts: Boolean = boundOrdered && params.sourceCuts,
+    cuts: Boolean? = null,
     activeRows: Boolean = false,
     aggregateBranching: Boolean = false,
     private val onIncumbentImport: (() -> Unit)? = null,
@@ -103,6 +103,7 @@ internal class LinearAuthorityInvocation(
         funding = funding,
     )
     val numericalSearch = numerical?.invoke(budget) { sample, exact -> acceptOffer(sample, exact, external = false) }
+    private val useCuts = cuts ?: ((boundOrdered || numericalSearch != null) && params.sourceCuts)
     val isDone: Boolean get() = result != null
     fun captureTo(journal: LinearAuthorityCapture) = component.captureTo(journal)
     val work: Long get() = state.work.spent.let { it + minOf(funding.spent / LP_WORK_PER_NODE, Long.MAX_VALUE - it) }
@@ -123,7 +124,7 @@ internal class LinearAuthorityInvocation(
         borrowedAuthority = borrowedAuthority,
         useGuidance = boundOrdered || guidance,
         inheritBounds = boundOrdered,
-        useCuts = cuts,
+        useCuts = useCuts,
         useActiveRows = activeRows,
         aggregateBranching = aggregateBranching,
         gap = gap,
@@ -138,7 +139,7 @@ internal class LinearAuthorityInvocation(
         adapter = component,
         config = BnbConfig(
             branchingMode = branchingMode,
-            rootCutRounds = if (numericalSearch != null) params.sourceCuts else false,
+            rootCutRounds = if (numericalSearch != null) useCuts else false,
             integralityTolerance = lpIntegralityTolerance(budget.context.feasibilityTolerance),
             boundPruningTolerance = 0.0,
             dfsTieBreak = numericalSearch == null && !boundOrdered,
