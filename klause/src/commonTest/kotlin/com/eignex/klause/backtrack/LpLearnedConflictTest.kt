@@ -11,7 +11,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBoolValue
-import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchLearnedConflict
@@ -23,6 +22,9 @@ import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchRunLifecycle
 import com.eignex.klause.solver.search.SearchRunObserver
 import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.solver.search.beforeBranch
+import com.eignex.klause.solver.search.onAssertion
+import com.eignex.klause.solver.search.pauseOnCancellation
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -46,17 +48,13 @@ class LpLearnedConflictTest {
                 val native = PropagationSession(Problem(3, 0, emptyArray(), emptyArray()), nativeSat = nativeSat)
                 val cp = CpSearchComponent(native, branching = CpBranching.None)
                 val learning = LearnOnce(cp) { it.boolValue(0) == false }
-                val before = object : SearchComponent {
-                    override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                        if (decision == SearchDecision.Bool(Lit.make(1, true))) acceptedBefore++
-                        return ComponentResult.Consistent
-                    }
+                val before = onAssertion { decision, _ ->
+                    if (decision == SearchDecision.Bool(Lit.make(1, true))) acceptedBefore++
+                    ComponentResult.Consistent
                 }
-                val after = object : SearchComponent {
-                    override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                        if (decision == SearchDecision.Bool(Lit.make(1, true))) acceptedAfter++
-                        return ComponentResult.Consistent
-                    }
+                val after = onAssertion { decision, _ ->
+                    if (decision == SearchDecision.Bool(Lit.make(1, true))) acceptedAfter++
+                    ComponentResult.Consistent
                 }
                 LpPropagator(object : LpSearchPolicy {
                     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
@@ -155,7 +153,7 @@ class LpLearnedConflictTest {
                 val session = SearchSession(listOf(cp, lp), cancellation = ExecutionControl { cancelled })
                 assertIs<ComponentResult.Consistent>(session.initialize())
                 val run = session.openRun(2, nodePolicy = LearnOnce(cp, ::unitConflict),
-                    lifecycle = PauseOnCancellation)
+                    lifecycle = pauseOnCancellation)
 
                 if (pauseFirst) {
                     assertIs<SearchRunEvent.Paused>(run.next())
@@ -202,12 +200,10 @@ class LpLearnedConflictTest {
         val cp = CpSearchComponent(native, branching = CpBranching.None)
         val session = SearchSession(listOf(cp), cancellation = ExecutionControl { cancelled })
         assertIs<ComponentResult.Consistent>(session.initialize())
-        val run = session.openRun(2, nodePolicy = object : SearchNodePolicy {
-            override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
-                cancelled = true
-                return SearchNodeDisposition.Backjump(unitConflict(cp))
-            }
-        }, lifecycle = PauseOnCancellation)
+        val run = session.openRun(2, nodePolicy = beforeBranch {
+            cancelled = true
+            SearchNodeDisposition.Backjump(unitConflict(cp))
+        }, lifecycle = pauseOnCancellation)
 
         assertEquals(SearchRunEvent.Indeterminate.Component, run.next())
         assertTrue(native.fixpointCancelled)
@@ -233,7 +229,7 @@ class LpLearnedConflictTest {
         }).use { lp ->
             val session = SearchSession(listOf(cp, lp), cancellation = ExecutionControl { cancelled })
             assertIs<ComponentResult.Consistent>(session.initialize())
-            val run = session.openRun(2, nodePolicy = learning, lifecycle = PauseOnCancellation)
+            val run = session.openRun(2, nodePolicy = learning, lifecycle = pauseOnCancellation)
 
             assertIs<SearchRunEvent.Paused>(run.next())
             assertTrue(run.learnedPropagationPending)
@@ -272,7 +268,7 @@ class LpLearnedConflictTest {
             val session = SearchSession(listOf(cp, lp), cancellation = ExecutionControl { cancelled })
             assertIs<ComponentResult.Consistent>(session.initialize())
             val run = session.openRun(2, modelContinuation = SearchModelContinuation.Chronological,
-                nodePolicy = learning, lifecycle = PauseOnCancellation)
+                nodePolicy = learning, lifecycle = pauseOnCancellation)
 
             assertIs<SearchRunEvent.Paused>(run.next())
             cancelled = false
@@ -312,10 +308,6 @@ class LpLearnedConflictTest {
             issued = true
             return SearchNodeDisposition.Backjump(conflict(cp))
         }
-    }
-
-    private object PauseOnCancellation : SearchRunLifecycle {
-        override fun onCancellation(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Pause
     }
 }
 

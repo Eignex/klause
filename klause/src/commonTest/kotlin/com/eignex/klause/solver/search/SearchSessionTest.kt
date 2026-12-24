@@ -23,19 +23,15 @@ class SearchSessionTest {
         val publisher = object : SearchComponent {
             override fun initialize(context: SearchContext): ComponentResult = context.publish(0)
         }
-        val first = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                assertEquals(SearchDecision.Bool(0), decision)
-                accepted++
-                return ComponentResult.Consistent
-            }
+        val first = onAssertion { decision, _ ->
+            assertEquals(SearchDecision.Bool(0), decision)
+            accepted++
+            ComponentResult.Consistent
         }
-        val last = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                assertEquals(SearchDecision.Bool(0), decision)
-                attempts++
-                return if (blocked) ComponentResult.Indeterminate else ComponentResult.Consistent
-            }
+        val last = onAssertion { decision, _ ->
+            assertEquals(SearchDecision.Bool(0), decision)
+            attempts++
+            if (blocked) ComponentResult.Indeterminate else ComponentResult.Consistent
         }
         val session = SearchSession(listOf(publisher, first, last))
         assertIs<ComponentResult.Indeterminate>(session.initialize())
@@ -53,16 +49,13 @@ class SearchSessionTest {
     @Test
     fun `retraction should discard an interrupted publication from the abandoned level`() {
         var attempts = 0
-        val publisher = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
-                if (decision == SearchDecision.Bool(0)) context.publish(2) else ComponentResult.Consistent
+        val publisher = onAssertion { decision, context ->
+            if (decision == SearchDecision.Bool(0)) context.publish(2) else ComponentResult.Consistent
         }
-        val peer = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                if (decision != SearchDecision.Bool(2)) return ComponentResult.Consistent
-                attempts++
-                return ComponentResult.Indeterminate
-            }
+        val peer = onAssertion { decision, _ ->
+            if (decision != SearchDecision.Bool(2)) return@onAssertion ComponentResult.Consistent
+            attempts++
+            ComponentResult.Indeterminate
         }
         val session = SearchSession(listOf(publisher, peer))
         assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(0)))
@@ -88,13 +81,8 @@ class SearchSessionTest {
 
         for ((decision, expected) in decisions) {
             val work = OpenTheoryWorkSink()
-            val brancher = object : SearchBrancher {
-                override fun nextBranch(context: SearchContext): List<SearchDecision>? =
-                    if (context.decisionLevel == 0) listOf(decision) else null
-            }
-            val component = object : SearchComponent {
-                override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
-            }
+            val brancher = branchWith { context -> if (context.decisionLevel == 0) listOf(decision) else null }
+            val component = leafCheck { ComponentCheck.Feasible }
             val session = SearchComponentSet(listOf(component), listOf(brancher)).session()
             session.bindOpenTheoryWork(work)
 
@@ -108,11 +96,7 @@ class SearchSessionTest {
     @Test
     fun `a refused sibling after fixed work exhaustion should be indeterminate`() {
         val work = OpenTheoryWorkSink(limit = 1)
-        val session = SearchSession(
-            listOf(object : SearchComponent {
-                override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Infeasible()
-            }),
-        )
+        val session = SearchSession(listOf(leafCheck { ComponentCheck.Infeasible() }))
         session.bindOpenTheoryWork(work)
 
         val result = session.solve(numBoolVars = 1)
@@ -162,15 +146,12 @@ class SearchSessionTest {
     @Test
     fun `component implication should reach peers and retract with its decision level`() {
         var observed: Boolean? = null
-        val source = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
-                context.imply(2, SearchExplanation(intArrayOf(decision.let { (it as SearchDecision.Bool).literal })))
+        val source = onAssertion { decision, context ->
+            context.imply(2, SearchExplanation(intArrayOf(decision.let { (it as SearchDecision.Bool).literal })))
         }
-        val peer = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                if ((decision as SearchDecision.Bool).literal == 2) observed = context.boolValue(1)
-                return ComponentResult.Consistent
-            }
+        val peer = onAssertion { decision, context ->
+            if ((decision as SearchDecision.Bool).literal == 2) observed = context.boolValue(1)
+            ComponentResult.Consistent
         }
         val session = SearchSession(listOf(source, peer))
 
@@ -184,15 +165,10 @@ class SearchSessionTest {
     @Test
     fun `component integer bounds should be shared semantically and retract with the trail`() {
         var observed: Long? = null
-        val source = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
-                context.publish(SearchDecision.IntAtMost(7, 4))
-        }
-        val peer = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                if (decision is SearchDecision.IntAtMost) observed = context.intUpperBound(7)
-                return ComponentResult.Consistent
-            }
+        val source = onAssertion { _, context -> context.publish(SearchDecision.IntAtMost(7, 4)) }
+        val peer = onAssertion { decision, context ->
+            if (decision is SearchDecision.IntAtMost) observed = context.intUpperBound(7)
+            ComponentResult.Consistent
         }
         val session = SearchSession(listOf(source, peer))
 
@@ -208,17 +184,13 @@ class SearchSessionTest {
     fun `native component import should reach peers without reasserting the source`() {
         var sourceAssertions = 0
         var peerAssertions = 0
-        val source = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                sourceAssertions++
-                return ComponentResult.Consistent
-            }
+        val source = onAssertion { _, _ ->
+            sourceAssertions++
+            ComponentResult.Consistent
         }
-        val peer = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                peerAssertions++
-                return ComponentResult.Consistent
-            }
+        val peer = onAssertion { _, _ ->
+            peerAssertions++
+            ComponentResult.Consistent
         }
         val session = SearchSession(listOf(source, peer))
 
@@ -263,12 +235,8 @@ class SearchSessionTest {
 
     @Test
     fun `Boolean driver should backtrack a component-refuted clause-consistent leaf`() {
-        val refuter = object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck = if (context.boolValue(0) == false) {
-                ComponentCheck.Infeasible()
-            } else {
-                ComponentCheck.Feasible
-            }
+        val refuter = leafCheck { context ->
+            if (context.boolValue(0) == false) ComponentCheck.Infeasible() else ComponentCheck.Feasible
         }
         val session = SearchSession(listOf(ClauseSearchComponent(listOf(Clause(intArrayOf(0, 2)))), refuter))
 
@@ -281,15 +249,10 @@ class SearchSessionTest {
 
     @Test
     fun `Boolean driver should retain a sound leaf explanation as a learned clause`() {
-        val session = SearchSession(
-            listOf(object : SearchComponent {
-                override fun check(context: SearchContext): ComponentCheck = if (context.boolValue(0) == false) {
-                    ComponentCheck.Infeasible(SearchExplanation(intArrayOf(0)))
-                } else {
-                    ComponentCheck.Feasible
-                }
-            }),
-        )
+        val session = SearchSession(listOf(leafCheck { context ->
+            if (context.boolValue(0) == false) ComponentCheck.Infeasible(SearchExplanation(intArrayOf(0)))
+            else ComponentCheck.Feasible
+        }))
 
         assertIs<BooleanSearchResult.Satisfied>(session.solveBoolean(1))
 
@@ -391,20 +354,12 @@ class SearchSessionTest {
 
     @Test
     fun `generic driver should backtrack component branches through the shared trail`() {
-        val brancher = object : SearchBrancher {
-            override fun nextBranch(context: SearchContext): List<SearchDecision>? =
-                if (context.intLowerBound(0) == null) {
-                    listOf(SearchDecision.IntEqual(0, 0), SearchDecision.IntEqual(0, 1))
-                } else {
-                    null
-                }
+        val brancher = branchWith { context ->
+            if (context.intLowerBound(0) == null) listOf(SearchDecision.IntEqual(0, 0), SearchDecision.IntEqual(0, 1))
+            else null
         }
-        val refuter = object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck = if (context.intLowerBound(0) == 0L) {
-                ComponentCheck.Infeasible()
-            } else {
-                ComponentCheck.Feasible
-            }
+        val refuter = leafCheck { context ->
+            if (context.intLowerBound(0) == 0L) ComponentCheck.Infeasible() else ComponentCheck.Feasible
         }
         val session = SearchSession(listOf(brancher, refuter))
 
@@ -616,18 +571,14 @@ class SearchSessionTest {
     fun `a brancher that sees the deadline should stop the run before its branch is committed`() {
         var fired = false
         var asserted = 0
-        val brancher = object : SearchBrancher {
-            override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-                fired = true
-                context.requestCancellationPoll()
-                return listOf(SearchDecision.IntEqual(0, 0))
-            }
+        val brancher = branchWith { context ->
+            fired = true
+            context.requestCancellationPoll()
+            listOf(SearchDecision.IntEqual(0, 0))
         }
-        val component = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                asserted++
-                return ComponentResult.Consistent
-            }
+        val component = onAssertion { _, _ ->
+            asserted++
+            ComponentResult.Consistent
         }
         val session = SearchSession(listOf(brancher, component), cancellation = ExecutionControl { fired })
 
@@ -642,20 +593,13 @@ class SearchSessionTest {
         val rejected = object : SearchTheoryDecision {}
         val accepted = object : SearchTheoryDecision {}
         val work = OpenTheoryWorkSink()
-        val component = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
-                if ((decision as SearchDecision.Theory).decision === rejected) {
-                    ComponentResult.Conflict()
-                } else {
-                    ComponentResult.Consistent
-                }
+        val component = onAssertion { decision, _ ->
+            if ((decision as SearchDecision.Theory).decision === rejected) ComponentResult.Conflict()
+            else ComponentResult.Consistent
         }
-        val brancher = object : SearchBrancher {
-            override fun nextBranch(context: SearchContext): List<SearchDecision>? = if (context.decisionLevel == 0) {
-                listOf(SearchDecision.Theory(rejected), SearchDecision.Theory(accepted))
-            } else {
-                null
-            }
+        val brancher = branchWith { context ->
+            if (context.decisionLevel == 0) listOf(SearchDecision.Theory(rejected), SearchDecision.Theory(accepted))
+            else null
         }
         val session = SearchComponentSet(listOf(component), listOf(brancher)).session()
         session.bindOpenTheoryWork(work)
@@ -672,9 +616,8 @@ class SearchSessionTest {
         val session = SearchSession(emptyList())
         val run = session.openRun(
             numBoolVars = 1,
-            modelPolicy = object : SearchModelPolicy {
-                override fun onModel(model: AssembledSearchModel, context: SearchContext): SearchModelDisposition =
-                    if (++seen == 1) SearchModelDisposition.Continue else SearchModelDisposition.Surface
+            modelPolicy = decideModels {
+                if (++seen == 1) SearchModelDisposition.Continue else SearchModelDisposition.Surface
             },
         )
 
@@ -690,11 +633,9 @@ class SearchSessionTest {
         val session = SearchSession(emptyList(), cancellation = ExecutionControl { skipped > 0 })
         val run = session.openRun(
             numBoolVars = 10,
-            modelPolicy = object : SearchModelPolicy {
-                override fun onModel(model: AssembledSearchModel, context: SearchContext): SearchModelDisposition {
-                    skipped++
-                    return SearchModelDisposition.Skip
-                }
+            modelPolicy = decideModels {
+                skipped++
+                SearchModelDisposition.Skip
             },
         )
 
@@ -709,16 +650,12 @@ class SearchSessionTest {
         val session = SearchSession(emptyList(), cancellation = ExecutionControl { cancelled })
         val run = session.openRun(
             numBoolVars = 0,
-            modelPolicy = object : SearchModelPolicy {
-                override fun onModel(model: AssembledSearchModel, context: SearchContext): SearchModelDisposition {
-                    checked++
-                    cancelled = true
-                    return SearchModelDisposition.Skip
-                }
+            modelPolicy = decideModels {
+                checked++
+                cancelled = true
+                SearchModelDisposition.Skip
             },
-            lifecycle = object : SearchRunLifecycle {
-                override fun onCancellation(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Pause
-            },
+            lifecycle = pauseOnCancellation,
         )
         assertIs<SearchRunEvent.Paused>(run.next())
 
@@ -736,17 +673,13 @@ class SearchSessionTest {
         val session = SearchSession(emptyList(), cancellation = ExecutionControl { cancelled })
         val run = session.openRun(
             numBoolVars = 1,
-            modelPolicy = object : SearchModelPolicy {
-                override fun onModel(model: AssembledSearchModel, context: SearchContext): SearchModelDisposition {
-                    checked++
-                    if (checked > 1) return SearchModelDisposition.Surface
-                    cancelled = true
-                    return SearchModelDisposition.Skip
-                }
+            modelPolicy = decideModels {
+                checked++
+                if (checked > 1) return@decideModels SearchModelDisposition.Surface
+                cancelled = true
+                SearchModelDisposition.Skip
             },
-            lifecycle = object : SearchRunLifecycle {
-                override fun onCancellation(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Pause
-            },
+            lifecycle = pauseOnCancellation,
         )
         assertIs<SearchRunEvent.Paused>(run.next())
 
@@ -763,9 +696,8 @@ class SearchSessionTest {
         val session = SearchSession(emptyList())
         val run = session.openRun(
             numBoolVars = 1,
-            nodePolicy = object : SearchNodePolicy {
-                override fun beforeBranch(context: SearchContext): SearchNodeDisposition =
-                    if (++calls >= 2) SearchNodeDisposition.Prune else SearchNodeDisposition.Expand
+            nodePolicy = beforeBranch {
+                if (++calls >= 2) SearchNodeDisposition.Prune else SearchNodeDisposition.Expand
             },
         )
 
@@ -838,20 +770,14 @@ class SearchSessionTest {
     @Test
     fun `pausing between failed siblings should retain the untried alternative`() {
         val attempted = ArrayList<Long>()
-        val brancher = object : SearchBrancher {
-            override fun nextBranch(context: SearchContext): List<SearchDecision>? =
-                if (context.intLowerBound(0) == null) {
-                    listOf(SearchDecision.IntEqual(0, 0), SearchDecision.IntEqual(0, 1))
-                } else {
-                    null
-                }
+        val brancher = branchWith { context ->
+            if (context.intLowerBound(0) == null) listOf(SearchDecision.IntEqual(0, 0), SearchDecision.IntEqual(0, 1))
+            else null
         }
-        val refuter = object : SearchComponent {
-            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-                val value = (decision as SearchDecision.IntEqual).value
-                attempted += value
-                return if (value == 0L) ComponentResult.Conflict() else ComponentResult.Consistent
-            }
+        val refuter = onAssertion { decision, _ ->
+            val value = (decision as SearchDecision.IntEqual).value
+            attempted += value
+            if (value == 0L) ComponentResult.Conflict() else ComponentResult.Consistent
         }
         val session = SearchSession(listOf(brancher, refuter))
         val run = session.openRun(numBoolVars = 0)
@@ -869,11 +795,9 @@ class SearchSessionTest {
     @Test
     fun `a spent slice after the last rejected leaf should not replay the exhausted root`() {
         var checked = false
-        val component = object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                checked = true
-                return ComponentCheck.Infeasible()
-            }
+        val component = leafCheck {
+            checked = true
+            ComponentCheck.Infeasible()
         }
         val session = SearchSession(listOf(component), cancellation = ExecutionControl { checked })
         val run = session.openRun(numBoolVars = 0)
@@ -974,27 +898,25 @@ class SearchSessionTest {
     fun `addLemma during leaf check should trigger branching over new dynamic atoms`() {
         data class Tag(val name: String) : SearchTheoryDecision
         var splitAtom: SearchTheoryAtom? = null
-        val component = object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                val existing = splitAtom
-                if (existing == null) {
-                    val created = assertNotNull(context.registerAtom(Tag("a"), Tag("not a")))
-                    val second = assertNotNull(context.registerAtom(Tag("b"), Tag("not b")))
-                    splitAtom = created
-                    // Require a or b, and forbid a so only b holds.
-                    assertIs<ComponentResult.Consistent>(
-                        context.addLemma(
-                            SearchExplanation(intArrayOf(created.positive.literal, second.positive.literal)),
-                        ),
-                    )
-                    assertIs<ComponentResult.Consistent>(
-                        context.addLemma(SearchExplanation(intArrayOf(created.negative.literal))),
-                    )
-                    return ComponentCheck.Feasible
-                }
-                val aVal = context.boolValue(existing.positive.literal ushr 1)
-                return if (aVal == false) ComponentCheck.Feasible else ComponentCheck.Infeasible()
+        val component = leafCheck { context ->
+            val existing = splitAtom
+            if (existing == null) {
+                val created = assertNotNull(context.registerAtom(Tag("a"), Tag("not a")))
+                val second = assertNotNull(context.registerAtom(Tag("b"), Tag("not b")))
+                splitAtom = created
+                // Require a or b, and forbid a so only b holds.
+                assertIs<ComponentResult.Consistent>(
+                    context.addLemma(
+                        SearchExplanation(intArrayOf(created.positive.literal, second.positive.literal)),
+                    ),
+                )
+                assertIs<ComponentResult.Consistent>(
+                    context.addLemma(SearchExplanation(intArrayOf(created.negative.literal))),
+                )
+                return@leafCheck ComponentCheck.Feasible
             }
+            val aVal = context.boolValue(existing.positive.literal ushr 1)
+            if (aVal == false) ComponentCheck.Feasible else ComponentCheck.Infeasible()
         }
         val registry = SearchAtomRegistry(sourceBooleanCount = 1)
         val session = SearchSession(listOf(component), atoms = registry)
@@ -1011,25 +933,23 @@ class SearchSessionTest {
     @Test
     fun `addLemma during leaf check should refute an inconsistent dynamic split`() {
         var injected = false
-        val component = object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                if (!injected) {
-                    injected = true
-                    val aux = assertNotNull(context.allocateBoolean())
-                    val pos = aux shl 1
-                    val neg = pos xor 1
-                    // Inject (aux) and (~aux) as two non-unit lemmas with literal 0 to force a contradiction.
-                    assertIs<ComponentResult.Consistent>(
-                        context.addLemma(SearchExplanation(intArrayOf(Lit.make(0, false), pos))),
-                    )
-                    val second = context.addLemma(SearchExplanation(intArrayOf(Lit.make(0, false), neg)))
-                    if (second is ComponentResult.Conflict) return ComponentCheck.Infeasible(second.explanation)
-                    val third = context.addLemma(SearchExplanation(intArrayOf(Lit.make(0, true))))
-                    if (third is ComponentResult.Conflict) return ComponentCheck.Infeasible(third.explanation)
-                    return ComponentCheck.Feasible
-                }
-                return ComponentCheck.Feasible
+        val component = leafCheck { context ->
+            if (!injected) {
+                injected = true
+                val aux = assertNotNull(context.allocateBoolean())
+                val pos = aux shl 1
+                val neg = pos xor 1
+                // Inject (aux) and (~aux) as two non-unit lemmas with literal 0 to force a contradiction.
+                assertIs<ComponentResult.Consistent>(
+                    context.addLemma(SearchExplanation(intArrayOf(Lit.make(0, false), pos))),
+                )
+                val second = context.addLemma(SearchExplanation(intArrayOf(Lit.make(0, false), neg)))
+                if (second is ComponentResult.Conflict) return@leafCheck ComponentCheck.Infeasible(second.explanation)
+                val third = context.addLemma(SearchExplanation(intArrayOf(Lit.make(0, true))))
+                if (third is ComponentResult.Conflict) return@leafCheck ComponentCheck.Infeasible(third.explanation)
+                return@leafCheck ComponentCheck.Feasible
             }
+            ComponentCheck.Feasible
         }
         val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(sourceBooleanCount = 1))
         assertIs<ComponentResult.Consistent>(session.initialize())
@@ -1040,17 +960,12 @@ class SearchSessionTest {
     @Test
     fun `repeating an already satisfied lemma during leaf check should produce a model`() {
         var checks = 0
-        val component = object : SearchComponent {
-            override fun check(context: SearchContext): ComponentCheck {
-                checks++
-                if (checks > 4) return ComponentCheck.Indeterminate
-                val result = context.addLemma(SearchExplanation(intArrayOf(Lit.make(0, true))))
-                return if (result is ComponentResult.Conflict) {
-                    ComponentCheck.Infeasible(result.explanation)
-                } else {
-                    ComponentCheck.Feasible
-                }
-            }
+        val component = leafCheck { context ->
+            checks++
+            if (checks > 4) return@leafCheck ComponentCheck.Indeterminate
+            val result = context.addLemma(SearchExplanation(intArrayOf(Lit.make(0, true))))
+            if (result is ComponentResult.Conflict) ComponentCheck.Infeasible(result.explanation)
+            else ComponentCheck.Feasible
         }
         val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(sourceBooleanCount = 1))
         assertIs<ComponentResult.Consistent>(session.initialize())
