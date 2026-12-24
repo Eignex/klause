@@ -20,7 +20,6 @@ import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.binarySearchInt
-import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntHashSet
@@ -193,25 +192,18 @@ object RootBaker {
         val prober = SacProber(problem, config, factorWeights, cancellation)
         prober.forEachOpenVariable(rng, { acc }) { v, curMin, curMax ->
             val orig = problem.rootIntDomain(v)
-            val deductions = acc.deductions
-            val setIdx = deductions.intSetKeys.binarySearchInt(v)
-            val setStart = if (setIdx >= 0) deductions.intSetOffsets[setIdx] else 0
-            val setEnd = if (setIdx >= 0) deductions.intSetOffsets[setIdx + 1] else 0
             val accAsAssumptions = acc.toAssumptions()
-            val existingHoles = LongHashSet()
-            for (i in 0 until deductions.intHoleVarIds.size) {
-                if (deductions.intHoleVarIds[i] == v) existingHoles.add(deductions.intHoleValues[i])
-            }
             var changed = false
             var candidate = orig.higher(curMin)
-            while (candidate < curMax) {
+            // Committing a refutation can narrow or pin any variable, this one included, so membership is read from the
+            // deductions as they stand.
+            while (candidate < curMax && acc.intValueOrNull(v) == null) {
                 if (cancellation()) return acc
                 if (prober.spentOn(v)) break
                 if (prober.spent()) return acc
                 val k = candidate
                 candidate = orig.higher(k)
-                if (k in existingHoles) continue
-                if (setIdx >= 0 && acc.deductions.intSetValues.binarySearchLong(k, setStart, setEnd) < 0) continue
+                if (!acc.deductions.admitsInt(v, k)) continue
                 val pin = prober.probe(v, accAsAssumptions.withInt(v, k))
                 if (pin is PropagationResult.Unsat) {
                     val next = prober.commit(v, pin, acc.withHole(v, k), accAsAssumptions.withIntHole(v, k))
