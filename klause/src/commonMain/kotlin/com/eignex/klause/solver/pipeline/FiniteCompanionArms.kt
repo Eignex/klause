@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.CompanionRole
@@ -15,7 +16,6 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds

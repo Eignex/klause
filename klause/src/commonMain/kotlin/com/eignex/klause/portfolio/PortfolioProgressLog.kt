@@ -1,5 +1,7 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.engine.PortfolioLifecycleKind
+import com.eignex.klause.engine.PortfolioProgress
 import com.eignex.klause.stats.PortfolioLifecycleStats
 import com.eignex.klause.stats.PortfolioPhase
 import com.eignex.klause.stats.PortfolioPhaseStats

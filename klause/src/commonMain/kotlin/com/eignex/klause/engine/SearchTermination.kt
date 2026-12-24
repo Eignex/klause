@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.engine
 
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.search.SearchStopCause

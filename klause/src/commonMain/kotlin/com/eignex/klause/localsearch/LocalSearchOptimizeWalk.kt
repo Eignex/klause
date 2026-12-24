@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.objective.objectiveSumIsWide
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
@@ -12,7 +13,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.selectedFactorProjections
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE

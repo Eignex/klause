@@ -7,6 +7,7 @@ import com.eignex.klause.bench.metric.sha256
 import com.eignex.klause.bench.refutedBenchProblem
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.BacktrackCatalog
@@ -14,7 +15,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl

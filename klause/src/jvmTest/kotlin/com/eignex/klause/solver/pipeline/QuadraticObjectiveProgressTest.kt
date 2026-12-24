@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
@@ -15,7 +16,6 @@ import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.result.SearchEvent
 import com.eignex.util.numbers.parseBigInt
 import org.junit.BeforeClass
 import org.junit.runner.RunWith

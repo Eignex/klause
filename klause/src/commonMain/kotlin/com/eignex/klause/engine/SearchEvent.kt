@@ -1,6 +1,5 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.engine
 
-import com.eignex.klause.portfolio.PortfolioEvent
 import com.eignex.klause.solver.search.SearchComponentStop
 import com.eignex.klause.solver.search.SearchStopCause
 

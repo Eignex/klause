@@ -1061,6 +1061,268 @@ public final class com/eignex/klause/engine/Optimizer$DefaultImpls {
 	public static fun session (Lcom/eignex/klause/engine/Optimizer;)Lcom/eignex/klause/engine/Session;
 }
 
+public abstract interface class com/eignex/klause/engine/PortfolioEvent {
+}
+
+public final class com/eignex/klause/engine/PortfolioEvent$Charged : com/eignex/klause/engine/PortfolioEvent {
+	public fun <init> (JIJJJZ)V
+	public final fun component1 ()J
+	public final fun component2 ()I
+	public final fun component3 ()J
+	public final fun component4 ()J
+	public final fun component5 ()J
+	public final fun component6 ()Z
+	public final fun copy (JIJJJZ)Lcom/eignex/klause/engine/PortfolioEvent$Charged;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/PortfolioEvent$Charged;JIJJJZILjava/lang/Object;)Lcom/eignex/klause/engine/PortfolioEvent$Charged;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getArm ()I
+	public final fun getCharge ()J
+	public final fun getChecks ()J
+	public final fun getFailed ()Z
+	public final fun getSegment ()J
+	public final fun getWork ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/PortfolioEvent$Continuation : com/eignex/klause/engine/PortfolioEvent {
+	public fun <init> (JILjava/lang/String;ZJLjava/lang/Long;JLjava/lang/Long;JLjava/lang/Boolean;Ljava/lang/String;)V
+	public final fun component1 ()J
+	public final fun component10 ()Ljava/lang/Boolean;
+	public final fun component11 ()Ljava/lang/String;
+	public final fun component2 ()I
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Z
+	public final fun component5 ()J
+	public final fun component6 ()Ljava/lang/Long;
+	public final fun component7 ()J
+	public final fun component8 ()Ljava/lang/Long;
+	public final fun component9 ()J
+	public final fun copy (JILjava/lang/String;ZJLjava/lang/Long;JLjava/lang/Long;JLjava/lang/Boolean;Ljava/lang/String;)Lcom/eignex/klause/engine/PortfolioEvent$Continuation;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/PortfolioEvent$Continuation;JILjava/lang/String;ZJLjava/lang/Long;JLjava/lang/Long;JLjava/lang/Boolean;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/engine/PortfolioEvent$Continuation;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getArm ()I
+	public final fun getDone ()Ljava/lang/Boolean;
+	public final fun getOfferedMillis ()Ljava/lang/Long;
+	public final fun getOfferedWork ()J
+	public final fun getOutcome ()Ljava/lang/String;
+	public final fun getRemainingMillis ()J
+	public final fun getRepaidWork ()Ljava/lang/Long;
+	public final fun getRetained ()Z
+	public final fun getSegment ()J
+	public final fun getWork ()J
+	public final fun getWorker ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/PortfolioEvent$Finished : com/eignex/klause/engine/PortfolioEvent {
+	public fun <init> (Ljava/lang/String;J)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()J
+	public final fun copy (Ljava/lang/String;J)Lcom/eignex/klause/engine/PortfolioEvent$Finished;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/PortfolioEvent$Finished;Ljava/lang/String;JILjava/lang/Object;)Lcom/eignex/klause/engine/PortfolioEvent$Finished;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getChargedWork ()J
+	public final fun getReason ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/PortfolioEvent$Imported : com/eignex/klause/engine/PortfolioEvent {
+	public fun <init> (ILcom/eignex/klause/stats/SharingChannel;JI)V
+	public final fun component1 ()I
+	public final fun component2 ()Lcom/eignex/klause/stats/SharingChannel;
+	public final fun component3 ()J
+	public final fun component4 ()I
+	public final fun copy (ILcom/eignex/klause/stats/SharingChannel;JI)Lcom/eignex/klause/engine/PortfolioEvent$Imported;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/PortfolioEvent$Imported;ILcom/eignex/klause/stats/SharingChannel;JIILjava/lang/Object;)Lcom/eignex/klause/engine/PortfolioEvent$Imported;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getArm ()I
+	public final fun getChannel ()Lcom/eignex/klause/stats/SharingChannel;
+	public final fun getCount ()I
+	public final fun getCursor ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/PortfolioEvent$Lifecycle : com/eignex/klause/engine/PortfolioEvent {
+	public fun <init> (ILjava/lang/String;Lcom/eignex/klause/engine/PortfolioLifecycleKind;JJ)V
+	public final fun component1 ()I
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Lcom/eignex/klause/engine/PortfolioLifecycleKind;
+	public final fun component4 ()J
+	public final fun component5 ()J
+	public final fun copy (ILjava/lang/String;Lcom/eignex/klause/engine/PortfolioLifecycleKind;JJ)Lcom/eignex/klause/engine/PortfolioEvent$Lifecycle;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/PortfolioEvent$Lifecycle;ILjava/lang/String;Lcom/eignex/klause/engine/PortfolioLifecycleKind;JJILjava/lang/Object;)Lcom/eignex/klause/engine/PortfolioEvent$Lifecycle;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getArm ()I
+	public final fun getKind ()Lcom/eignex/klause/engine/PortfolioLifecycleKind;
+	public final fun getNanos ()J
+	public final fun getVersion ()J
+	public final fun getWorker ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/PortfolioEvent$Progressed : com/eignex/klause/engine/PortfolioEvent {
+	public fun <init> (Lcom/eignex/klause/engine/PortfolioProgress;)V
+	public final fun component1 ()Lcom/eignex/klause/engine/PortfolioProgress;
+	public final fun copy (Lcom/eignex/klause/engine/PortfolioProgress;)Lcom/eignex/klause/engine/PortfolioEvent$Progressed;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/PortfolioEvent$Progressed;Lcom/eignex/klause/engine/PortfolioProgress;ILjava/lang/Object;)Lcom/eignex/klause/engine/PortfolioEvent$Progressed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getProgress ()Lcom/eignex/klause/engine/PortfolioProgress;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/PortfolioEvent$Reseeded : com/eignex/klause/engine/PortfolioEvent {
+	public fun <init> (I)V
+	public final fun component1 ()I
+	public final fun copy (I)Lcom/eignex/klause/engine/PortfolioEvent$Reseeded;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/PortfolioEvent$Reseeded;IILjava/lang/Object;)Lcom/eignex/klause/engine/PortfolioEvent$Reseeded;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getArm ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/PortfolioEvent$Retired : com/eignex/klause/engine/PortfolioEvent {
+	public fun <init> (I)V
+	public final fun component1 ()I
+	public final fun copy (I)Lcom/eignex/klause/engine/PortfolioEvent$Retired;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/PortfolioEvent$Retired;IILjava/lang/Object;)Lcom/eignex/klause/engine/PortfolioEvent$Retired;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getArm ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/PortfolioEvent$Rewarded : com/eignex/klause/engine/PortfolioEvent {
+	public fun <init> (IDD)V
+	public final fun component1 ()I
+	public final fun component2 ()D
+	public final fun component3 ()D
+	public final fun copy (IDD)Lcom/eignex/klause/engine/PortfolioEvent$Rewarded;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/PortfolioEvent$Rewarded;IDDILjava/lang/Object;)Lcom/eignex/klause/engine/PortfolioEvent$Rewarded;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getArm ()I
+	public final fun getReward ()D
+	public final fun getWeight ()D
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/PortfolioEvent$Selected : com/eignex/klause/engine/PortfolioEvent {
+	public fun <init> (JILjava/lang/String;J)V
+	public final fun component1 ()J
+	public final fun component2 ()I
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()J
+	public final fun copy (JILjava/lang/String;J)Lcom/eignex/klause/engine/PortfolioEvent$Selected;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/PortfolioEvent$Selected;JILjava/lang/String;JILjava/lang/Object;)Lcom/eignex/klause/engine/PortfolioEvent$Selected;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAllowance ()J
+	public final fun getArm ()I
+	public final fun getSegment ()J
+	public final fun getWorker ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/PortfolioEvent$Started : com/eignex/klause/engine/PortfolioEvent {
+	public fun <init> (JJ)V
+	public final fun component1 ()J
+	public final fun component2 ()J
+	public final fun copy (JJ)Lcom/eignex/klause/engine/PortfolioEvent$Started;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/PortfolioEvent$Started;JJILjava/lang/Object;)Lcom/eignex/klause/engine/PortfolioEvent$Started;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSeed ()J
+	public final fun getWorkLimit ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/PortfolioEvent$WorkerExit : com/eignex/klause/engine/PortfolioEvent {
+	public fun <init> (ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/eignex/klause/result/TerminationReason;Ljava/lang/Long;Ljava/lang/Long;)V
+	public final fun component1 ()I
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Lcom/eignex/klause/result/TerminationReason;
+	public final fun component6 ()Ljava/lang/Long;
+	public final fun component7 ()Ljava/lang/Long;
+	public final fun copy (ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/eignex/klause/result/TerminationReason;Ljava/lang/Long;Ljava/lang/Long;)Lcom/eignex/klause/engine/PortfolioEvent$WorkerExit;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/PortfolioEvent$WorkerExit;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/eignex/klause/result/TerminationReason;Ljava/lang/Long;Ljava/lang/Long;ILjava/lang/Object;)Lcom/eignex/klause/engine/PortfolioEvent$WorkerExit;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getArm ()I
+	public final fun getCause ()Ljava/lang/String;
+	public final fun getCutoffBits ()Ljava/lang/Long;
+	public final fun getIncumbentVersion ()Ljava/lang/Long;
+	public final fun getOutcome ()Ljava/lang/String;
+	public final fun getReason ()Lcom/eignex/klause/result/TerminationReason;
+	public final fun getWorker ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/PortfolioLifecycleKind : java/lang/Enum {
+	public static final field CREATED Lcom/eignex/klause/engine/PortfolioLifecycleKind;
+	public static final field FIRST_QUERY Lcom/eignex/klause/engine/PortfolioLifecycleKind;
+	public static final field INCUMBENT_AVAILABLE Lcom/eignex/klause/engine/PortfolioLifecycleKind;
+	public static final field INCUMBENT_CONSUMED Lcom/eignex/klause/engine/PortfolioLifecycleKind;
+	public static final field INCUMBENT_IMPORTED Lcom/eignex/klause/engine/PortfolioLifecycleKind;
+	public static final field INCUMBENT_READ Lcom/eignex/klause/engine/PortfolioLifecycleKind;
+	public static final field RETIRED Lcom/eignex/klause/engine/PortfolioLifecycleKind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/engine/PortfolioLifecycleKind;
+	public static fun values ()[Lcom/eignex/klause/engine/PortfolioLifecycleKind;
+}
+
+public final class com/eignex/klause/engine/PortfolioProgress {
+	public fun <init> (ILcom/eignex/klause/stats/PortfolioPhase;JJJZZLjava/util/Map;DJZJJJJZZ)V
+	public synthetic fun <init> (ILcom/eignex/klause/stats/PortfolioPhase;JJJZZLjava/util/Map;DJZJJJJZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component10 ()J
+	public final fun component11 ()Z
+	public final fun component12 ()J
+	public final fun component13 ()J
+	public final fun component14 ()J
+	public final fun component15 ()J
+	public final fun component16 ()Z
+	public final fun component17 ()Z
+	public final fun component2 ()Lcom/eignex/klause/stats/PortfolioPhase;
+	public final fun component3 ()J
+	public final fun component4 ()J
+	public final fun component5 ()J
+	public final fun component6 ()Z
+	public final fun component7 ()Z
+	public final fun component8 ()Ljava/util/Map;
+	public final fun component9 ()D
+	public final fun copy (ILcom/eignex/klause/stats/PortfolioPhase;JJJZZLjava/util/Map;DJZJJJJZZ)Lcom/eignex/klause/engine/PortfolioProgress;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/PortfolioProgress;ILcom/eignex/klause/stats/PortfolioPhase;JJJZZLjava/util/Map;DJZJJJJZZILjava/lang/Object;)Lcom/eignex/klause/engine/PortfolioProgress;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAcceptedIncumbent ()Z
+	public final fun getAcceptedIncumbents ()J
+	public final fun getArm ()I
+	public final fun getCheckingNanos ()J
+	public final fun getChecks ()J
+	public final fun getConstructionNanos ()J
+	public final fun getCredit ()Ljava/util/Map;
+	public final fun getFailed ()Z
+	public final fun getIdleCredit ()Z
+	public final fun getInitializationNanos ()J
+	public final fun getInitializationWork ()J
+	public final fun getNanos ()J
+	public final fun getOrdinaryReward ()D
+	public final fun getPhase ()Lcom/eignex/klause/stats/PortfolioPhase;
+	public final fun getPreparing ()Z
+	public final fun getRefuted ()Z
+	public final fun getWork ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface class com/eignex/klause/engine/ResumableOptimizer : com/eignex/klause/engine/Optimizer {
 	public abstract fun resumable (Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/engine/SolverParams;)Lcom/eignex/klause/engine/ResumableSearch;
 }
@@ -1136,6 +1398,142 @@ public final class com/eignex/klause/engine/ResumableSolver$DefaultImpls {
 public final class com/eignex/klause/engine/SatisfyUnderAssumptionsKt {
 	public static final fun satisfyUnderAssumptions (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/engine/SolverParams;Z)Lcom/eignex/klause/result/SatisfyResult;
 	public static synthetic fun satisfyUnderAssumptions$default (Lcom/eignex/klause/engine/Solver;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/engine/SolverParams;ZILjava/lang/Object;)Lcom/eignex/klause/result/SatisfyResult;
+}
+
+public abstract interface class com/eignex/klause/engine/SearchEvent {
+}
+
+public final class com/eignex/klause/engine/SearchEvent$BacktrackComponentStop : com/eignex/klause/engine/SearchEvent {
+	public fun <init> (Lcom/eignex/klause/solver/search/SearchComponentStop;Z)V
+	public final fun component1 ()Lcom/eignex/klause/solver/search/SearchComponentStop;
+	public final fun component2 ()Z
+	public final fun copy (Lcom/eignex/klause/solver/search/SearchComponentStop;Z)Lcom/eignex/klause/engine/SearchEvent$BacktrackComponentStop;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/SearchEvent$BacktrackComponentStop;Lcom/eignex/klause/solver/search/SearchComponentStop;ZILjava/lang/Object;)Lcom/eignex/klause/engine/SearchEvent$BacktrackComponentStop;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReplayed ()Z
+	public final fun getStop ()Lcom/eignex/klause/solver/search/SearchComponentStop;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/SearchEvent$BacktrackIncomplete : com/eignex/klause/engine/SearchEvent {
+	public fun <init> (Lcom/eignex/klause/engine/SearchEvent$BacktrackIncomplete$Path;Lcom/eignex/klause/solver/search/SearchStopCause;)V
+	public final fun component1 ()Lcom/eignex/klause/engine/SearchEvent$BacktrackIncomplete$Path;
+	public final fun component2 ()Lcom/eignex/klause/solver/search/SearchStopCause;
+	public final fun copy (Lcom/eignex/klause/engine/SearchEvent$BacktrackIncomplete$Path;Lcom/eignex/klause/solver/search/SearchStopCause;)Lcom/eignex/klause/engine/SearchEvent$BacktrackIncomplete;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/SearchEvent$BacktrackIncomplete;Lcom/eignex/klause/engine/SearchEvent$BacktrackIncomplete$Path;Lcom/eignex/klause/solver/search/SearchStopCause;ILjava/lang/Object;)Lcom/eignex/klause/engine/SearchEvent$BacktrackIncomplete;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPath ()Lcom/eignex/klause/engine/SearchEvent$BacktrackIncomplete$Path;
+	public final fun getStopCause ()Lcom/eignex/klause/solver/search/SearchStopCause;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/SearchEvent$BacktrackIncomplete$Path : java/lang/Enum {
+	public static final field Component Lcom/eignex/klause/engine/SearchEvent$BacktrackIncomplete$Path;
+	public static final field UnresolvedLeaf Lcom/eignex/klause/engine/SearchEvent$BacktrackIncomplete$Path;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/engine/SearchEvent$BacktrackIncomplete$Path;
+	public static fun values ()[Lcom/eignex/klause/engine/SearchEvent$BacktrackIncomplete$Path;
+}
+
+public final class com/eignex/klause/engine/SearchEvent$CompanionComparison : com/eignex/klause/engine/SearchEvent {
+	public fun <init> (JLjava/lang/String;JJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()J
+	public final fun component10 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()J
+	public final fun component4 ()J
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Ljava/lang/String;
+	public final fun component7 ()Ljava/lang/String;
+	public final fun component8 ()Ljava/lang/String;
+	public final fun component9 ()Ljava/lang/String;
+	public final fun copy (JLjava/lang/String;JJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/eignex/klause/engine/SearchEvent$CompanionComparison;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/SearchEvent$CompanionComparison;JLjava/lang/String;JJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/engine/SearchEvent$CompanionComparison;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCandidateObjective ()Ljava/lang/String;
+	public final fun getCompletedObjective ()Ljava/lang/String;
+	public final fun getCondition ()J
+	public final fun getCutoff ()Ljava/lang/String;
+	public final fun getDisposition ()Ljava/lang/String;
+	public final fun getPhase ()Ljava/lang/String;
+	public final fun getPoolObjective ()Ljava/lang/String;
+	public final fun getPoolVersion ()J
+	public final fun getRawObjective ()Ljava/lang/String;
+	public final fun getSeedVersion ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/SearchEvent$Incumbent : com/eignex/klause/engine/SearchEvent {
+	public fun <init> (D)V
+	public final fun component1 ()D
+	public final fun copy (D)Lcom/eignex/klause/engine/SearchEvent$Incumbent;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/SearchEvent$Incumbent;DILjava/lang/Object;)Lcom/eignex/klause/engine/SearchEvent$Incumbent;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getObjective ()D
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/SearchEvent$LearnedDbSweep : com/eignex/klause/engine/SearchEvent {
+	public fun <init> (II)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun copy (II)Lcom/eignex/klause/engine/SearchEvent$LearnedDbSweep;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/SearchEvent$LearnedDbSweep;IIILjava/lang/Object;)Lcom/eignex/klause/engine/SearchEvent$LearnedDbSweep;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDropped ()I
+	public final fun getKept ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/SearchEvent$PortfolioDiagnostic : com/eignex/klause/engine/SearchEvent {
+	public fun <init> (Lcom/eignex/klause/engine/PortfolioEvent;)V
+	public final fun component1 ()Lcom/eignex/klause/engine/PortfolioEvent;
+	public final fun copy (Lcom/eignex/klause/engine/PortfolioEvent;)Lcom/eignex/klause/engine/SearchEvent$PortfolioDiagnostic;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/SearchEvent$PortfolioDiagnostic;Lcom/eignex/klause/engine/PortfolioEvent;ILjava/lang/Object;)Lcom/eignex/klause/engine/SearchEvent$PortfolioDiagnostic;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEvent ()Lcom/eignex/klause/engine/PortfolioEvent;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/SearchEvent$Restart : com/eignex/klause/engine/SearchEvent {
+	public fun <init> (JJ)V
+	public final fun component1 ()J
+	public final fun component2 ()J
+	public final fun copy (JJ)Lcom/eignex/klause/engine/SearchEvent$Restart;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/SearchEvent$Restart;JJILjava/lang/Object;)Lcom/eignex/klause/engine/SearchEvent$Restart;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getIndex ()J
+	public final fun getSteps ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/engine/SearchEvent$WorkerAdmission : com/eignex/klause/engine/SearchEvent {
+	public fun <init> (Ljava/lang/String;ZLjava/lang/String;Ljava/util/List;ZLjava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;ZLjava/lang/String;Ljava/util/List;ZLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Z
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/util/List;
+	public final fun component5 ()Z
+	public final fun component6 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;ZLjava/lang/String;Ljava/util/List;ZLjava/lang/String;)Lcom/eignex/klause/engine/SearchEvent$WorkerAdmission;
+	public static synthetic fun copy$default (Lcom/eignex/klause/engine/SearchEvent$WorkerAdmission;Ljava/lang/String;ZLjava/lang/String;Ljava/util/List;ZLjava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/engine/SearchEvent$WorkerAdmission;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAdmitted ()Z
+	public final fun getDeclines ()Ljava/util/List;
+	public final fun getRecipe ()Ljava/lang/String;
+	public final fun getRequirements ()Ljava/lang/String;
+	public final fun getRole ()Ljava/lang/String;
+	public final fun getSelected ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public abstract interface class com/eignex/klause/engine/SearchStream : java/lang/AutoCloseable, java/util/Iterator, kotlin/jvm/internal/markers/KMappedMarker, kotlin/sequences/Sequence {
@@ -9870,211 +10268,6 @@ public final class com/eignex/klause/portfolio/PortfolioDiagnostics {
 	public final fun getWorkLimit ()J
 }
 
-public abstract interface class com/eignex/klause/portfolio/PortfolioEvent {
-}
-
-public final class com/eignex/klause/portfolio/PortfolioEvent$Charged : com/eignex/klause/portfolio/PortfolioEvent {
-	public fun <init> (JIJJJZ)V
-	public final fun component1 ()J
-	public final fun component2 ()I
-	public final fun component3 ()J
-	public final fun component4 ()J
-	public final fun component5 ()J
-	public final fun component6 ()Z
-	public final fun copy (JIJJJZ)Lcom/eignex/klause/portfolio/PortfolioEvent$Charged;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioEvent$Charged;JIJJJZILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioEvent$Charged;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getArm ()I
-	public final fun getCharge ()J
-	public final fun getChecks ()J
-	public final fun getFailed ()Z
-	public final fun getSegment ()J
-	public final fun getWork ()J
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioEvent$Continuation : com/eignex/klause/portfolio/PortfolioEvent {
-	public fun <init> (JILjava/lang/String;ZJLjava/lang/Long;JLjava/lang/Long;JLjava/lang/Boolean;Ljava/lang/String;)V
-	public final fun component1 ()J
-	public final fun component10 ()Ljava/lang/Boolean;
-	public final fun component11 ()Ljava/lang/String;
-	public final fun component2 ()I
-	public final fun component3 ()Ljava/lang/String;
-	public final fun component4 ()Z
-	public final fun component5 ()J
-	public final fun component6 ()Ljava/lang/Long;
-	public final fun component7 ()J
-	public final fun component8 ()Ljava/lang/Long;
-	public final fun component9 ()J
-	public final fun copy (JILjava/lang/String;ZJLjava/lang/Long;JLjava/lang/Long;JLjava/lang/Boolean;Ljava/lang/String;)Lcom/eignex/klause/portfolio/PortfolioEvent$Continuation;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioEvent$Continuation;JILjava/lang/String;ZJLjava/lang/Long;JLjava/lang/Long;JLjava/lang/Boolean;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioEvent$Continuation;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getArm ()I
-	public final fun getDone ()Ljava/lang/Boolean;
-	public final fun getOfferedMillis ()Ljava/lang/Long;
-	public final fun getOfferedWork ()J
-	public final fun getOutcome ()Ljava/lang/String;
-	public final fun getRemainingMillis ()J
-	public final fun getRepaidWork ()Ljava/lang/Long;
-	public final fun getRetained ()Z
-	public final fun getSegment ()J
-	public final fun getWork ()J
-	public final fun getWorker ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioEvent$Finished : com/eignex/klause/portfolio/PortfolioEvent {
-	public fun <init> (Ljava/lang/String;J)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()J
-	public final fun copy (Ljava/lang/String;J)Lcom/eignex/klause/portfolio/PortfolioEvent$Finished;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioEvent$Finished;Ljava/lang/String;JILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioEvent$Finished;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getChargedWork ()J
-	public final fun getReason ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioEvent$Imported : com/eignex/klause/portfolio/PortfolioEvent {
-	public fun <init> (ILcom/eignex/klause/stats/SharingChannel;JI)V
-	public final fun component1 ()I
-	public final fun component2 ()Lcom/eignex/klause/stats/SharingChannel;
-	public final fun component3 ()J
-	public final fun component4 ()I
-	public final fun copy (ILcom/eignex/klause/stats/SharingChannel;JI)Lcom/eignex/klause/portfolio/PortfolioEvent$Imported;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioEvent$Imported;ILcom/eignex/klause/stats/SharingChannel;JIILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioEvent$Imported;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getArm ()I
-	public final fun getChannel ()Lcom/eignex/klause/stats/SharingChannel;
-	public final fun getCount ()I
-	public final fun getCursor ()J
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioEvent$Lifecycle : com/eignex/klause/portfolio/PortfolioEvent {
-	public fun <init> (ILjava/lang/String;Lcom/eignex/klause/portfolio/PortfolioLifecycleKind;JJ)V
-	public final fun component1 ()I
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Lcom/eignex/klause/portfolio/PortfolioLifecycleKind;
-	public final fun component4 ()J
-	public final fun component5 ()J
-	public final fun copy (ILjava/lang/String;Lcom/eignex/klause/portfolio/PortfolioLifecycleKind;JJ)Lcom/eignex/klause/portfolio/PortfolioEvent$Lifecycle;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioEvent$Lifecycle;ILjava/lang/String;Lcom/eignex/klause/portfolio/PortfolioLifecycleKind;JJILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioEvent$Lifecycle;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getArm ()I
-	public final fun getKind ()Lcom/eignex/klause/portfolio/PortfolioLifecycleKind;
-	public final fun getNanos ()J
-	public final fun getVersion ()J
-	public final fun getWorker ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioEvent$Progressed : com/eignex/klause/portfolio/PortfolioEvent {
-	public fun <init> (Lcom/eignex/klause/portfolio/PortfolioProgress;)V
-	public final fun component1 ()Lcom/eignex/klause/portfolio/PortfolioProgress;
-	public final fun copy (Lcom/eignex/klause/portfolio/PortfolioProgress;)Lcom/eignex/klause/portfolio/PortfolioEvent$Progressed;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioEvent$Progressed;Lcom/eignex/klause/portfolio/PortfolioProgress;ILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioEvent$Progressed;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getProgress ()Lcom/eignex/klause/portfolio/PortfolioProgress;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioEvent$Reseeded : com/eignex/klause/portfolio/PortfolioEvent {
-	public fun <init> (I)V
-	public final fun component1 ()I
-	public final fun copy (I)Lcom/eignex/klause/portfolio/PortfolioEvent$Reseeded;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioEvent$Reseeded;IILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioEvent$Reseeded;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getArm ()I
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioEvent$Retired : com/eignex/klause/portfolio/PortfolioEvent {
-	public fun <init> (I)V
-	public final fun component1 ()I
-	public final fun copy (I)Lcom/eignex/klause/portfolio/PortfolioEvent$Retired;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioEvent$Retired;IILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioEvent$Retired;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getArm ()I
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioEvent$Rewarded : com/eignex/klause/portfolio/PortfolioEvent {
-	public fun <init> (IDD)V
-	public final fun component1 ()I
-	public final fun component2 ()D
-	public final fun component3 ()D
-	public final fun copy (IDD)Lcom/eignex/klause/portfolio/PortfolioEvent$Rewarded;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioEvent$Rewarded;IDDILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioEvent$Rewarded;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getArm ()I
-	public final fun getReward ()D
-	public final fun getWeight ()D
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioEvent$Selected : com/eignex/klause/portfolio/PortfolioEvent {
-	public fun <init> (JILjava/lang/String;J)V
-	public final fun component1 ()J
-	public final fun component2 ()I
-	public final fun component3 ()Ljava/lang/String;
-	public final fun component4 ()J
-	public final fun copy (JILjava/lang/String;J)Lcom/eignex/klause/portfolio/PortfolioEvent$Selected;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioEvent$Selected;JILjava/lang/String;JILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioEvent$Selected;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAllowance ()J
-	public final fun getArm ()I
-	public final fun getSegment ()J
-	public final fun getWorker ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioEvent$Started : com/eignex/klause/portfolio/PortfolioEvent {
-	public fun <init> (JJ)V
-	public final fun component1 ()J
-	public final fun component2 ()J
-	public final fun copy (JJ)Lcom/eignex/klause/portfolio/PortfolioEvent$Started;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioEvent$Started;JJILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioEvent$Started;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getSeed ()J
-	public final fun getWorkLimit ()J
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioEvent$WorkerExit : com/eignex/klause/portfolio/PortfolioEvent {
-	public fun <init> (ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/eignex/klause/result/TerminationReason;Ljava/lang/Long;Ljava/lang/Long;)V
-	public final fun component1 ()I
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Ljava/lang/String;
-	public final fun component4 ()Ljava/lang/String;
-	public final fun component5 ()Lcom/eignex/klause/result/TerminationReason;
-	public final fun component6 ()Ljava/lang/Long;
-	public final fun component7 ()Ljava/lang/Long;
-	public final fun copy (ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/eignex/klause/result/TerminationReason;Ljava/lang/Long;Ljava/lang/Long;)Lcom/eignex/klause/portfolio/PortfolioEvent$WorkerExit;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioEvent$WorkerExit;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/eignex/klause/result/TerminationReason;Ljava/lang/Long;Ljava/lang/Long;ILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioEvent$WorkerExit;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getArm ()I
-	public final fun getCause ()Ljava/lang/String;
-	public final fun getCutoffBits ()Ljava/lang/Long;
-	public final fun getIncumbentVersion ()Ljava/lang/Long;
-	public final fun getOutcome ()Ljava/lang/String;
-	public final fun getReason ()Lcom/eignex/klause/result/TerminationReason;
-	public final fun getWorker ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
 public abstract interface class com/eignex/klause/portfolio/PortfolioExecutor : java/lang/AutoCloseable {
 	public abstract fun minimize (Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/result/MinimizeResult;
 	public static synthetic fun minimize$default (Lcom/eignex/klause/portfolio/PortfolioExecutor;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/result/MinimizeResult;
@@ -10085,63 +10278,6 @@ public abstract interface class com/eignex/klause/portfolio/PortfolioExecutor : 
 public final class com/eignex/klause/portfolio/PortfolioExecutor$DefaultImpls {
 	public static synthetic fun minimize$default (Lcom/eignex/klause/portfolio/PortfolioExecutor;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/result/MinimizeResult;
 	public static synthetic fun solve$default (Lcom/eignex/klause/portfolio/PortfolioExecutor;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/result/SolveResult;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioLifecycleKind : java/lang/Enum {
-	public static final field CREATED Lcom/eignex/klause/portfolio/PortfolioLifecycleKind;
-	public static final field FIRST_QUERY Lcom/eignex/klause/portfolio/PortfolioLifecycleKind;
-	public static final field INCUMBENT_AVAILABLE Lcom/eignex/klause/portfolio/PortfolioLifecycleKind;
-	public static final field INCUMBENT_CONSUMED Lcom/eignex/klause/portfolio/PortfolioLifecycleKind;
-	public static final field INCUMBENT_IMPORTED Lcom/eignex/klause/portfolio/PortfolioLifecycleKind;
-	public static final field INCUMBENT_READ Lcom/eignex/klause/portfolio/PortfolioLifecycleKind;
-	public static final field RETIRED Lcom/eignex/klause/portfolio/PortfolioLifecycleKind;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/portfolio/PortfolioLifecycleKind;
-	public static fun values ()[Lcom/eignex/klause/portfolio/PortfolioLifecycleKind;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioProgress {
-	public fun <init> (ILcom/eignex/klause/stats/PortfolioPhase;JJJZZLjava/util/Map;DJZJJJJZZ)V
-	public synthetic fun <init> (ILcom/eignex/klause/stats/PortfolioPhase;JJJZZLjava/util/Map;DJZJJJJZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()I
-	public final fun component10 ()J
-	public final fun component11 ()Z
-	public final fun component12 ()J
-	public final fun component13 ()J
-	public final fun component14 ()J
-	public final fun component15 ()J
-	public final fun component16 ()Z
-	public final fun component17 ()Z
-	public final fun component2 ()Lcom/eignex/klause/stats/PortfolioPhase;
-	public final fun component3 ()J
-	public final fun component4 ()J
-	public final fun component5 ()J
-	public final fun component6 ()Z
-	public final fun component7 ()Z
-	public final fun component8 ()Ljava/util/Map;
-	public final fun component9 ()D
-	public final fun copy (ILcom/eignex/klause/stats/PortfolioPhase;JJJZZLjava/util/Map;DJZJJJJZZ)Lcom/eignex/klause/portfolio/PortfolioProgress;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioProgress;ILcom/eignex/klause/stats/PortfolioPhase;JJJZZLjava/util/Map;DJZJJJJZZILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioProgress;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAcceptedIncumbent ()Z
-	public final fun getAcceptedIncumbents ()J
-	public final fun getArm ()I
-	public final fun getCheckingNanos ()J
-	public final fun getChecks ()J
-	public final fun getConstructionNanos ()J
-	public final fun getCredit ()Ljava/util/Map;
-	public final fun getFailed ()Z
-	public final fun getIdleCredit ()Z
-	public final fun getInitializationNanos ()J
-	public final fun getInitializationWork ()J
-	public final fun getNanos ()J
-	public final fun getOrdinaryReward ()D
-	public final fun getPhase ()Lcom/eignex/klause/stats/PortfolioPhase;
-	public final fun getPreparing ()Z
-	public final fun getRefuted ()Z
-	public final fun getWork ()J
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/eignex/klause/portfolio/PortfolioScenario {
@@ -14220,142 +14356,6 @@ public final class com/eignex/klause/solver/result/QuadraticOptimizationResult$U
 
 public abstract interface class com/eignex/klause/solver/result/QuadraticOptimizationResult$WithIncumbent : com/eignex/klause/solver/result/QuadraticOptimizationResult {
 	public abstract fun getIncumbent ()Lcom/eignex/klause/solver/result/QuadraticIncumbent;
-}
-
-public abstract interface class com/eignex/klause/solver/result/SearchEvent {
-}
-
-public final class com/eignex/klause/solver/result/SearchEvent$BacktrackComponentStop : com/eignex/klause/solver/result/SearchEvent {
-	public fun <init> (Lcom/eignex/klause/solver/search/SearchComponentStop;Z)V
-	public final fun component1 ()Lcom/eignex/klause/solver/search/SearchComponentStop;
-	public final fun component2 ()Z
-	public final fun copy (Lcom/eignex/klause/solver/search/SearchComponentStop;Z)Lcom/eignex/klause/solver/result/SearchEvent$BacktrackComponentStop;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/SearchEvent$BacktrackComponentStop;Lcom/eignex/klause/solver/search/SearchComponentStop;ZILjava/lang/Object;)Lcom/eignex/klause/solver/result/SearchEvent$BacktrackComponentStop;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getReplayed ()Z
-	public final fun getStop ()Lcom/eignex/klause/solver/search/SearchComponentStop;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/result/SearchEvent$BacktrackIncomplete : com/eignex/klause/solver/result/SearchEvent {
-	public fun <init> (Lcom/eignex/klause/solver/result/SearchEvent$BacktrackIncomplete$Path;Lcom/eignex/klause/solver/search/SearchStopCause;)V
-	public final fun component1 ()Lcom/eignex/klause/solver/result/SearchEvent$BacktrackIncomplete$Path;
-	public final fun component2 ()Lcom/eignex/klause/solver/search/SearchStopCause;
-	public final fun copy (Lcom/eignex/klause/solver/result/SearchEvent$BacktrackIncomplete$Path;Lcom/eignex/klause/solver/search/SearchStopCause;)Lcom/eignex/klause/solver/result/SearchEvent$BacktrackIncomplete;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/SearchEvent$BacktrackIncomplete;Lcom/eignex/klause/solver/result/SearchEvent$BacktrackIncomplete$Path;Lcom/eignex/klause/solver/search/SearchStopCause;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/SearchEvent$BacktrackIncomplete;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getPath ()Lcom/eignex/klause/solver/result/SearchEvent$BacktrackIncomplete$Path;
-	public final fun getStopCause ()Lcom/eignex/klause/solver/search/SearchStopCause;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/result/SearchEvent$BacktrackIncomplete$Path : java/lang/Enum {
-	public static final field Component Lcom/eignex/klause/solver/result/SearchEvent$BacktrackIncomplete$Path;
-	public static final field UnresolvedLeaf Lcom/eignex/klause/solver/result/SearchEvent$BacktrackIncomplete$Path;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/result/SearchEvent$BacktrackIncomplete$Path;
-	public static fun values ()[Lcom/eignex/klause/solver/result/SearchEvent$BacktrackIncomplete$Path;
-}
-
-public final class com/eignex/klause/solver/result/SearchEvent$CompanionComparison : com/eignex/klause/solver/result/SearchEvent {
-	public fun <init> (JLjava/lang/String;JJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
-	public final fun component1 ()J
-	public final fun component10 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()J
-	public final fun component4 ()J
-	public final fun component5 ()Ljava/lang/String;
-	public final fun component6 ()Ljava/lang/String;
-	public final fun component7 ()Ljava/lang/String;
-	public final fun component8 ()Ljava/lang/String;
-	public final fun component9 ()Ljava/lang/String;
-	public final fun copy (JLjava/lang/String;JJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/eignex/klause/solver/result/SearchEvent$CompanionComparison;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/SearchEvent$CompanionComparison;JLjava/lang/String;JJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/SearchEvent$CompanionComparison;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getCandidateObjective ()Ljava/lang/String;
-	public final fun getCompletedObjective ()Ljava/lang/String;
-	public final fun getCondition ()J
-	public final fun getCutoff ()Ljava/lang/String;
-	public final fun getDisposition ()Ljava/lang/String;
-	public final fun getPhase ()Ljava/lang/String;
-	public final fun getPoolObjective ()Ljava/lang/String;
-	public final fun getPoolVersion ()J
-	public final fun getRawObjective ()Ljava/lang/String;
-	public final fun getSeedVersion ()J
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/result/SearchEvent$Incumbent : com/eignex/klause/solver/result/SearchEvent {
-	public fun <init> (D)V
-	public final fun component1 ()D
-	public final fun copy (D)Lcom/eignex/klause/solver/result/SearchEvent$Incumbent;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/SearchEvent$Incumbent;DILjava/lang/Object;)Lcom/eignex/klause/solver/result/SearchEvent$Incumbent;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getObjective ()D
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/result/SearchEvent$LearnedDbSweep : com/eignex/klause/solver/result/SearchEvent {
-	public fun <init> (II)V
-	public final fun component1 ()I
-	public final fun component2 ()I
-	public final fun copy (II)Lcom/eignex/klause/solver/result/SearchEvent$LearnedDbSweep;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/SearchEvent$LearnedDbSweep;IIILjava/lang/Object;)Lcom/eignex/klause/solver/result/SearchEvent$LearnedDbSweep;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getDropped ()I
-	public final fun getKept ()I
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/result/SearchEvent$PortfolioDiagnostic : com/eignex/klause/solver/result/SearchEvent {
-	public fun <init> (Lcom/eignex/klause/portfolio/PortfolioEvent;)V
-	public final fun component1 ()Lcom/eignex/klause/portfolio/PortfolioEvent;
-	public final fun copy (Lcom/eignex/klause/portfolio/PortfolioEvent;)Lcom/eignex/klause/solver/result/SearchEvent$PortfolioDiagnostic;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/SearchEvent$PortfolioDiagnostic;Lcom/eignex/klause/portfolio/PortfolioEvent;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/SearchEvent$PortfolioDiagnostic;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getEvent ()Lcom/eignex/klause/portfolio/PortfolioEvent;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/result/SearchEvent$Restart : com/eignex/klause/solver/result/SearchEvent {
-	public fun <init> (JJ)V
-	public final fun component1 ()J
-	public final fun component2 ()J
-	public final fun copy (JJ)Lcom/eignex/klause/solver/result/SearchEvent$Restart;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/SearchEvent$Restart;JJILjava/lang/Object;)Lcom/eignex/klause/solver/result/SearchEvent$Restart;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getIndex ()J
-	public final fun getSteps ()J
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/solver/result/SearchEvent$WorkerAdmission : com/eignex/klause/solver/result/SearchEvent {
-	public fun <init> (Ljava/lang/String;ZLjava/lang/String;Ljava/util/List;ZLjava/lang/String;)V
-	public synthetic fun <init> (Ljava/lang/String;ZLjava/lang/String;Ljava/util/List;ZLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Z
-	public final fun component3 ()Ljava/lang/String;
-	public final fun component4 ()Ljava/util/List;
-	public final fun component5 ()Z
-	public final fun component6 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;ZLjava/lang/String;Ljava/util/List;ZLjava/lang/String;)Lcom/eignex/klause/solver/result/SearchEvent$WorkerAdmission;
-	public static synthetic fun copy$default (Lcom/eignex/klause/solver/result/SearchEvent$WorkerAdmission;Ljava/lang/String;ZLjava/lang/String;Ljava/util/List;ZLjava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/solver/result/SearchEvent$WorkerAdmission;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getAdmitted ()Z
-	public final fun getDeclines ()Ljava/util/List;
-	public final fun getRecipe ()Ljava/lang/String;
-	public final fun getRequirements ()Ljava/lang/String;
-	public final fun getRole ()Ljava/lang/String;
-	public final fun getSelected ()Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/eignex/klause/solver/search/AssembledSearchModel {

@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
