@@ -29,8 +29,8 @@ built for that theory.
 
 More variety is not free. On a single core each extra worker takes time from the others,
 and a worker that suits no part of the problem only delays the first solution. The default
-team for one core has six members, or two for a pure satisfiability problem. What matters
-most is that they cover different jobs.
+team for one core has six members, two for a pure satisfiability problem, and one for a pure
+continuous problem. What matters most is that they cover different jobs.
 
 | Role | What it contributes |
 |---|---|

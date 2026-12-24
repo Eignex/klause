@@ -291,7 +291,11 @@ internal class CpSatisfactionTraversal(
                 resources.own(it)
                 lpResources.add(it)
             }
-            val lp = if (params.lpConfig != null || !params.lpPlan.hasDefaultNumericalSettings()) {
+            val pureContinuousLeaf = problem.numBoolVars == 0 && problem.numIntVars == 0 &&
+                problem.numRealVars > 0 && params.componentFactory == null
+            val lp = if (!pureContinuousLeaf &&
+                (params.lpConfig != null || !params.lpPlan.hasDefaultNumericalSettings())
+            ) {
                 LpFeasibilityComponent(problem, cp, params, sink, solveContext).also {
                     resources.own(it)
                     lpResources.add(it)

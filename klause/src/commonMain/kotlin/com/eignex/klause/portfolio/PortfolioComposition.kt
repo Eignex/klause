@@ -310,7 +310,7 @@ internal object PortfolioComposition {
         }
         val base = BacktrackWorkerConfig.diverse(
             scenario.kind,
-            count,
+            if (facts.profile.problemClass == ProblemClass.Continuous && !scenario.explicitArms) 1 else count,
             scenario.lpCeiling,
             scenario.nodeBudget,
             scenario.zeroObjectivePricing,
@@ -390,8 +390,15 @@ internal object PortfolioComposition {
     // An optimization reads local search first, where incumbents drive the bound, and a satisfaction model
     // complete search first, which only it can refute.
     private fun mixedArms(scenario: PortfolioScenario, facts: ProblemFacts): List<SeatedArm> {
-        val local = localRank(scenario, facts)
         val complete = completeRank(scenario, facts)
+        if (facts.profile.problemClass == ProblemClass.Continuous &&
+            !scenario.explicitArms && scenario.btPool == null && scenario.lsPool == null
+        ) {
+            complete.arms.firstOrNull()?.let { arm ->
+                return listOf(SeatedArm(arm.make(), arm.role, needed = true))
+            }
+        }
+        val local = localRank(scenario, facts)
         val ranks = when (scenario.kind) {
             Kind.COP -> listOfNotNull(local, complete, neighbourhoodRank(scenario, facts))
             Kind.CSP -> listOf(complete, local)

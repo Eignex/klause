@@ -598,4 +598,28 @@ class PortfolioCompositionTest {
         assertEquals(4, arms.size)
         assertFalse(arms.any { it is AlnsWorkerConfig })
     }
+
+    @Test
+    fun `a pure continuous model should seat a single LP arm by default`() {
+        for (kind in listOf(Kind.COP, Kind.CSP)) {
+            val facts = ProblemFacts.assumed(kind, ProblemClass.Continuous)
+            for (engine in listOf(EngineMix.MIXED, EngineMix.BACKTRACK)) {
+                val scenario = PortfolioScenario.sequential(kind, engine = engine)
+
+                val arms = PortfolioComposition.compose(scenario, facts)
+
+                assertEquals(listOf("lp-default"), arms.map { it.label }, "$kind $engine")
+            }
+        }
+    }
+
+    @Test
+    fun `a pure continuous model should respect an explicit arm count`() {
+        val facts = ProblemFacts.assumed(Kind.COP, ProblemClass.Continuous)
+        val scenario = PortfolioScenario.sequential(Kind.COP, arms = 3).copy(explicitArms = true)
+
+        val arms = PortfolioComposition.compose(scenario, facts)
+
+        assertEquals(3, arms.size)
+    }
 }

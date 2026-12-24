@@ -342,7 +342,11 @@ object PresolvePipeline {
                     PresolvePass.LP_HARVEST, pre.problem, cancellation,
                     // Cardinality rewrites strengthen clause relaxations; propagator-only symmetry adds no LP rows.
                     eligible = {
-                        !automaticClausalSatisfaction || pre.problem.factors.any { factor -> factor is Cardinality }
+                        val skipContinuous = config.overrides[PresolvePass.LP_HARVEST] != true &&
+                            pre.problem.numBoolVars == 0 && pre.problem.numIntVars == 0 && pre.problem.numRealVars > 0
+                        val allowClausal = !automaticClausalSatisfaction ||
+                            pre.problem.factors.any { factor -> factor is Cardinality }
+                        !skipContinuous && allowClausal
                     },
                     unchanged = { LpHarvestResult(pre.problem, LpHarvestReport(), LpStats()) },
                     output = { result -> result.problem },
