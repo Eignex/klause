@@ -82,23 +82,28 @@ class LabAdapterTest {
     }
 
     @Test
-    fun `overlapping selections deduplicate and share invariant parameters and resources across cases`() {
-        val cases = KlauseLabSuite.plan(
-            BenchRequest(parameters = mapOf(
-                "selections" to """[{"suite":"dimacs-core","name":"php4"},
-                    {"suite":"dimacs-core","name":"php4"},
-                    {"suite":"mps-core","name":"blend-tiny"}]""",
-                "solver-seeds" to "1,3",
-                "repeats" to "2",
-                "input-only" to "true",
-            )),
-        )
+    fun `overlapping selections deduplicate and preserve expected parameters resources and attributes`() {
+        val request = BenchRequest(parameters = mapOf(
+            "selections" to """[{"suite":"dimacs-core","name":"php4"},
+                {"suite":"dimacs-core","name":"php4"},
+                {"suite":"mps-core","name":"blend-tiny"}]""",
+            "solver-seeds" to "1,3",
+            "repeats" to "2",
+            "input-only" to "true",
+        ))
+        val settings = LabSettings(request.parameters)
+
+        val cases = KlauseLabSuite.plan(request)
 
         assertEquals(8, cases.size)
-        val seedOneCases = cases.filter { it.attributes["seed"] == "1" }
-        assertEquals(4, seedOneCases.size)
-        assertTrue(seedOneCases.all { it.parameters === seedOneCases.first().parameters })
-        assertTrue(cases.all { it.resources === cases.first().resources })
+        assertEquals(listOf("php4", "blend-tiny"), cases.map { it.attributes.getValue("problem") }.distinct())
+        for (seed in listOf(1L, 3L)) {
+            val expectedParameters = settings.caseParameters("default", seed)
+            val seedCases = cases.filter { it.attributes["seed"] == seed.toString() }
+            assertEquals(4, seedCases.size)
+            assertTrue(seedCases.all { it.parameters == expectedParameters })
+        }
+        assertTrue(cases.all { it.resources == settings.resources(compilerStaged = false) })
         assertTrue(cases.all { it.attributes["comparisonKey"] == it.attributes["pairKey"] })
     }
 
