@@ -65,7 +65,7 @@ object PortfolioBuilder {
         val binding = runtimeBinding(problem, scorer?.objective ?: objective)
         val factories = factories(
             problem, scenario, objective as? LinearObjective, lsObjective, definitionalSweep, onEvent, profile,
-            numericalCompletion = false, scorer = scorer,
+            scorer = scorer,
         )
         val count = maxOf(factories.size, scenario.cores)
         return materializeBound(count, binding) { index ->
@@ -91,26 +91,7 @@ object PortfolioBuilder {
         definitionalSweep: DefinitionalSweep?,
         onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
         profile: ProblemProfile,
-    ): List<FinitePortfolioFactory> = factories(
-        problem,
-        scenario,
-        objective,
-        lsObjective,
-        definitionalSweep,
-        onEvent,
-        profile,
-        false,
-    )
-
-    internal fun factories(
-        problem: BakedProblem,
-        scenario: PortfolioScenario,
-        objective: LinearObjective?,
-        lsObjective: IncrementalObjective?,
-        definitionalSweep: DefinitionalSweep?,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-        profile: ProblemProfile,
-        numericalCompletion: Boolean,
+        numericalCompletion: Boolean = false,
         sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
         onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
         acceptedIncumbents: IncumbentSource<Sample, Double>? = null,

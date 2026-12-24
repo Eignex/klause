@@ -151,21 +151,7 @@ class Portfolio(
     internal var disjointBooleanProof: Boolean = false
     internal var disjointBooleanProbe: Boolean = false
     internal var automaticBooleanProof: Boolean = false
-    internal var lastBooleanProofProbeWork: Long = 0L
-        private set
-    internal var lastBooleanProofProbeSegments: Int = 0
-        private set
-    internal var lastBooleanProofRetainedProbes: Int = 0
-        private set
-    internal var lastBooleanProofPartitionLiteral: Int? = null
-        private set
-    internal var lastBooleanProofTasks: Int = 0
-        private set
-    internal var lastBooleanProofCompleted: Int = 0
-        private set
-    internal var lastBooleanProofWork: Long = 0L
-        private set
-    internal var lastBooleanProofDecline: String? = null
+    internal var lastBooleanProof: BooleanProofStats = proofStats(null, decline = null)
         private set
     internal var incumbentProbeArms: Set<Int> = emptySet()
     internal var initialProbeWeights: IntArray = intArrayOf()
@@ -230,21 +216,15 @@ class Portfolio(
 
     internal fun openSolve(cancellation: ExecutionControl): PortfolioSolveHandle {
         val run = Schedule(cancellation, arrayOfNulls<ResumableSolve>(workers.size), reserveByNodeBudget = true)
-        lastBooleanProofTasks = 0
-        lastBooleanProofCompleted = 0
-        lastBooleanProofWork = 0L
-        lastBooleanProofProbeWork = 0L
-        lastBooleanProofProbeSegments = 0
-        lastBooleanProofRetainedProbes = 0
-        lastBooleanProofPartitionLiteral = null
-        lastBooleanProofDecline = if (disjointBooleanProof) "unsupported-schedule" else "disabled"
+        lastBooleanProof =
+            proofStats(null, decline = if (disjointBooleanProof) "unsupported-schedule" else "disabled")
         var proofTasks: BooleanProofPortfolio? = null
         if (disjointBooleanProof && lanes == 1 && baseSliceWork == 5000L &&
             maxSliceWork == 150000L && sliceGrowth == 1.5) {
-            lastBooleanProofDecline = null
+            lastBooleanProof = lastBooleanProof.copy(decline = null)
             proofTasks = BooleanProofPortfolio.forWorkers(workers, disjointBooleanProbe,
                 nativeOnly = automaticBooleanProof, cancellation = cancellation) {
-                lastBooleanProofDecline = it
+                lastBooleanProof = lastBooleanProof.copy(decline = it)
             }
             proofTasks?.let { run.restrictAvailability(it::available) }
         }
@@ -391,13 +371,7 @@ class Portfolio(
                 } catch (caught: Throwable) {
                     if (failure == null) failure = caught else failure.suppressSafely(caught)
                 }
-                lastBooleanProofTasks = proofTasks?.size ?: 0
-                lastBooleanProofCompleted = proofTasks?.completed ?: 0
-                lastBooleanProofWork = proofTasks?.work ?: 0L
-                lastBooleanProofProbeWork = proofTasks?.probeWork ?: 0L
-                lastBooleanProofProbeSegments = proofTasks?.probeSegments ?: 0
-                lastBooleanProofRetainedProbes = proofTasks?.retainedProbes ?: 0
-                lastBooleanProofPartitionLiteral = proofTasks?.partitionLiteral
+                lastBooleanProof = proofStats(proofTasks, lastBooleanProof.decline)
                 finalStats = foldSolveStats(run, proofTasks)
                 if (primaryFailure == null && failure != null) throw failure
             }
@@ -408,13 +382,19 @@ class Portfolio(
         run.folded().let { folded ->
             val reportAttempt = disjointBooleanProof && (!automaticBooleanProof || proofTasks != null)
             if (!reportAttempt) folded else folded.copy(portfolio = folded.portfolio.copy(
-                booleanProof = folded.portfolio.booleanProof + BooleanProofStats(
-                    lastBooleanProofTasks, lastBooleanProofCompleted, lastBooleanProofProbeSegments,
-                    lastBooleanProofProbeWork, lastBooleanProofWork, lastBooleanProofDecline,
-                    lastBooleanProofRetainedProbes,
-                ),
+                booleanProof = folded.portfolio.booleanProof + lastBooleanProof,
             ))
         }
+
+    private fun proofStats(proofTasks: BooleanProofPortfolio?, decline: String?) = BooleanProofStats(
+        tasks = proofTasks?.size ?: 0,
+        nativeRefutations = proofTasks?.completed ?: 0,
+        probeSegments = proofTasks?.probeSegments ?: 0,
+        probeWork = proofTasks?.probeWork ?: 0L,
+        workerWork = proofTasks?.work ?: 0L,
+        decline = decline,
+        retainedProbes = proofTasks?.retainedProbes ?: 0,
+    )
 
     private fun activeTurnFor(
         sliceMillis: Long,
