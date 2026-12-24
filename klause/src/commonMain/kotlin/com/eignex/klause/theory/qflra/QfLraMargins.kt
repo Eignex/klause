@@ -13,3 +13,7 @@ internal const val TIGHT_ROW_RELATIVE: Double = 1e-12
 // Share of the row's scale (`~1e7 * UNIT_ROUNDOFF`) within which that slack is only rounding noise, so rows seated
 // to within rounding take pivots ahead of tolerance-admitted rows.
 internal const val SEATED_ROW_RELATIVE: Double = 1e-9
+
+// Maximum distance from an integer value or declared integer bound for a partial float LP primal to be retained as a
+// hint point; matches the `1e-9` tight residual tolerance of `ExactFactorComparison.floatAccepts`.
+internal const val FLOAT_HINT_INTEGER_TOLERANCE: Double = 1e-9

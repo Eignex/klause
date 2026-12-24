@@ -492,6 +492,48 @@ class QfLiraSolverHintsTest {
         }
     }
 
+    @Test
+    fun `partial float point hints should reject points violating strict real rows`() {
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0, strict = true),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            numBoolVars = 2,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, null),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(0.0),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.observeCompleteTraversal()
+            val hints = component.pointHints(defaultOpening = true)
+            val session = startedSession(2, component)
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            assertNull(hints.preferredBool(1))
+        }
+    }
+
+    @Test
+    fun `partial float point hints should reject fractional integer points`() {
+        val model = Problem(
+            numBoolVars = 2,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
+            factors = arrayOf(
+                Linear.reified(Lit.make(0, true), intArrayOf(2), intArrayOf(0), LinearOp.EQ, 1),
+                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
+            ),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.observeCompleteTraversal()
+            val hints = component.pointHints(defaultOpening = true)
+            val session = startedSession(2, component)
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            assertNull(hints.preferredBool(1))
+        }
+    }
+
     private fun ExactLiraSearchComponent.pointHints(defaultOpening: Boolean = false) =
         assertNotNull(partialPointHints(ExecutionControl.Never, defaultOpening)).second
 
