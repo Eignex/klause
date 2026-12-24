@@ -121,7 +121,10 @@ internal object PreparedArithmeticLearningProfile {
         } else parseFlatZinc(sources[source]).problem
         val codec = ProblemJson()
         val originalJson = codec.encodeToString(original)
-        val prepared = if (route == 0) null else FinitePipeline.prepare(preparationRequest(original, stop))
+        val prepared = if (route == 0) null else FinitePipeline.prepare(FinitePipelineRequest(
+            original, FiniteEngine.BACKTRACK, cancellation = stop, solveCancellation = stop, randomSeed = 3L,
+            numericalLp = original.semantics.relaxesFeasibility,
+        ))
         val problem = prepared?.problem ?: original
         val preparedJson = codec.encodeToString(problem)
         if (stop() || prepared?.presolve?.infeasible == true || (route == 2 && problem !is BakedProblem)) {
@@ -318,12 +321,4 @@ internal object PreparedArithmeticLearningProfile {
             LivePropagationState.current(native)?.let { field.set(it, null) }
         }
     }
-
-    internal fun preparationRequest(
-        original: Problem,
-        stop: ExecutionControl,
-    ): FinitePipelineRequest = FinitePipelineRequest(
-        original, FiniteEngine.BACKTRACK, cancellation = stop, solveCancellation = stop, randomSeed = 3L,
-        numericalLp = original.semantics.relaxesFeasibility,
-    )
 }
