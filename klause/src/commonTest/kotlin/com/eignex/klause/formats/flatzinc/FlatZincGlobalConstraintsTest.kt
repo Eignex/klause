@@ -7,7 +7,7 @@ import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.source
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -15,6 +15,8 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.prepareTranscendentalExecutionPlan
 import com.eignex.klause.util.ExecutionControl

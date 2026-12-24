@@ -8,6 +8,15 @@ import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.SourceCoordinateWitness
+import com.eignex.klause.solver.open.SourceRealCoordinate
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.preparationStopReason
+import com.eignex.klause.solver.open.symbolicRealValue
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl

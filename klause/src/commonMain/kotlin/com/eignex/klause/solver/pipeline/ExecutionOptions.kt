@@ -4,6 +4,7 @@ import com.eignex.klause.localsearch.strategy.AxisEdits
 import com.eignex.klause.localsearch.strategy.AxisToken
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.presolve.AffinePivotOrder
+import com.eignex.klause.solver.open.OpenBranching
 
 /** A typed execution setting. Values describe policy; workers own live heuristic state. */
 class ExecutionOption<T> private constructor(

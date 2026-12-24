@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.open
 
 /** Source optimization result and cumulative native arithmetic diagnostics for real function constraints. */
 data class TranscendentalOptimizationExecution(

@@ -1,7 +1,7 @@
 package com.eignex.klause.cli.output
 
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.pipeline.QuadraticOptimizationExecution
+import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 
 internal fun reportQuadraticOptimization(

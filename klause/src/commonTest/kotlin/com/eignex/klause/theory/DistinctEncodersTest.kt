@@ -14,12 +14,12 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.pipeline.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.OpenTheoryRequest
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.TheoryCompletion
-import com.eignex.klause.solver.pipeline.TheoryParams
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan

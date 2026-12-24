@@ -13,6 +13,9 @@ import com.eignex.klause.solver.evidence.sourceCondition
 import com.eignex.klause.solver.evidence.sourceResultCapture
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import org.junit.runner.RunWith

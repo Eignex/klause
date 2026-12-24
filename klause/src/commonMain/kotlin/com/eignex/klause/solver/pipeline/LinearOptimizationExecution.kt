@@ -6,6 +6,9 @@ import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.util.numbers.BigFraction
 
 /**

@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.open
 
 /** Source-preserving verdict and native arithmetic resource accounting. */
 data class TranscendentalTheoryExecution(

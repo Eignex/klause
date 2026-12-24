@@ -30,13 +30,13 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.SourceIncumbentPublication
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
-import com.eignex.klause.solver.pipeline.SourceIncumbentPublication
 import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.TheoryParams
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.optimizeLinear
 import com.eignex.klause.solver.result.QuadraticOptimizationResult

@@ -3,12 +3,12 @@ package com.eignex.klause.solver
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.TranscendentalAssignment
-import com.eignex.klause.solver.pipeline.algebraicRealValue
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TranscendentalAssignment
+import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.withNearestReals
 import com.eignex.klause.solver.pipeline.toSample
-import com.eignex.klause.solver.pipeline.withNearestReals
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.toLongExact

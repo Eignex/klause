@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.PolynomialTheoryRequest
 
 internal fun PolynomialTheoryRequest.affineOperation(
     objective: LinearObjective,

@@ -6,9 +6,9 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.exactRational
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
-import com.eignex.klause.solver.pipeline.algebraicRealValue
-import com.eignex.klause.solver.pipeline.symbolicRealValue
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.symbolicRealValue
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealValue

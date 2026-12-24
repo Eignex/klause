@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.open
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.util.ExecutionControl

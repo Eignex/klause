@@ -2,6 +2,9 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryResource
+import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl

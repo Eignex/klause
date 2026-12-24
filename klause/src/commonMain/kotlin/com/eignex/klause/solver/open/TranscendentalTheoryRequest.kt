@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.open
 
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.solver.plan.PreparedSourcePlan

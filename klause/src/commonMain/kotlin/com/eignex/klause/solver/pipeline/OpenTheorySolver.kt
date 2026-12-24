@@ -9,6 +9,13 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.solver.open.OpenBranching
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheorySolveState
+import com.eignex.klause.solver.open.SourceWitnessAssembler
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.bindOpenTheoryWork
+import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.backendName

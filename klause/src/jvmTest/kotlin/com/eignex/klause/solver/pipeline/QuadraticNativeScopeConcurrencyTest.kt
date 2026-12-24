@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.theory.qfnra.QfNraStats
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread

@@ -3,7 +3,7 @@ package com.eignex.klause.solver.search
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.propagate
-import com.eignex.klause.solver.pipeline.bindOpenTheoryWork
+import com.eignex.klause.solver.open.bindOpenTheoryWork
 import com.eignex.klause.stats.OpenTheoryWorkSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test

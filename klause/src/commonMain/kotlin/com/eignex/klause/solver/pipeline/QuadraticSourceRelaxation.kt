@@ -13,6 +13,7 @@ import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
+import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.theory.qfnra.PolynomialBooleanCondition
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialIntegerRecession

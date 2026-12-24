@@ -23,6 +23,8 @@ import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheorySolveState
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl

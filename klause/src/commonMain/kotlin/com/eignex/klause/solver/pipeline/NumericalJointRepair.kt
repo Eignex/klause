@@ -11,6 +11,8 @@ import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheorySolveState
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl

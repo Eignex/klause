@@ -17,6 +17,8 @@ import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.SharedPolynomialModel

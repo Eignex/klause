@@ -3,9 +3,9 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.arithmetic.polynomial.narrowToNearestDoubles
 import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
-import com.eignex.klause.solver.pipeline.algebraicRealValue
-import com.eignex.klause.solver.pipeline.publicationNarrowing
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.publicationNarrowing
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE

@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.independentFactorGroups

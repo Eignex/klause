@@ -29,8 +29,8 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.evidence.quadraticSourceResultCapture
 import com.eignex.klause.solver.evidence.sourceCondition
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.algebraicRealValue
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.pipeline.toSample
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source
