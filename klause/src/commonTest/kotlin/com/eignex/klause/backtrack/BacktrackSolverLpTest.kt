@@ -6,6 +6,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -66,14 +67,10 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
 
     @Test
     fun `root Hall cuts should preserve an all-different satisfaction witness`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 2) },
-            factors = arrayOf<Factor>(
-                AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3),
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 1),
-            ),
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 2) },
+            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 3),
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 1),
         )
 
         val result = BacktrackSolver(problem.bake()).solve(
@@ -124,17 +121,14 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
 
     @Test
     fun `satisfaction node LP should preserve satisfiable witnesses under reified difference rows`() {
-        val problem = Problem(
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 100) },
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Linear(longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.LE, 0L),
+            Linear(longArrayOf(1L, -1L), intArrayOf(1, 2), LinearOp.LE, 0L),
+            Linear.reified(Lit.make(0, true), longArrayOf(1L, -1L), intArrayOf(2, 0), LinearOp.LE, -1L),
+            Linear.reified(Lit.make(1, true), longArrayOf(1L, -1L), intArrayOf(2, 0), LinearOp.LE, 1L),
             numBoolVars = 2,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 100) },
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Linear(longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.LE, 0L),
-                Linear(longArrayOf(1L, -1L), intArrayOf(1, 2), LinearOp.LE, 0L),
-                Linear.reified(Lit.make(0, true), longArrayOf(1L, -1L), intArrayOf(2, 0), LinearOp.LE, -1L),
-                Linear.reified(Lit.make(1, true), longArrayOf(1L, -1L), intArrayOf(2, 0), LinearOp.LE, 1L),
-            ),
         )
 
         val result = BacktrackSolver(problem.bake()).solve(
@@ -148,14 +142,10 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
         assertTrue(x[2] - x[0] <= 1L)
     }
 
-    private fun unsatisfiableSystem(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 2,
-        intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-        factors = arrayOf<Factor>(
-            Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.LE, 3),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
-        ),
+    private fun unsatisfiableSystem(): Problem = intProblem(
+        arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
+        Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.LE, 3),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
     )
 
     private fun solveGuardedTriangle(

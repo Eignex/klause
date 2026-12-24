@@ -424,14 +424,10 @@ class BacktrackSolverTest {
     @Test
     fun `a global over a column no span can enumerate should answer without walking it`() {
         // A truncated span here would walk 2^31 values and answer from the wrong set.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, Long.MAX_VALUE), IntDomain(0, Long.MAX_VALUE)),
-            factors = arrayOf<Factor>(
-                AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 4),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, Long.MAX_VALUE), IntDomain(0, Long.MAX_VALUE)),
+            AllDifferent(intArrayOf(0, 1), domainMin = 0, domainSize = 4),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
         )
 
         val result = BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L))
@@ -443,15 +439,11 @@ class BacktrackSolverTest {
 
     @Test
     fun `backtrack solve should prove a strict order cycle unsat`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -1),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, -1),
-                Linear(intArrayOf(1, -1), intArrayOf(2, 0), LinearOp.LE, -1),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, -1),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, -1),
+            Linear(intArrayOf(1, -1), intArrayOf(2, 0), LinearOp.LE, -1),
         )
         val r = BacktrackSolver(problem.bake()).solve(BacktrackParams(variableSelector = InputOrder, randomSeed = 0L))
         assertIs<SolveResult.Unsat>(r)
@@ -502,11 +494,10 @@ class BacktrackSolverTest {
 
     @Test
     fun `solve should complete columns no factor reads without branching on them`() {
-        val problem = Problem(
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 3)),
+            Clause(intArrayOf(Lit.make(0, true))),
             numBoolVars = 3,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 3)),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))),
         ).bake()
         val tiered = TieredVariableSelector(
             listOf(SearchTier(intArrayOf(1, 2), intArrayOf(0), TierVarSelect.InputOrder, IndomainMax)),
@@ -522,12 +513,7 @@ class BacktrackSolverTest {
 
     @Test
     fun `enumerate should tell models apart by columns no factor reads`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 3)),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))),
-        )
+        val problem = intProblem(arrayOf(IntDomain(0, 3)), Clause(intArrayOf(Lit.make(0, true))), numBoolVars = 3)
 
         val models = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(
             randomSeed = 0L,
@@ -579,12 +565,7 @@ class BacktrackSolverTest {
 
     @Test
     fun `minimize should decide columns only the objective reads`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 3)),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))),
-        )
+        val problem = intProblem(arrayOf(IntDomain(0, 3)), Clause(intArrayOf(Lit.make(0, true))), numBoolVars = 2)
         val objective = LinearObjective(boolWeights = longArrayOf(0L, -2L), intCoefficients = longArrayOf(-1L))
 
         val result = BacktrackSolver(problem.bake())
@@ -596,12 +577,7 @@ class BacktrackSolverTest {
 
     @Test
     fun `solve should keep assumptions on columns no factor reads`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 3)),
-            factors = arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))),
-        )
+        val problem = intProblem(arrayOf(IntDomain(0, 3)), Clause(intArrayOf(Lit.make(0, true))), numBoolVars = 3)
         val params = BacktrackParams(
             randomSeed = 0L,
             assumptions = Assumptions(bools = mapOf(2 to true), ints = mapOf(0 to 3L)),

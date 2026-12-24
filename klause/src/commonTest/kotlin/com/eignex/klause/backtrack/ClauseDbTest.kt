@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -369,14 +370,10 @@ class ClauseDbTest {
 
     // Implication chain a -> b -> c, so a learned (!a | !b | c) vivifies to (!a | c): probing a=true
     // propagates b and c, falsifying !b (dropped) and satisfying c (prefix proven implied).
-    private fun chainProblem(): Problem = Problem(
-        numBoolVars = 3,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = arrayOf<Factor>(
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
-        ),
+    private fun chainProblem(): Problem = boolProblem(
+        3,
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+        Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
     )
 
     private fun vivifiedLiterals(nativeSat: Boolean): Set<Int> {

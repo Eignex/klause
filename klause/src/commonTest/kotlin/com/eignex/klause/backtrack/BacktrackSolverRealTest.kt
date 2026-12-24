@@ -231,12 +231,9 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
     }
 
     // Reals: index 0 = operand, index 1 = result.
-    private fun problem(intDoms: Array<IntDomain>, opLo: Double, opHi: Double, vararg factors: Factor) = Problem(
-        numBoolVars = 0,
-        numIntVars = intDoms.size,
+    private fun problem(intDoms: Array<IntDomain>, opLo: Double, opHi: Double, vararg factors: Factor) = realProblem(
+        *factors,
         intDomains = intDoms,
-        factors = arrayOf(*factors),
-        numRealVars = 2,
         realLower = doubleArrayOf(opLo, 0.0),
         realUpper = doubleArrayOf(opHi, 100.0),
     )

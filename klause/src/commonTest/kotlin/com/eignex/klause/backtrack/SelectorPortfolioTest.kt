@@ -7,9 +7,8 @@ import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.RandomVariable
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
@@ -23,11 +22,9 @@ import kotlin.test.assertTrue
 
 class SelectorPortfolioTest {
 
-    private fun simpleAllDifferent(n: Int) = Problem(
-        numBoolVars = 0,
-        numIntVars = n,
-        intDomains = Array(n) { IntDomain(0, (n - 1).toLong()) },
-        factors = arrayOf<Factor>(AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = n)),
+    private fun simpleAllDifferent(n: Int) = intProblem(
+        Array(n) { IntDomain(0, (n - 1).toLong()) },
+        AllDifferent(IntArray(n) { it }, domainMin = 0, domainSize = n),
     )
 
     @Test

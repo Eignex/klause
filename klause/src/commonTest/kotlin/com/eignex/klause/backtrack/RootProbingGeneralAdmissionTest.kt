@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -200,9 +201,7 @@ class RootProbingGeneralAdmissionTest {
 
     @Test
     fun `General admission should publish a retained implication after optional buffer release`() {
-        val source = Problem(3, 0, emptyArray(), arrayOf<Factor>(
-            PseudoBoolean(longArrayOf(1, 1, 1), intArrayOf(0, 2, 4), PbOp.LE, 1),
-        ))
+        val source = boolProblem(3, PseudoBoolean(longArrayOf(1, 1, 1), intArrayOf(0, 2, 4), PbOp.LE, 1))
         val session = PropagationSession(source.bake(), nativeSat = false)
         val pass = RootProbingPass()
         val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, inprocessingProbeWork = 256L)

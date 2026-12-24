@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.ClauseExchange
@@ -35,8 +36,7 @@ class SearchCleanupContinuationTest(private val grant: Long) {
 
     @Test
     fun `consecutive cleanup attempts should keep full token reads bounded`() {
-        val problem = Problem(4, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(4, 6)))).bake()
+        val problem = boolProblem(4, Clause(intArrayOf(0, 2)), Clause(intArrayOf(4, 6))).bake()
         var polls = 0
         val exchange = object : ClauseExchange {
             override fun onSearchStart(session: PropagationSession) {
@@ -66,8 +66,7 @@ class SearchCleanupContinuationTest(private val grant: Long) {
 
     @Test
     fun `a run cancellation during cleanup continuation should end the search`() {
-        val problem = Problem(4, 0, emptyArray(),
-            arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(4, 6)))).bake()
+        val problem = boolProblem(4, Clause(intArrayOf(0, 2)), Clause(intArrayOf(4, 6))).bake()
         var active: PropagationSession? = null
         var stopAfter = Long.MAX_VALUE
         var cancelled = false

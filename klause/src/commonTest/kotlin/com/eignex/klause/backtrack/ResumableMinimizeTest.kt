@@ -39,6 +39,7 @@ import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
@@ -72,21 +73,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 internal class UnresolvedRealLeafFixture(val withIncumbent: Boolean) {
-    val problem = Problem(
-        numBoolVars = 0,
-        numIntVars = if (withIncumbent) 1 else 0,
-        intDomains = if (withIncumbent) arrayOf(IntDomain(0L, 1L)) else emptyArray(),
-        factors = arrayOf(
-            Linear(
-                if (withIncumbent) longArrayOf(1L) else longArrayOf(),
-                if (withIncumbent) intArrayOf(0) else intArrayOf(),
-                doubleArrayOf(2.0),
-                intArrayOf(0),
-                LinearOp.EQ,
-                if (withIncumbent) 2L else 1L,
-            ),
+    val problem = realProblem(
+        Linear(
+            if (withIncumbent) longArrayOf(1L) else longArrayOf(),
+            if (withIncumbent) intArrayOf(0) else intArrayOf(),
+            doubleArrayOf(2.0),
+            intArrayOf(0),
+            LinearOp.EQ,
+            if (withIncumbent) 2L else 1L,
         ),
-        numRealVars = 1,
+        intDomains = if (withIncumbent) arrayOf(IntDomain(0L, 1L)) else emptyArray(),
         realLower = doubleArrayOf(0.0),
         realUpper = doubleArrayOf(1.0),
     ).bake()
@@ -199,8 +195,7 @@ class ResumableMinimizeTest {
 
     @Test
     fun `an objective term outside the problem should leave the cutoff to node pruning and reach the optimum`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) },
-            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0)))
+        val problem = equalPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 5))
 
         val result = BacktrackSolver(problem.bake()).minimize(objective,
@@ -264,8 +259,7 @@ class ResumableMinimizeTest {
 
     @Test
     fun `an optimality gap should leave the shared cutoff row at the incumbent value minus one`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) },
-            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0))).bake()
+        val problem = equalPair().bake()
         val gap = OptimalityGap(OptimalityTolerance(absolute = SemanticRational.of(bigIntOf(3), bigIntOf(1))),
             integral = true)
         val shared = IncumbentSource { VerifiedIncumbent(Sample(BooleanArray(0), longArrayOf(2, 2)), 4.0, 1L) }
@@ -399,9 +393,11 @@ class ResumableMinimizeTest {
         assertTrue(SearchDecision.IntAtMost(0, 1) in rootFacts)
     }
 
+    private fun equalPair() =
+        intProblem(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0), IntDomain(0, 3), IntDomain(0, 3))
+
     private fun equalPairMinimize(params: BacktrackParams): MinimizeResult {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) },
-            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0)))
+        val problem = equalPair()
         return BacktrackSolver(problem.bake()).minimize(LinearObjective(intCoefficients = longArrayOf(1, 1)), params)
     }
 
@@ -739,8 +735,7 @@ class ResumableMinimizeTest {
 
     @Test
     fun `a rebindable search should bound every branch attempt through its cutoff row`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) },
-            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0))).bake()
+        val problem = equalPair().bake()
         val attempts = AttemptUpperBounds(0)
         val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
             objectiveBoundSupplier = { 2.0 }, branchObserver = attempts,
@@ -759,8 +754,7 @@ class ResumableMinimizeTest {
 
     @Test
     fun `a rebind should admit points no better than an earlier fragment incumbent`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) },
-            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0))).bake()
+        val problem = equalPair().bake()
         val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMax,
             objectiveBoundSupplier = { 7.0 })
 
@@ -805,8 +799,7 @@ class ResumableMinimizeTest {
 
     @Test
     fun `a repair cutoff that would loosen the held cutoff row should be rejected`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 3) },
-            arrayOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0))).bake()
+        val problem = equalPair().bake()
         var exact = BigFraction.ofLong(5L)
         val params = BacktrackParams(randomSeed = 0L, objectiveBoundSupplier = { 7.0 })
 
@@ -822,8 +815,7 @@ class ResumableMinimizeTest {
 
     @Test
     fun `a clause learned under one neighbourhood should not constrain the next`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 3) },
-            arrayOf(AllDifferent(intArrayOf(1, 2, 3), 0, 3))).bake()
+        val problem = intProblem(Array(4) { IntDomain(0, 3) }, AllDifferent(intArrayOf(1, 2, 3), 0, 3)).bake()
         val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMin,
             objectiveBoundSupplier = { 6.0 })
 
@@ -924,8 +916,7 @@ class ResumableMinimizeTest {
 
     @Test
     fun `rebinding a refuted neighbourhood should report it refuted again`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 3) },
-            arrayOf(AllDifferent(intArrayOf(1, 2, 3), 0, 3))).bake()
+        val problem = intProblem(Array(4) { IntDomain(0, 3) }, AllDifferent(intArrayOf(1, 2, 3), 0, 3)).bake()
         val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = IndomainMin,
             objectiveBoundSupplier = { 6.0 })
 
@@ -944,8 +935,7 @@ class ResumableMinimizeTest {
 
     @Test
     fun `a cancelled repair binding should end without an exhaustion claim`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 3) },
-            arrayOf(AllDifferent(intArrayOf(1, 2, 3), 0, 3))).bake()
+        val problem = intProblem(Array(4) { IntDomain(0, 3) }, AllDifferent(intArrayOf(1, 2, 3), 0, 3)).bake()
         var polls = 0
         val stop = object : ExecutionControl() {
             override fun isCancelled(): Boolean = ++polls > 3
@@ -1124,19 +1114,15 @@ class ResumableMinimizeTest {
 
     @Test
     fun `optimization should exhaust a strip cutoff contradicted at the root`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 7,
-            intDomains = arrayOf(
+        val problem = intProblem(
+            arrayOf(
                 IntDomain(0L, 1L), IntDomain(0L, 1L), IntDomain(0L, 1L),
                 IntDomain(1L, 2L), IntDomain(1L, 2L), IntDomain(1L, 2L), IntDomain(0L, 3L),
             ),
-            factors = arrayOf(
-                Diffn(intArrayOf(0, 1, 2), intArrayOf(3, 4, 5), longArrayOf(2, 2, 2), longArrayOf(1, 1, 1)),
-                Linear(longArrayOf(1, -1), intArrayOf(6, 0), LinearOp.GE, 2L),
-                Linear(longArrayOf(1, -1), intArrayOf(6, 1), LinearOp.GE, 2L),
-                Linear(longArrayOf(1, -1), intArrayOf(6, 2), LinearOp.GE, 2L),
-            ),
+            Diffn(intArrayOf(0, 1, 2), intArrayOf(3, 4, 5), longArrayOf(2, 2, 2), longArrayOf(1, 1, 1)),
+            Linear(longArrayOf(1, -1), intArrayOf(6, 0), LinearOp.GE, 2L),
+            Linear(longArrayOf(1, -1), intArrayOf(6, 1), LinearOp.GE, 2L),
+            Linear(longArrayOf(1, -1), intArrayOf(6, 2), LinearOp.GE, 2L),
         )
 
         val result = BacktrackSolver(problem.bake()).minimize(
@@ -1195,14 +1181,10 @@ class ResumableMinimizeTest {
 
     @Test
     fun `single variable discrete optimization keeps CP clause learning active across incumbents`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0L, 4L), IntDomain(0L, 6L), IntDomain(0L, 12L), IntDomain(0L, 24L)),
-            factors = arrayOf(
-                Linear(intArrayOf(2, 1, -1), intArrayOf(1, 2, 3), LinearOp.LE, 0),
-                Linear(intArrayOf(2, -1), intArrayOf(1, 2), LinearOp.LE, 0),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0L, 4L), IntDomain(0L, 6L), IntDomain(0L, 12L), IntDomain(0L, 24L)),
+            Linear(intArrayOf(2, 1, -1), intArrayOf(1, 2, 3), LinearOp.LE, 0),
+            Linear(intArrayOf(2, -1), intArrayOf(1, 2), LinearOp.LE, 0),
         ).bake()
         val preparedSession = PropagationSession(problem)
         val params = BacktrackParams(
