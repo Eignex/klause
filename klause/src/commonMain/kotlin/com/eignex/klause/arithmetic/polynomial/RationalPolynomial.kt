@@ -714,7 +714,11 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
 
     // Positive-multiplier pseudo-remainder keeps every remainder a primitive integer polynomial
     // with the exact same sign as the rational remainder at every real point.
-    private fun primitivePseudoRemainder(dividend: Array<BigInt>, divisor: Array<BigInt>): Array<BigInt> {
+    private inline fun primitivePseudoRemainder(
+        dividend: Array<BigInt>,
+        divisor: Array<BigInt>,
+        afterReduction: () -> Unit = {},
+    ): Array<BigInt> {
         if (dividend.size < divisor.size) return dividend
         if (divisor.size == 1) return emptyArray()
         val degB = divisor.lastIndex
@@ -726,6 +730,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         while (degR >= degB) {
             if (!r[degR].isZero()) {
                 eliminateLeadingIntegerTerm(r, degR, divisor, absLcB, negativeLead)
+                afterReduction()
             }
             degR--
             while (degR >= 0 && r[degR].isZero()) degR--
@@ -736,34 +741,15 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
     private fun preparePrimitivePseudoRemainder(
         dividend: Array<BigInt>,
         divisor: Array<BigInt>,
-    ): Iterator<Array<BigInt>?> = arithmetic.execution.iterator(sequence {
-        if (dividend.size < divisor.size) {
-            yield(dividend)
-            return@sequence
-        }
-        if (divisor.size == 1) {
-            yield(emptyArray())
-            return@sequence
-        }
-        val degB = divisor.lastIndex
-        val lcB = divisor[degB]
-        val absLcB = lcB.abs()
-        val negativeLead = lcB < BIG_ZERO
-        val r = dividend.copyOf()
-        var degR = r.lastIndex
+    ): Iterator<Array<BigInt>?> = arithmetic.execution.iterator(sequence<Array<BigInt>?> {
         var reductions = 0
-        while (degR >= degB) {
-            if (!r[degR].isZero()) {
-                eliminateLeadingIntegerTerm(r, degR, divisor, absLcB, negativeLead)
-                if (++reductions == ROOT_PREPARATION_BATCH) {
-                    reductions = 0
-                    yield(null)
-                }
+        val remainder = primitivePseudoRemainder(dividend, divisor) {
+            if (++reductions == ROOT_PREPARATION_BATCH) {
+                reductions = 0
+                yield(null)
             }
-            degR--
-            while (degR >= 0 && r[degR].isZero()) degR--
         }
-        yield(normalizePrimitive(r, degR))
+        yield(remainder)
     }.iterator())
 
     private fun eliminateLeadingIntegerTerm(
