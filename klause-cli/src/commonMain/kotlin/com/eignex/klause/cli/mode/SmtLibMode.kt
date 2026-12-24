@@ -313,40 +313,14 @@ internal class SmtLibOutput(private val sourceObjective: () -> BigFraction? = { 
     override fun statusLine(verdict: Verdict): String = smtStatus(verdict)
 
     // SMT-LIB comments carry only headline search and exact-theory counters.
-    override fun keepStat(key: String): Boolean = key in SMT_SEARCH_KEYS || key.startsWith("smt")
+    override fun keepStat(key: String): Boolean =
+        key in SMT_SEARCH_KEYS || key.startsWith("open") || key.startsWith("smt")
 
     private companion object {
         private val SMT_SEARCH_KEYS = setOf(
             "lsMoves", "lsCompletions", "lsCompletionsRefuted", "lsCompletionsUndecided",
             "lsCompletionsPrecheckRefuted", "lsCompletionsProviderRefuted", "lsCompletionsPostcheckRefuted",
             "nodes", "failures", "propagations", "learned", "learnedMeanSize", "learnedMeanLbd", "relearned",
-            "openBoolDecisions", "openIntDecisions", "openTheoryDecisions", "openTheoryChecks",
-            "openWork", "openLearned", "openRelearned",
-            "openRestarts", "openReductions", "openDropped", "openRetained", "openPeakRetained",
-            "openLearnedWatchVisits",
-            "openAssertingConflicts", "openNonAssertingConflicts", "openReductionNs",
-            "openHintNoProvider",
-            "openHintIndexAdmitted",
-            "openHintIndexSourceLimit",
-            "openHintIndexStorageLimit",
-            "openHintIndexVisitLimit",
-            "openHintIndexInvalidPrimitive",
-            "openHintIndexStopped",
-            "openHintIndexAborted",
-            "openHintCallerConsulted",
-            "openHintCallerSelected",
-            "openHintComponentConsulted",
-            "openHintComponentSelected",
-            "openHintPrimitiveSelected",
-            "openHintGateSelected",
-            "openHintClauseIndexAdmitted",
-            "openHintClauseIndexDeclined",
-            "openHintClauseConsulted",
-            "openHintClauseSelected",
-            "openHintClauseDeclined",
-            "openHintEarlyPointUnavailable",
-            "openHintForwardUncovered",
-            "openHintPrimitiveProviderNone",
             "nraDyadicAttempts", "nraDyadicBases", "nraCoupledWorkDeclines", "nraDyadicPreExtractionDeclines",
         )
     }
