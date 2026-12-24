@@ -2,6 +2,7 @@ package com.eignex.klause.count
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -145,15 +146,7 @@ class UniGenTest {
 
     @Test
     fun `accurate sampling on unsat should yield nothing`() {
-        val p = Problem(
-            numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(0, false))),
-            ),
-        )
+        val p = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false))))
         val samples = BacktrackSolver(p.bake())
             .samples(SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L), BacktrackParams(randomSeed = 0L))
             .take(5).toList()

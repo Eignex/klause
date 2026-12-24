@@ -3,6 +3,7 @@ package com.eignex.klause.count
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -43,12 +44,7 @@ class IntBitChannelTest {
         }
     }
 
-    private fun ints(domains: List<IntDomain>) = Problem(
-        numBoolVars = 0,
-        numIntVars = domains.size,
-        intDomains = domains.toTypedArray(),
-        factors = arrayOf<Factor>(),
-    ).bake()
+    private fun ints(domains: List<IntDomain>) = intColumns(*domains.toTypedArray()).bake()
 
     @Test
     fun `channelling should keep invented base sides open and close the appended bits`() {

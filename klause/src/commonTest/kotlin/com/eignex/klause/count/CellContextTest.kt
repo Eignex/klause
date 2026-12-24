@@ -2,6 +2,7 @@ package com.eignex.klause.count
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Xor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -107,13 +108,10 @@ class CellContextTest {
 
     @Test
     fun `mixed projections should match direct integer and Boolean semantics`() {
-        val model = Problem(
-            2,
-            2,
+        val model = intProblem(
             Array(2) { IntDomain(0, 2) },
-            arrayOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2),
+            numBoolVars = 2,
         ).bake()
         val context = CellContext.resolve(model, intArrayOf(0), intArrayOf(0))
         val expected = (0L..1L).flatMap { bool -> (0L..2L).map { value -> listOf(bool, value) } }.toSet()
