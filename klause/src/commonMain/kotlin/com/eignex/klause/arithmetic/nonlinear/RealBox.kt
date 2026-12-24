@@ -41,8 +41,6 @@ internal data class RealBox(
 
     fun negate(): RealBox = if (isEmpty) EMPTY else RealBox(-upper, -lower)
 
-    fun toFloatInterval(): FloatInterval? = if (isBounded) FloatInterval(lower, upper) else null
-
     fun plusOutward(other: RealBox): RealBox {
         if (isEmpty || other.isEmpty) return EMPTY
         val lo = outwardAddLower(lower, other.lower)

@@ -8,8 +8,6 @@ import com.eignex.klause.util.SparseCoefficients
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 
-internal object ExactRealDecoding
-
 internal class SparseRootTerms {
     private val coefficients = MutableIntObjectMap<BigFraction>()
     private var greatest = -1
