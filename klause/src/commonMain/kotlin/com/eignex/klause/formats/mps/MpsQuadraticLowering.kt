@@ -7,18 +7,12 @@ import com.eignex.klause.formats.captureMipQuadratics
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.QuadraticSourceTerm
 import com.eignex.klause.lowering.lowerQuadraticSource
 import com.eignex.klause.util.ExecutionControl
-
-internal class CapturedMpsQuadraticSource(
-    val source: QuadraticSourceProblem,
-    val droppedCoefficients: Long,
-)
 
 internal fun MpsModel.compileQuadratics(
     sections: MpsQuadraticSections,
