@@ -44,6 +44,9 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.execution.FiniteSolveCallbacks
+import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -53,9 +56,6 @@ import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.open.pipelineRequest
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveVerdict
 import com.eignex.klause.solver.pipeline.finite.backtrackRequest
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope

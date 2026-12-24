@@ -7,12 +7,12 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveRequest
 import com.eignex.klause.solver.pipeline.finite.requestsFiniteNumericalCompanions
 import com.eignex.klause.solver.pipeline.finite.requestsNumericalJointRepair
 import com.eignex.klause.solver.plan.ExecutionOperation

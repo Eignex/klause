@@ -39,6 +39,10 @@ import com.eignex.klause.propagation.inertProviders
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.execution.FinitePipelinePreparation
+import com.eignex.klause.solver.execution.FiniteSolveCallbacks
+import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine

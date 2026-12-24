@@ -7,6 +7,7 @@ import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerLinearSource
+import com.eignex.klause.solver.execution.FinitePipelinePreparation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.check

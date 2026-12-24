@@ -14,6 +14,10 @@ import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.FiniteSolveCallbacks
+import com.eignex.klause.solver.execution.FiniteSolveRequest
+import com.eignex.klause.solver.execution.FiniteSolveResult
+import com.eignex.klause.solver.execution.SourceWitnessPublication
 import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.OpenPreparation
@@ -29,10 +33,6 @@ import com.eignex.klause.solver.open.TranscendentalOptimizationExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveRequest
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveResult
-import com.eignex.klause.solver.pipeline.finite.SourceWitnessPublication
 import com.eignex.klause.solver.pipeline.finite.requestsFiniteNumericalCompanions
 import com.eignex.klause.solver.pipeline.finite.requestsNumericalJointRepair
 import com.eignex.klause.solver.pipeline.finite.solve

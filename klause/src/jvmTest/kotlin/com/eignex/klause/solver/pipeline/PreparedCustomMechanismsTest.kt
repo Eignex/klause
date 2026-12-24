@@ -27,12 +27,12 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.execution.FiniteSolveCallbacks
+import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
-import com.eignex.klause.solver.pipeline.finite.FiniteSolveVerdict
 import com.eignex.klause.solver.pipeline.transcendental.FiniteTranscendentalWorkerTest
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission

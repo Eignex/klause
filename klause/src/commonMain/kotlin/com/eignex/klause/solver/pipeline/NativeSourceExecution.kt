@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.SourceWitnessPublication
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
@@ -11,7 +12,6 @@ import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.preparationStopReason
-import com.eignex.klause.solver.pipeline.finite.SourceWitnessPublication
 import com.eignex.klause.solver.pipeline.integer.minimize
 import com.eignex.klause.solver.pipeline.integer.optimizeNumerically
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
