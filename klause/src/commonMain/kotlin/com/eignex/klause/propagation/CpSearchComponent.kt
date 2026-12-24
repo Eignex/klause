@@ -407,11 +407,15 @@ class CpSearchComponent(
         }
         recordNativeLevel(context.decisionLevel)
         // A cut fixpoint reports no conflict, so this node stands on factors that never fired: hand it back as
-        // undecided for the traversal to retract. A refutation the fixpoint did reach holds, since an
-        // under-propagated state only under-tightens, but a cancelled conflict analysis still asks the traversal
-        // to poll cancellation before pushing another chronological branch.
+        // undecided for the traversal to retract. A refutation whose conflict analysis was also cut has no
+        // learned clause, so retracting lets the next slice retry and learn instead of falling back
+        // chronologically.
         if (session.fixpointCancelled) {
-            if (result is ComponentResult.Consistent) return ComponentResult.Indeterminate
+            if (result is ComponentResult.Consistent ||
+                lastConflict?.learnedClause !is ConflictAnalyzer.AnalysisResult.LearnedConstraint
+            ) {
+                return ComponentResult.Indeterminate
+            }
             context.requestCancellationPoll()
         }
         return result

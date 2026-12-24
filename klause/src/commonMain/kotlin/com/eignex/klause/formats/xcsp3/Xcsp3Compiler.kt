@@ -83,6 +83,13 @@ internal fun splitCondition(text: String): Pair<String, String> {
     return inner.substring(0, comma).trim() to inner.substring(comma + 1).trim()
 }
 
+internal data class ElementSelectionKey(
+    val idx: Int,
+    val arrIsVars: Boolean,
+    val indexOffset: Int,
+    val arr: List<Long>,
+)
+
 internal object Compiler {
     internal class Builder(
         private val settings: ProblemSettings = KlauseConfig.current.problemSettings(),
