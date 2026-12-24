@@ -409,4 +409,36 @@ class PbConflictResolventTest {
         ))
         assertEquals(true, native.boolValue(1))
     }
+
+    @Test
+    fun `a general lane dense Boolean cutoff conflict should weaken excess non-falsified terms`() {
+        val totalVars = 80
+        val session = PropagationSession(
+            Problem(
+                totalVars, 0, emptyArray(),
+                arrayOf(
+                    Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+                    Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
+                ),
+            ),
+            nativeSat = false,
+            pbLearning = true,
+        )
+        val weights = LongArray(totalVars) { if (it == 0) 0L else 1L }
+        session.holdObjectiveCutoff(weights, LongArray(0))
+        assertIs<PropagationResult.Implied>(session.tightenObjectiveCutoff(bigIntOf(2)))
+        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
+        for (v in 10 until 50) assertIs<PropagationResult.Implied>(session.pinBool(v, false))
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
+        assertEquals(1, learned.backjumpLevel)
+        assertTrue(learned.literals.size <= 4, "expected compact PB row, got ${learned.literals.size}")
+        session.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(
+            session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
+        )
+        assertEquals(false, session.boolValue(0))
+    }
 }

@@ -188,6 +188,37 @@ internal class PbAccumulator(initialVars: Int = 0) {
         return rhs + negativeSum
     }
 
+    fun activeCount(): Int = if (!wideMode) compactActive.size else coefficients.size
+
+    fun totalAbsWeightCompactOrNull(): Long? {
+        if (wideMode) return null
+        var total = 0L
+        for (i in 0 until compactActive.size) {
+            val c = compactCoef[compactActive[i]]
+            if (c == 0L) continue
+            if (c == Long.MIN_VALUE) return null
+            val w = if (c < 0L) -c else c
+            total = addExactOrNull(total, w) ?: return null
+        }
+        return total
+    }
+
+    fun totalAbsWeight(): BigInt {
+        if (!wideMode) {
+            totalAbsWeightCompactOrNull()?.let { return bigIntOf(it) }
+            promoteToWide()
+        }
+        var total = BIG_ZERO
+        for (c in coefficients.values) {
+            val w = c.abs()
+            budget?.scalar(total, w)
+            total += w
+        }
+        return total
+    }
+
+    fun positiveDegreeCompactOrNull(): Long? = if (!wideMode) addExactOrNull(compactRhs, compactNegativeSum) else null
+
     fun conflicting(state: PropagationState): Boolean {
         if (!wideMode) {
             var available = 0L
@@ -242,6 +273,37 @@ internal class PbAccumulator(initialVars: Int = 0) {
 
     fun loadPb(coefficients: LongConstList, literals: IntArray, geBound: Long): Boolean =
         loadLongPb(coefficients.size, literals, geBound) { coefficients.at(it) }
+
+    fun beginCompactCutoff() {
+        clear()
+    }
+
+    fun addCompactCutoffTerm(variable: Int, signed: Long): Boolean {
+        if (signed == Long.MIN_VALUE) return false
+        ensureCompactCapacity(variable)
+        val prev = compactCoef[variable]
+        val next = addExactOrNull(prev, signed) ?: return false
+        return putCompact(variable, next)
+    }
+
+    fun finishCompactCutoff(rhsValue: Long) {
+        compactRhs = rhsValue
+        if (addExactOrNull(compactRhs, compactNegativeSum) == null) promoteToWide()
+    }
+
+    fun beginWideCutoff() {
+        clear()
+        wideMode = true
+    }
+
+    fun addWideCutoffTerm(variable: Int, signed: BigInt) {
+        budget?.scalar(coefOf(variable), signed)
+        putWide(variable, coefOf(variable) + signed)
+    }
+
+    fun finishWideCutoff(rhsValue: BigInt) {
+        rhs = rhsValue
+    }
 
     // Loads `Σ weights(k)·vars(k) ≤ bound` directly as `Σ (−weights(k))·vars(k) ≥ −bound` without allocation.
     fun loadCutoffLe(vars: IntArray, weights: LongArray, bound: Long): Boolean {
@@ -376,6 +438,39 @@ internal class PbAccumulator(initialVars: Int = 0) {
         if (next == null || nextRhs == null || !putCompact(v, next)) return false
         compactRhs = nextRhs
         return true
+    }
+
+    // Weakens away a single variable `v` by replacing `w·ℓ` with `w` (subtracting `w` from the positive degree).
+    // Call [compactActiveZeroes] once after a batch of compact calls.
+    fun weakenVar(variable: Int) {
+        if (!wideMode) {
+            if (variable >= compactCoef.size) return
+            val c = compactCoef[variable]
+            if (c == 0L) return
+            if (c > 0L) {
+                val nextRhs = subExactOrNull(compactRhs, c)
+                if (nextRhs == null) {
+                    promoteToWide()
+                    weakenVar(variable)
+                    return
+                }
+                compactRhs = nextRhs
+            }
+            putCompact(variable, 0L)
+            return
+        }
+        val coefficient = coefficients.remove(variable) ?: return
+        if (coefficient > BIG_ZERO) {
+            budget?.scalar(rhs, coefficient)
+            rhs -= coefficient
+        } else {
+            negativeSum += coefficient
+        }
+        onCoefChanged?.invoke(variable, coefficient, BIG_ZERO)
+    }
+
+    fun compactActiveZeroes() {
+        if (!wideMode) compactZeroes()
     }
 
     // Weakens away every literal `ℓ` (other than `keepVar`) matching `shouldWeaken(var, isPositive)` by replacing

@@ -28,8 +28,8 @@ internal class NativeObjectiveCutoff(
     private val terms: CutoffBoolTerms,
     private val weightsByVar: LongArray,
 ) {
-    private val floor: BigInt = terms.weights.fold(BIG_ZERO) { total, w -> if (w < 0L) total + bigIntOf(w) else total }
-    private val magnitudes: BigInt = terms.weights.fold(BIG_ZERO) { total, w -> total + bigIntOf(w).abs() }
+    private val floor: BigInt get() = terms.floor
+    private val magnitudes: BigInt get() = terms.magnitudes
 
     // The counter reads `floor + penalty` while it tracks exactly these terms and their magnitudes fit in 64 bits.
     private val counted = magnitudes.fitsLong() && state.installObjectiveBoolBound(weightsByVar) &&
@@ -183,15 +183,16 @@ internal class NativeObjectiveCutoff(
         return out.toIntArray()
     }
 
-    // Loads `Σ weights(k)·vars(k) ≤ bound` into [target] without allocating when bounds fit in 64 bits.
-    fun loadArithmeticReason(target: PbAccumulator, budget: ArithmeticLearningBudget): Boolean {
+    // Loads `Σ weights(k)·vars(k) ≤ bound` into [target], folding fixed terms and weakening lower-level excess.
+    fun loadArithmeticReason(
+        target: PbAccumulator,
+        budget: ArithmeticLearningBudget,
+        conflictLevel: Int,
+        pivotVar: Int = -1,
+        pivotPos: Int = -1,
+    ): Boolean {
         val current = bound ?: return false
-        if (current - floor >= magnitudes) return false
-        return if (current.fitsLong()) {
-            target.loadCutoffLe(terms.vars, terms.weights, current.toLongExact())
-        } else {
-            target.loadCutoffLeWide(terms.vars, terms.weights, current)
-        }
+        return terms.loadPb(state, current, target, budget, conflictLevel, pivotVar, pivotPos)
     }
 
     // The terms of a pin made at [atTrail] on [atLevel], less [term] itself, within the overshoot it recorded.

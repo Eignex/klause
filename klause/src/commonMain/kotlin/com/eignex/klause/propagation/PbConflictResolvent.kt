@@ -18,10 +18,15 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.maxOf
+import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.subExactOrNull
+import com.eignex.util.numbers.times
 
 // Resolves pseudo-Boolean conflicts with coefficient-carrying reasons. If a sound PB derivation is not
 // available, `failed` sends the conflict through `ClauseResolvent`.
@@ -43,11 +48,19 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     private var currentLevelCount = 0
     private var seeded = false
     private var pendingPivot = -1
+    private var touchedCutoff = false
+    private var hasCutoffBaseline = false
+    private var compactCutoffBaseline = Long.MAX_VALUE
+    private var wideCutoffBaseline: BigInt? = null
     private var levelStamp = IntArray(0)
     private var levelEpoch = 0
     private var falseWeightAtLevel = LongArray(0)
     private var maxWeightAtLevel = LongArray(0)
+    private var maxFalseWeightAtLevel = LongArray(0)
     private val levelScratch = IntArrayList()
+    private val candVars = IntArrayList()
+    private val candPrio = IntArrayList()
+    private var candWeights = LongArray(0)
 
     init {
         acc.onCoefChanged = ::onAccChanged
@@ -117,6 +130,10 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         currentLevelCount = 0
         seeded = false
         pendingPivot = -1
+        touchedCutoff = false
+        hasCutoffBaseline = false
+        compactCutoffBaseline = Long.MAX_VALUE
+        wideCutoffBaseline = null
         failed = false
     }
 
@@ -200,12 +217,22 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 return false
             }
             val cutoff = state.nativeEngine?.objectiveCutoff
-            if (cutoff != null && cutoff.loadArithmeticReason(acc, budget)) return true
+            if (cutoff != null && cutoff.loadArithmeticReason(acc, budget, conflictLevel)) {
+                touchedCutoff = true
+                recordCutoffBaseline(acc, 1L)
+                return true
+            }
             return !failed && !state.cutoffReasonDeclined && reasonLits != null && acc.loadClause(reasonLits)
         }
         if (seedNativePbRow >= 0) {
             val pbs = state.nativeEngine?.pbRows
-            if (pbs != null && pbs.loadArithmeticReason(seedNativePbRow, acc, budget)) return true
+            if (pbs != null && pbs.loadArithmeticReason(seedNativePbRow, acc, budget)) {
+                if (state.nativeEngine.objectiveCutoff != null) {
+                    touchedCutoff = true
+                    recordCutoffBaseline(acc, 1L)
+                }
+                return true
+            }
             return !failed && !state.cutoffReasonDeclined && reasonLits != null && acc.loadClause(reasonLits)
         }
         if (seedFactorId >= 0 && loadFactor(seedFactorId, acc, forcedLit = Lit.NONE)) return true
@@ -225,7 +252,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         // A PB/cutoff row carries literals falsified *after* `pivot` was pinned (some already resolved out).
         // They were non-false when `pivot` was forced, so weakening them preserves slack < |coef(pivot)| at pin time
         // and prevents re-introducing already-resolved variables at the conflict level.
-        if (loadedRow == LOAD_PB_ROW) {
+        if (loadedRow == LOAD_PB_ROW || loadedRow == LOAD_CUTOFF_PB_ROW) {
             val pivotPos = state.booleanReasons.positionAt(pivot)
             if (pivotPos > 0) {
                 reason.weakenWhere(pivot) { v, isPos ->
@@ -239,6 +266,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 return
             }
         }
+        val isCutoffRow = loadedRow == LOAD_CUTOFF_ROW || loadedRow == LOAD_CUTOFF_PB_ROW
         if (!acc.isWide && !reason.isWide) {
             val a = acc.compactCoefOf(pivot)
             val b = reason.compactCoefOf(pivot)
@@ -249,6 +277,10 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             val absA = if (a < 0L) -a else a
             val absB = if (b < 0L) -b else b
             if (absB > 1L) reason.divideKeepingCompact(pivot, absB) { lit -> state.litFalse(lit) }
+            if (isCutoffRow) {
+                touchedCutoff = true
+                recordCutoffBaseline(reason, absA)
+            }
             if (!acc.addScaled(reason, mulSelf = 1L, mulOther = absA) || !acc.hasSafeActivity()) {
                 if (!failed) state.pbDeclinesOverflow++
                 markFailed("combination-overflow")
@@ -271,6 +303,10 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         // the ones rounding would inflate into spurious slack. Unit-weight reasons are untouched, so the
         // pigeonhole counting structure survives.
         reason.divideKeeping(pivot, absB) { lit -> state.litFalse(lit) }
+        if (isCutoffRow) {
+            touchedCutoff = true
+            recordCutoffBaselineWide(reason, absA)
+        }
         // acc + absA·reason cancels the pivot (opposite signs, |reason pivot| = 1). acc is not scaled.
         if (!acc.addScaled(reason, mulSelf = BIG_ONE, mulOther = absA) || !acc.hasSafeActivity()) {
             if (!failed) state.pbDeclinesOverflow++
@@ -288,7 +324,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             val rowId = NativePbRows.rowIdOfFactor(forcingFid)
             val pbs = state.nativeEngine?.pbRows
             if (pbs != null && pbs.loadArithmeticReason(rowId, reason, budget) && reason.isNonZero(pivot)) {
-                return LOAD_PB_ROW
+                return if (state.nativeEngine.objectiveCutoff != null) LOAD_CUTOFF_PB_ROW else LOAD_PB_ROW
             }
             if (failed) return LOAD_FAILED
         } else if (state.nativeEngine != null &&
@@ -299,14 +335,21 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 return LOAD_FAILED
             }
             val cutoff = state.nativeEngine.objectiveCutoff
-            if (cutoff != null && cutoff.loadArithmeticReason(reason, budget) && reason.isNonZero(pivot)) {
-                return LOAD_PB_ROW
+            val pivotPos = state.booleanReasons.positionAt(pivot)
+            if (cutoff != null &&
+                cutoff.loadArithmeticReason(reason, budget, conflictLevel, pivot, pivotPos) &&
+                reason.isNonZero(pivot)
+            ) {
+                return LOAD_CUTOFF_ROW
             }
             if (failed) return LOAD_FAILED
         } else if (loadFactor(forcingFid, reason, forced) && reason.isNonZero(pivot)) {
-            val isClause = forcingFid in 0 until state.totalFactorCount &&
-                state.factorAt(forcingFid) is ClausePropagator
-            return if (isClause) LOAD_CLAUSE else LOAD_PB_ROW
+            val factor = if (forcingFid in 0 until state.totalFactorCount) state.factorAt(forcingFid) else null
+            return when (factor) {
+                is ClausePropagator -> LOAD_CLAUSE
+                is ObjectiveCutoffPropagator -> LOAD_CUTOFF_ROW
+                else -> LOAD_PB_ROW
+            }
         }
         if (failed || state.cutoffReasonDeclined) return LOAD_FAILED
         val fallback = fallbackReasonLits ?: graph.antecedentsOf(pivot) ?: return LOAD_FAILED
@@ -345,7 +388,17 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                     false
                 }
                 !f.booleanOnly || f.bound == null -> false
-                else -> admitSource(f.initialBoolWatchers) && f.loadPbReason(target, budget)
+                else -> {
+                    val pivotVar = if (forcedLit == Lit.NONE) -1 else Lit.variable(forcedLit)
+                    val pivotPos = if (pivotVar >= 0) state.booleanReasons.positionAt(pivotVar) else -1
+                    val ok = admitSource(f.initialBoolWatchers) &&
+                        f.loadPbReason(state, target, budget, conflictLevel, pivotVar, pivotPos)
+                    if (ok && forcedLit == Lit.NONE) {
+                        touchedCutoff = true
+                        recordCutoffBaseline(target, 1L)
+                    }
+                    ok
+                }
             }
             is ClausePropagator -> admitSource(f.literals) && target.loadClause(f.literals)
             else -> false
@@ -379,11 +432,15 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     override fun finalizeResult(currentLevel: Int): ConflictAnalyzer.AnalysisResult {
         if (failed) return ConflictAnalyzer.AnalysisResult.NotApplicable
         val top = state.bindingTop
-        if (top > 0) {
-            acc.substitute { v ->
-                if (state.boolAssignedAt(v) && graph.levelOf(v) <= top) state.boolValueAt(v) else null
-            }
+        acc.substitute { v ->
+            if (state.boolAssignedAt(v) && graph.levelOf(v) <= top) state.boolValueAt(v) else null
         }
+        acc.saturate()
+        if (!acc.hasSafeActivity() || acc.isEmpty()) {
+            decline("materialization")
+            return ConflictAnalyzer.AnalysisResult.NotApplicable
+        }
+        weakenFinal(currentLevel)
         val m = acc.materialize() ?: run {
             decline("materialization")
             return ConflictAnalyzer.AnalysisResult.NotApplicable
@@ -427,6 +484,429 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         )
     }
 
+    private fun recordCutoffBaseline(source: PbAccumulator, scale: Long) {
+        if (!source.isWide) {
+            val total = source.totalAbsWeightCompactOrNull()
+            val degree = source.positiveDegreeCompactOrNull()
+            if (total != null && degree != null) {
+                val lim = subExactOrNull(total, degree)
+                val scaled = if (lim != null) mulExactOrNull(lim, scale) else null
+                if (scaled != null) {
+                    if (!hasCutoffBaseline) {
+                        hasCutoffBaseline = true
+                        compactCutoffBaseline = scaled
+                    } else if (wideCutoffBaseline != null) {
+                        val b = bigIntOf(scaled)
+                        if (b < wideCutoffBaseline!!) {
+                            wideCutoffBaseline = null
+                            compactCutoffBaseline = scaled
+                        }
+                    } else if (scaled < compactCutoffBaseline) {
+                        compactCutoffBaseline = scaled
+                    }
+                    return
+                }
+            }
+        }
+        recordCutoffBaselineWide(source, bigIntOf(scale))
+    }
+
+    private fun recordCutoffBaselineWide(source: PbAccumulator, scale: BigInt) {
+        val total = source.totalAbsWeight()
+        val degree = source.positiveDegree()
+        budget.scalar(total, degree)
+        val lim = total - degree
+        budget.scalar(lim, scale)
+        val scaled = lim * scale
+        if (!hasCutoffBaseline) {
+            hasCutoffBaseline = true
+            wideCutoffBaseline = scaled
+            return
+        }
+        val current = wideCutoffBaseline ?: bigIntOf(compactCutoffBaseline)
+        if (scaled < current) {
+            wideCutoffBaseline = scaled
+        }
+    }
+
+    private fun weakenFinal(currentLevel: Int) {
+        if (!acc.isWide) {
+            val degree = acc.positiveDegreeCompactOrNull()
+            val total = acc.totalAbsWeightCompactOrNull()
+            if (degree != null && total != null) {
+                weakenFinalCompact(degree, total, currentLevel)
+                return
+            }
+        }
+        weakenFinalWide(currentLevel)
+    }
+
+    // Weakens falsified lower-level excess terms (preserving assertion at <= backjumpLevel) and, when a cutoff
+    // participated without tightening its slack limit, weakens excess non-falsified terms so dense objectives do
+    // not inflate learned PB rows or saturate the watch-posting cap.
+    private fun weakenFinalCompact(initialDegree: Long, initialTotal: Long, currentLevel: Int) {
+        val bucketSize = currentLevel + 1
+        val activeCount = acc.activeCount()
+        budget.spend(work = activeCount.toLong() + bucketSize.toLong())
+        if (falseWeightAtLevel.size < bucketSize) {
+            val next = maxOf(bucketSize, falseWeightAtLevel.size * 2, 32)
+            falseWeightAtLevel = LongArray(next)
+            maxWeightAtLevel = LongArray(next)
+            maxFalseWeightAtLevel = LongArray(next)
+        } else {
+            falseWeightAtLevel.fill(0L, 0, bucketSize)
+            maxWeightAtLevel.fill(0L, 0, bucketSize)
+            maxFalseWeightAtLevel.fill(0L, 0, bucketSize)
+        }
+        val reasons = state.booleanReasons
+        var falseSum = 0L
+        acc.forEachCompactTerm { v, c ->
+            if (c == 0L) return@forEachCompactTerm
+            val w = if (c < 0L) -c else c
+            val lit = Lit.make(v, c > 0L)
+            val rawLvl = if (state.boolAssignedAt(v)) reasons.levelAt(v).coerceAtLeast(0) else currentLevel
+            val lvl = if (rawLvl > currentLevel) currentLevel else rawLvl
+            if (w > maxWeightAtLevel[lvl]) maxWeightAtLevel[lvl] = w
+            if (state.litFalse(lit)) {
+                falseWeightAtLevel[lvl] += w
+                falseSum += w
+                if (w > maxFalseWeightAtLevel[lvl]) maxFalseWeightAtLevel[lvl] = w
+            }
+        }
+        var suffixMax = 0L
+        var suffixFalseMax = 0L
+        for (lvl in currentLevel downTo 0) {
+            val here = maxWeightAtLevel[lvl]
+            maxWeightAtLevel[lvl] = suffixMax
+            if (here > suffixMax) suffixMax = here
+            val hereFalse = maxFalseWeightAtLevel[lvl]
+            maxFalseWeightAtLevel[lvl] = suffixFalseMax
+            if (hereFalse > suffixFalseMax) suffixFalseMax = hereFalse
+        }
+        var available = initialTotal
+        var backjump = -1
+        var bjSlack = 0L
+        var bjMaxWeight = 0L
+        for (lvl in 0 until currentLevel) {
+            available -= falseWeightAtLevel[lvl]
+            val slack = available - initialDegree
+            if (slack >= 0L && maxWeightAtLevel[lvl] > slack) {
+                backjump = lvl
+                bjSlack = slack
+                bjMaxWeight = maxWeightAtLevel[lvl]
+                break
+            }
+        }
+        if (backjump < 0) return
+        var protectedNonFalseVar = -1
+        var protectedWeight = 0L
+        if (maxFalseWeightAtLevel[backjump] <= bjSlack) {
+            acc.forEachCompactTerm { v, c ->
+                if (protectedNonFalseVar >= 0 || c == 0L) return@forEachCompactTerm
+                val w = if (c < 0L) -c else c
+                if (w != bjMaxWeight) return@forEachCompactTerm
+                val lit = Lit.make(v, c > 0L)
+                if (state.litFalse(lit)) return@forEachCompactTerm
+                val rawLvl = if (state.boolAssignedAt(v)) reasons.levelAt(v).coerceAtLeast(0) else currentLevel
+                if (rawLvl > backjump) {
+                    protectedNonFalseVar = v
+                    protectedWeight = w
+                }
+            }
+        }
+        var degree = initialDegree
+        var total = initialTotal
+        var deficit = degree - (total - falseSum)
+        val assertingWeight = if (maxFalseWeightAtLevel[backjump] > bjSlack) {
+            maxFalseWeightAtLevel[backjump]
+        } else {
+            bjMaxWeight
+        }
+        val assertionExcess = assertingWeight - 1L - bjSlack
+        val maxFalseDrop = if (deficit > 0L) {
+            minOf(assertionExcess, deficit - 1L)
+        } else {
+            minOf(assertionExcess, degree - 1L)
+        }
+        if (maxFalseDrop > 0L) {
+            candVars.clear()
+            ensureCandWeightCapacity(activeCount)
+            var count = 0
+            acc.forEachCompactTerm { v, c ->
+                if (c == 0L) return@forEachCompactTerm
+                val lit = Lit.make(v, c > 0L)
+                if (!state.litFalse(lit)) return@forEachCompactTerm
+                if (reasons.levelAt(v) > backjump) return@forEachCompactTerm
+                val w = if (c < 0L) -c else c
+                if (w <= maxFalseDrop) {
+                    candVars.add(v)
+                    candWeights[count++] = w
+                }
+            }
+            if (count > 0) {
+                val order = if (count > 1) {
+                    argsortBy(count) { a, b -> candWeights[a].compareTo(candWeights[b]) }
+                } else null
+                var remaining = maxFalseDrop
+                var changed = false
+                for (i in 0 until count) {
+                    val idx = order?.get(i) ?: i
+                    val w = candWeights[idx]
+                    if (w > remaining) break
+                    remaining -= w
+                    degree -= w
+                    total -= w
+                    falseSum -= w
+                    deficit -= w
+                    acc.weakenVar(candVars[idx])
+                    changed = true
+                    if (acc.isWide) return
+                }
+                if (changed) acc.compactActiveZeroes()
+            }
+        }
+        if (!touchedCutoff || deficit <= 0L) return
+        val currentLimit = total - degree
+        val didLimitShrink = hasCutoffBaseline &&
+            (wideCutoffBaseline?.let { bigIntOf(currentLimit) < it } ?: (currentLimit < compactCutoffBaseline))
+        if (didLimitShrink) return
+        var maxFalseWeight = 0L
+        var minFalseWeight = Long.MAX_VALUE
+        acc.forEachCompactTerm { v, c ->
+            if (c == 0L) return@forEachCompactTerm
+            if (!state.litFalse(Lit.make(v, c > 0L))) return@forEachCompactTerm
+            val w = if (c < 0L) -c else c
+            if (w > maxFalseWeight) maxFalseWeight = w
+            if (w < minFalseWeight) minFalseWeight = w
+        }
+        if (minFalseWeight == Long.MAX_VALUE) minFalseWeight = 0L
+        val keepMinDegree = maxOf(maxFalseWeight, protectedWeight)
+        if (keepMinDegree <= deficit) {
+            var changed = false
+            acc.forEachCompactTerm { v, c ->
+                if (c == 0L || v == protectedNonFalseVar) return@forEachCompactTerm
+                if (!state.litFalse(Lit.make(v, c > 0L))) {
+                    acc.weakenVar(v)
+                    changed = true
+                    if (acc.isWide) return
+                }
+            }
+            if (changed) acc.compactActiveZeroes()
+            return
+        }
+        candVars.clear()
+        candPrio.clear()
+        ensureCandWeightCapacity(acc.activeCount())
+        var count = 0
+        acc.forEachCompactTerm { v, c ->
+            if (c == 0L || v == protectedNonFalseVar) return@forEachCompactTerm
+            val lit = Lit.make(v, c > 0L)
+            if (state.litFalse(lit)) return@forEachCompactTerm
+            val w = if (c < 0L) -c else c
+            val assigned = state.boolAssignedAt(v)
+            val prio = when {
+                assigned && reasons.levelAt(v) <= backjump -> 0
+                w < minFalseWeight -> if (assigned) 1 else 2
+                assigned -> 3
+                else -> 4
+            }
+            candVars.add(v)
+            candPrio.add(prio)
+            candWeights[count++] = w
+        }
+        if (count == 0) return
+        val order = if (count > 1) {
+            argsortBy(count) { a, b ->
+                val pCmp = candPrio[a].compareTo(candPrio[b])
+                if (pCmp != 0) pCmp else candWeights[a].compareTo(candWeights[b])
+            }
+        } else null
+        val halfMinFalse = minFalseWeight / 2L
+        val excessFloor = maxOf(falseSum, keepMinDegree)
+        var changed = false
+        for (i in 0 until count) {
+            val idx = order?.get(i) ?: i
+            val prio = candPrio[idx]
+            val w = candWeights[idx]
+            val floorDegree = if (prio <= 2) keepMinDegree else excessFloor
+            val dropBelowFloor = prio == 0 || (prio <= 2 && deficit <= w && w <= halfMinFalse)
+            if (dropBelowFloor || degree - w >= floorDegree) {
+                degree -= w
+                acc.weakenVar(candVars[idx])
+                changed = true
+                if (acc.isWide) return
+            }
+        }
+        if (changed) acc.compactActiveZeroes()
+    }
+
+    private fun weakenFinalWide(currentLevel: Int) {
+        val vars = IntArrayList(acc.activeCount())
+        acc.forEachVar { vars.add(it) }
+        val n = vars.size
+        if (n == 0) return
+        val weights = Array(n) { acc.coefOf(vars[it]).abs() }
+        val isFalse = BooleanArray(n) {
+            val v = vars[it]
+            state.litFalse(Lit.make(v, acc.isPositiveCoef(v)))
+        }
+        val reasons = state.booleanReasons
+        val levels = IntArray(n) {
+            val v = vars[it]
+            if (state.boolAssignedAt(v)) reasons.levelAt(v).coerceAtLeast(0) else currentLevel
+        }
+        val order = argsortBy(n) { a, b ->
+            val cmp = levels[a].compareTo(levels[b])
+            if (cmp == 0) a.compareTo(b) else cmp
+        }
+        val suffixMax = Array(n + 1) { BIG_ZERO }
+        val suffixFalseMax = Array(n + 1) { BIG_ZERO }
+        var total = BIG_ZERO
+        var falseSum = BIG_ZERO
+        for (i in n - 1 downTo 0) {
+            val idx = order[i]
+            val w = weights[idx]
+            budget.scalar(total, w)
+            total += w
+            if (isFalse[idx]) {
+                budget.scalar(falseSum, w)
+                falseSum += w
+            }
+            suffixMax[i] = maxOf(suffixMax[i + 1], w)
+            suffixFalseMax[i] = if (isFalse[idx]) maxOf(suffixFalseMax[i + 1], w) else suffixFalseMax[i + 1]
+        }
+        var degree = acc.positiveDegree()
+        var available = total
+        var position = 0
+        var lvl = 0
+        var backjump = -1
+        var bjSlack = BIG_ZERO
+        var bjMaxWeight = BIG_ZERO
+        var bjMaxFalseWeight = BIG_ZERO
+        while (lvl < currentLevel) {
+            while (position < n && levels[order[position]] <= lvl) {
+                val idx = order[position++]
+                if (isFalse[idx]) {
+                    budget.scalar(available, weights[idx])
+                    available -= weights[idx]
+                }
+            }
+            budget.scalar(available, degree)
+            val slack = available - degree
+            if (slack >= BIG_ZERO && suffixMax[position] > slack) {
+                backjump = lvl
+                bjSlack = slack
+                bjMaxWeight = suffixMax[position]
+                bjMaxFalseWeight = suffixFalseMax[position]
+                break
+            }
+            if (position == n) break
+            lvl = levels[order[position]]
+        }
+        if (backjump < 0) return
+        var protectedNonFalseVar = -1
+        var protectedWeight = BIG_ZERO
+        if (bjMaxFalseWeight <= bjSlack) {
+            for (i in 0 until n) {
+                if (!isFalse[i] && levels[i] > backjump && weights[i] == bjMaxWeight) {
+                    protectedNonFalseVar = vars[i]
+                    protectedWeight = weights[i]
+                    break
+                }
+            }
+        }
+        val dropped = BooleanArray(n)
+        var deficit = degree - (total - falseSum)
+        val assertingWeight = if (bjMaxFalseWeight > bjSlack) bjMaxFalseWeight else bjMaxWeight
+        val assertionExcess = assertingWeight - BIG_ONE - bjSlack
+        val maxFalseDrop = if (deficit > BIG_ZERO) {
+            minOf(assertionExcess, deficit - BIG_ONE)
+        } else {
+            minOf(assertionExcess, degree - BIG_ONE)
+        }
+        if (maxFalseDrop > BIG_ZERO) {
+            val fIdx = IntArrayList()
+            for (i in 0 until n) {
+                if (isFalse[i] && levels[i] <= backjump && weights[i] <= maxFalseDrop) fIdx.add(i)
+            }
+            if (fIdx.size > 0) {
+                val fOrder = if (fIdx.size > 1) {
+                    argsortBy(fIdx.size) { a, b -> weights[fIdx[a]].compareTo(weights[fIdx[b]]) }
+                } else null
+                var remaining = maxFalseDrop
+                for (k in 0 until fIdx.size) {
+                    val i = fIdx[fOrder?.get(k) ?: k]
+                    val w = weights[i]
+                    if (w > remaining) break
+                    remaining -= w
+                    degree -= w
+                    total -= w
+                    falseSum -= w
+                    deficit -= w
+                    dropped[i] = true
+                    acc.weakenVar(vars[i])
+                }
+            }
+        }
+        if (!touchedCutoff || deficit <= BIG_ZERO) return
+        val currentLimit = total - degree
+        val baseline = if (hasCutoffBaseline) wideCutoffBaseline ?: bigIntOf(compactCutoffBaseline) else null
+        if (baseline != null && currentLimit < baseline) return
+        var maxFalseWeight = BIG_ZERO
+        var minFalseWeight: BigInt? = null
+        for (i in 0 until n) {
+            if (!isFalse[i] || dropped[i]) continue
+            val w = weights[i]
+            if (w > maxFalseWeight) maxFalseWeight = w
+            if (minFalseWeight == null || w < minFalseWeight) minFalseWeight = w
+        }
+        val minF = minFalseWeight ?: BIG_ZERO
+        val keepMinDegree = maxOf(maxFalseWeight, protectedWeight)
+        if (keepMinDegree <= deficit) {
+            for (i in 0 until n) {
+                if (!isFalse[i] && vars[i] != protectedNonFalseVar) acc.weakenVar(vars[i])
+            }
+            return
+        }
+        val nfIdx = IntArrayList()
+        val nfPrio = IntArrayList()
+        for (i in 0 until n) {
+            if (isFalse[i] || vars[i] == protectedNonFalseVar) continue
+            val assigned = state.boolAssignedAt(vars[i])
+            val prio = when {
+                assigned && levels[i] <= backjump -> 0
+                weights[i] < minF -> if (assigned) 1 else 2
+                assigned -> 3
+                else -> 4
+            }
+            nfIdx.add(i)
+            nfPrio.add(prio)
+        }
+        if (nfIdx.size == 0) return
+        val nfOrder = if (nfIdx.size > 1) {
+            argsortBy(nfIdx.size) { a, b ->
+                val pCmp = nfPrio[a].compareTo(nfPrio[b])
+                if (pCmp != 0) pCmp else weights[nfIdx[a]].compareTo(weights[nfIdx[b]])
+            }
+        } else null
+        val excessFloor = maxOf(falseSum, keepMinDegree)
+        for (k in 0 until nfIdx.size) {
+            val pos = nfOrder?.get(k) ?: k
+            val i = nfIdx[pos]
+            val w = weights[i]
+            val floorDegree = if (nfPrio[pos] <= 2) keepMinDegree else excessFloor
+            val dropBelowFloor = nfPrio[pos] == 0 || (nfPrio[pos] <= 2 && deficit <= w && w + w <= minF)
+            if (dropBelowFloor || degree - w >= floorDegree) {
+                degree -= w
+                acc.weakenVar(vars[i])
+            }
+        }
+    }
+
+    private fun ensureCandWeightCapacity(needed: Int) {
+        if (candWeights.size < needed) candWeights = LongArray(maxOf(needed, candWeights.size * 2, 32))
+    }
+
     private fun distinctLevels(literals: IntArray, maxLevel: Int): IntArray {
         val cap = maxOf(maxLevel + 1, 1)
         if (levelStamp.size < cap) levelStamp = IntArray(maxOf(cap, levelStamp.size * 2))
@@ -466,6 +946,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             val next = maxOf(bucketSize, falseWeightAtLevel.size * 2, 32)
             falseWeightAtLevel = LongArray(next)
             maxWeightAtLevel = LongArray(next)
+            maxFalseWeightAtLevel = LongArray(next)
         } else {
             falseWeightAtLevel.fill(0L, 0, bucketSize)
             maxWeightAtLevel.fill(0L, 0, bucketSize)
@@ -548,6 +1029,8 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         private const val LOAD_FAILED = 0
         private const val LOAD_CLAUSE = 1
         private const val LOAD_PB_ROW = 2
+        private const val LOAD_CUTOFF_ROW = 3
+        private const val LOAD_CUTOFF_PB_ROW = 4
 
         // The row branches of `loadFactor`: a factor it loads with coefficients rather than as a clause. Only such
         // a factor lets cutting-planes resolution derive something a clause resolvent cannot.
