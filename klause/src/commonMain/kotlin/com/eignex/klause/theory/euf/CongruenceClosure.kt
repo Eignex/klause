@@ -1,5 +1,7 @@
 package com.eignex.klause.theory.euf
 
+import com.eignex.klause.theory.LateEntry
+import com.eignex.klause.theory.retractLate
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -201,18 +203,7 @@ internal class CongruenceClosure {
             }
         }
         currentLevel = targetLevel
-        if (lateApps.isNotEmpty()) {
-            var write = 0
-            for (index in lateApps.indices) {
-                val late = lateApps[index]
-                if (late.minSeenLevel > targetLevel) {
-                    late.minSeenLevel = targetLevel
-                    indexAppAtLevel(late.node, targetLevel)
-                }
-                if (late.minSeenLevel > 0) lateApps[write++] = late
-            }
-            while (lateApps.size > write) lateApps.removeAt(lateApps.lastIndex)
-        }
+        lateApps.retractLate(targetLevel) { indexAppAtLevel(it.node, targetLevel) }
     }
 
     /**
@@ -411,7 +402,7 @@ internal class CongruenceClosure {
         ) : UndoEntry
     }
 
-    private class LateApp(val node: Int, var minSeenLevel: Int)
+    private class LateApp(val node: Int, override var minSeenLevel: Int) : LateEntry
 
     companion object {
         const val ROOT_REASON = -1
