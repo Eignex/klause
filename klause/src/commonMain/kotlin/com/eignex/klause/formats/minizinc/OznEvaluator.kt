@@ -418,40 +418,62 @@ internal class OznEvaluator(items: List<OznItem>) {
         }
     }
 
-    private fun evalBinary(e: OznExpr.Binary, ctx: Context): OznValue {
-        if (e.op == "/\\" || e.op == "\\/" || e.op == "->" || e.op == "<-") {
-            val l = (eval(e.left, ctx) as OznValue.BoolV).value
-            return when (e.op) {
-                "/\\" -> OznValue.BoolV(l && (eval(e.right, ctx) as OznValue.BoolV).value)
-                "\\/" -> OznValue.BoolV(l || (eval(e.right, ctx) as OznValue.BoolV).value)
-                "->" -> OznValue.BoolV(!l || (eval(e.right, ctx) as OznValue.BoolV).value)
-                "<-" -> OznValue.BoolV(l || !(eval(e.right, ctx) as OznValue.BoolV).value)
-                else -> error("unreachable")
+    private fun evalBinary(e: OznExpr.Binary, ctx: Context): OznValue = when (e.op) {
+        "/\\", "\\/", "->", "<-" -> evalShortCircuitLogical(e, ctx)
+        else -> {
+            val l = eval(e.left, ctx)
+            val r = eval(e.right, ctx)
+            when {
+                e.op == "<->" || e.op == "xor" -> evalBoolBinary(e.op, l, r)
+                e.op in SET_BINARY_OPS -> evalSetBinary(e.op, l, r)
+                e.op == "++" -> evalConcat(l, r)
+                e.op == "in" -> evalMembership(l, r)
+                (e.op == "=" || e.op == "!=") && isSetValue(l) && isSetValue(r) -> {
+                    val eq = setElements(l, e.op).contentEquals(setElements(r, e.op))
+                    OznValue.BoolV(if (e.op == "=") eq else !eq)
+                }
+                else -> evalNumericBinary(e.op, l, r)
             }
         }
-        val l = eval(e.left, ctx)
-        val r = eval(e.right, ctx)
-        if (e.op == "++") {
-            if (l is OznValue.StringV && r is OznValue.StringV) {
-                return OznValue.StringV(l.value + r.value)
-            }
-            if (l is OznValue.ArrayV && r is OznValue.ArrayV) {
-                return concatenateArrays(l, r)
-            }
-            return OznValue.StringV(stringifyForShow(l) + stringifyForShow(r))
-        }
-        if (e.op == "in") {
-            val i = integer(l)
-            return when (r) {
-                is OznValue.RangeV -> OznValue.BoolV(i in r.lo..r.hi)
-                is OznValue.SetV -> OznValue.BoolV(i in r.values)
-                else -> throw OznParseException("in: rhs not a set/range")
-            }
-        }
-        val (li, lf, isFloat) = numeric(l)
-        val (ri, rf, isFloatR) = numeric(r)
-        val asFloat = isFloat || isFloatR
+    }
+
+    private fun evalShortCircuitLogical(e: OznExpr.Binary, ctx: Context): OznValue {
+        val l = (eval(e.left, ctx) as OznValue.BoolV).value
         return when (e.op) {
+            "/\\" -> OznValue.BoolV(l && (eval(e.right, ctx) as OznValue.BoolV).value)
+            "\\/" -> OznValue.BoolV(l || (eval(e.right, ctx) as OznValue.BoolV).value)
+            "->" -> OznValue.BoolV(!l || (eval(e.right, ctx) as OznValue.BoolV).value)
+            "<-" -> OznValue.BoolV(l || !(eval(e.right, ctx) as OznValue.BoolV).value)
+            else -> error("unreachable")
+        }
+    }
+
+    private fun evalBoolBinary(op: String, left: OznValue, right: OznValue): OznValue {
+        val lb = (left as? OznValue.BoolV)?.value ?: throw OznParseException("$op: expected bool, got $left")
+        val rb = (right as? OznValue.BoolV)?.value ?: throw OznParseException("$op: expected bool, got $right")
+        return OznValue.BoolV(if (op == "<->") lb == rb else lb != rb)
+    }
+
+    private fun evalConcat(left: OznValue, right: OznValue): OznValue = when {
+        left is OznValue.StringV && right is OznValue.StringV -> OznValue.StringV(left.value + right.value)
+        left is OznValue.ArrayV && right is OznValue.ArrayV -> concatenateArrays(left, right)
+        else -> OznValue.StringV(stringifyForShow(left) + stringifyForShow(right))
+    }
+
+    private fun evalMembership(left: OznValue, right: OznValue): OznValue {
+        val i = integer(left)
+        return when (right) {
+            is OznValue.RangeV -> OznValue.BoolV(i in right.lo..right.hi)
+            is OznValue.SetV -> OznValue.BoolV(i in right.values)
+            else -> throw OznParseException("in: rhs not a set/range")
+        }
+    }
+
+    private fun evalNumericBinary(op: String, left: OznValue, right: OznValue): OznValue {
+        val (li, lf, isFloat) = numeric(left)
+        val (ri, rf, isFloatR) = numeric(right)
+        val asFloat = isFloat || isFloatR
+        return when (op) {
             "+" -> if (asFloat) OznValue.FloatV(lf + rf) else OznValue.IntV(addExact(li, ri))
 
             "-" -> if (asFloat) OznValue.FloatV(lf - rf) else OznValue.IntV(subExact(li, ri))
@@ -477,7 +499,7 @@ internal class OznEvaluator(items: List<OznItem>) {
 
             "!=" -> OznValue.BoolV(if (asFloat) lf != rf else li != ri)
 
-            else -> throw OznParseException("binary `${e.op}`")
+            else -> throw OznParseException("binary `$op`")
         }
     }
 
@@ -487,6 +509,45 @@ internal class OznEvaluator(items: List<OznItem>) {
         }
         checkMaterialization(left.elements.size.toLong() + right.elements.size)
         return OznValue.ArrayV(left.elements + right.elements)
+    }
+
+    private fun isSetValue(value: OznValue): Boolean = value is OznValue.SetV || value is OznValue.RangeV
+
+    private fun setElements(value: OznValue, op: String): LongArray = when (value) {
+        is OznValue.SetV -> value.values.distinct().sorted().toLongArray()
+        is OznValue.RangeV -> materializeRange(value).toLongArray()
+        else -> throw OznParseException("$op: expected set or range, got $value")
+    }
+
+    private fun evalSetBinary(op: String, left: OznValue, right: OznValue): OznValue {
+        val a = setElements(left, op)
+        val b = setElements(right, op)
+        val bSet = b.toHashSet()
+        return when (op) {
+            "union" -> {
+                checkMaterialization(a.size.toLong() + b.size)
+                val out = HashSet<Long>(a.size + b.size)
+                for (v in a) out.add(v)
+                for (v in b) out.add(v)
+                OznValue.SetV(out.sorted().toLongArray())
+            }
+            "diff" -> OznValue.SetV(a.filter { it !in bSet }.toLongArray())
+            "intersect" -> OznValue.SetV(a.filter { it in bSet }.toLongArray())
+            "symdiff" -> {
+                val aSet = a.toHashSet()
+                val out = ArrayList<Long>()
+                for (v in a) if (v !in bSet) out.add(v)
+                for (v in b) if (v !in aSet) out.add(v)
+                checkMaterialization(out.size.toLong())
+                OznValue.SetV(out.sorted().toLongArray())
+            }
+            "subset" -> OznValue.BoolV(a.all { it in bSet })
+            "superset" -> {
+                val aSet = a.toHashSet()
+                OznValue.BoolV(b.all { it in aSet })
+            }
+            else -> throw OznParseException("binary `$op`")
+        }
     }
 
     private fun intDivMod(a: Long, b: Long, op: String): Long {
@@ -505,6 +566,8 @@ internal class OznEvaluator(items: List<OznItem>) {
         else -> throw OznParseException("expected numeric, got $v")
     }
 }
+
+private val SET_BINARY_OPS: Set<String> = setOf("union", "diff", "symdiff", "intersect", "subset", "superset")
 
 internal sealed interface OznValue {
     data class IntV(val value: Long) : OznValue

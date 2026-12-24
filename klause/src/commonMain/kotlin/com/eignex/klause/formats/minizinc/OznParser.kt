@@ -139,9 +139,12 @@ internal class OznParser(private val tokens: List<OznToken>) {
         return OznExpr.Let(decls, body)
     }
 
-    // Boolean connectives, loosest to tightest: implication (`->`/`<-`, right-associative), then
-    // disjunction (`\/`), then conjunction (`/\`) — matching MiniZinc, so `a \/ b /\ c` is `a \/ (b /\ c)`.
-    private fun parseLogical(): OznExpr = parseImplication()
+    // Boolean connectives, loosest to tightest: equivalence (`<->`), implication (`->`/`<-`),
+    // disjunction (`\/`/`xor`), then conjunction (`/\`) — matching MiniZinc precedence.
+    private fun parseLogical(): OznExpr = parseEquivalence()
+
+    private fun parseEquivalence(): OznExpr =
+        parseLeftAssociative({ parseImplication() }) { it.kind == OznTokenKind.PUNCT && it.text == "<->" }
 
     private fun parseImplication(): OznExpr {
         val left = parseDisjunction()
@@ -161,15 +164,25 @@ internal class OznParser(private val tokens: List<OznToken>) {
         return left
     }
 
-    private fun parseDisjunction(): OznExpr =
-        parseLeftAssociative({ parseConjunction() }) { it.kind == OznTokenKind.PUNCT && it.text == "\\/" }
+    private fun parseDisjunction(): OznExpr = parseLeftAssociative({ parseConjunction() }) {
+        (it.kind == OznTokenKind.PUNCT && it.text == "\\/") ||
+            (it.kind == OznTokenKind.KEYWORD && it.text == "xor")
+    }
 
     private fun parseConjunction(): OznExpr =
         parseLeftAssociative({ parseComparison() }) { it.kind == OznTokenKind.PUNCT && it.text == "/\\" }
 
-    private fun parseComparison(): OznExpr = parseLeftAssociative({ parseRange() }) {
+    private fun parseComparison(): OznExpr = parseLeftAssociative({ parseSetUnion() }) {
         val isCmp = it.kind == OznTokenKind.PUNCT && it.text in setOf("<", "<=", ">", ">=", "=", "==", "!=")
-        isCmp || (it.kind == OznTokenKind.KEYWORD && it.text == "in")
+        isCmp || (it.kind == OznTokenKind.KEYWORD && it.text in setOf("in", "subset", "superset"))
+    }
+
+    private fun parseSetUnion(): OznExpr = parseLeftAssociative({ parseSetIntersect() }) {
+        it.kind == OznTokenKind.KEYWORD && it.text in setOf("union", "diff", "symdiff")
+    }
+
+    private fun parseSetIntersect(): OznExpr = parseLeftAssociative({ parseRange() }) {
+        it.kind == OznTokenKind.KEYWORD && it.text == "intersect"
     }
 
     private fun parseAdditive(): OznExpr = parseLeftAssociative({ parseMultiplicative() }) {
