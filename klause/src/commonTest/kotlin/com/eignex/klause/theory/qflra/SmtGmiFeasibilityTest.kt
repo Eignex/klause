@@ -87,4 +87,70 @@ class SmtGmiFeasibilityTest {
             assertSame(sibling, lp.state)
         }
     }
+
+    @Test
+    fun `tableau GMI separation should run on models with more than 128 rows`() {
+        val extraRows = 128
+        val totalRows = 2 + extraRows
+        val zero = ExactLpSide(ExactLpNumber.of(0L))
+        val half = BigFraction.of(BIG_ONE, bigIntOf(2))
+        val quarter = BigFraction.of(BIG_ONE, bigIntOf(4))
+        val model = ExactLpModel(
+            listOf(exactEntries(2L), exactEntries(3L, 1L)),
+            List(totalRows) { row ->
+                when (row) {
+                    0 -> ExactLpNumber.of(1L)
+                    1 -> ExactLpNumber.of(quarter)
+                    else -> zero.number
+                }
+            },
+            buildList {
+                add(exactColumn())
+                add(ExactLpColumn(
+                    ExactLpBounds(zero.copy(strict = true), ExactLpSide(ExactLpNumber.of(half))), integral = false,
+                ))
+                add(ExactLpColumn(ExactLpBounds(zero, zero), integral = false))
+                add(exactColumn(integral = false))
+                repeat(extraRows) { add(exactColumn(integral = false)) }
+            },
+            List(totalRows) { ExactLpRow() },
+            ExactLpObjective(List(2 + totalRows) { zero.number }),
+        )
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            val context = SearchSession(listOf(lp), atoms = SearchAtomRegistry(1))
+            assertTrue(lp.install(model, model))
+            assertIs<ComponentResult.Consistent>(context.initialize())
+            val state = assertNotNull(lp.state)
+            val basicVars = IntArray(totalRows) { slot ->
+                when (slot) {
+                    0 -> 0
+                    1 -> 3
+                    else -> 2 + slot
+                }
+            }
+            val statuses = Array(2 + totalRows) { col ->
+                when (col) {
+                    0 -> VarStatus.BASIC
+                    1 -> VarStatus.AT_LOWER
+                    2 -> VarStatus.FIXED
+                    else -> VarStatus.BASIC
+                }
+            }
+            val hint = assertNotNull(SmtGmiBasis.capture(FloatLpResult(
+                Basis(basicVars, statuses),
+                0.0, DoubleArray(totalRows), doubleArrayOf(0.5, 0.0), exactState = state,
+            )))
+            val point = listOf(quarter, BigFraction.of(BIG_ONE, bigIntOf(6)))
+            val guard = SearchDecision.Bool(0)
+            assertIs<ComponentResult.Consistent>(context.push(guard))
+            assertTrue(lp.assertBound(3, false, zero, SearchAtomPremise.Asserted(guard)))
+
+            val trial = assertIs<SmtGmiFeasibility.Trial>(prepareSmtGmi(
+                lp, hint, point, context, LpSolveContext.Production, ExecutionControl.Never,
+            ) { _, _ -> })
+            val conflict = assertIs<SmtGmiFeasibility.Conflict>(trial.solve())
+
+            assertContentEquals(intArrayOf(1), conflict.explanation.literals)
+        }
+    }
 }

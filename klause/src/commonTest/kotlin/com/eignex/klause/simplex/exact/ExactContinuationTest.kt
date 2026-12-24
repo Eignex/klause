@@ -103,7 +103,7 @@ class ExactContinuationTest {
     }
 
     @Test
-    fun `caller funded cell storage should resume a dimension declined authority`() {
+    fun `default continuation should admit tables beyond 65536 cells while explicit limits still decline`() {
         val rows = 256
         val input = ExactContinuationInput(
             emptyList(), List(rows) { if (it == 0) BigFraction.ONE else BigFraction.ZERO },
@@ -112,8 +112,8 @@ class ExactContinuationTest {
         )
         val continuation = ExactContinuation(input)
 
-        val declined = continuation.resume()
-        val completed = continuation.resume(ExactContinuationLimits(maxCells = rows * (rows + 1)))
+        val declined = continuation.resume(ExactContinuationLimits(maxCells = 65536))
+        val completed = continuation.resume()
 
         assertEquals(ContinuationDecline.DIMENSION, declined.metrics.decline)
         assertEquals(List(rows) { if (it == 0) BigFraction.ONE else BigFraction.ZERO }, assertNotNull(completed.ray))

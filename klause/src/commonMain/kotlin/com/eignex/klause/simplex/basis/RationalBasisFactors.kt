@@ -10,10 +10,11 @@ import kotlin.time.TimeSource
 internal class RationalBasisOrder(val rows: IntArray, val columns: IntArray)
 
 internal data class RationalBasisLimits(
-    val dimension: Int = 128,
+    // Bounded by work, allocation, bits, and cancellation rather than a fixed row or fill cap.
+    val dimension: Int = Int.MAX_VALUE,
     val work: Long = 100_000_000,
     val allocationBytes: Long = 256L * 1024 * 1024,
-    val fill: Int = 16384,
+    val fill: Int = Int.MAX_VALUE,
     val bits: Int = 4096,
     // Unlimited by default: a clock limit makes whether a certificate stands depend on machine speed and load,
     // which changes the search tree. The deterministic limits bound the work; a caller can still set a time.

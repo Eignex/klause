@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.exact.BigRationalConflict
 import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
@@ -736,7 +735,9 @@ private fun certifyLpResultWithin(
         numericalWitness = witness ?: numericalWitness
     }
     if (!meteredProofs && result != null && numericalWitness == null && refinement != null &&
-        model.m > RationalBasisLimits().dimension && policy === ProductionLpCertificationPolicy && !stopped()
+        (model.m > refinement.limits.maxBasisDimension ||
+            (sparsePointRecovery && model.m > SPARSE_POINT_RECOVERY_MIN_ROWS)) &&
+        policy === ProductionLpCertificationPolicy && !stopped()
     ) {
         pointAttempted = true
         val ordinaryScans = LpScanCount(model)

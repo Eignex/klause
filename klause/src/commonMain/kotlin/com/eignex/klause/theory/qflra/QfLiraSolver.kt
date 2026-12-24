@@ -44,7 +44,6 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.satisfiesSourceRows
-import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solution.snapshotValues
@@ -330,9 +329,7 @@ class ExactLiraSearchComponent internal constructor(
             effort = {
                 LpEffortProfile(
                     pricing = LpPricingOptions(crashViolatedLogicals = crashViolatedLogicalsAtOpening),
-                    continuation = solveContext.exactContinuationLimits ?: ExactContinuationLimits(
-                        maxRows = if (completeTraversalObserved && unassignedBooleans == 0) Int.MAX_VALUE else 128,
-                    ),
+                    continuation = solveContext.continuationLimits,
                 )
             },
             solveContext = solveContext,

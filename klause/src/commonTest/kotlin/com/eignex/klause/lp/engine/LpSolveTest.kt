@@ -211,11 +211,15 @@ class LpSolveTest {
             builder.addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.LE, 1.0)
         }
         val model = builder.build(Sense.MINIMIZE)
-        val limits = LpRefinementLimits(maxRounds = 0, maxAuxiliaries = 0)
+        val limits = LpRefinementLimits(maxRounds = 0, maxAuxiliaries = 0, maxBasisDimension = 128)
+        val ceiling = LpSolveContext(
+            basisLimits = ExactBasisLimits(factor = RationalBasisLimits(dimension = 128)),
+            exactContinuationLimits = ExactContinuationLimits(maxRows = 128),
+        )
 
-        val ordinary = solveAndCertify(model, componentSplit = false, refinementLimits = limits)
+        val ordinary = solveAndCertify(model, componentSplit = false, refinementLimits = limits, context = ceiling)
         val recovered = solveAndCertify(model, componentSplit = false, refinementLimits = limits,
-            context = LpSolveContext(sparsePointRecovery = true))
+            context = ceiling.copy(sparsePointRecovery = true))
 
         assertNull(ordinary.witness)
         val point = assertNotNull(recovered.witness)
@@ -223,6 +227,33 @@ class LpSolveTest {
             BigFraction.of(BIG_ONE, bigIntOf(2_000_029))), point.primal)
         assertNotNull(checkedLpWitness(model, point.primal))
         assertTrue(assertNotNull(recovered.exactPoint).work > 0L)
+    }
+
+    @Test
+    fun `default exact certification should verify models with more than 128 rows`() {
+        val builder = LpBuilder()
+        val x = builder.addRealVar(0.0, 1.0)
+        val y = builder.addRealVar(0.0, 1.0)
+        builder.addRealRow(intArrayOf(x), doubleArrayOf(2_000_003.0), Relation.EQ, 1.0)
+        builder.addRealRow(intArrayOf(y), doubleArrayOf(2_000_029.0), Relation.EQ, 1.0)
+        repeat(130) {
+            builder.addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.LE, 1.0)
+        }
+        val model = builder.build(Sense.MINIMIZE)
+
+        val certified = solveAndCertify(
+            model,
+            componentSplit = false,
+            refinementLimits = LpRefinementLimits(maxRounds = 0, maxAuxiliaries = 0),
+            context = LpSolveContext(exactContinuationLimits = ExactContinuationLimits(maxRows = 0)),
+        )
+
+        val point = assertNotNull(certified.witness)
+        assertEquals(
+            listOf(BigFraction.of(BIG_ONE, bigIntOf(2_000_003)), BigFraction.of(BIG_ONE, bigIntOf(2_000_029))),
+            point.primal,
+        )
+        assertNotNull(checkedLpWitness(model, point.primal))
     }
 
     @Test

@@ -754,6 +754,55 @@ class QfLiraSolverLpTest {
         }
     }
 
+    @Test
+    fun `partial infeasible subtrees with more than 128 rows should still certify conflicts`() {
+        val extra = 128
+        val factors = buildList {
+            add(reifiedRealRow(Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 3.0))
+            add(realRow(intArrayOf(0, 2), doubleArrayOf(1.0, 1.0), LinearOp.LE, 1.0))
+            add(realRow(intArrayOf(1, 2), doubleArrayOf(1.0, -1.0), LinearOp.LE, 1.0))
+            add(reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0))
+            repeat(extra) { idx ->
+                add(realRow(intArrayOf(idx, idx + 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 20.0))
+            }
+        }.toTypedArray()
+        val source = realProblem(
+            *factors,
+            numBoolVars = 2,
+            realLower = DoubleArray(extra + 1) { -10.0 },
+            realUpper = DoubleArray(extra + 1) { 10.0 },
+        )
+        val noFloatRayFactory = object : LpEngineFactory by ProductionLpEngineFactory {
+            override fun newPersistentSolver(
+                model: LpModel,
+                cancellation: ExecutionControl,
+                refactorUpdateLimit: Int,
+                iterationLimit: Int,
+                workLimit: Long,
+                trackDegeneracy: Boolean,
+                pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
+            ): PersistentLpSolver {
+                val delegate = ProductionLpEngineFactory.newPersistentSolver(
+                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
+                )
+                return object : PersistentLpSolver by delegate {
+                    override val infeasibleRay: DoubleArray? get() = null
+                }
+            }
+        }
+        ExactLiraSearchComponent(source).use { component ->
+            component.solveWith(LpSolveContext(engineFactory = noFloatRayFactory))
+            component.observeCompleteTraversal()
+            val session = startedSession(2, component)
+
+            val result = session.push(SearchDecision.Bool(Lit.make(0, true)))
+
+            val conflict = assertIs<ComponentResult.Conflict>(result)
+            assertContentEquals(intArrayOf(Lit.make(0, false)), assertNotNull(conflict.explanation).literals)
+        }
+    }
+
     // Bool 0 states r0 + r1 - r2 < 1 over r0 + r1 - r2 = x, whose closure keeps x = 1 feasible.
     private fun residualSource(bound: Linear) = realProblem(
         Linear(
