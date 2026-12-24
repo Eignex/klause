@@ -16,6 +16,7 @@ import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.openBounds
+import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
@@ -56,8 +57,7 @@ class QfLiraSolverTest {
     fun `nested source predicate retraction should preserve a strict ancestor`() {
         val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(3.0))
         ExactLiraSearchComponent(source).use { component ->
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, component)
             val first = assertNotNull(SourceBoundAtom.rationalSplit(session,
                 listOf(SourceBoundTerm(SearchRealValue(0), BigFraction.ONE)), BigFraction.ONE, strict = true))
             val second = assertNotNull(SourceBoundAtom.rationalSplit(session,
@@ -499,8 +499,7 @@ class QfLiraSolverTest {
                 realUpper = doubleArrayOf(1.0),
             )
             ExactLiraSearchComponent(model).use { component ->
-                val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
-                assertIs<ComponentResult.Consistent>(session.initialize())
+                val session = startedSession(0, component)
 
                 val result = session.solve(0)
 
@@ -579,9 +578,7 @@ class QfLiraSolverTest {
         }
 
         prepared.open().use { fresh ->
-            val session = SearchSession(listOf(fresh), atoms = SearchAtomRegistry(0))
-
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, fresh)
             assertIs<SearchResult.Satisfied>(session.solve(0))
         }
     }
@@ -612,9 +609,7 @@ class QfLiraSolverTest {
         val keys = List(2) { SearchModelKey(ExactLiraAssignment::class) }
         for (index in keys.indices) {
             prepared.open { value, model -> model.contribute(keys[index], value) }.use { component ->
-                val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
-
-                assertIs<ComponentResult.Consistent>(session.initialize())
+                val session = startedSession(0, component)
                 val model = assertIs<SearchResult.Satisfied>(session.solve(0)).model
                 val witness = assertNotNull(model.valueOf(keys[index]))
                 assertEquals(BIG_ONE, witness.intValue(0) + witness.intValue(1))
@@ -659,8 +654,7 @@ class QfLiraSolverTest {
             ),
         )
         ExactLiraSearchComponent(model).use { component ->
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(1, component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<SearchResult.Satisfied>(session.solve(1))
             session.popTo(0)
@@ -787,8 +781,7 @@ class QfLiraSolverTest {
     fun `linear adapter should enforce source predicates and retract their scope`() {
         val source = realProblem(realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(2.0))
         ExactLiraSearchComponent(source).use { component ->
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, component)
             val split = assertNotNull(
                 SourceBoundAtom.rationalSplit(
                     session,

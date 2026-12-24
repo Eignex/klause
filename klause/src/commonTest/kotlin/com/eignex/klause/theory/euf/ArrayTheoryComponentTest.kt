@@ -2,6 +2,7 @@ package com.eignex.klause.theory.euf
 
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.SourceIntId
+import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchExactIntValue
@@ -54,8 +55,7 @@ class ArrayTheoryComponentTest {
         assertTrue(cc.addUnconditionalDisequality(i, j))
         assertTrue(cc.addUnconditionalDisequality(readStored, readBase))
 
-        val session = SearchSession(listOf(cc, arrays), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, cc, arrays)
         assertIs<SearchResult.Exhausted>(session.solve(0))
     }
 
@@ -74,8 +74,7 @@ class ArrayTheoryComponentTest {
         val readBase = arrays.addSelect(a, j)
         assertTrue(cc.addUnconditionalDisequality(readStored, readBase))
 
-        val session = SearchSession(listOf(cc, arrays), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, cc, arrays)
         assertIs<SearchResult.Satisfied>(session.solve(0))
         val model = cc.snapshotModel()
         assertTrue(model.areEqual(i, j))
@@ -94,8 +93,7 @@ class ArrayTheoryComponentTest {
         val same = arrays.addStore(a, i, ai)
         assertTrue(cc.addUnconditionalDisequality(same, a))
 
-        val session = SearchSession(listOf(cc, arrays), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, cc, arrays)
         assertIs<SearchResult.Exhausted>(session.solve(0))
     }
 
@@ -116,8 +114,7 @@ class ArrayTheoryComponentTest {
         assertTrue(cc.addUnconditionalEquality(ai, v))
         assertTrue(cc.addUnconditionalDisequality(fStored, fA))
 
-        val session = SearchSession(listOf(arrays, cc), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, arrays, cc)
         assertIs<SearchResult.Exhausted>(session.solve(0))
     }
 
@@ -137,8 +134,7 @@ class ArrayTheoryComponentTest {
         val outerSame = arrays.addStore(outer, i, innerSame)
         assertTrue(cc.addUnconditionalDisequality(outerSame, outer))
 
-        val session = SearchSession(listOf(cc, arrays), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, cc, arrays)
         assertIs<SearchResult.Exhausted>(session.solve(0))
     }
 
@@ -194,8 +190,7 @@ class ArrayTheoryComponentTest {
             sharer.shareIntTerm(readStoredLit, vStoredJ)
             assertTrue(cc.addUnconditionalEquality(readStoredJ, readStoredLit))
 
-            val session = SearchSession(listOf(cc, lira, sharer, arrays), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, cc, lira, sharer, arrays)
             val sat = assertIs<SearchResult.Satisfied>(session.solve(0))
             assertEquals(bigIntOf(0), sat.model.valueOf(SearchExactIntValue(SourceIntId(vi))))
             assertEquals(bigIntOf(1), sat.model.valueOf(SearchExactIntValue(SourceIntId(vj))))

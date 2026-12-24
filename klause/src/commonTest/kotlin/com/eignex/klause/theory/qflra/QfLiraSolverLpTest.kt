@@ -26,6 +26,7 @@ import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.openBounds
+import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
@@ -90,8 +91,7 @@ class QfLiraSolverLpTest {
         )
         ExactLiraSearchComponent(source).use { component ->
             component.solveWith(LpSolveContext(factory))
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(1, component)
             unavailable = true
 
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
@@ -114,9 +114,7 @@ class QfLiraSolverLpTest {
             realUpper = doubleArrayOf(4.0),
         )
         ExactLiraSearchComponent(source).use { component ->
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(2))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            val session = startedSession(2, component, decisions = listOf(SearchDecision.Bool(Lit.make(0, true))))
 
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
 
@@ -400,8 +398,7 @@ class QfLiraSolverLpTest {
             factors = arrayOf(Linear(intArrayOf(2), intArrayOf(0), LinearOp.EQ, 1)),
         )
         ExactLiraSearchComponent(source).use { component ->
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, component)
             val split = assertNotNull(
                 SourceBoundAtom.integerSplit(
                     session,
@@ -531,8 +528,7 @@ class QfLiraSolverLpTest {
             ExactLiraSearchComponent(source).use { component ->
                 component.solveWith(LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false }))
                 component.observeWith(stats)
-                val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
-                assertIs<ComponentResult.Consistent>(session.initialize())
+                val session = startedSession(0, component)
 
                 assertNull(component.nextBranch(session))
                 assertIs<SearchResult.Indeterminate>(session.solve(0))
@@ -567,8 +563,7 @@ class QfLiraSolverLpTest {
         ExactLiraSearchComponent(source).use { component ->
             component.solveWith(LpSolveContext(engineFactory = factory))
             component.observeWith(stats)
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, component)
 
             val result = assertIs<SearchResult.Satisfied>(session.solve(0))
             val point = assertNotNull(result.model.valueOf(component.realAssignmentKey)).reals
@@ -585,8 +580,7 @@ class QfLiraSolverLpTest {
         val stats = SmtStatsSink()
         ExactLiraSearchComponent(source).use { component ->
             component.observeWith(stats)
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(1, component)
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertNotNull(component.nextBranch(session))
             val requests = stats.snapshot().reductionRequests
@@ -646,8 +640,7 @@ class QfLiraSolverLpTest {
         )
         ExactLiraSearchComponent(source).use { component ->
             component.solveWith(LpSolveContext(factory))
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(1, component)
             unavailable = true
 
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
@@ -670,8 +663,7 @@ class QfLiraSolverLpTest {
         )
         ExactLiraSearchComponent(source).use { component ->
             component.observeCompleteTraversal()
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(2))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(2, component)
 
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
@@ -695,9 +687,7 @@ class QfLiraSolverLpTest {
         )
         ExactLiraSearchComponent(source).use { component ->
             component.observeCompleteTraversal()
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(3))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            val session = startedSession(3, component, decisions = listOf(SearchDecision.Bool(Lit.make(0, true))))
 
             val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
 
@@ -724,9 +714,7 @@ class QfLiraSolverLpTest {
             component.solveWith(declinedReconstruction())
             component.observeCompleteTraversal()
             component.useMixedPointCompletion()
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            val session = startedSession(1, component, decisions = listOf(SearchDecision.Bool(Lit.make(0, true))))
 
             val result = assertIs<SearchResult.Satisfied>(session.solve(1))
 
@@ -780,9 +768,7 @@ class QfLiraSolverLpTest {
             component.solveWith(declinedReconstruction(error = 1e-8))
             component.observeCompleteTraversal()
             component.useMixedPointCompletion()
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            val session = startedSession(1, component, decisions = listOf(SearchDecision.Bool(Lit.make(0, true))))
 
             val result = assertIs<SearchResult.Satisfied>(session.solve(1))
 
@@ -801,8 +787,7 @@ class QfLiraSolverLpTest {
             component.solveWith(declinedReconstruction())
             component.observeCompleteTraversal()
             component.useMixedPointCompletion()
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(3))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(3, component)
             for (variable in listOf(2, 0, 1)) {
                 assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(variable, true))))
             }
@@ -826,8 +811,7 @@ class QfLiraSolverLpTest {
             component.solveWith(declinedReconstruction(column = 4, error = 1.0))
             component.observeCompleteTraversal()
             component.useMixedPointCompletion()
-            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(3))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(3, component)
             for (variable in listOf(2, 0, 1)) {
                 assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(variable, true))))
             }

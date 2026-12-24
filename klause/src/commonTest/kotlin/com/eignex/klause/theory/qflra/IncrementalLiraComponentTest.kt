@@ -4,6 +4,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
@@ -40,8 +41,7 @@ class IncrementalLiraComponentTest {
             assertTrue(satLira.addRow(listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ZERO, strict = true))
             assertTrue(satLira.addRow(listOf(realTerm(x, 1)), LinearOp.LE, BigFraction.ONE, strict = true))
 
-            val session = SearchSession(listOf(satLira), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, satLira)
             val result = assertIs<SearchResult.Satisfied>(session.solve(0))
             val value = assertNotNull(result.model.valueOf(SearchExactRealValue(SourceRealId(x))))
             assertTrue(value > BigFraction.ZERO && value < BigFraction.ONE)
@@ -75,8 +75,7 @@ class IncrementalLiraComponentTest {
             assertTrue(satLira.addRow(listOf(intTerm(x, 2), intTerm(y, 2)), LinearOp.GE, BigFraction.of(3L, 1L)))
             assertTrue(satLira.addRow(listOf(intTerm(x, 1), intTerm(y, 1)), LinearOp.LE, BigFraction.of(2L, 1L)))
 
-            val session = SearchSession(listOf(satLira), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, satLira)
             val result = assertIs<SearchResult.Satisfied>(session.solve(0))
             val xv = assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(x))))
             val yv = assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(y))))
@@ -102,8 +101,7 @@ class IncrementalLiraComponentTest {
             )
             assertTrue(unboundedParityUnsat.addRow(listOf(intTerm(x, 1), intTerm(z, 2)), LinearOp.EQ, BigFraction.ONE))
 
-            val session = SearchSession(listOf(unboundedParityUnsat), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, unboundedParityUnsat)
             assertIs<SearchResult.Exhausted>(session.solve(0))
         }
     }
@@ -154,8 +152,7 @@ class IncrementalLiraComponentTest {
                 }
             }
 
-            val session = SearchSession(listOf(peer, lira), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(1, peer, lira)
             // SourceOrder tries bool 0 = false first (x >= 5), which conflicts with y > x and y < 1,
             // forcing backtracking to bool 0 = true (x <= 0), where the dynamically added variable y must persist!
             val result = assertIs<SearchResult.Satisfied>(session.solve(1))
@@ -189,8 +186,7 @@ class IncrementalLiraComponentTest {
                     return context.addLemma(SearchExplanation(intArrayOf(eqXz xor 1)))
                 }
             }
-            val session = SearchSession(listOf(driver, lira), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, driver, lira)
             assertIs<SearchResult.Exhausted>(session.solve(0))
         }
 
@@ -206,8 +202,7 @@ class IncrementalLiraComponentTest {
                     return context.addLemma(SearchExplanation(intArrayOf(eqXy xor 1)))
                 }
             }
-            val session = SearchSession(listOf(driver, lira), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, driver, lira)
             val result = assertIs<SearchResult.Satisfied>(session.solve(0))
             val xv = assertNotNull(result.model.valueOf(SearchExactRealValue(SourceRealId(x))))
             val yv = assertNotNull(result.model.valueOf(SearchExactRealValue(SourceRealId(y))))
@@ -244,8 +239,7 @@ class IncrementalLiraComponentTest {
                     return ComponentCheck.Feasible
                 }
             }
-            val session = SearchSession(listOf(peer, lira), atoms = SearchAtomRegistry(2))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(2, peer, lira)
             // With bool 0 = false -> x >= 10 and x <= 5 (UNSAT), so bool 0 MUST flip to true!
             val result = assertIs<SearchResult.Satisfied>(session.solve(2))
             val xv = assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(x))))
@@ -259,8 +253,7 @@ class IncrementalLiraComponentTest {
         IncrementalLiraComponent().use { lira ->
             val x = lira.addIntVariable(lower = bigIntOf(3), upper = bigIntOf(7))
             val r = lira.addRealVariable(lower = BigFraction.of(1L, 2L), upper = BigFraction.of(3L, 2L))
-            val session = SearchSession(listOf(lira), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, lira)
 
             val result = assertIs<SearchResult.Satisfied>(session.solve(0))
             val xv = assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(x))))
@@ -287,8 +280,7 @@ class IncrementalLiraComponentTest {
                 ),
             )
 
-            val session = SearchSession(listOf(lira), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, lira)
             val result = assertIs<SearchResult.Satisfied>(session.solve(0))
             val xv = assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(x))))
             val yv = assertNotNull(result.model.valueOf(SearchExactRealValue(SourceRealId(y))))
@@ -311,8 +303,7 @@ class IncrementalLiraComponentTest {
                     return ComponentCheck.Feasible
                 }
             }
-            val session = SearchSession(listOf(lira, peer), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
+            val session = startedSession(0, lira, peer)
 
             assertIs<SearchResult.Exhausted>(session.solve(0))
         }

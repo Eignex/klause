@@ -1,7 +1,7 @@
 package com.eignex.klause.theory.euf
 
+import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
@@ -35,8 +35,7 @@ class DatatypeTheoryComponentTest {
         val none = dt.addConstructor(dtSortA, 0, IntArray(0))
         val someX = dt.addConstructor(dtSortA, 1, intArrayOf(x))
 
-        val session = SearchSession(components = listOf(cc, dt), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, cc, dt)
         val eqLit = cc.equalityLiteral(session, none, someX)!!
         session.addLemma(SearchExplanation(intArrayOf(eqLit)))
 
@@ -60,8 +59,7 @@ class DatatypeTheoryComponentTest {
         val p1 = dt.addConstructor(dtSortA, 0, intArrayOf(a, c))
         val p2 = dt.addConstructor(dtSortA, 0, intArrayOf(b, c))
 
-        val session = SearchSession(components = listOf(cc, dt), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, cc, dt)
         val eqPair = cc.equalityLiteral(session, p1, p2)!!
         val eqAB = cc.equalityLiteral(session, a, b)!!
         session.addLemma(SearchExplanation(intArrayOf(eqPair)))
@@ -86,8 +84,7 @@ class DatatypeTheoryComponentTest {
         val sx = dt.addConstructor(dtSortA, 1, intArrayOf(x))
         val ssx = dt.addConstructor(dtSortA, 1, intArrayOf(sx))
 
-        val session = SearchSession(components = listOf(cc, dt), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, cc, dt)
         val eqCycle = cc.equalityLiteral(session, x, ssx)!!
         session.addLemma(SearchExplanation(intArrayOf(eqCycle)))
 
@@ -115,8 +112,7 @@ class DatatypeTheoryComponentTest {
         val wrapB = dt.addConstructor(dtSortA, 1, intArrayOf(b))
         val wrapA = dt.addConstructor(dtSortB, 1, intArrayOf(a))
 
-        val session = SearchSession(components = listOf(cc, dt), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, cc, dt)
         val eqA = cc.equalityLiteral(session, a, wrapB)!!
         val eqB = cc.equalityLiteral(session, b, wrapA)!!
         session.addLemma(SearchExplanation(intArrayOf(eqA)))
@@ -144,8 +140,7 @@ class DatatypeTheoryComponentTest {
         dt.registerTerm(b, dtSortA)
         dt.registerTerm(c, dtSortA)
 
-        val session = SearchSession(components = listOf(cc, dt), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, cc, dt)
         val eqAB = cc.equalityLiteral(session, a, b)!!
         val eqAC = cc.equalityLiteral(session, a, c)!!
         val eqBC = cc.equalityLiteral(session, b, c)!!
@@ -189,8 +184,7 @@ class DatatypeTheoryComponentTest {
         val fiveCc = cc.addConstant(intSort)
         sharer.shareIntTerm(fiveCc, five)
 
-        val session = SearchSession(components = listOf(cc, lira, sharer, dt), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, cc, lira, sharer, dt)
         val eqVx = sharer.equalityLiteral(session, vx, fiveCc)!!
         val eqVy = sharer.equalityLiteral(session, vy, fiveCc)!!
         val eqXY = cc.equalityLiteral(session, x, y)!!
@@ -218,8 +212,7 @@ class DatatypeTheoryComponentTest {
         val selX = dt.addSelector(dtSortA, 1, 0, x)
         val selNone = dt.addSelector(dtSortA, 1, 0, none)
 
-        val session = SearchSession(components = listOf(cc, dt), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, cc, dt)
         val eqXNone = cc.equalityLiteral(session, x, none)!!
         val eqSels = cc.equalityLiteral(session, selX, selNone)!!
         session.addLemma(SearchExplanation(intArrayOf(eqXNone)))
@@ -257,8 +250,7 @@ class DatatypeTheoryComponentTest {
         val aGreen = arrays.addSelect(a, green)
         val bGreen = arrays.addSelect(b, green)
 
-        val session = SearchSession(components = listOf(cc, arrays, dt), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, cc, arrays, dt)
         session.addLemma(SearchExplanation(intArrayOf(cc.equalityLiteral(session, aRed, bRed)!!)))
         session.addLemma(SearchExplanation(intArrayOf(cc.equalityLiteral(session, aGreen, bGreen)!!)))
         session.addLemma(SearchExplanation(intArrayOf(cc.equalityLiteral(session, a, b)!! xor 1)))
@@ -300,8 +292,7 @@ class DatatypeTheoryComponentTest {
         dt.registerTerm(x, dtSortA)
         dt.registerTerm(y, dtSortA)
 
-        val session = SearchSession(components = listOf(cc, dt), atoms = SearchAtomRegistry(0))
-        assertIs<ComponentResult.Consistent>(session.initialize())
+        val session = startedSession(0, cc, dt)
         session.addLemma(SearchExplanation(intArrayOf(cc.equalityLiteral(session, x, zero)!! xor 1)))
         session.addLemma(SearchExplanation(intArrayOf(cc.equalityLiteral(session, y, zero)!! xor 1)))
         session.addLemma(SearchExplanation(intArrayOf(cc.equalityLiteral(session, x, y)!! xor 1)))
