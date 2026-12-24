@@ -30,6 +30,7 @@ import com.eignex.klause.solver.pipeline.algebraicRealValue
 import com.eignex.klause.solver.pipeline.openWitnessVerifier
 import com.eignex.klause.solver.pipeline.prepareExecutionPlan
 import com.eignex.klause.solver.pipeline.toSample
+import com.eignex.klause.solver.source
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO

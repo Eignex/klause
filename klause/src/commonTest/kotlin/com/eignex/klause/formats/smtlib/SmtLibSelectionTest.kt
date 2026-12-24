@@ -17,6 +17,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSolveParams
+import com.eignex.klause.solver.source
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

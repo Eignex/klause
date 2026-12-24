@@ -262,9 +262,6 @@ public final class com/eignex/klause/backtrack/BacktrackSolver : com/eignex/klau
 }
 
 public final class com/eignex/klause/backtrack/BacktrackSolver$Companion {
-	public final fun source (Lcom/eignex/klause/compile/CompiledSchema;)Lcom/eignex/klause/solver/SourceStrategy;
-	public final fun source (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/solver/SourceStrategy;
-	public final fun source (Lcom/eignex/klause/schema/VariableSchema;)Lcom/eignex/klause/solver/SourceStrategy;
 }
 
 public final class com/eignex/klause/backtrack/NodeBudget {
@@ -6228,9 +6225,6 @@ public final class com/eignex/klause/localsearch/LocalSearchSolver : com/eignex/
 }
 
 public final class com/eignex/klause/localsearch/LocalSearchSolver$Companion {
-	public final fun source (Lcom/eignex/klause/compile/CompiledSchema;)Lcom/eignex/klause/solver/SourceStrategy;
-	public final fun source (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/solver/SourceStrategy;
-	public final fun source (Lcom/eignex/klause/schema/VariableSchema;)Lcom/eignex/klause/solver/SourceStrategy;
 }
 
 public final class com/eignex/klause/localsearch/LocalSearchState {
@@ -11909,6 +11903,15 @@ public final class com/eignex/klause/solver/SourceStrategy {
 	public static synthetic fun solve$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/solver/pipeline/FiniteEngine;Lcom/eignex/klause/solver/pipeline/ExecutionOptions;ILcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/backtrack/NodeBudget;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/OpenTheoryResult;
 	public static synthetic fun solve$default (Lcom/eignex/klause/solver/SourceStrategy;Lcom/eignex/klause/solver/pipeline/PolynomialTheoryParams;Lcom/eignex/klause/solver/pipeline/TheoryParams;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/OpenTheoryResult;
 	public final fun withProjectionProviders (Lcom/eignex/klause/solver/FactorProjectionProviders;)Lcom/eignex/klause/solver/SourceStrategy;
+}
+
+public final class com/eignex/klause/solver/SourceStrategyFactoriesKt {
+	public static final fun source (Lcom/eignex/klause/backtrack/BacktrackSolver$Companion;Lcom/eignex/klause/compile/CompiledSchema;)Lcom/eignex/klause/solver/SourceStrategy;
+	public static final fun source (Lcom/eignex/klause/backtrack/BacktrackSolver$Companion;Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/solver/SourceStrategy;
+	public static final fun source (Lcom/eignex/klause/backtrack/BacktrackSolver$Companion;Lcom/eignex/klause/schema/VariableSchema;)Lcom/eignex/klause/solver/SourceStrategy;
+	public static final fun source (Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;Lcom/eignex/klause/compile/CompiledSchema;)Lcom/eignex/klause/solver/SourceStrategy;
+	public static final fun source (Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/solver/SourceStrategy;
+	public static final fun source (Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;Lcom/eignex/klause/schema/VariableSchema;)Lcom/eignex/klause/solver/SourceStrategy;
 }
 
 public final class com/eignex/klause/solver/evidence/PreparedSourceEvidenceKt {

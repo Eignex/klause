@@ -1,7 +1,5 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.compile.CompiledSchema
-import com.eignex.klause.compile.compile
 import com.eignex.klause.engine.Optimizer
 import com.eignex.klause.engine.PullSearchStream
 import com.eignex.klause.engine.RepairSearch
@@ -12,7 +10,6 @@ import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.ResumableSolver
 import com.eignex.klause.engine.SearchStream
 import com.eignex.klause.engine.Solver
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.SharedRootLpPoint
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -25,13 +22,10 @@ import com.eignex.klause.result.SampleResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
-import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.SourceStrategy
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.result.terminationReason
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
@@ -80,19 +74,6 @@ class BacktrackSolver internal constructor(
 
     internal var sharedPropagationIndexes: SharedPropagationIndexes? = null
     internal var sharedRootLpPoint: SharedRootLpPoint? = null
-
-    /** Source-aware construction retaining the original model. */
-    companion object {
-        /** Select this strategy with shared source preparation and exact witness completion. */
-        fun source(problem: Problem): SourceStrategy = SourceStrategy(problem, FiniteEngine.BACKTRACK)
-
-        /** Select this strategy for the original compiled source, including continuous products. */
-        fun source(compiled: CompiledSchema): SourceStrategy =
-            SourceStrategy(compiled.sourceBinding.originalProblem, FiniteEngine.BACKTRACK, compiled)
-
-        /** Compile once and select this strategy for the resulting original source. */
-        fun source(schema: VariableSchema): SourceStrategy = source(schema.compile())
-    }
 
     /** Open a stateful session retaining root-valid learned clauses, branching activities, and LP basis state. */
     override fun session(): BacktrackSession = BacktrackSession(this)
@@ -548,4 +529,7 @@ class BacktrackSolver internal constructor(
                 throw failure
             }
         }
+
+    /** Receiver of the `source` factories, which select this engine for an original model. */
+    companion object
 }

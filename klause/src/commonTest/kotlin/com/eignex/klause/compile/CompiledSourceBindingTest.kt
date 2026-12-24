@@ -33,6 +33,7 @@ import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.algebraicRealValue
 import com.eignex.klause.solver.pipeline.toSample
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.source
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.skema.SchemaDef

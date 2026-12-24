@@ -21,6 +21,7 @@ import com.eignex.klause.solver.pipeline.pipelineRequest
 import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.pipeline.solve
 import com.eignex.klause.solver.pipeline.sourceRoute
+import com.eignex.klause.solver.source
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter

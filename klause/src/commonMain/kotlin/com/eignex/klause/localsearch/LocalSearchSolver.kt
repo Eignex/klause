@@ -1,7 +1,5 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.compile.CompiledSchema
-import com.eignex.klause.compile.compile
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.count.accurateSamples
@@ -13,7 +11,6 @@ import com.eignex.klause.engine.ResumableSolver
 import com.eignex.klause.engine.SearchStream
 import com.eignex.klause.engine.Solver
 import com.eignex.klause.factor.objective.MutableObjectiveBound
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.strategy.Cbls
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.ProbSat
@@ -22,12 +19,9 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SampleResult
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.SourceStrategy
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.pipeline.FiniteEngine
 
 /**
  * Local-search [Solver]. The solver carries only strategy and restart policy, which searches share, so searches run
@@ -61,19 +55,6 @@ class LocalSearchSolver(
     val completion: CandidateCompletion? = null,
 ) : ResumableSolver<LocalSearchParams>,
     ResumableOptimizer<LocalSearchParams> {
-
-    /** Source-aware construction retaining the original model. */
-    companion object {
-        /** Select this strategy with shared source preparation and exact witness completion. */
-        fun source(problem: Problem): SourceStrategy = SourceStrategy(problem, FiniteEngine.LOCAL_SEARCH)
-
-        /** Select this strategy for the original compiled source, including continuous products. */
-        fun source(compiled: CompiledSchema): SourceStrategy =
-            SourceStrategy(compiled.sourceBinding.originalProblem, FiniteEngine.LOCAL_SEARCH, compiled)
-
-        /** Compile once and select this strategy for the resulting original source. */
-        fun source(schema: VariableSchema): SourceStrategy = source(schema.compile())
-    }
 
     internal val engine: LocalSearchEngine = LocalSearchEngine(
         LocalSearchModel.of(problem),
@@ -175,4 +156,7 @@ class LocalSearchSolver(
 
     /** Optimise against [objective] under the hard constraints. */
     fun minimize(objective: Objective): MinimizeResult = minimize(objective, LocalSearchParams())
+
+    /** Receiver of the `source` factories, which select this engine for an original model. */
+    companion object
 }

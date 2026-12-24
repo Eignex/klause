@@ -6969,11 +6969,7 @@ final class com.eignex.klause.backtrack/BacktrackSolver : com.eignex.klause.engi
     final fun solve(): com.eignex.klause.result/SolveResult // com.eignex.klause.backtrack/BacktrackSolver.solve|solve(){}[0]
     final fun solve(com.eignex.klause.backtrack/BacktrackParams): com.eignex.klause.result/SolveResult // com.eignex.klause.backtrack/BacktrackSolver.solve|solve(com.eignex.klause.backtrack.BacktrackParams){}[0]
 
-    final object Companion { // com.eignex.klause.backtrack/BacktrackSolver.Companion|null[0]
-        final fun source(com.eignex.klause.compile/CompiledSchema): com.eignex.klause.solver/SourceStrategy // com.eignex.klause.backtrack/BacktrackSolver.Companion.source|source(com.eignex.klause.compile.CompiledSchema){}[0]
-        final fun source(com.eignex.klause.ir/Problem): com.eignex.klause.solver/SourceStrategy // com.eignex.klause.backtrack/BacktrackSolver.Companion.source|source(com.eignex.klause.ir.Problem){}[0]
-        final fun source(com.eignex.klause.schema/VariableSchema): com.eignex.klause.solver/SourceStrategy // com.eignex.klause.backtrack/BacktrackSolver.Companion.source|source(com.eignex.klause.schema.VariableSchema){}[0]
-    }
+    final object Companion // com.eignex.klause.backtrack/BacktrackSolver.Companion|null[0]
 }
 
 final class com.eignex.klause.backtrack/NodeBudget { // com.eignex.klause.backtrack/NodeBudget|null[0]
@@ -10958,11 +10954,7 @@ final class com.eignex.klause.localsearch/LocalSearchSolver : com.eignex.klause.
     final fun solve(): com.eignex.klause.result/SolveResult // com.eignex.klause.localsearch/LocalSearchSolver.solve|solve(){}[0]
     final fun solve(com.eignex.klause.localsearch/LocalSearchParams): com.eignex.klause.result/SolveResult // com.eignex.klause.localsearch/LocalSearchSolver.solve|solve(com.eignex.klause.localsearch.LocalSearchParams){}[0]
 
-    final object Companion { // com.eignex.klause.localsearch/LocalSearchSolver.Companion|null[0]
-        final fun source(com.eignex.klause.compile/CompiledSchema): com.eignex.klause.solver/SourceStrategy // com.eignex.klause.localsearch/LocalSearchSolver.Companion.source|source(com.eignex.klause.compile.CompiledSchema){}[0]
-        final fun source(com.eignex.klause.ir/Problem): com.eignex.klause.solver/SourceStrategy // com.eignex.klause.localsearch/LocalSearchSolver.Companion.source|source(com.eignex.klause.ir.Problem){}[0]
-        final fun source(com.eignex.klause.schema/VariableSchema): com.eignex.klause.solver/SourceStrategy // com.eignex.klause.localsearch/LocalSearchSolver.Companion.source|source(com.eignex.klause.schema.VariableSchema){}[0]
-    }
+    final object Companion // com.eignex.klause.localsearch/LocalSearchSolver.Companion|null[0]
 }
 
 final class com.eignex.klause.localsearch/LocalSearchState { // com.eignex.klause.localsearch/LocalSearchState|null[0]
@@ -19794,6 +19786,9 @@ final val com.eignex.klause.solver.pipeline/sourceObjective // com.eignex.klause
 final val com.eignex.klause.solver.pipeline/sourceQuadraticObjective // com.eignex.klause.solver.pipeline/sourceQuadraticObjective|@com.eignex.klause.solver.pipeline.PreparedSourceInvocation{}sourceQuadraticObjective[0]
     final fun (com.eignex.klause.solver.pipeline/PreparedSourceInvocation).<get-sourceQuadraticObjective>(): com.eignex.klause.ir/QuadraticObjectiveSpec? // com.eignex.klause.solver.pipeline/sourceQuadraticObjective.<get-sourceQuadraticObjective>|<get-sourceQuadraticObjective>@com.eignex.klause.solver.pipeline.PreparedSourceInvocation(){}[0]
 
+final fun (com.eignex.klause.backtrack/BacktrackSolver.Companion).com.eignex.klause.solver/source(com.eignex.klause.compile/CompiledSchema): com.eignex.klause.solver/SourceStrategy // com.eignex.klause.solver/source|source@com.eignex.klause.backtrack.BacktrackSolver.Companion(com.eignex.klause.compile.CompiledSchema){}[0]
+final fun (com.eignex.klause.backtrack/BacktrackSolver.Companion).com.eignex.klause.solver/source(com.eignex.klause.ir/Problem): com.eignex.klause.solver/SourceStrategy // com.eignex.klause.solver/source|source@com.eignex.klause.backtrack.BacktrackSolver.Companion(com.eignex.klause.ir.Problem){}[0]
+final fun (com.eignex.klause.backtrack/BacktrackSolver.Companion).com.eignex.klause.solver/source(com.eignex.klause.schema/VariableSchema): com.eignex.klause.solver/SourceStrategy // com.eignex.klause.solver/source|source@com.eignex.klause.backtrack.BacktrackSolver.Companion(com.eignex.klause.schema.VariableSchema){}[0]
 final fun (com.eignex.klause.evidence/SourceProofContext).com.eignex.klause.lp.optimization/withLinearAuthority(): com.eignex.klause.evidence/SourceProofContext // com.eignex.klause.lp.optimization/withLinearAuthority|withLinearAuthority@com.eignex.klause.evidence.SourceProofContext(){}[0]
 final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/linearObjective(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.formats.flatzinc/linearObjective|linearObjective@com.eignex.klause.formats.flatzinc.FlatZincProgram(){}[0]
 final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/prepareSourceExecution(com.eignex.klause.solver.pipeline/SourceSetupRequest): com.eignex.klause.solver.pipeline/PreparedSourceInvocation // com.eignex.klause.formats.flatzinc/prepareSourceExecution|prepareSourceExecution@com.eignex.klause.formats.flatzinc.FlatZincProgram(com.eignex.klause.solver.pipeline.SourceSetupRequest){}[0]
@@ -19849,6 +19844,9 @@ final fun (com.eignex.klause.ir/SearchHints).com.eignex.klause.backtrack/toBackt
 final fun (com.eignex.klause.ir/TranscendentalProblem).com.eignex.klause.solver.pipeline/pipelineRequest(): com.eignex.klause.solver.pipeline/TranscendentalTheoryRequest // com.eignex.klause.solver.pipeline/pipelineRequest|pipelineRequest@com.eignex.klause.ir.TranscendentalProblem(){}[0]
 final fun (com.eignex.klause.ir/TranscendentalProblem).com.eignex.klause.solver.pipeline/prepareExecutionPlan(com.eignex.klause.solver/FactorProjectionProviders = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.solver.pipeline/PreparedSourcePlan // com.eignex.klause.solver.pipeline/prepareExecutionPlan|prepareExecutionPlan@com.eignex.klause.ir.TranscendentalProblem(com.eignex.klause.solver.FactorProjectionProviders;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.ir/WeightedClauseSource).com.eignex.klause.solver.objective/evaluateCost(com.eignex.klause.solution/Sample): com.eignex.util.numbers/BigFraction // com.eignex.klause.solver.objective/evaluateCost|evaluateCost@com.eignex.klause.ir.WeightedClauseSource(com.eignex.klause.solution.Sample){}[0]
+final fun (com.eignex.klause.localsearch/LocalSearchSolver.Companion).com.eignex.klause.solver/source(com.eignex.klause.compile/CompiledSchema): com.eignex.klause.solver/SourceStrategy // com.eignex.klause.solver/source|source@com.eignex.klause.localsearch.LocalSearchSolver.Companion(com.eignex.klause.compile.CompiledSchema){}[0]
+final fun (com.eignex.klause.localsearch/LocalSearchSolver.Companion).com.eignex.klause.solver/source(com.eignex.klause.ir/Problem): com.eignex.klause.solver/SourceStrategy // com.eignex.klause.solver/source|source@com.eignex.klause.localsearch.LocalSearchSolver.Companion(com.eignex.klause.ir.Problem){}[0]
+final fun (com.eignex.klause.localsearch/LocalSearchSolver.Companion).com.eignex.klause.solver/source(com.eignex.klause.schema/VariableSchema): com.eignex.klause.solver/SourceStrategy // com.eignex.klause.solver/source|source@com.eignex.klause.localsearch.LocalSearchSolver.Companion(com.eignex.klause.schema.VariableSchema){}[0]
 final fun (com.eignex.klause.model/BoolExpr).com.eignex.klause.model/mapReferences(kotlin/Function1<kotlin/String, kotlin/String>): com.eignex.klause.model/BoolExpr // com.eignex.klause.model/mapReferences|mapReferences@com.eignex.klause.model.BoolExpr(kotlin.Function1<kotlin.String,kotlin.String>){}[0]
 final fun (com.eignex.klause.model/BoolTerm).com.eignex.klause.schema/and(com.eignex.klause.model/BoolTerm): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/and|and@com.eignex.klause.model.BoolTerm(com.eignex.klause.model.BoolTerm){}[0]
 final fun (com.eignex.klause.model/BoolTerm).com.eignex.klause.schema/iff(com.eignex.klause.model/BoolTerm): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/iff|iff@com.eignex.klause.model.BoolTerm(com.eignex.klause.model.BoolTerm){}[0]
