@@ -542,6 +542,25 @@ class CumulativePropagatorTest {
     }
 
     @Test
+    fun `a task of negative duration should keep its start inside another task`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1),
+            durations = longArrayOf(5, 6),
+            resources = longArrayOf(2, 2),
+            capacity = 3,
+            durationVars = intArrayOf(2, 3),
+        )
+        val problem = intProblem(
+            factor, IntDomain(10, 20), IntDomain(5, 6), IntDomain(-3, -3), IntDomain(6, 6),
+        )
+
+        val result = problem.propagate()
+
+        assertIs<PropagationResult.Implied>(result)
+        assertNull(result.deductions.intMinOrNull(0))
+    }
+
+    @Test
     fun `edge finding should retain original task ids across zero demand gaps`() {
         val factor = Cumulative(
             starts = intArrayOf(0, 1, 2, 3),
