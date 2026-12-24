@@ -30,21 +30,21 @@ class SourceMappingEvidenceTest {
             "upper" to SourceDerivation.Premise("upper"),
         ),
     )
+    private val unavailable = SourceDerivation.Unavailable("local capture unavailable")
+
+    private fun refutation(derivation: SourceDerivation) =
+        SourceEvidence(target, SourceClaim.Refutation, derivation)
+
+    private fun mappedRefutations(vararg derivations: SourceDerivation) = SourceMappingEvidence(
+        source,
+        SourceResultEvidence(target, derivations.map(::refutation)),
+        listOf(transformation),
+    )
 
     @Test
     fun `mapped imported refutations should be checked against original premises`() {
-        val imported = SourceEvidence(target, SourceClaim.Refutation, proof)
-        val payload = SourceResultEvidence(
-            target,
-            listOf(
-                SourceEvidence(
-                    target,
-                    SourceClaim.Refutation,
-                    SourceDerivation.Import(imported),
-                ),
-            ),
-        )
-        val mapping = SourceMappingEvidence(source, payload, listOf(transformation))
+        val imported = refutation(proof)
+        val mapping = mappedRefutations(SourceDerivation.Import(imported))
 
         val checked = mapping.verify(SourceClaim.Refutation, context)
 
@@ -55,17 +55,7 @@ class SourceMappingEvidenceTest {
     fun `mapping should not import a refutation from a stronger invocation`() {
         val pinned = target.copy(condition = SourceCondition(lower = mapOf(x to BigFraction.ONE)))
         val imported = SourceEvidence(pinned, SourceClaim.Refutation, proof)
-        val payload = SourceResultEvidence(
-            target,
-            listOf(
-                SourceEvidence(
-                    target,
-                    SourceClaim.Refutation,
-                    SourceDerivation.Import(imported),
-                ),
-            ),
-        )
-        val mapping = SourceMappingEvidence(source, payload, listOf(transformation))
+        val mapping = mappedRefutations(SourceDerivation.Import(imported))
 
         val checked = mapping.verify(SourceClaim.Refutation, context)
 
@@ -82,8 +72,7 @@ class SourceMappingEvidenceTest {
                 "upper" to premise(1L, x to 1L),
             ),
         )
-        val payload = SourceResultEvidence(target, listOf(SourceEvidence(target, SourceClaim.Refutation, proof)))
-        val mapping = SourceMappingEvidence(source, payload, listOf(transformation))
+        val mapping = mappedRefutations(proof)
 
         val checked = mapping.verify(SourceClaim.Refutation, consistent)
 
@@ -92,22 +81,7 @@ class SourceMappingEvidenceTest {
 
     @Test
     fun `unavailable mapped refutation should not mask a later imported proof`() {
-        val payload = SourceResultEvidence(
-            target,
-            listOf(
-                SourceEvidence(
-                    target,
-                    SourceClaim.Refutation,
-                    SourceDerivation.Unavailable("local capture unavailable"),
-                ),
-                SourceEvidence(
-                    target,
-                    SourceClaim.Refutation,
-                    SourceDerivation.Import(SourceEvidence(target, SourceClaim.Refutation, proof)),
-                ),
-            ),
-        )
-        val mapping = SourceMappingEvidence(source, payload, listOf(transformation))
+        val mapping = mappedRefutations(unavailable, SourceDerivation.Import(refutation(proof)))
 
         val checked = mapping.verify(SourceClaim.Refutation, context)
 
@@ -116,14 +90,7 @@ class SourceMappingEvidenceTest {
 
     @Test
     fun `invalid mapped proof should be rejected before a later valid alternative`() {
-        val payload = SourceResultEvidence(
-            target,
-            listOf(
-                SourceEvidence(target, SourceClaim.Refutation, SourceDerivation.Premise("upper")),
-                SourceEvidence(target, SourceClaim.Refutation, proof),
-            ),
-        )
-        val mapping = SourceMappingEvidence(source, payload, listOf(transformation))
+        val mapping = mappedRefutations(SourceDerivation.Premise("upper"), proof)
 
         val checked = mapping.verify(SourceClaim.Refutation, context)
 
@@ -160,7 +127,7 @@ class SourceMappingEvidenceTest {
                 SourceEvidence(
                     targetGoal,
                     SourceClaim.Bound(BigFraction.ONE),
-                    SourceDerivation.Unavailable("local capture unavailable"),
+                    unavailable,
                 ),
                 SourceEvidence(
                     targetGoal,
@@ -178,18 +145,7 @@ class SourceMappingEvidenceTest {
 
     @Test
     fun `mapped alternatives should not renew an exhausted allowance`() {
-        val payload = SourceResultEvidence(
-            target,
-            listOf(
-                SourceEvidence(
-                    target,
-                    SourceClaim.Refutation,
-                    SourceDerivation.Unavailable("local capture unavailable"),
-                ),
-                SourceEvidence(target, SourceClaim.Refutation, proof),
-            ),
-        )
-        val mapping = SourceMappingEvidence(source, payload, listOf(transformation))
+        val mapping = mappedRefutations(unavailable, proof)
 
         val projected = mapping.project(
             SourceClaim.Refutation,
@@ -203,18 +159,7 @@ class SourceMappingEvidenceTest {
 
     @Test
     fun `mapped alternatives should retain observed cancellation`() {
-        val payload = SourceResultEvidence(
-            target,
-            listOf(
-                SourceEvidence(
-                    target,
-                    SourceClaim.Refutation,
-                    SourceDerivation.Unavailable("local capture unavailable"),
-                ),
-                SourceEvidence(target, SourceClaim.Refutation, proof),
-            ),
-        )
-        val mapping = SourceMappingEvidence(source, payload, listOf(transformation))
+        val mapping = mappedRefutations(unavailable, proof)
         var polls = 0
 
         val checked = mapping.verify(SourceClaim.Refutation, context, ExecutionControl { ++polls == 3 })

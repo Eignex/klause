@@ -2,6 +2,7 @@ package com.eignex.klause.theory
 
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchModel
@@ -32,22 +33,19 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ContinuousProductEncoderTest {
+    private fun twoValueProduct(vararg guards: Int): Product =
+        Product.real(0, 1, 2, 0, doubleArrayOf(0.125, 0.375), guards)
+
+    private fun fixedFactorChoice(): Problem = realProblem(
+        twoValueProduct(Lit.make(0, true), Lit.make(1, true)),
+        numBoolVars = 2,
+        realLower = doubleArrayOf(0.0, 0.5, 0.0),
+        realUpper = doubleArrayOf(1.0, 0.5, 1.0),
+    )
+
     @Test
     fun `retained product completions should retract each finite choice guard`() {
-        val factor = Product.real(
-            0,
-            1,
-            2,
-            0,
-            doubleArrayOf(0.125, 0.375),
-            intArrayOf(Lit.make(0, true), Lit.make(1, true)),
-        )
-        val source = realProblem(
-            factor,
-            numBoolVars = 2,
-            realLower = doubleArrayOf(0.0, 0.5, 0.0),
-            realUpper = doubleArrayOf(1.0, 0.5, 1.0),
-        )
+        val source = fixedFactorChoice()
         val replacement = wrappedEncoders(
             { view, target, _ -> view is Product && view.isReal && target == EncodingTarget.LINEAR },
         ) { selected, projected, encoding -> selected.install(projected, encoding) }
@@ -69,20 +67,7 @@ class ContinuousProductEncoderTest {
 
     @Test
     fun `finite product guards should enforce the complete operand choice relation`() {
-        val factor = Product.real(
-            0,
-            1,
-            2,
-            0,
-            doubleArrayOf(0.125, 0.375),
-            intArrayOf(Lit.make(0, true), Lit.make(1, true)),
-        )
-        val source = realProblem(
-            factor,
-            numBoolVars = 2,
-            realLower = doubleArrayOf(0.0, 0.5, 0.0),
-            realUpper = doubleArrayOf(1.0, 0.5, 1.0),
-        )
+        val source = fixedFactorChoice()
         for (guards in listOf(booleanArrayOf(false, false), booleanArrayOf(true, true))) {
             val point = Sample(guards, longArrayOf())
 
@@ -94,20 +79,7 @@ class ContinuousProductEncoderTest {
 
     @Test
     fun `zero numerical product violation should still require exact choice completion`() {
-        val factor = Product.real(
-            0,
-            1,
-            2,
-            0,
-            doubleArrayOf(0.125, 0.375),
-            intArrayOf(Lit.make(0, true), Lit.make(1, true)),
-        )
-        val source = realProblem(
-            factor,
-            numBoolVars = 2,
-            realLower = doubleArrayOf(0.0, 0.5, 0.0),
-            realUpper = doubleArrayOf(1.0, 0.5, 1.0),
-        )
+        val source = fixedFactorChoice()
         val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
         val input = 0.125 + 1e-12
         state.assignment.setBool(0, true)
@@ -135,16 +107,8 @@ class ContinuousProductEncoderTest {
 
     @Test
     fun `polynomial choices should preserve source guard equivalence across queries`() {
-        val factor = Product.real(
-            0,
-            1,
-            2,
-            0,
-            doubleArrayOf(0.125, 0.375),
-            intArrayOf(Lit.make(0, true), Lit.make(0, false)),
-        )
         val source = realProblem(
-            factor,
+            twoValueProduct(Lit.make(0, true), Lit.make(0, false)),
             numBoolVars = 1,
             realLower = doubleArrayOf(0.125, 0.5, 0.0625),
             realUpper = doubleArrayOf(0.125, 0.5, 0.0625),
@@ -177,16 +141,8 @@ class ContinuousProductEncoderTest {
 
     @Test
     fun `cancelled product installation should not retain a partial choice cover`() {
-        val factor = Product.real(
-            0,
-            1,
-            2,
-            0,
-            doubleArrayOf(0.125, 0.375),
-            intArrayOf(Lit.make(0, true), Lit.make(1, true)),
-        )
         val source = realProblem(
-            factor,
+            twoValueProduct(Lit.make(0, true), Lit.make(1, true)),
             numBoolVars = 2,
             realLower = DoubleArray(3),
             realUpper = DoubleArray(3) { 1.0 },

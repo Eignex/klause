@@ -23,21 +23,14 @@ class DatatypeTheoryComponentTest {
     fun `distinct constructors in the same equivalence class are unsat`() {
         val cc = CongruenceClosureComponent()
         val dt = DatatypeTheoryComponent(cc)
-        dt.registerDatatypeGroup(
-            listOf(
-                dtSortA to listOf(
-                    DatatypeConstructorSpec("none", IntArray(0), emptyList()),
-                    DatatypeConstructorSpec("some", intArrayOf(intSort), listOf("val")),
-                ),
-            ),
-        )
+        dt.registerSort(constructor("none"), constructor("some", "val" to intSort))
         val x = cc.addConstant(intSort)
         val none = dt.addConstructor(dtSortA, 0, IntArray(0))
         val someX = dt.addConstructor(dtSortA, 1, intArrayOf(x))
 
         val session = startedSession(0, cc, dt)
         val eqLit = cc.equalityLiteral(session, none, someX)!!
-        session.addLemma(SearchExplanation(intArrayOf(eqLit)))
+        session.addUnits(eqLit)
 
         assertIs<SearchResult.Exhausted>(solveAtRoot(session))
     }
@@ -46,13 +39,7 @@ class DatatypeTheoryComponentTest {
     fun `constructor injectivity propagates field equalities`() {
         val cc = CongruenceClosureComponent()
         val dt = DatatypeTheoryComponent(cc)
-        dt.registerDatatypeGroup(
-            listOf(
-                dtSortA to listOf(
-                    DatatypeConstructorSpec("pair", intArrayOf(intSort, intSort), listOf("fst", "snd")),
-                ),
-            ),
-        )
+        dt.registerSort(constructor("pair", "fst" to intSort, "snd" to intSort))
         val a = cc.addConstant(intSort)
         val b = cc.addConstant(intSort)
         val c = cc.addConstant(intSort)
@@ -62,8 +49,7 @@ class DatatypeTheoryComponentTest {
         val session = startedSession(0, cc, dt)
         val eqPair = cc.equalityLiteral(session, p1, p2)!!
         val eqAB = cc.equalityLiteral(session, a, b)!!
-        session.addLemma(SearchExplanation(intArrayOf(eqPair)))
-        session.addLemma(SearchExplanation(intArrayOf(eqAB xor 1)))
+        session.addUnits(eqPair, eqAB xor 1)
 
         assertIs<SearchResult.Exhausted>(solveAtRoot(session))
     }
@@ -72,21 +58,14 @@ class DatatypeTheoryComponentTest {
     fun `recursive self containment cycle is refuted by occurs check`() {
         val cc = CongruenceClosureComponent()
         val dt = DatatypeTheoryComponent(cc)
-        dt.registerDatatypeGroup(
-            listOf(
-                dtSortA to listOf(
-                    DatatypeConstructorSpec("zero", IntArray(0), emptyList()),
-                    DatatypeConstructorSpec("succ", intArrayOf(dtSortA), listOf("pred")),
-                ),
-            ),
-        )
+        dt.registerSort(constructor("zero"), constructor("succ", "pred" to dtSortA))
         val x = cc.addConstant(dtSortA)
         val sx = dt.addConstructor(dtSortA, 1, intArrayOf(x))
         val ssx = dt.addConstructor(dtSortA, 1, intArrayOf(sx))
 
         val session = startedSession(0, cc, dt)
         val eqCycle = cc.equalityLiteral(session, x, ssx)!!
-        session.addLemma(SearchExplanation(intArrayOf(eqCycle)))
+        session.addUnits(eqCycle)
 
         assertIs<SearchResult.Exhausted>(session.solve(0))
     }
@@ -98,12 +77,12 @@ class DatatypeTheoryComponentTest {
         dt.registerDatatypeGroup(
             listOf(
                 dtSortA to listOf(
-                    DatatypeConstructorSpec("leafA", IntArray(0), emptyList()),
-                    DatatypeConstructorSpec("wrapB", intArrayOf(dtSortB), listOf("childB")),
+                    constructor("leafA"),
+                    constructor("wrapB", "childB" to dtSortB),
                 ),
                 dtSortB to listOf(
-                    DatatypeConstructorSpec("leafB", IntArray(0), emptyList()),
-                    DatatypeConstructorSpec("wrapA", intArrayOf(dtSortA), listOf("childA")),
+                    constructor("leafB"),
+                    constructor("wrapA", "childA" to dtSortA),
                 ),
             ),
         )
@@ -115,8 +94,7 @@ class DatatypeTheoryComponentTest {
         val session = startedSession(0, cc, dt)
         val eqA = cc.equalityLiteral(session, a, wrapB)!!
         val eqB = cc.equalityLiteral(session, b, wrapA)!!
-        session.addLemma(SearchExplanation(intArrayOf(eqA)))
-        session.addLemma(SearchExplanation(intArrayOf(eqB)))
+        session.addUnits(eqA, eqB)
 
         assertIs<SearchResult.Exhausted>(session.solve(0))
     }
@@ -125,14 +103,7 @@ class DatatypeTheoryComponentTest {
     fun `finite enumeration cardinality refutes three distinct values in two constructor sort`() {
         val cc = CongruenceClosureComponent()
         val dt = DatatypeTheoryComponent(cc)
-        dt.registerDatatypeGroup(
-            listOf(
-                dtSortA to listOf(
-                    DatatypeConstructorSpec("red", IntArray(0), emptyList()),
-                    DatatypeConstructorSpec("green", IntArray(0), emptyList()),
-                ),
-            ),
-        )
+        dt.registerSort(constructor("red"), constructor("green"))
         val a = cc.addConstant(dtSortA)
         val b = cc.addConstant(dtSortA)
         val c = cc.addConstant(dtSortA)
@@ -144,9 +115,7 @@ class DatatypeTheoryComponentTest {
         val eqAB = cc.equalityLiteral(session, a, b)!!
         val eqAC = cc.equalityLiteral(session, a, c)!!
         val eqBC = cc.equalityLiteral(session, b, c)!!
-        session.addLemma(SearchExplanation(intArrayOf(eqAB xor 1)))
-        session.addLemma(SearchExplanation(intArrayOf(eqAC xor 1)))
-        session.addLemma(SearchExplanation(intArrayOf(eqBC xor 1)))
+        session.addUnits(eqAB xor 1, eqAC xor 1, eqBC xor 1)
 
         assertIs<SearchResult.Exhausted>(session.solve(0))
     }
@@ -167,13 +136,7 @@ class DatatypeTheoryComponentTest {
                 }
             },
         )
-        dt.registerDatatypeGroup(
-            listOf(
-                dtSortA to listOf(
-                    DatatypeConstructorSpec("box", intArrayOf(intSort), listOf("value")),
-                ),
-            ),
-        )
+        dt.registerSort(constructor("box", "value" to intSort))
         val x = cc.addConstant(dtSortA)
         val y = cc.addConstant(dtSortA)
         dt.registerTerm(x, dtSortA)
@@ -188,9 +151,7 @@ class DatatypeTheoryComponentTest {
         val eqVx = sharer.equalityLiteral(session, vx, fiveCc)!!
         val eqVy = sharer.equalityLiteral(session, vy, fiveCc)!!
         val eqXY = cc.equalityLiteral(session, x, y)!!
-        session.addLemma(SearchExplanation(intArrayOf(eqVx)))
-        session.addLemma(SearchExplanation(intArrayOf(eqVy)))
-        session.addLemma(SearchExplanation(intArrayOf(eqXY xor 1)))
+        session.addUnits(eqVx, eqVy, eqXY xor 1)
 
         assertIs<SearchResult.Exhausted>(session.solve(0))
     }
@@ -199,14 +160,7 @@ class DatatypeTheoryComponentTest {
     fun `wrong constructor selectors remain total and congruent`() {
         val cc = CongruenceClosureComponent()
         val dt = DatatypeTheoryComponent(cc)
-        dt.registerDatatypeGroup(
-            listOf(
-                dtSortA to listOf(
-                    DatatypeConstructorSpec("none", IntArray(0), emptyList()),
-                    DatatypeConstructorSpec("some", intArrayOf(intSort), listOf("value")),
-                ),
-            ),
-        )
+        dt.registerSort(constructor("none"), constructor("some", "value" to intSort))
         val x = cc.addConstant(dtSortA)
         val none = dt.addConstructor(dtSortA, 0, IntArray(0))
         val selX = dt.addSelector(dtSortA, 1, 0, x)
@@ -215,7 +169,7 @@ class DatatypeTheoryComponentTest {
         val session = startedSession(0, cc, dt)
         val eqXNone = cc.equalityLiteral(session, x, none)!!
         val eqSels = cc.equalityLiteral(session, selX, selNone)!!
-        session.addLemma(SearchExplanation(intArrayOf(eqXNone)))
+        session.addUnits(eqXNone)
         assertIs<SearchResult.Satisfied>(solveAtRoot(session))
 
         assertIs<ComponentResult.Conflict>(session.addLemma(SearchExplanation(intArrayOf(eqSels xor 1))))
@@ -232,14 +186,7 @@ class DatatypeTheoryComponentTest {
                 if (dt.isDatatypeSort(sort)) dt.registerTerm(node, sort, userTerm = false)
             },
         )
-        dt.registerDatatypeGroup(
-            listOf(
-                dtSortA to listOf(
-                    DatatypeConstructorSpec("red", IntArray(0), emptyList()),
-                    DatatypeConstructorSpec("green", IntArray(0), emptyList()),
-                ),
-            ),
-        )
+        dt.registerSort(constructor("red"), constructor("green"))
         arrays.registerArraySort(arrSort, dtSortA, intSort)
         val red = dt.addConstructor(dtSortA, 0, IntArray(0))
         val green = dt.addConstructor(dtSortA, 1, IntArray(0))
@@ -251,9 +198,9 @@ class DatatypeTheoryComponentTest {
         val bGreen = arrays.addSelect(b, green)
 
         val session = startedSession(0, cc, arrays, dt)
-        session.addLemma(SearchExplanation(intArrayOf(cc.equalityLiteral(session, aRed, bRed)!!)))
-        session.addLemma(SearchExplanation(intArrayOf(cc.equalityLiteral(session, aGreen, bGreen)!!)))
-        session.addLemma(SearchExplanation(intArrayOf(cc.equalityLiteral(session, a, b)!! xor 1)))
+        session.addUnits(cc.equalityLiteral(session, aRed, bRed)!!)
+        session.addUnits(cc.equalityLiteral(session, aGreen, bGreen)!!)
+        session.addUnits(cc.equalityLiteral(session, a, b)!! xor 1)
 
         assertIs<SearchResult.Exhausted>(session.solve(0))
     }
@@ -264,13 +211,7 @@ class DatatypeTheoryComponentTest {
         val dt = DatatypeTheoryComponent(cc)
 
         assertFailsWith<IllegalArgumentException> {
-            dt.registerDatatypeGroup(
-                listOf(
-                    dtSortA to listOf(
-                        DatatypeConstructorSpec("loop", intArrayOf(dtSortA), listOf("next")),
-                    ),
-                ),
-            )
+            dt.registerSort(constructor("loop", "next" to dtSortA))
         }
     }
 
@@ -278,14 +219,7 @@ class DatatypeTheoryComponentTest {
     fun `unconstrained recursive datatype constants remain satisfiable without infinite expansion`() {
         val cc = CongruenceClosureComponent()
         val dt = DatatypeTheoryComponent(cc)
-        dt.registerDatatypeGroup(
-            listOf(
-                dtSortA to listOf(
-                    DatatypeConstructorSpec("zero", IntArray(0), emptyList()),
-                    DatatypeConstructorSpec("succ", intArrayOf(dtSortA), listOf("pred")),
-                ),
-            ),
-        )
+        dt.registerSort(constructor("zero"), constructor("succ", "pred" to dtSortA))
         val zero = dt.addConstructor(dtSortA, 0, IntArray(0))
         val x = cc.addConstant(dtSortA)
         val y = cc.addConstant(dtSortA)
@@ -293,14 +227,24 @@ class DatatypeTheoryComponentTest {
         dt.registerTerm(y, dtSortA)
 
         val session = startedSession(0, cc, dt)
-        session.addLemma(SearchExplanation(intArrayOf(cc.equalityLiteral(session, x, zero)!! xor 1)))
-        session.addLemma(SearchExplanation(intArrayOf(cc.equalityLiteral(session, y, zero)!! xor 1)))
-        session.addLemma(SearchExplanation(intArrayOf(cc.equalityLiteral(session, x, y)!! xor 1)))
+        session.addUnits(cc.equalityLiteral(session, x, zero)!! xor 1)
+        session.addUnits(cc.equalityLiteral(session, y, zero)!! xor 1)
+        session.addUnits(cc.equalityLiteral(session, x, y)!! xor 1)
 
         assertIs<SearchResult.Satisfied>(session.solve(0))
         val snap = dt.snapshotModel()
         assertEquals(1, snap.constructorForRep(cc.representative(x))?.ctorIndex)
         assertEquals(1, snap.constructorForRep(cc.representative(y))?.ctorIndex)
+    }
+
+    private fun constructor(name: String, vararg fields: Pair<String, Int>) =
+        DatatypeConstructorSpec(name, fields.map { it.second }.toIntArray(), fields.map { it.first })
+
+    private fun DatatypeTheoryComponent.registerSort(vararg constructors: DatatypeConstructorSpec) =
+        registerDatatypeGroup(listOf(dtSortA to constructors.asList()))
+
+    private fun SearchSession.addUnits(vararg literals: Int) {
+        for (literal in literals) addLemma(SearchExplanation(intArrayOf(literal)))
     }
 
     private fun solveAtRoot(session: SearchSession): SearchResult = when (session.propagate()) {

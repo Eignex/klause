@@ -1,8 +1,5 @@
 package com.eignex.klause.theory.qfnia
 
-import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.formats.smtlib.integerSource
-import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraResult
@@ -19,11 +16,10 @@ import kotlin.test.assertTrue
 class NonlinearIntegerCursorTest {
     @Test
     fun `large power deductions should leave funding for an integral witness`() {
-        val parsed = SmtLibPolynomial.parse("""
+        val source = integerProblem("""
             (declare-const x Int) (declare-const y Int) (declare-const z Int) (declare-const w Int)
             (assert (= (+ (^ x 2147483646) (^ y 2147483646) (^ z 2147483646) (^ w 2147483646)) 4))
-        """.trimIndent(), allowIntegers = true)
-        val source = parsed.integerSource(defaultIrSemantics)
+        """.trimIndent())
 
         val result = solveNonlinearIntegers(source,
             NonlinearIntegerParams(arithmetic = QfNraParams(maximumWork = 1_000_000)))
@@ -34,11 +30,10 @@ class NonlinearIntegerCursorTest {
 
     @Test
     fun `square bounds should reach an integral candidate within one local attempt`() {
-        val parsed = SmtLibPolynomial.parse("""
+        val source = integerProblem("""
             (declare-const x Int) (declare-const r Real)
             (assert (and (>= x 0) (<= x 10) (>= r 3) (= (* r r) x)))
-        """.trimIndent(), allowIntegers = true)
-        val source = parsed.integerSource(defaultIrSemantics)
+        """.trimIndent())
 
         val result = solveNonlinearIntegers(source, NonlinearIntegerParams(
             maximumCandidates = 1, strategy = NonlinearIntegerStrategy.LOCAL_SEARCH))
@@ -50,8 +45,7 @@ class NonlinearIntegerCursorTest {
 
     @Test
     fun `an open integer window should remain unknown when its real relaxation is satisfiable`() {
-        val parsed = SmtLibPolynomial.parse("(declare-const n Int) (assert (= (* n n n) 2))", allowIntegers = true)
-        val source = parsed.integerSource(defaultIrSemantics)
+        val source = integerProblem("(declare-const n Int) (assert (= (* n n n) 2))")
         val condition = PolynomialCondition(lower = mapOf(0 to BigFraction.ZERO))
 
         val execution = solveNonlinearIntegers(
@@ -65,8 +59,7 @@ class NonlinearIntegerCursorTest {
 
     @Test
     fun `wider condition should preserve a witness outside an earlier refuted window`() {
-        val parsed = SmtLibPolynomial.parse("(declare-const n Int) (assert (= (* n n) 4))", allowIntegers = true)
-        val source = parsed.integerSource(defaultIrSemantics)
+        val source = integerProblem("(declare-const n Int) (assert (= (* n n) 4))")
         val params = NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.SEARCH)
         val lower = mapOf(0 to BigFraction.ZERO)
         val narrow = solveNonlinearIntegers(
@@ -94,13 +87,11 @@ class NonlinearIntegerCursorTest {
 
     @Test
     fun `failed tuple should preserve satisfiable neighbors under opposite Boolean conditions`() {
-        val parsed = SmtLibPolynomial.parse(
+        val source = integerProblem(
             "(declare-const n Int) (declare-const r Real) (declare-const b Bool) " +
                 "(assert (= (* n n) 1)) (assert (= (* r r) 0)) " +
                 "(assert (or (and b (< n 0)) (and (not b) (> n 0))))",
-            allowIntegers = true,
         )
-        val source = parsed.integerSource(defaultIrSemantics)
         for ((pin, expected) in listOf(true to BigFraction.MINUS_ONE, false to BigFraction.ONE)) {
             NonlinearIntegerCursor(
                 source,
@@ -119,8 +110,7 @@ class NonlinearIntegerCursorTest {
 
     @Test
     fun `candidate slices should preserve traversal and cumulative arithmetic work`() {
-        val parsed = SmtLibPolynomial.parse("(declare-const x Int) (assert (= (* x x x) 2))", allowIntegers = true)
-        val source = parsed.integerSource(defaultIrSemantics)
+        val source = integerProblem("(declare-const x Int) (assert (= (* x x x) 2))")
         val params = NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.SEARCH, maximumCandidates = 3)
         val whole = solveNonlinearIntegers(source, params)
 
@@ -138,8 +128,7 @@ class NonlinearIntegerCursorTest {
 
     @Test
     fun `cancelled sibling turn should preserve the pending integer tuple`() {
-        val parsed = SmtLibPolynomial.parse("(declare-const x Int) (assert (= (* x x x) 2))", allowIntegers = true)
-        val source = parsed.integerSource(defaultIrSemantics)
+        val source = integerProblem("(declare-const x Int) (assert (= (* x x x) 2))")
         val params = NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.SEARCH, maximumCandidates = 2)
         val whole = solveNonlinearIntegers(source, params)
 
@@ -157,8 +146,7 @@ class NonlinearIntegerCursorTest {
 
     @Test
     fun `paused heuristic should retain proposals and random state`() {
-        val parsed = SmtLibPolynomial.parse("(declare-const x Int) (assert (= (* x x x) 2))", allowIntegers = true)
-        val source = parsed.integerSource(defaultIrSemantics)
+        val source = integerProblem("(declare-const x Int) (assert (= (* x x x) 2))")
         for (strategy in listOf(NonlinearIntegerStrategy.LOCAL_SEARCH, NonlinearIntegerStrategy.ALNS)) {
             val params = NonlinearIntegerParams(strategy = strategy, maximumCandidates = 2, seed = 7)
             val whole = solveNonlinearIntegers(source, params)
@@ -176,12 +164,10 @@ class NonlinearIntegerCursorTest {
 
     @Test
     fun `a bounded box should be refuted once every tuple in it fails`() {
-        val parsed = SmtLibPolynomial.parse(
+        val source = integerProblem(
             "(declare-const x Int) (declare-const y Int) (assert (= (* x y) 13)) " +
                 "(assert (and (>= x 2) (<= x 5) (>= y 2) (<= y 5)))",
-            allowIntegers = true,
         )
-        val source = parsed.integerSource(defaultIrSemantics)
 
         val execution = solveNonlinearIntegers(source, NonlinearIntegerParams(
             strategy = NonlinearIntegerStrategy.SEARCH, maximumCandidates = 1000,
@@ -192,8 +178,7 @@ class NonlinearIntegerCursorTest {
 
     @Test
     fun `zero candidate slice should not construct arithmetic state`() {
-        val parsed = SmtLibPolynomial.parse("(declare-const x Int) (assert (= (* x x) 4))", allowIntegers = true)
-        val source = parsed.integerSource(defaultIrSemantics)
+        val source = integerProblem("(declare-const x Int) (assert (= (* x x) 4))")
         var charged = 0L
         val lifetime = ExecutionControl(accounting = WorkMeter { charged += it })
         val cursor = NonlinearIntegerCursor(
@@ -214,11 +199,7 @@ class NonlinearIntegerCursorTest {
 
     @Test
     fun `closing completed cursor should preserve captured exact witness`() {
-        val parsed = SmtLibPolynomial.parse(
-            "(declare-const x Int) (assert (= x 100000000000000000000))",
-            allowIntegers = true,
-        )
-        val source = parsed.integerSource(defaultIrSemantics)
+        val source = integerProblem("(declare-const x Int) (assert (= x 100000000000000000000))")
         val cursor = NonlinearIntegerCursor(
             source,
             NonlinearIntegerParams(
@@ -235,11 +216,7 @@ class NonlinearIntegerCursorTest {
 
     @Test
     fun `slice cancellation during initialization pauses and resumes to refutation`() {
-        val parsed = SmtLibPolynomial.parse(
-            "(declare-const x Int) (declare-const y Int) (assert (= (+ (* x x) (* y y) 1) 0))",
-            allowIntegers = true,
-        )
-        val source = parsed.integerSource(defaultIrSemantics)
+        val source = integerProblem("(declare-const x Int) (declare-const y Int) (assert (= (+ (* x x) (* y y) 1) 0))")
 
         NonlinearIntegerCursor(
             source,
@@ -256,12 +233,10 @@ class NonlinearIntegerCursorTest {
 
     @Test
     fun `slice cancellation during candidate check pauses without losing the witness`() {
-        val parsed = SmtLibPolynomial.parse(
+        val source = integerProblem(
             "(declare-const x Int) (declare-const r Real) " +
                 "(assert (and (>= x 0) (<= x 3) (>= r 1) (= (* r r) (+ x 2))))",
-            allowIntegers = true,
         )
-        val source = parsed.integerSource(defaultIrSemantics)
 
         NonlinearIntegerCursor(
             source,
@@ -283,12 +258,10 @@ class NonlinearIntegerCursorTest {
 
     @Test
     fun `constant short slice budget advances a pending polynomial query to completion`() {
-        val parsed = SmtLibPolynomial.parse(
+        val source = integerProblem(
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (= (+ (* x x) (* y y) (- 5)) 0)) (assert (>= x 1)) (assert (>= y 2))",
-            allowIntegers = true,
         )
-        val source = parsed.integerSource(defaultIrSemantics)
 
         NonlinearIntegerCursor(
             source,
