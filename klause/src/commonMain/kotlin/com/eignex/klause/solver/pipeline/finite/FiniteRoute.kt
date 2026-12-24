@@ -68,7 +68,9 @@ private fun FiniteSolveResult.sourceAnswer(invocation: PreparedSourceInvocation,
     if (completed.verdict == FiniteSolveVerdict.UNSAT) return SourceAnswer.Infeasible
     if (invocation.operation != ExecutionOperation.OPTIMIZE) {
         val sample = completed.bestSample ?: streamed
-        return if (completed.verdict == FiniteSolveVerdict.SAT && sample != null) {
+        // An enumeration that stops early has points without having found them all.
+        val satisfied = completed.verdict in setOf(FiniteSolveVerdict.SAT, FiniteSolveVerdict.BEST_FOUND)
+        return if (satisfied && sample != null) {
             SourceAnswer.Satisfied(OpenTheoryAssignment.Sampled(sample))
         } else SourceAnswer.Undecided()
     }

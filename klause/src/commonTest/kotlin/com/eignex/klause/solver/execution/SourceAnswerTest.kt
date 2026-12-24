@@ -197,6 +197,16 @@ class SourceAnswerTest : RuntimeInitializedTest() {
     }
 
     @Test
+    fun `an enumeration stopped by its cap should be answered with a point it streamed`() {
+        val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
+
+        val result = prepareSource(SourceAttachment(source), ExecutionOperation.ENUMERATE, FiniteEngine.FIXED)
+            .solveFinite { finiteRequest(it, solutionCap = 2L) }
+
+        assertIs<SourceAnswer.Satisfied>(result.answer)
+    }
+
+    @Test
     fun `a caller score should be answered with its best point and no source value`() {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
         val invocation = SourceSetup.prepare(SourceSetupRequest(
