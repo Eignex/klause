@@ -3,11 +3,14 @@ package com.eignex.klause.lp.optimization
 import com.eignex.klause.lp.SOURCE_LP_ADMISSION_WORK
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.SparseSourceLpPolicy
+import com.eignex.klause.lp.SparseSourceLpRowPolicy
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundAssertion
+import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
@@ -119,5 +122,92 @@ class NumericalLinearLpTest {
             assertEquals(-1.5, initial.bound, 1e-6)
             assertEquals(-1.0, tightened.bound, 1e-6)
         }
+    }
+
+    @Test
+    fun `one-shot solve should fund float allowance beyond policy floating defaults`() {
+        val zero = ExactLpSide(ExactLpNumber.of(BigFraction.ZERO))
+        val ten = ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(10L)))
+        val columns = List(4) { ExactLpColumn(ExactLpBounds(zero, ten), integral = false) }
+        val rows = listOf(
+            ExactRationalInequality(
+                intArrayOf(0, 1, 2, 3),
+                listOf(BigFraction.ONE, BigFraction.ofLong(2L), BigFraction.ofLong(3L), BigFraction.ofLong(4L)),
+                BigFraction.ofLong(20L),
+            ),
+            ExactRationalInequality(
+                intArrayOf(0, 1, 2),
+                listOf(BigFraction.ofLong(3L), BigFraction.ONE, BigFraction.ofLong(2L)),
+                BigFraction.ofLong(12L),
+            ),
+            ExactRationalInequality(
+                intArrayOf(1, 2, 3),
+                listOf(BigFraction.ofLong(2L), BigFraction.ofLong(3L), BigFraction.ONE),
+                BigFraction.ofLong(15L),
+            ),
+        )
+        val costs = listOf(
+            BigFraction.ofLong(-3L), BigFraction.ofLong(-2L), BigFraction.ofLong(-4L), BigFraction.ofLong(-5L),
+        )
+        val funding = SourceLpFunding(1_000_000L, Long.MAX_VALUE).also { it.grant(1_000_000L) }
+        val budget = SourceLpBudget(maxOperations = 4, funding = funding)
+        val smallPolicy = SparseSourceLpPolicy(
+            floating = LpFloatAllowance(work = 1L, iterations = 1),
+            rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES,
+        )
+
+        val result = NumericalLinearLp(columns, costs, budget, smallPolicy).use { lp ->
+            lp.solve(rows, emptyList(), ExecutionControl.Never)
+        }
+
+        assertIs<NumericalLinearLpResult.Optimal>(result)
+    }
+
+    @Test
+    fun `resumable advance should fund float allowance across slices beyond policy floating defaults`() {
+        val zero = ExactLpSide(ExactLpNumber.of(BigFraction.ZERO))
+        val ten = ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(10L)))
+        val columns = List(4) { ExactLpColumn(ExactLpBounds(zero, ten), integral = false) }
+        val rows = listOf(
+            ExactRationalInequality(
+                intArrayOf(0, 1, 2, 3),
+                listOf(BigFraction.ONE, BigFraction.ofLong(2L), BigFraction.ofLong(3L), BigFraction.ofLong(4L)),
+                BigFraction.ofLong(20L),
+            ),
+            ExactRationalInequality(
+                intArrayOf(0, 1, 2),
+                listOf(BigFraction.ofLong(3L), BigFraction.ONE, BigFraction.ofLong(2L)),
+                BigFraction.ofLong(12L),
+            ),
+            ExactRationalInequality(
+                intArrayOf(1, 2, 3),
+                listOf(BigFraction.ofLong(2L), BigFraction.ofLong(3L), BigFraction.ONE),
+                BigFraction.ofLong(15L),
+            ),
+        )
+        val costs = listOf(
+            BigFraction.ofLong(-3L), BigFraction.ofLong(-2L), BigFraction.ofLong(-4L), BigFraction.ofLong(-5L),
+        )
+        val funding = SourceLpFunding(1_000_000L, Long.MAX_VALUE).also { it.grant(1_000_000L) }
+        val budget = SourceLpBudget(maxOperations = 8, funding = funding)
+        val smallPolicy = SparseSourceLpPolicy(
+            floating = LpFloatAllowance(work = 1L, iterations = 1),
+            rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES,
+        )
+        val sliceWork = 2L * SOURCE_LP_ADMISSION_WORK + 5_000L
+
+        val result = NumericalLinearLp(columns, costs, budget, smallPolicy).use { lp ->
+            var last: NumericalLinearLpResult = NumericalLinearLpResult.Paused
+            var attempts = 0
+            while (last == NumericalLinearLpResult.Paused && attempts < 20) {
+                attempts++
+                last = funding.withinWorkAllowance(sliceWork) {
+                    lp.advance(rows, emptyList(), ExecutionControl.Never, sliceWork, false)
+                }
+            }
+            last
+        }
+
+        assertIs<NumericalLinearLpResult.Optimal>(result)
     }
 }
