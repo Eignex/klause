@@ -246,9 +246,11 @@ internal object NumericalResidualProfile {
             set(field(field(owner, "refactorPolicy"), "config"), "syntheticWorkEnabled", false)
             val basisFactory: (Any) -> Any = { matrix ->
                 val type = Class.forName(BASIS + "KotlinBasisSolver")
-                val constructor = type.constructors.single { it.parameterCount == 10 }
+                val constructor = type.constructors.single {
+                    it.parameterCount == 11 && it.parameterTypes.last().simpleName == "DefaultConstructorMarker"
+                }
                 val backend = measured("basis-setup") {
-                    constructor.newInstance(matrix, null, 0, 0.0, 0.0, false, 6, 0.5, 62, null)
+                    constructor.newInstance(matrix, null, 0, 0.0, 0.0, false, 6, 0.5, null, 318, null)
                 }
                 val pointers = call(matrix, "copyColumnPointers") as IntArray
                 val coefficients = call(matrix, "getValues") as DoubleArray
@@ -396,7 +398,7 @@ internal object NumericalResidualProfile {
         }.get(owner),
     )
 
-    private fun set(owner: Any, name: String, value: Any) {
+    internal fun set(owner: Any, name: String, value: Any) {
         owner.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(owner, value)
     }
 
