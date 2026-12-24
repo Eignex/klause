@@ -1109,6 +1109,9 @@ internal interface ExecutionOptionValues {
 }
 
 internal abstract class ExecutionOptionReader : ExecutionOptionValues {
+    // Whether an option of `scope` is set and still unread, without reading it.
+    abstract fun hasAny(scope: ExecutionOptionScope): Boolean
+
     abstract fun finish(engine: String, valid: String)
 }
 
@@ -1151,6 +1154,8 @@ internal class BoundExecutionOptions(
 
             override fun <T> defaulted(option: ExecutionOption<T>, default: T): T =
                 if (remaining.remove(option.id)) this@BoundExecutionOptions.defaulted(option, default) else default
+
+            override fun hasAny(scope: ExecutionOptionScope): Boolean = scope.keys.any { it in remaining }
 
             override fun finish(engine: String, valid: String) {
                 if (remaining.isNotEmpty()) rejectUnused(engine, remaining, valid)
