@@ -63,7 +63,8 @@ internal fun wideSumRange(state: PropagationState, vars: IntArray, coeffs: Array
         finish = { minimum, maximum -> minimum to maximum },
     )
 
-// `auxLit` joins every antecedent; null for an unreified row, since 0 is a valid literal.
+// `auxLit` joins every antecedent; null for an unreified row, since 0 is a valid literal. A row that holds only
+// under premises outside it must not be `explained`: a reason built from its own terms would be unsound.
 internal fun wideEnforceRow(
     state: PropagationState,
     vars: IntArray,
@@ -71,12 +72,14 @@ internal fun wideEnforceRow(
     op: LinearOp,
     bound: BigInt,
     auxLit: Int?,
+    explained: Boolean = true,
 ): Boolean = wideEnforceInterval(
     state, vars, coeffs,
     lower = if (op == LinearOp.GE || op == LinearOp.EQ) bound else null,
     upper = if (op == LinearOp.LE || op == LinearOp.EQ) bound else null,
     excluded = bound.takeIf { op == LinearOp.NE },
     auxLit,
+    explained,
 )
 
 internal fun wideEnforceInterval(
@@ -87,6 +90,7 @@ internal fun wideEnforceInterval(
     upper: BigInt?,
     excluded: BigInt? = null,
     auxLit: Int? = null,
+    explained: Boolean = true,
 ): Boolean {
     if (lower != null && upper != null && lower > upper) return false
     val n = vars.size
@@ -107,16 +111,16 @@ internal fun wideEnforceInterval(
         sumHi += hi
     }
     if ((upper != null && sumLo > upper) || (lower != null && sumHi < lower)) return false
-    val rootFact = state.currentLevel == 0
     val includeAux = auxLit != null
+    val reasonFree = !explained || (state.currentLevel == 0 && !includeAux)
 
     // An NE deduction reads every other term pinned, so both bounds.
     fun ant(i: Int): IntArray? =
-        if (rootFact && !includeAux) null else collectLinearTightenAntecedents(state, vars, i, auxLit ?: 0, includeAux)
+        if (reasonFree) null else collectLinearTightenAntecedents(state, vars, i, auxLit ?: 0, includeAux)
 
     // A bound from the `≤` side reads the other terms' least contributions, from the `≥` side their greatest.
     fun sideAnt(i: Int, useLo: Boolean): IntArray? =
-        if (rootFact && !includeAux) null else wideSideReason(state, vars, coeffs, useLo, i, auxLit)
+        if (reasonFree) null else wideSideReason(state, vars, coeffs, useLo, i, auxLit)
     if (excluded != null) {
         if (sumLo == excluded && sumHi == excluded) return false
         for (i in 0 until n) {
