@@ -14,10 +14,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemantics
-import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
@@ -27,8 +24,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -113,10 +108,7 @@ class MatrixSessionTest {
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(20.0, 20.0),
-            semantics = SourceSemantics(
-                format = SourceFormat.MPS,
-                feasibilityTolerance = SourceTolerance(),
-            ).resolve(),
+            semantics = tolerantSemantics(SourceFormat.MPS),
         )
 
         val srcPresolved = Presolver.runSource(exactSource, PresolveConfig(PresolveEmphasis.DEFAULT))
@@ -159,12 +151,7 @@ class MatrixSessionTest {
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(20.0, 20.0),
-            semantics = SourceSemantics(
-                format = SourceFormat.MPS,
-                feasibilityTolerance = SourceTolerance(
-                    absolute = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000L)),
-                ),
-            ).resolve(),
+            semantics = tolerantSemantics(SourceFormat.MPS, absolute = 1_000_000L),
         )
 
         val presolved = Presolver.runSource(tolSource, PresolveConfig(PresolveEmphasis.DEFAULT))

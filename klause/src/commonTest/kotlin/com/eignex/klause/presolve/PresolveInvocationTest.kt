@@ -32,40 +32,46 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PresolveInvocationTest {
+    // A row that counts the reads of its columns, form and reduction, and of its key when `countsKeys` is set.
+    private class CountedRow(private val row: Linear, private val countsKeys: Boolean) :
+        Factor by row,
+        Propagator by row.propagatorProjection() {
+        var reads = 0
+
+        override val structuralKeyWeight: Int get() = 2
+        override val intVars: IntArray get() {
+            reads++
+            return intArrayOf(0, 1)
+        }
+        override val linearForm: LinearForm? get() {
+            reads++
+            return row.linearForm
+        }
+        override fun structuralKey(): StructuralKey {
+            if (countsKeys) reads++
+            return row.structuralKey()
+        }
+        override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
+            reads++
+            return FactorReduction.Unchanged
+        }
+    }
+
     @Test
     fun `full model passes should leave their slice when the entry cost cannot fit`() {
         for (id in listOf("dup-columns", "subsume", "structural")) {
             for (lane in PresolveLane.entries) {
-                var reads = 0
                 val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
-                val factor = object : Factor by row, Propagator by row.propagatorProjection() {
-                    override val structuralKeyWeight: Int get() = 2
-                    override val intVars: IntArray get() {
-                        reads++
-                        return intArrayOf(0, 1)
-                    }
-                    override val linearForm: LinearForm? get() {
-                        reads++
-                        return row.linearForm
-                    }
-                    override fun structuralKey(): StructuralKey {
-                        reads++
-                        return row.structuralKey()
-                    }
-                    override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
-                        reads++
-                        return FactorReduction.Unchanged
-                    }
-                }
+                val factor = CountedRow(row, countsKeys = true)
                 val source = Problem(0, 2, Array(2) { IntDomain(0, 10) }, List(8) { factor })
                 val problem = if (lane == PresolveLane.FINITE) source.bake() else source
-                reads = 0
+                factor.reads = 0
                 val budget = PresolveBudget(8L)
                 val passes = if (lane == PresolveLane.SOURCE) "off,+$id" else "off,+$id,+bce"
 
                 budget.presolveIn(lane, problem, passes)
 
-                assertEquals(0, reads, "$id $lane")
+                assertEquals(0, factor.reads, "$id $lane")
                 val call = budget.invocations.first { it.pass == id }
                 assertEquals(PresolveInvocationOutcome.INTERRUPTED, call.outcome)
                 assertEquals(0L, call.work)
@@ -83,34 +89,19 @@ class PresolveInvocationTest {
         )
         for (pass in passes) {
             for (lane in PresolveLane.entries) {
-                var reads = 0
                 val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)
-                val factor = object : Factor by row, Propagator by row.propagatorProjection() {
-                    override val structuralKeyWeight: Int get() = 2
-                    override val intVars: IntArray get() {
-                        reads++
-                        return intArrayOf(0, 1)
-                    }
-                    override val linearForm: LinearForm? get() {
-                        reads++
-                        return row.linearForm
-                    }
-                    override fun structuralReduce(domains: Array<IntDomain>): FactorReduction {
-                        reads++
-                        return FactorReduction.Unchanged
-                    }
-                }
+                val factor = CountedRow(row, countsKeys = false)
                 val problem = BakedProblem(
                     0, 2, Array(2) { IntDomain(0, 10) }, Array(128) { factor }, alreadyFolded = true,
                 )
-                reads = 0
+                factor.reads = 0
                 val budget = PresolveBudget(200L)
                 val context = PresolveContext(cancellation = budget.orSpent(ExecutionControl.Never))
 
                 val empty = !applyMatrixOnce(pass, lane, problem, context)
 
                 assertTrue(empty, "$pass $lane")
-                assertTrue(reads in 1..127, "$pass $lane: $reads reads")
+                assertTrue(factor.reads in 1..127, "$pass $lane: ${factor.reads} reads")
                 assertTrue(budget.spent() in 200L..1_300L, "$pass $lane: ${budget.spent()} work")
             }
         }

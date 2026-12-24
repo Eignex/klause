@@ -2,14 +2,11 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.intProblem
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -103,13 +100,11 @@ class BlockedClauseEliminationTest {
 
     @Test
     fun `a blocked clause should be repaired on a model with an open column`() {
-        val open = Bits(1).also { it.set(0) }
-        val problem = intProblem(
-            IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, open),
+        val problem = openColumnProblem(
+            3,
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7),
             clause(pos(0), pos(1)),
             clause(neg(0), neg(1), pos(2)),
-            numBoolVars = 3,
         )
 
         val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+bce").withEffort(maxRounds = 1))
@@ -120,13 +115,11 @@ class BlockedClauseEliminationTest {
 
     @Test
     fun `a boolean read by an integer row should never block a clause`() {
-        val open = Bits(1).also { it.set(0) }
-        val problem = intProblem(
-            IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, open),
+        val problem = openColumnProblem(
+            2,
             Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
             Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 5),
             clause(pos(0), pos(1)),
-            numBoolVars = 2,
         )
 
         val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+bce").withEffort(maxRounds = 1))

@@ -1,18 +1,14 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceIntDomains
-import com.eignex.klause.ir.SourceSemantics
-import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.util.collections.Bits
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -21,6 +17,21 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MatrixColumnsTest {
+    private fun realColumns(
+        semantics: EffectiveSourceSemantics,
+        lower: DoubleArray = doubleArrayOf(Double.NEGATIVE_INFINITY),
+        upper: DoubleArray = doubleArrayOf(Double.POSITIVE_INFINITY),
+    ) = MatrixColumns.fromProblem(
+        Problem.of(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            factors = emptyArray(),
+            numRealVars = lower.size,
+            realLower = lower,
+            realUpper = upper,
+            semantics = semantics,
+        ),
+    )
 
     @Test
     fun `Boolean pins distinguish initial pins from newly established pins and latch conflict`() {
@@ -124,35 +135,12 @@ class MatrixColumnsTest {
 
     @Test
     fun `real endpoints latch infeasibility strictly in exact mode and respect tolerance in numerical mode`() {
-        val exactProblem = Problem.of(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
-        val exactCols = MatrixColumns.fromProblem(exactProblem)
+        val exactCols = realColumns(defaultIrSemantics)
         assertTrue(exactCols.tightenRealLower(0, 1.0))
         assertTrue(exactCols.tightenRealUpper(0, 1.0 - 1e-12))
         assertTrue(exactCols.infeasible)
 
-        val numSemantics = SourceSemantics(
-            format = SourceFormat.MPS,
-            feasibilityTolerance = SourceTolerance(
-                absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000L)),
-            ),
-        ).resolve(SemanticOverrides())
-        val numProblem = Problem.of(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-            semantics = numSemantics,
-        )
-        val numCols = MatrixColumns.fromProblem(numProblem)
+        val numCols = realColumns(tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L))
         assertTrue(numCols.tightenRealLower(0, 1.0))
         assertTrue(numCols.tightenRealUpper(0, 1.0 - 1e-9))
         assertFalse(numCols.infeasible)
@@ -166,22 +154,7 @@ class MatrixColumnsTest {
 
     @Test
     fun `crossing real bounds intersect tolerance bands soundly for absolute and asymmetric relative slacks`() {
-        val absSemantics = SourceSemantics(
-            format = SourceFormat.MPS,
-            feasibilityTolerance = SourceTolerance(
-                absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000L)),
-            ),
-        ).resolve(SemanticOverrides())
-        val absProblem = Problem.of(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = emptyArray(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-            semantics = absSemantics,
-        )
-        val absCols = MatrixColumns.fromProblem(absProblem)
+        val absCols = realColumns(tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L))
         assertTrue(absCols.tightenRealLower(0, 1.0))
         assertTrue(absCols.tightenRealUpper(0, 1.0 - 1.5e-7))
         assertFalse(absCols.infeasible)
@@ -190,23 +163,11 @@ class MatrixColumnsTest {
         assertTrue(1.0 - absPoint <= absCols.boundSlack(1.0))
         assertTrue(absPoint - (1.0 - 1.5e-7) <= absCols.boundSlack(1.0 - 1.5e-7))
 
-        val relSemantics = SourceSemantics(
-            format = SourceFormat.MPS,
-            feasibilityTolerance = SourceTolerance(
-                absolute = SemanticRational.ZERO,
-                relative = SemanticRational.of(BIG_ONE, bigIntOf(10L)),
-            ),
-        ).resolve(SemanticOverrides())
-        val relProblem = Problem.of(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            factors = emptyArray(),
-            numRealVars = 2,
-            realLower = doubleArrayOf(100.0, Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(82.0, Double.POSITIVE_INFINITY),
-            semantics = relSemantics,
+        val relCols = realColumns(
+            tolerantSemantics(SourceFormat.MPS, relative = 10L),
+            lower = doubleArrayOf(100.0, Double.NEGATIVE_INFINITY),
+            upper = doubleArrayOf(82.0, Double.POSITIVE_INFINITY),
         )
-        val relCols = MatrixColumns.fromProblem(relProblem)
         assertFalse(relCols.infeasible)
         val loadPoint = relCols.realLower(0)
         assertEquals(loadPoint, relCols.realUpper(0))
