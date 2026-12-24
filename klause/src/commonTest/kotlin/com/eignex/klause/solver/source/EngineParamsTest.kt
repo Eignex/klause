@@ -31,7 +31,7 @@ class EngineParamsTest {
             val settings = listOf("integer-row-admission=$admission")
 
             val workers = listOf(true, false).map {
-                applyFixedBacktrackParams(base, EngineParams(settings).reader(), allowSelectors = it)
+                applyFixedBacktrackParams(base, ExecutionOptions.parse(settings).reader(), allowSelectors = it)
             }
 
             for (worker in workers) {
@@ -46,8 +46,8 @@ class EngineParamsTest {
         val base = com.eignex.klause.backtrack.BacktrackParams()
         val settings = listOf("learned-memory-work=1234", "learned-memory-scratch-bytes=789")
 
-        val fixed = applyFixedBacktrackParams(base, EngineParams(settings).reader(), allowSelectors = true)
-        val worker = applyFixedBacktrackParams(base, EngineParams(settings).reader(), allowSelectors = false)
+        val fixed = applyFixedBacktrackParams(base, ExecutionOptions.parse(settings).reader(), allowSelectors = true)
+        val worker = applyFixedBacktrackParams(base, ExecutionOptions.parse(settings).reader(), allowSelectors = false)
 
         for (configured in listOf(fixed, worker)) {
             assertEquals(1234L, configured.learnedMemoryWork)
@@ -85,7 +85,7 @@ class EngineParamsTest {
         assertEquals(0, base.rootProbeBatch)
         assertEquals(false, base.rootProbeBinaryGate)
         assertEquals(false, base.rootProbeGeneralGate)
-        val configured = applyFixedBacktrackParams(base, EngineParams(listOf(
+        val configured = applyFixedBacktrackParams(base, ExecutionOptions.parse(listOf(
             "root-simplification=true", "root-simplify-batch=7", "root-probe-batch=3", "root-probe-work=256",
             "root-probe-implications=false",
             "root-probe-binary-gate=true",
@@ -102,7 +102,8 @@ class EngineParamsTest {
 
     @Test
     fun `inprocessing spending and trigger controls should reach backtrack workers`() {
-        val configured = applyFixedBacktrackParams(com.eignex.klause.backtrack.BacktrackParams(), EngineParams(listOf(
+        val base = com.eignex.klause.backtrack.BacktrackParams()
+        val configured = applyFixedBacktrackParams(base, ExecutionOptions.parse(listOf(
             "inprocessing-work=100", "inprocessing-root-work=11", "inprocessing-probe-work=12",
             "inprocessing-subsume-work=13", "inprocessing-vivify-work=14", "inprocessing-interval=15",
             "inprocessing-growth=16", "inprocessing-cooldown=17", "inprocessing-warmup-work=18",
@@ -125,15 +126,15 @@ class EngineParamsTest {
     @Test
     fun `objective guidance must not create an automatic recipe pool`() {
         assertFailsWith<PipelineConfigException> {
-            resolveLocalSearchRecipes(EngineParams(listOf("objective-guidance=functional")))
+            resolveLocalSearchRecipes(ExecutionOptions.parse(listOf("objective-guidance=functional")).reader())
         }
     }
 
     @Test
     fun `explicit objective guidance expands one recipe into fresh composition slots`() {
-        val resolved = resolveLocalSearchRecipes(EngineParams(listOf(
+        val resolved = resolveLocalSearchRecipes(ExecutionOptions.parse(listOf(
             "arm=cbls-plateau/ils-basin", "objective-guidance=functional,canonical",
-        )))
+        )).reader())
 
         val recipes = resolved.pool!!.map { it() }
 
@@ -147,13 +148,13 @@ class EngineParamsTest {
     @Test
     fun `invalid objective guidance is rejected before worker creation`() {
         assertFailsWith<PipelineConfigException> {
-            resolveLocalSearchRecipes(EngineParams(listOf("objective-guidance=geometirc")))
+            resolveLocalSearchRecipes(ExecutionOptions.parse(listOf("objective-guidance=geometirc")).reader())
         }
     }
 
     private fun scenario(cores: Int, params: List<String> = emptyList(), mix: EngineMix = EngineMix.MIXED) =
         buildPortfolioScenario(
-            EngineParams(params).reader(),
+            ExecutionOptions.parse(params).reader(),
             fallbackSeed = null,
             cores = cores,
             kind = Kind.COP,
@@ -161,7 +162,8 @@ class EngineParamsTest {
             defaultArms = autoArms(cores),
         )
 
-    private fun pool(vararg params: String) = resolveBtRecipes(EngineParams(params.toList()), Kind.COP)
+    private fun pool(vararg params: String) =
+        resolveBtRecipes(ExecutionOptions.parse(params.toList()).reader(), Kind.COP)
 
     private val anArm: String get() = BacktrackCatalog.labels(Kind.COP).first()
 
@@ -193,7 +195,7 @@ class EngineParamsTest {
 
     @Test
     fun `a pinned local search arm should accept a sources edit`() {
-        val params = EngineParams(listOf("arm=cbls/fixed", "sources=+pair-swap"))
+        val params = ExecutionOptions.parse(listOf("arm=cbls/fixed", "sources=+pair-swap")).reader()
 
         val recipe = resolveLocalSearchRecipes(params).pool!!.single()()
 

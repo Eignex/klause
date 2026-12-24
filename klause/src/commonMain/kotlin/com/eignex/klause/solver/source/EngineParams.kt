@@ -61,71 +61,26 @@ import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.edited
 
-/**
- * Engine tuning knobs passed as repeatable `--param key=value` flags. Each engine consumes the keys it
- * understands; an unrecognised or malformed key is a usage error so typos never fall back to defaults.
- */
-class EngineParams(pairs: List<String>) {
-    private val map: MutableMap<String, String> = mutableMapOf()
+// Decodes the text of one `--param key=value`. Malformed text is a usage error, so typos never fall back to defaults.
+internal class EngineParams(private val key: String, val value: String) {
+    fun long(): Long = value.toLongOrNull() ?: expected("an integer")
 
-    init {
-        for (pair in pairs) {
-            val eq = pair.indexOf('=')
-            if (eq <= 0) fail("malformed engine param `$pair`; expected key=value")
-            map[pair.take(eq)] = pair.substring(eq + 1)
-        }
+    fun int(): Int = value.toIntOrNull() ?: expected("an integer")
+
+    fun double(): Double = value.toDoubleOrNull() ?: expected("a number")
+
+    fun bool(): Boolean = when (value.lowercase()) {
+        "true", "1", "on", "yes" -> true
+        "false", "0", "off", "no" -> false
+        else -> expected("a boolean")
     }
 
-    internal constructor(key: String, value: String) : this(emptyList()) {
-        map[key] = value
-    }
+    fun varSelectorKind(): VarSelectorKind = VarSelectorKind.fromId(value) ?: expected(VarSelectorKind.ids())
 
-    fun long(key: String): Long? = map.remove(key)?.let {
-        it.toLongOrNull() ?: fail("engine param `$key` expects an integer, got `$it`")
-    }
+    fun valSelectorKind(): ValSelectorKind = ValSelectorKind.fromId(value) ?: expected(ValSelectorKind.ids())
 
-    fun int(key: String): Int? = map.remove(key)?.let {
-        it.toIntOrNull() ?: fail("engine param `$key` expects an integer, got `$it`")
-    }
-
-    fun double(key: String): Double? = map.remove(key)?.let {
-        it.toDoubleOrNull() ?: fail("engine param `$key` expects a number, got `$it`")
-    }
-
-    /** Raw string value for [key] (consumed), or null when absent. */
-    fun string(key: String): String? = map.remove(key)
-
-    fun bool(key: String): Boolean? = map.remove(key)?.let {
-        when (it.lowercase()) {
-            "true", "1", "on", "yes" -> true
-            "false", "0", "off", "no" -> false
-            else -> fail("engine param `$key` expects a boolean, got `$it`")
-        }
-    }
-
-    internal fun varSelectorKind(key: String): VarSelectorKind? = map.remove(key)?.let { raw ->
-        VarSelectorKind.fromId(raw) ?: fail("engine param `$key` expects ${VarSelectorKind.ids()}, got `$raw`")
-    }
-
-    internal fun valSelectorKind(key: String): ValSelectorKind? = map.remove(key)?.let { raw ->
-        ValSelectorKind.fromId(raw) ?: fail("engine param `$key` expects ${ValSelectorKind.ids()}, got `$raw`")
-    }
-
-    /** Rejects any key left after an engine consumed its own: a typo or a key for another engine. */
-    fun finish(engine: String, valid: String) {
-        if (map.isNotEmpty()) {
-            fail("unknown $engine engine param(s) ${map.keys.joinToString()}; valid keys: $valid")
-        }
-    }
-
-    internal fun reader(): ExecutionOptionReader = object : ExecutionOptionReader() {
-        override fun <T> get(option: ExecutionOption<T>): T? = option.decode(this@EngineParams)
-        override fun finish(engine: String, valid: String) = this@EngineParams.finish(engine, valid)
-    }
-
-    private fun fail(msg: String): Nothing {
-        pipelineConfigError(msg)
-    }
+    private fun expected(type: String): Nothing =
+        pipelineConfigError("engine param `$key` expects $type, got `$value`")
 }
 
 /** The backtrack override keys an arm edit consumes; `seed` is owned by the caller. */
@@ -286,11 +241,9 @@ internal fun applyFixedBacktrackParams(
     return out
 }
 
-/**
- * Resolved local-search arm pool for the `ls` engine: a fresh recipe per slot. A null [pool] means the
- * default curated pool. [dryRunSolver] prints the resolved arms instead of solving.
- */
-class LsResolution(val pool: List<() -> LocalSearchRecipe>?, val dryRunSolver: Boolean)
+// Resolved local-search arm pool for the `ls` engine: a fresh recipe per slot. A null `pool` means the
+// default curated pool. `dryRunSolver` prints the resolved arms instead of solving.
+internal class LsResolution(val pool: List<() -> LocalSearchRecipe>?, val dryRunSolver: Boolean)
 
 private fun parseScoring(s: String): MoveScoring = when (s.lowercase()) {
     "weighted" -> MoveScoring.Weighted
@@ -413,15 +366,10 @@ private fun applyEdits(
     return r
 }
 
-/**
- * Resolves the `ls` engine's `--param` overrides into an arm pool. `strategy=` picks the base: `auto`
- * (default, the curated [LocalSearchCatalog] pool), a named recipe, or `bare` (sources from a
- * force-exactly `sources=` spec). The axis keys then edit the base across all matching arms; a token may
- * carry an arm-family selector (`cbls.break`). With no overrides the pool is null.
- */
-fun resolveLocalSearchRecipes(p: EngineParams): LsResolution =
-    resolveLocalSearchRecipes(p.reader())
-
+// Resolves the `ls` engine's `--param` overrides into an arm pool. `strategy=` picks the base: `auto`
+// (default, the curated catalog pool), a named recipe, or `bare` (sources from a force-exactly `sources=`
+// spec). The axis keys then edit the base across all matching arms; a token may carry an arm-family
+// selector (`cbls.break`). With no overrides the pool is null.
 internal fun resolveLocalSearchRecipes(p: ExecutionOptionReader): LsResolution {
     val guidance = p[ExecutionOption.objectiveGuidance]?.split(',')?.map { raw ->
         ObjectiveGuidance.entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
@@ -673,25 +621,16 @@ internal fun buildPortfolioScenario(
     return scenario
 }
 
-/**
- * The backtrack arms `--param` asks for: [pool] pins named [BacktrackCatalog] arms, null for the curated pool, and
- * [edit] is applied to every arm built, whichever pool supplies it.
- */
-class BtResolution(
-    /** The pinned arms, or null for the curated pool. */
+// The backtrack arms `--param` asks for: `pool` pins named catalog arms, null for the curated pool, and `edit` is
+// applied to every arm built, whichever pool supplies it; null for none.
+internal class BtResolution(
     val pool: List<() -> BacktrackRecipe>?,
-    /** The override every arm's [BacktrackParams] goes through, or null for none. */
     val edit: ((BacktrackParams) -> BacktrackParams)?,
 )
 
-/**
- * Resolves the `cp`/`mixed` engine's backtrack arms from `--param`. `bt-arm=label,label` pins named
- * [BacktrackCatalog] arms, each validated for [kind]; the [BACKTRACK_OVERRIDE_KEYS] edit every arm. A pinned
- * pool is the set of arms; the worker count still comes from `arms=`/`bt=` or the default.
- */
-fun resolveBtRecipes(p: EngineParams, kind: Kind): BtResolution =
-    resolveBtRecipes(p.reader(), kind)
-
+// Resolves the `cp`/`mixed` engine's backtrack arms from `--param`. `bt-arm=label,label` pins named catalog arms,
+// each validated for `kind`; the backtrack override keys edit every arm. A pinned pool is the set of arms; the
+// worker count still comes from `arms=`/`bt=` or the default.
 internal fun resolveBtRecipes(p: ExecutionOptionReader, kind: Kind): BtResolution {
     val btArm = p[ExecutionOption.backtrackArmsByLabel]
     val edit = backtrackOverride(p, allowSelectors = true)
@@ -711,7 +650,7 @@ internal fun resolveBtRecipes(p: ExecutionOptionReader, kind: Kind): BtResolutio
 
 /**
  * The `--param` key naming a [NodeBudget]; consumed by the caller because one budget serves the whole
- * invocation and [EngineParams] consumes keys per instance.
+ * invocation while each plan reads its options separately.
  */
 const val NODE_LIMIT_KEY = "node-limit"
 

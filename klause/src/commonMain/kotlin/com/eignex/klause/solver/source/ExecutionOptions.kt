@@ -41,20 +41,20 @@ class ExecutionOption<T> private constructor(
     }
 
     @Suppress("UNCHECKED_CAST")
-    internal fun decode(params: EngineParams): T? = when (kind) {
-        ValueKind.LONG -> params.long(id)
+    internal fun decode(params: EngineParams): T = when (kind) {
+        ValueKind.LONG -> params.long()
 
-        ValueKind.POSITIVE_LONG -> params.long(id)?.let { positiveLong(it) }
+        ValueKind.POSITIVE_LONG -> positiveLong(params.long())
 
-        ValueKind.INT -> params.int(id)
+        ValueKind.INT -> params.int()
 
-        ValueKind.DOUBLE -> params.double(id)
+        ValueKind.DOUBLE -> params.double()
 
-        ValueKind.BOOLEAN -> params.bool(id)
+        ValueKind.BOOLEAN -> params.bool()
 
-        ValueKind.STRING -> params.string(id)
+        ValueKind.STRING -> params.value
 
-        ValueKind.AFFINE_PIVOT_ORDER -> params.string(id)?.let { raw ->
+        ValueKind.AFFINE_PIVOT_ORDER -> params.value.let { raw ->
             AffinePivotOrder.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
                 ?: pipelineConfigError(
                     "engine param `$id` expects " +
@@ -62,22 +62,22 @@ class ExecutionOption<T> private constructor(
                 )
         }
 
-        ValueKind.CORE_REFINEMENT -> params.string(id)?.let { raw ->
+        ValueKind.CORE_REFINEMENT -> params.value.let { raw ->
             CoreRefinementMode.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
                 ?: pipelineConfigError("engine param `$id` expects none|deletion|reasons, got `$raw`")
         }
 
-        ValueKind.VARIABLE_SELECTOR -> params.varSelectorKind(id)
+        ValueKind.VARIABLE_SELECTOR -> params.varSelectorKind()
 
-        ValueKind.VALUE_SELECTOR -> params.valSelectorKind(id)
+        ValueKind.VALUE_SELECTOR -> params.valSelectorKind()
 
-        ValueKind.SOURCES -> params.string(id)?.let { AxisEdits.tokens(it) }
+        ValueKind.SOURCES -> AxisEdits.tokens(params.value)
 
-        ValueKind.SCALAR_AXIS -> params.string(id)?.let { scalarTokens(it, id) }
+        ValueKind.SCALAR_AXIS -> scalarTokens(params.value, id)
 
-        ValueKind.LABELS -> params.string(id)?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
+        ValueKind.LABELS -> params.value.split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
-        ValueKind.ALLOWANCE -> params.string(id)?.let { raw ->
+        ValueKind.ALLOWANCE -> params.value.let { raw ->
             when (raw.lowercase()) {
                 "unlimited" -> null
 
@@ -88,13 +88,13 @@ class ExecutionOption<T> private constructor(
             }
         }
 
-        ValueKind.OPEN_BRANCHING -> params.string(id)?.let { raw ->
+        ValueKind.OPEN_BRANCHING -> params.value.let { raw ->
             OpenBranching.of(raw) ?: pipelineConfigError(
                 "engine param `open-branching` expects one of ${OpenBranching.entries.joinToString(", ") { it.id }}, " +
                     "got `$raw`",
             )
         }
-    } as T?
+    } as T
 
     private fun positiveLong(value: Long): Long {
         if (value <= 0L) pipelineConfigError("engine param `$id` expects a positive integer, got `$value`")
