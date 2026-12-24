@@ -1,10 +1,9 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.execution
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.execution.FiniteSolveResult
 import com.eignex.klause.solver.open.OpenPreparation
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryExecution

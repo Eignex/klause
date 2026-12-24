@@ -19,11 +19,11 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceFiniteControls
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.pipelineRequest
-import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.transcendental.execute
