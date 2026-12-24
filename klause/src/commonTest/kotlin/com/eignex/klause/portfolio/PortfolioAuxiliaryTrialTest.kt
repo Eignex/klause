@@ -1,8 +1,8 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.ResumableSearch
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.bandit.UnivariateBandit
 import com.eignex.kumulant.core.StatState

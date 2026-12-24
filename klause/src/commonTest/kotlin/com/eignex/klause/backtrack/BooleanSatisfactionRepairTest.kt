@@ -10,10 +10,10 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.BooleanProofScheduler
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.RepairSearchStep
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.search.BooleanProofContext
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test

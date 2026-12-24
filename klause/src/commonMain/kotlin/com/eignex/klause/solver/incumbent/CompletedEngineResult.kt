@@ -3,9 +3,9 @@ package com.eignex.klause.solver.incumbent
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceResultEvidence
 import com.eignex.klause.evidence.SourceScope
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
 
 internal sealed interface CompletedEngineResult {
     val scope: SourceScope?

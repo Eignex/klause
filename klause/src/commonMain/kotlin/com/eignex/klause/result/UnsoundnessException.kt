@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.result
 
 /**
  * An engine produced a verdict that an independent check refutes, such as a model that violates the

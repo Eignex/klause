@@ -9,7 +9,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.FactorWeightBook
 import com.eignex.klause.localsearch.IMPLIED_FACTOR_INITIAL_WEIGHT
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource

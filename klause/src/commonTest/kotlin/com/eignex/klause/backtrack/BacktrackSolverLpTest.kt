@@ -15,7 +15,7 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

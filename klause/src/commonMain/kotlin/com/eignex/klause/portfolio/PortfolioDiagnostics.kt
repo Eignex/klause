@@ -1,6 +1,6 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.stats.SharingChannel
 
 /**

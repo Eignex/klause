@@ -3,7 +3,7 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.SolveResult
+import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs

@@ -3,13 +3,13 @@ package com.eignex.klause.meta.alns
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSession
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.Optimizer
 import com.eignex.klause.solver.RepairSearch
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.solver.result.MinimizeResult
 import kotlin.random.Random
 
 // A null repair could not reach feasibility; ALNS scores it as a rejected iteration.

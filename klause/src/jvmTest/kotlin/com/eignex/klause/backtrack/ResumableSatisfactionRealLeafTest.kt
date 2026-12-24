@@ -9,10 +9,10 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import org.junit.BeforeClass

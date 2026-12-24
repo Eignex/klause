@@ -7,7 +7,7 @@ import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.realProblem
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction

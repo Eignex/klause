@@ -13,7 +13,7 @@ import com.eignex.klause.ir.sourceRow
 import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.solver.result.TerminationReason
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.util.ExecutionControl

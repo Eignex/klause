@@ -1,6 +1,7 @@
 package com.eignex.klause.solver
 
-import com.eignex.klause.solver.result.MinimizeResult
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.suppressing

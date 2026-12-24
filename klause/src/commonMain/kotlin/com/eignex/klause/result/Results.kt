@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.result
 
 import com.eignex.klause.evidence.SourceResultEvidence
 import com.eignex.klause.ir.EffectiveSourceSemantics
@@ -69,7 +69,7 @@ sealed interface SampleResult {
         override val assignment: Sample get() = sample
     }
 
-    /** Proven infeasible. See [com.eignex.klause.solver.SolveResult.Unsat.core] for [core] semantics. */
+    /** Proven infeasible. See [com.eignex.klause.result.SolveResult.Unsat.core] for [core] semantics. */
     data class Infeasible(
         val core: UnsatCore? = null,
         override val semantics: EffectiveSourceSemantics? = null,
@@ -173,7 +173,7 @@ sealed interface MinimizeResult {
         override val semantics: EffectiveSourceSemantics? = sample.semantics,
     ) : WithSample
 
-    /** Proven infeasible. See [com.eignex.klause.solver.SolveResult.Unsat.core] for [core] semantics. */
+    /** Proven infeasible. See [com.eignex.klause.result.SolveResult.Unsat.core] for [core] semantics. */
     data class Infeasible(
         /** Optional jointly infeasible source factor subset. */
         val core: UnsatCore? = null,

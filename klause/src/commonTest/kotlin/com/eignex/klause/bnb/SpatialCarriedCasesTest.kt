@@ -123,7 +123,7 @@ class SpatialCarriedCasesTest {
     private fun OpenTheoryExecution.Optimize.closedGap(): Pair<OpenTheoryAssignment?, Double> = when (val r = result) {
         is OpenTheoryOptimum.Optimal -> r.assignment to r.value.toDouble()
         is OpenTheoryOptimum.Bounded -> {
-            assertEquals(com.eignex.klause.solver.result.TerminationReason.SearchExhausted, r.reason)
+            assertEquals(com.eignex.klause.result.TerminationReason.SearchExhausted, r.reason)
             r.incumbent to assertNotNull(numericalNonrationalGapBound).toDouble()
         }
         else -> error("unexpected optimum result: $r")
@@ -365,7 +365,7 @@ class SpatialCarriedCasesTest {
             is OpenTheoryOptimum.Optimal -> r.value.toDouble()
             is OpenTheoryOptimum.Bounded -> {
                 assertEquals(
-                    com.eignex.klause.solver.result.TerminationReason.SearchExhausted,
+                    com.eignex.klause.result.TerminationReason.SearchExhausted,
                     r.reason,
                     "cos(1e100) r=$r nonrat=${execCos.numericalNonrationalGapBound}",
                 )
@@ -541,7 +541,7 @@ class SpatialCarriedCasesTest {
         val (rpAssign, rpObj) = when (val r = execRatPow.result) {
             is OpenTheoryOptimum.Optimal -> r.assignment to r.value.toDouble()
             is OpenTheoryOptimum.Bounded -> {
-                assertEquals(com.eignex.klause.solver.result.TerminationReason.SearchExhausted, r.reason)
+                assertEquals(com.eignex.klause.result.TerminationReason.SearchExhausted, r.reason)
                 requireNotNull(r.incumbent) to execRatPow.numericalNonrationalGapBound!!.toDouble()
             }
             else -> error("unexpected rational power result: $r")

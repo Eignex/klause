@@ -1,11 +1,12 @@
-package com.eignex.klause.solver.result
+package com.eignex.klause.result
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 
 /**
- * Result of [satisfyUnderAssumptions]: a satisfying model, a contradiction among the assumptions and the
+ * Result of [com.eignex.klause.solver.result.satisfyUnderAssumptions]:
+ * a satisfying model, a contradiction among the assumptions and the
  * hard constraints, an indeterminate stop, or a problem unsat independent of the assumptions.
  */
 sealed interface SatisfyResult {

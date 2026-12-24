@@ -11,8 +11,8 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.pipeline.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.preparePolynomialExecutionPlan

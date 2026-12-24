@@ -301,7 +301,7 @@ internal class BacktrackWorkerConfig(
                             readBound().also { observedCutoff = it }
                         },
                     ).use { search ->
-                        val emitted = ArrayList<com.eignex.klause.solver.result.MinimizeResult>()
+                        val emitted = ArrayList<com.eignex.klause.result.MinimizeResult>()
                         val terminal = search.runSlice(cancel, Long.MAX_VALUE, -1L) { inc -> emitted.add(inc) }
                         for (inc in emitted) yield(inc)
                         terminal?.let { yield(it) }

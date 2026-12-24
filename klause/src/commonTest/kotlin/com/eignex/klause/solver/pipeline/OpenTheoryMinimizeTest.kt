@@ -8,8 +8,8 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -211,7 +211,7 @@ class OpenTheoryMinimizeTest {
                 minimizer.minimize(TheoryParams(maxDecisions = decisions)),
             )
 
-            assertEquals(com.eignex.klause.solver.result.TerminationReason.BudgetExhausted, result.reason)
+            assertEquals(com.eignex.klause.result.TerminationReason.BudgetExhausted, result.reason)
             val incumbent = assertNotNull(result.incumbent)
             val value = assertNotNull(result.value)
             val yValue = incumbent.intValue(parsed.intVarNames.getValue("y")).toInt()

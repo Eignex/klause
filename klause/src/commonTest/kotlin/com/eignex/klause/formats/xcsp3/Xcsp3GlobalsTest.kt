@@ -23,10 +23,10 @@ import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.random.Random

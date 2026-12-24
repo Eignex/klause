@@ -6,10 +6,10 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.observePreparation
 import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.presolve.presolveBudget
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.solver.withPreparationStop
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.stats.PresolveLane

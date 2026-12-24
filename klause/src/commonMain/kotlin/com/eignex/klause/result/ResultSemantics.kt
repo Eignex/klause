@@ -1,9 +1,6 @@
-package com.eignex.klause.solver
+package com.eignex.klause.result
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.SampleResult
-import com.eignex.klause.solver.result.SatisfyResult
 
 private fun requireMatchingSemantics(previous: EffectiveSourceSemantics?, semantics: EffectiveSourceSemantics) {
     require(previous == null ||

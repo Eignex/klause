@@ -1,9 +1,9 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.SearchInitializationCancelled
-import com.eignex.klause.solver.SolveResult
-import com.eignex.klause.solver.result.MinimizeResult
-import com.eignex.klause.solver.result.TerminationReason
 
 // Capture native exits before coordinator proof reinterpretation. The recorded cutoff and version
 // come from the worker's own reads so retirement observation performs no extra query or pool read.

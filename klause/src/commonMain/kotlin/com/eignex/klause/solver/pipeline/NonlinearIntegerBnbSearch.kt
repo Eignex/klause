@@ -25,11 +25,11 @@ import com.eignex.klause.bnb.integerBranchChildren
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.ResumableSolve
-import com.eignex.klause.solver.SolveResult
 import com.eignex.klause.solver.resources.NodeAllowance
-import com.eignex.klause.solver.result.TerminationReason
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnia.checkNonlinearSource

@@ -1,6 +1,7 @@
 package com.eignex.klause.solver
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.OpenTheoryResult

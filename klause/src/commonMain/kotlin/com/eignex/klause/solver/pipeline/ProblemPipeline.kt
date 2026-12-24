@@ -44,8 +44,8 @@ sealed interface SourceProblemRoute {
     /** Captured exact source formula, with no invented factor model or finite declarations. */
     class NativeFormula internal constructor(
         internal val execution: NativeSourceExecution?,
-        internal val preparationReason: com.eignex.klause.solver.result.TerminationReason? =
-            if (execution == null) com.eignex.klause.solver.result.TerminationReason.Cancelled else null,
+        internal val preparationReason: com.eignex.klause.result.TerminationReason? =
+            if (execution == null) com.eignex.klause.result.TerminationReason.Cancelled else null,
         internal val preparationDetail: String? = null,
     ) : SourceProblemRoute {
         /** Completed native ownership, absent when source preparation was interrupted. */
