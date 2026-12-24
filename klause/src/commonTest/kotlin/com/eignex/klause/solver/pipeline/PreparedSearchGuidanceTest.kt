@@ -12,6 +12,10 @@ import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.solver.plan.ComponentPlan
+import com.eignex.klause.solver.plan.FactorOwner
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBoolValue
 import com.eignex.klause.solver.search.SearchCandidateHints

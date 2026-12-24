@@ -18,7 +18,6 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.FiniteSolveCallbacks
 import com.eignex.klause.solver.pipeline.FiniteSolveOutcome
 import com.eignex.klause.solver.pipeline.FiniteSolveRequest
@@ -31,6 +30,7 @@ import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl

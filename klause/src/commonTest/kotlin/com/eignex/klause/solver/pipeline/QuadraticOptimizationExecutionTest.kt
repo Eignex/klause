@@ -30,6 +30,8 @@ import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.util.ExecutionControl

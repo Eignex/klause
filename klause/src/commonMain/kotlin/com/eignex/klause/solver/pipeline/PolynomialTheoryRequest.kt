@@ -7,6 +7,13 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solver.plan.PreparedExecution
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.SharedPolynomialModel
+import com.eignex.klause.solver.plan.polynomial
+import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.util.ExecutionControl
 
 /** A polynomial request composing exact continuous constraints with finite factors. */

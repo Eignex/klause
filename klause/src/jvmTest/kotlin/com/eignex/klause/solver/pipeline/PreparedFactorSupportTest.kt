@@ -17,6 +17,15 @@ import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.ComponentResponsibility
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedExecutionKind
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.plan.sourceOperations
 import com.eignex.klause.theory.EncodingTarget
 import org.junit.BeforeClass
 import org.junit.runner.RunWith

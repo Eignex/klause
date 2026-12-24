@@ -24,8 +24,8 @@ import com.eignex.klause.localsearch.LocalSearchProblem
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
-import com.eignex.klause.solver.pipeline.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

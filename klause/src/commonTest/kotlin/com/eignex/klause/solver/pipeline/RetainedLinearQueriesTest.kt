@@ -13,6 +13,9 @@ import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.plan.ComponentResponsibility
+import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchCandidateHints

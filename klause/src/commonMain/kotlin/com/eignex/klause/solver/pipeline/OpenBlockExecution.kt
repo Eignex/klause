@@ -4,6 +4,16 @@ import com.eignex.klause.presolve.composeBlockModelSignatures
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.closesGap
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.IndependentLayout
+import com.eignex.klause.solver.plan.IndependentSourceProjection
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.plan.objective
+import com.eignex.klause.solver.plan.preparedWithComponents
+import com.eignex.klause.solver.plan.projectBlocks
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.EncoderDecline

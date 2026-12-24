@@ -4,6 +4,15 @@ import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedExecution
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.SourceDefinitionReferences
+import com.eignex.klause.solver.plan.StrategyAdmission
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.remapped
+import com.eignex.klause.solver.plan.sourceCoordinates
 import com.eignex.klause.solver.validation.readsToleranceSlack
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

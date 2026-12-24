@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl

@@ -14,7 +14,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.sourceProofContext
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.prepareExecutionPlan
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertIs

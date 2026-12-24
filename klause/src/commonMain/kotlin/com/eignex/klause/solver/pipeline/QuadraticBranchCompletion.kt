@@ -11,6 +11,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.objective.evaluateExact
 import com.eignex.klause.solver.objective.polynomialFor
+import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.theory.qfnra.PolynomialBooleanCondition
 import com.eignex.klause.theory.qfnra.PolynomialCondition

@@ -8,6 +8,7 @@ import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.FiniteEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

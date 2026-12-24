@@ -26,6 +26,16 @@ import com.eignex.klause.propagation.reusesBake
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.ComponentPlan
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.IndependentLayout
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.finiteLinear
+import com.eignex.klause.solver.plan.independentLayout
+import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.plan.preparedWithComponents
+import com.eignex.klause.solver.plan.retainingLinearSource
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage

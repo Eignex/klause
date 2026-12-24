@@ -17,6 +17,7 @@ import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.plan.SourceDefinitionReferences
 
 /** Borrowed canonical source structure with owned invocation metadata. */
 class SourceAttachment private constructor(

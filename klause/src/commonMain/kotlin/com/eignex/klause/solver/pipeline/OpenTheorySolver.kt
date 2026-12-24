@@ -9,6 +9,9 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.solver.plan.ComponentPlan
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.backendName
 import com.eignex.klause.solver.search.ActivityRestartBooleanBranching
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult

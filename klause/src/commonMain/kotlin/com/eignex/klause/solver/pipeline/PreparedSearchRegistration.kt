@@ -2,6 +2,8 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.CpSearchComponent
+import com.eignex.klause.solver.plan.ComponentResponsibility
+import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.search.SearchComponent

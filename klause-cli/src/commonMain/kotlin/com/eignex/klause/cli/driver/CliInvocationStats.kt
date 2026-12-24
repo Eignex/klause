@@ -2,11 +2,11 @@ package com.eignex.klause.cli.driver
 
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.stats.CliRoutingStats
-import com.eignex.klause.solver.pipeline.ExecutionOperation
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.executionKind
+import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 

@@ -17,6 +17,7 @@ import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.test.Test

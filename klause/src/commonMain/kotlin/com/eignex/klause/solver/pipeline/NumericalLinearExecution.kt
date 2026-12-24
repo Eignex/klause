@@ -9,6 +9,11 @@ import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.IndependentSourceProjection
+import com.eignex.klause.solver.plan.independentLayout
+import com.eignex.klause.solver.plan.objective
+import com.eignex.klause.solver.plan.projectBlocks
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.solver.validation.verifyCapturedRealTolerance

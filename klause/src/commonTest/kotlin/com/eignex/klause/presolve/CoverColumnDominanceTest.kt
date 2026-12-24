@@ -290,8 +290,8 @@ class CoverColumnDominanceTest {
         val shape = com.eignex.klause.solver.pipeline.SourceSetup.prepare(
             com.eignex.klause.solver.pipeline.SourceSetupRequest(
                 com.eignex.klause.solver.pipeline.SourceAttachment(document),
-                com.eignex.klause.solver.pipeline.ExecutionOperation.OPTIMIZE,
-                com.eignex.klause.solver.pipeline.FiniteEngine.BACKTRACK,
+                com.eignex.klause.solver.plan.ExecutionOperation.OPTIMIZE,
+                com.eignex.klause.solver.plan.FiniteEngine.BACKTRACK,
             ),
         ).finiteShape()
         val objective = assertNotNull(shape.linearObjective)

@@ -1,6 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.solver.plan.IndependentSourceProjection
+import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.plan.independentFactorGroups
+import com.eignex.klause.solver.plan.projectBlocks
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.util.ExecutionControl
 

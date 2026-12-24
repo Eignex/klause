@@ -7,6 +7,10 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.arm
+import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.stats.SolveStats
 
 internal class NonlinearIntegerPortfolio(

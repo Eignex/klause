@@ -5,8 +5,8 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.solver.pipeline.ExecutionOption
 import com.eignex.klause.solver.pipeline.ExecutionOptions
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.NODE_LIMIT_KEY
+import com.eignex.klause.solver.plan.FiniteEngine
 
 internal const val OPEN_BOUND_PROOF_KEY = "open-bound-proof"
 internal const val PRESOLVE_WORK_LIMIT_KEY = "presolve-work-limit"

@@ -6,6 +6,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.asWorkScheduled
 import com.eignex.klause.util.includingStop

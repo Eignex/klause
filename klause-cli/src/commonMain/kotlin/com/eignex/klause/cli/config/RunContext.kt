@@ -11,8 +11,8 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.presolve.PresolveBudget
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter

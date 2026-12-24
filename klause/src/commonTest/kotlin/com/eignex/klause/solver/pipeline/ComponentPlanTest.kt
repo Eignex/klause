@@ -22,6 +22,11 @@ import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.plan.FactorOwner
+import com.eignex.klause.solver.plan.IntVariableOwner
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.plan.variablePartition
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.theory.BuiltInEncoderProvider

@@ -10,8 +10,8 @@ import com.eignex.klause.cli.config.defaultLp
 import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
-import com.eignex.klause.solver.pipeline.FiniteEngine
 import com.eignex.klause.solver.pipeline.ineffectiveNumerics
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.github.ajalt.clikt.core.CliktError
 import kotlin.test.Test
 import kotlin.test.assertEquals

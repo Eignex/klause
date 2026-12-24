@@ -1,6 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedExecution
+import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.stats.SolveStats
 
 /**

@@ -16,6 +16,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.util.numbers.BigFraction
 import org.junit.BeforeClass
 import org.junit.runner.RunWith

@@ -6,7 +6,7 @@ import com.eignex.klause.compile.compile
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.schema.VariableSchema
-import com.eignex.klause.solver.pipeline.FiniteEngine
+import com.eignex.klause.solver.plan.FiniteEngine
 
 /** Select this strategy with shared source preparation and exact witness completion. */
 fun BacktrackSolver.Companion.source(problem: Problem): SourceStrategy = SourceStrategy(problem, FiniteEngine.BACKTRACK)

@@ -8,6 +8,7 @@ import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.PreparedFactorProjections
+import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
