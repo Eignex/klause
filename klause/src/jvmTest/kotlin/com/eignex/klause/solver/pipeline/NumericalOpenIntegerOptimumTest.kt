@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.RuntimeInitializedTest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertLinear
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -27,9 +27,9 @@ class NumericalOpenIntegerOptimumTest(
             maximize = maximize,
         )
 
-        val execution = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
+        val execution = assertLinear(SourceSetup.execute(request))
         val optimum = assertIs<OpenTheoryOptimum.Optimal>(
-            assertIs<OpenTheoryExecution.Optimize>(execution.result).result)
+            assertIs<OpenTheoryExecution.Optimize>(execution).result)
 
         assertEquals(expected.toString(), optimum.assignment.intValue(objective))
     }

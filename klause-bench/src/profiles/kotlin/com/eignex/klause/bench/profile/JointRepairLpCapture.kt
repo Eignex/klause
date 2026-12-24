@@ -9,9 +9,9 @@ import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -57,7 +57,7 @@ internal object JointRepairLpCapture {
                     cancellation = stop, randomSeed = seed, prepareOnly = true)
             },
             randomSeed = seed, timeout = stop, cancellation = stop))
-        val preparation = (prepared as? SourceExecutionResult.Finite)?.result?.preparation
+        val preparation = (prepared.evidence as? NativeEvidence.Finite)?.result?.preparation
             ?: error("joint capture requires finite preparation")
         val model = preparation.problem
         val objective = requireNotNull(preparation.objective)

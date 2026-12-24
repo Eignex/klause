@@ -31,8 +31,11 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertLinear
+import com.eignex.klause.solver.execution.assertPolynomial
+import com.eignex.klause.solver.execution.assertQuadratic
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
@@ -94,7 +97,7 @@ class FactorPolynomialProjectionTest {
 
         val execution = solvePolynomial(SourceExecutionRequest(invocation))
 
-        val point = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
+        val point = assertIs<OpenTheoryResult.Sat>(execution).assignment
         val plan = assertNotNull(invocation.preparedPlan)
         assertEquals(ComponentResponsibility.FINITE, plan.factorOwner(3).responsibility)
         assertSame(count, assertNotNull(plan.model).factors[3])
@@ -116,7 +119,7 @@ class FactorPolynomialProjectionTest {
             val params = searchParams(assumptions = assumptions)
             val execution = solvePolynomial(SourceExecutionRequest(invocation, params))
 
-            val result = assertIs<OpenTheoryResult.Sat>(execution.result)
+            val result = assertIs<OpenTheoryResult.Sat>(execution)
             assertEquals(guard, result.assignment.boolValue(0))
             assertEquals(value, result.assignment.intValue(1))
             if (guard) assertEquals(0.0, result.stats.search.nodes.sum)
@@ -133,7 +136,7 @@ class FactorPolynomialProjectionTest {
 
         val execution = solvePolynomial(SourceExecutionRequest(invocation, params))
 
-        val result = assertIs<OpenTheoryResult.Sat>(execution.result)
+        val result = assertIs<OpenTheoryResult.Sat>(execution)
         assertEquals(false, result.assignment.boolValue(0))
         assertTrue(result.stats.search.fails.sum > 0)
     }
@@ -156,11 +159,11 @@ class FactorPolynomialProjectionTest {
         val assumptions = Assumptions.None.withInt(1, 2L)
         val params = searchParams(assumptions = assumptions).copy(maximumCandidates = 2)
 
-        val execution = solvePolynomial(SourceExecutionRequest(invocation, params))
+        val execution = SourceSetup.execute(SourceExecutionRequest(invocation, params))
 
-        val result = assertIs<OpenTheoryResult.Unknown>(execution.result)
+        val result = assertIs<OpenTheoryResult.Unknown>(assertPolynomial(execution))
         assertEquals(TerminationReason.BudgetExhausted, result.reason)
-        assertTrue(execution.stats.workSpent > 0)
+        assertTrue(assertIs<RouteWork.Polynomial>(execution.work).stats.workSpent > 0)
     }
 
     @Test
@@ -172,7 +175,7 @@ class FactorPolynomialProjectionTest {
             val limited = params.copy(maximumCandidates = candidates)
             val execution = solvePolynomial(SourceExecutionRequest(invocation, limited))
 
-            val assignment = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
+            val assignment = assertIs<OpenTheoryResult.Sat>(execution).assignment
             assertEquals("1", assignment.intValue(1))
             assertEquals("1", assignment.intValue(0))
         }
@@ -187,7 +190,7 @@ class FactorPolynomialProjectionTest {
 
         val execution = solvePolynomial(SourceExecutionRequest(invocation, params))
 
-        val result = assertIs<OpenTheoryResult.Unknown>(execution.result)
+        val result = assertIs<OpenTheoryResult.Unknown>(execution)
         assertEquals(TerminationReason.BudgetExhausted, result.reason)
         assertEquals(2L, budget.spent)
     }
@@ -201,12 +204,12 @@ class FactorPolynomialProjectionTest {
             cancellation = ExecutionControl(accounting = WorkMeter { charged += it }),
         ))
 
-        val execution = solvePolynomial(SourceExecutionRequest(invocation, params))
+        val execution = SourceSetup.execute(SourceExecutionRequest(invocation, params))
 
-        val result = assertIs<OpenTheoryResult.Unknown>(execution.result)
+        val result = assertIs<OpenTheoryResult.Unknown>(assertPolynomial(execution))
         assertEquals(TerminationReason.BudgetExhausted, result.reason)
         assertEquals(64L, charged)
-        assertEquals(charged, execution.stats.workSpent)
+        assertEquals(charged, assertIs<RouteWork.Polynomial>(execution.work).stats.workSpent)
     }
 
     @Test
@@ -227,7 +230,7 @@ class FactorPolynomialProjectionTest {
 
         val execution = solvePolynomial(SourceExecutionRequest(invocation, params))
 
-        assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
+        assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(execution).reason)
         assertEquals(before, opened)
     }
 
@@ -293,7 +296,7 @@ class FactorPolynomialProjectionTest {
 
         val execution = solvePolynomial(SourceExecutionRequest(invocation))
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(execution).assignment
         assertEquals("2", assignment.intValue(0))
         assertEquals("1", assignment.realValue(0))
         assertEquals("2", assignment.realValue(2))
@@ -544,8 +547,8 @@ class FactorPolynomialProjectionTest {
         val branchProblem = squaresSummingTo(6L)
         val satInvocation = prepareSource(SourceAttachment(satProblem))
         val branchInvocation = prepareSource(SourceAttachment(branchProblem))
-        assertIs<OpenTheoryResult.Sat>(solvePolynomial(SourceExecutionRequest(satInvocation)).result)
-        val declined = solvePolynomial(SourceExecutionRequest(branchInvocation)).result
+        assertIs<OpenTheoryResult.Sat>(solvePolynomial(SourceExecutionRequest(satInvocation)))
+        val declined = solvePolynomial(SourceExecutionRequest(branchInvocation))
         assertEquals(TerminationReason.RepresentationDeclined, assertIs<OpenTheoryResult.Unknown>(declined).reason)
 
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L))
@@ -563,13 +566,13 @@ class FactorPolynomialProjectionTest {
                 searchParams(BacktrackParams(maxInstructions = limit)),
             )
             for (params in cases) {
-                val stopped = solvePolynomial(SourceExecutionRequest(satisfy, params)).result
+                val stopped = solvePolynomial(SourceExecutionRequest(satisfy, params))
                 assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(stopped).reason)
-                val optExec = assertIs<SourceExecutionResult.Linear>(
+                val optExec = assertLinear(
                     SourceSetup.execute(SourceExecutionRequest(optimize, params)),
                 )
                 val bounded = assertIs<OpenTheoryOptimum.Bounded>(
-                    assertIs<OpenTheoryExecution.Optimize>(optExec.result).result,
+                    assertIs<OpenTheoryExecution.Optimize>(optExec).result,
                 )
                 assertNull(bounded.value)
                 assertEquals(TerminationReason.BudgetExhausted, bounded.reason)
@@ -622,8 +625,8 @@ class FactorPolynomialProjectionTest {
         })
 
     private fun solvePolynomial(request: SourceExecutionRequest) =
-        assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request)).result
+        assertPolynomial(SourceSetup.execute(request))
 
     private fun solveQuadratic(request: SourceExecutionRequest) =
-        assertIs<SourceExecutionResult.Quadratic>(SourceSetup.execute(request)).result
+        assertQuadratic(SourceSetup.execute(request))
 }

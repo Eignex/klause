@@ -5,7 +5,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertQuadratic
 import com.eignex.klause.solver.objective.evaluateExact
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
@@ -130,11 +130,11 @@ class SmtLibQuadraticObjectiveTest {
         val invocation = SourceSetup.prepare(SourceSetupRequest(input.source, FiniteEngine.BACKTRACK,
             assertNotNull(input.quadraticObjective), input.sense))
 
-        val execution = assertIs<SourceExecutionResult.Quadratic>(SourceSetup.execute(SourceExecutionRequest(
+        val execution = assertQuadratic(SourceSetup.execute(SourceExecutionRequest(
             invocation, NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(maximumWork = 100000)),
         )))
 
-        val result = assertIs<QuadraticOptimizationResult.Optimal>(execution.result.result)
+        val result = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
         assertEquals(BigFraction.ZERO, result.incumbent.value.rational)
         assertEquals(BigFraction.ZERO, result.bound.value.rational)
     }

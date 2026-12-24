@@ -1,8 +1,8 @@
 package com.eignex.klause.cli
 import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -26,12 +26,11 @@ class WcnfModeTest {
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(SourceAttachment(doc), ExecutionOperation.OPTIMIZE, FiniteEngine.LOCAL_SEARCH),
         )
-        val solved = assertIs<SourceExecutionResult.Finite>(
-            SourceSetup.execute(
-                SourceExecutionRequest(invocation, ExecutionOptions(ExecutionOption.nodeLimit(500L))),
-            ),
+        val solved = SourceSetup.execute(
+            SourceExecutionRequest(invocation, ExecutionOptions(ExecutionOption.nodeLimit(500L))),
         )
-        val completed = assertIs<FiniteSolveOutcome.Completed>(solved.result.outcome)
+        val finite = assertIs<NativeEvidence.Finite>(solved.evidence).result
+        val completed = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
         val sample = assertNotNull(completed.bestSample)
         val exactCost = assertNotNull(invocation.exactObjectiveValue)
 

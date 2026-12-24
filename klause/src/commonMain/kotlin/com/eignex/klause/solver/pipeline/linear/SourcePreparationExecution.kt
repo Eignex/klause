@@ -9,7 +9,7 @@ import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.stats.PresolveStats
 import kotlin.time.TimeSource
 
-internal fun prepareSourceExecution(request: SourceExecutionRequest): SourceExecutionResult.Prepared {
+internal fun prepareSourceExecution(request: SourceExecutionRequest): SourceExecutionResult {
     val invocation = request.invocation
     val route = invocation.engineRoute as SourceProblemRoute.OpenTheory
     val original = route.request

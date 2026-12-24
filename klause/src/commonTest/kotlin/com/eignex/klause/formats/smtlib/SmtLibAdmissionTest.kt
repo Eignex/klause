@@ -19,8 +19,8 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceFiniteControls
+import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.pipelineRequest
@@ -274,8 +274,8 @@ class SmtLibAdmissionTest {
 
         val route = assertIs<SourceProblemRoute.Finite>(invocation.route)
         assertSame(source.model, route.preparedPlan.originalSource)
-        val execution = assertIs<SourceExecutionResult.Finite>(result)
-        val witness = assertNotNull(assertIs<FiniteSolveOutcome.Completed>(execution.result.outcome).bestSample)
+        val execution = assertFinite(result)
+        val witness = assertNotNull(assertIs<FiniteSolveOutcome.Completed>(execution.outcome).bestSample)
 
         assertTrue(source.model.factors.any { it is Product && it.isMixed })
         assertTrue(source.model.factors.any { it is AllDifferent })

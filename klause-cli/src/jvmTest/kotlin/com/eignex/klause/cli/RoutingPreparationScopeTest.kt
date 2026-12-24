@@ -2,8 +2,8 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.mode.SmtLibMode
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
@@ -77,11 +77,11 @@ class RoutingPreparationScopeTest {
         val preparationWork = budget.spent()
         assertTrue(preparationWork > 0L)
 
-        val execution = assertIs<SourceExecutionResult.Linear>(
-            SourceSetup.execute(SourceExecutionRequest(invocation)),
-        )
+        val execution = SourceSetup.execute(SourceExecutionRequest(invocation))
 
-        assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(execution.result).result)
+        assertNull(execution.work)
+        val open = assertIs<NativeEvidence.Open>(execution.evidence)
+        assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(open.execution).result)
         assertEquals(preparationWork, budget.spent())
     }
 
@@ -98,10 +98,10 @@ class RoutingPreparationScopeTest {
         val invocation = assertNotNull(loaded.sourceInvocation)
         expired = true
 
-        val execution = assertIs<SourceExecutionResult.Linear>(
-            SourceSetup.execute(SourceExecutionRequest(invocation)),
-        )
+        val execution = SourceSetup.execute(SourceExecutionRequest(invocation))
 
-        assertIs<OpenTheoryResult.Unknown>(assertIs<OpenTheoryExecution.Satisfy>(execution.result).result)
+        assertNull(execution.work)
+        val open = assertIs<NativeEvidence.Open>(execution.evidence)
+        assertIs<OpenTheoryResult.Unknown>(assertIs<OpenTheoryExecution.Satisfy>(open.execution).result)
     }
 }

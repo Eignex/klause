@@ -56,8 +56,10 @@ import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceFiniteControls
+import com.eignex.klause.solver.execution.assertDeclined
+import com.eignex.klause.solver.execution.assertFinite
+import com.eignex.klause.solver.execution.assertPolynomial
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
@@ -124,9 +126,9 @@ class SourceSetupTest {
         val params = NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(assumptions = Assumptions.None.withInt(x, 1L)),
         ))
-        val execution = assertIs<SourceExecutionResult.Polynomial>(
+        val execution = assertPolynomial(
             SourceSetup.execute(SourceExecutionRequest(second, params)))
-        val point = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+        val point = assertIs<OpenTheoryResult.Sat>(execution).assignment
         assertEquals(listOf(SmtValue.Integer("1"), SmtValue.Integer("2")),
             source.reconstructModel(point).values.map { it.second })
 
@@ -136,8 +138,7 @@ class SourceSetupTest {
             val pins = BacktrackParams(randomSeed = 0L, assumptions = Assumptions.None.withInt(x, 2L))
             val result = SourceSetup.execute(SourceExecutionRequest(invocation,
                 finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(pins)) }))
-            val completed = assertIs<FiniteSolveOutcome.Completed>(assertIs<SourceExecutionResult.Finite>(result)
-                .result.outcome)
+            val completed = assertIs<FiniteSolveOutcome.Completed>(assertFinite(result).outcome)
             assertEquals(listOf(SmtValue.Integer("2"), SmtValue.Integer("3")),
                 source.reconstructModel(assertNotNull(completed.bestSample)).values.map { it.second })
         }
@@ -159,8 +160,8 @@ class SourceSetupTest {
         assertIs<SourceProblemRoute.IntegerPolynomial>(invocation.route)
         assertSame(source.model, assertNotNull(invocation.preparedPlan).originalSource)
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
-        val execution = assertIs<SourceExecutionResult.Polynomial>(result)
-        val point = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+        val execution = assertPolynomial(result)
+        val point = assertIs<OpenTheoryResult.Sat>(execution).assignment
         assertEquals("2", point.intValue(source.intVarNames.getValue("x")))
         assertEquals("3", point.intValue(source.intVarNames.getValue("y")))
     }
@@ -207,8 +208,8 @@ class SourceSetupTest {
             assertNotNull(source.quadraticObjective), source.sense, cancellation = control))
 
         assertTrue(interrupted)
-        val result = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(invocation)))
-        assertEquals(TerminationReason.Cancelled, result.reason)
+        val result = assertDeclined(SourceSetup.execute(SourceExecutionRequest(invocation)))
+        assertEquals(TerminationReason.Cancelled, result)
     }
 
     @Test
@@ -248,7 +249,7 @@ class SourceSetupTest {
         )
         val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))
 
-        val finite = assertIs<SourceExecutionResult.Finite>(result).result
+        val finite = assertFinite(result)
         val outcome = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
         assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
         assertEquals(1, assertNotNull(outcome.bestSample).bools.count { it })

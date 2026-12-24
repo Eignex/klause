@@ -10,6 +10,8 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.LinearSourceOutcome
+import com.eignex.klause.solver.execution.NativeEvidence
+import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
@@ -57,45 +59,34 @@ internal class FiniteRun(
 internal fun exactSourceStatement(
     result: SourceExecutionResult,
     render: (OpenTheoryAssignment) -> String,
-): ResultStatement = when (result) {
-    is SourceExecutionResult.Linear -> when (val execution = result.result) {
-        is OpenTheoryExecution.Satisfy ->
-            satisfactionStatement(ResultKind.OPEN_SATISFACTION, result, emptyList(), render)
+): ResultStatement = when (val evidence = result.evidence) {
+    // Of these, a polynomial or function run alone counts native work, and a kind of its own reports it.
+    is NativeEvidence.Open -> when (val execution = evidence.execution) {
+        is OpenTheoryExecution.Satisfy -> satisfactionStatement(
+            if (result.work == null) ResultKind.OPEN_SATISFACTION else ResultKind.NATIVE_SATISFACTION,
+            result, result.work?.counters().orEmpty(), render,
+        )
 
         is OpenTheoryExecution.Optimize -> result.linearOptimum?.let { linear ->
             linearStatement(
                 linear, result.answer, render, execution.acceptedIncumbent, result.reason,
                 result.completeSearchAdmitted, result.preparationStats,
             )
-        } ?: optimizationStatement(ResultKind.OPEN_OPTIMIZATION, result, execution, emptyList(), render)
+        } ?: optimizationStatement(
+            if (result.work == null) ResultKind.OPEN_OPTIMIZATION else ResultKind.TRANSCENDENTAL_OPTIMIZATION,
+            result, execution, result.work?.counters().orEmpty(), render,
+        )
     }
 
-    is SourceExecutionResult.TranscendentalOptimization -> optimizationStatement(
-        ResultKind.TRANSCENDENTAL_OPTIMIZATION, result, result.result.result,
-        transcendentalCounters(result.result.workSpent, result.result.representationDeclined), render,
+    is NativeEvidence.Quadratic -> quadraticStatement(result, evidence.execution, render)
+
+    is NativeEvidence.Finite -> error("finite source execution requires its finite renderer")
+
+    is NativeEvidence.Preparation -> error("preparation diagnostics require their diagnostic renderer")
+
+    null -> result.stated(
+        if (result.reason == null) ResultKind.REFUTED else ResultKind.DECLINED,
     )
-
-    is SourceExecutionResult.Quadratic -> quadraticStatement(result, render)
-
-    is SourceExecutionResult.Polynomial -> satisfactionStatement(
-        ResultKind.NATIVE_SATISFACTION, result,
-        result.result.stats.workCounters() + result.result.stats.dyadicCounters() +
-            resourceCounter("nraResource", result.result.resource?.name),
-        render,
-    )
-
-    is SourceExecutionResult.Transcendental -> satisfactionStatement(
-        ResultKind.NATIVE_SATISFACTION, result,
-        transcendentalCounters(result.result.workSpent, result.result.representationDeclined), render,
-    )
-
-    is SourceExecutionResult.Refuted -> result.stated(ResultKind.REFUTED)
-
-    is SourceExecutionResult.Declined -> result.stated(ResultKind.DECLINED)
-
-    is SourceExecutionResult.Finite -> error("finite source execution requires its finite renderer")
-
-    is SourceExecutionResult.Prepared -> error("preparation diagnostics require their diagnostic renderer")
 }
 
 // A limit or a ray can be proved from a base point that was never accepted as an incumbent, so the last point comes
@@ -126,7 +117,7 @@ internal fun linearSourceStatement(
     val source = result.linearSource
         ?: return result.stated(ResultKind.UNBOUND_LINEAR_SOURCE, linearSourceResult = result)
     return result.stated(
-        if (result is SourceExecutionResult.Finite) ResultKind.FINITE_LINEAR_SOURCE else ResultKind.LINEAR_SOURCE,
+        if (result.evidence is NativeEvidence.Finite) ResultKind.FINITE_LINEAR_SOURCE else ResultKind.LINEAR_SOURCE,
         optimizes = optimizes,
         publishLastPoint = source.incumbent?.let { incumbent ->
             { _: ArithmeticPublication -> publish(incumbent) }
@@ -138,7 +129,7 @@ internal fun linearSourceStatement(
 }
 
 internal fun finiteStatement(
-    result: SourceExecutionResult.Finite,
+    result: SourceExecutionResult,
     outcome: FiniteSolveOutcome.Completed,
     stats: SolveStats,
     incumbentObjective: Double?,
@@ -180,10 +171,10 @@ private fun optimizationStatement(
 )
 
 private fun quadraticStatement(
-    result: SourceExecutionResult.Quadratic,
+    result: SourceExecutionResult,
+    execution: QuadraticOptimizationExecution,
     render: (OpenTheoryAssignment) -> String,
 ): ResultStatement {
-    val execution = result.result
     val receipt = execution.acceptedIncumbent
     val point = receipt?.incumbent ?: (execution.result as? QuadraticOptimizationResult.WithIncumbent)?.incumbent
     return result.stated(
@@ -205,12 +196,13 @@ private fun SourceExecutionResult.stated(
     incumbentObjective: Double? = null,
 ): ResultStatement = ResultStatement(
     kind, answer, stats, reason, completeSearchAdmitted, preparationStats, optimizes, publishLastPoint,
-    linearOptimum, (this as? SourceExecutionResult.Quadratic)?.result?.result, linearSourceResult, counters,
+    linearOptimum, (evidence as? NativeEvidence.Quadratic)?.execution?.result, linearSourceResult, counters,
     incumbentObjective,
 )
 
 private val SourceExecutionResult.linearOptimum: LinearOptimizationResult?
-    get() = ((this as? SourceExecutionResult.Linear)?.result as? OpenTheoryExecution.Optimize)?.result?.linearResult
+    get() = (evidence as? NativeEvidence.Open)?.takeIf { work == null }
+        ?.let { (it.execution as? OpenTheoryExecution.Optimize)?.result?.linearResult }
 
 private fun SourceIncumbentPublication.publisher(
     render: (OpenTheoryAssignment) -> String,
@@ -238,9 +230,13 @@ private fun publisher(
     value != null && publication.publish(value, version) { render(point) }
 }
 
-private fun transcendentalCounters(work: Long, representationDeclined: Boolean): List<Pair<String, String>> =
-    listOf("transcendentalWork" to work.toString()) +
+private fun RouteWork.counters(): List<Pair<String, String>> = when (this) {
+    is RouteWork.Polynomial ->
+        stats.workCounters() + stats.dyadicCounters() + resourceCounter("nraResource", resource?.name)
+
+    is RouteWork.Transcendental -> listOf("transcendentalWork" to workSpent.toString()) +
         resourceCounter("transcendentalResource", "RepresentationLimit".takeIf { representationDeclined })
+}
 
 private fun QuadraticOptimizationExecution.counters(): List<Pair<String, String>> =
     polynomialStats.workCounters() + listOf(

@@ -24,7 +24,7 @@ class NonlinearIntegerBlockExecutionTest {
             (check-sat)
         """.trimIndent()
 
-        val (execution, _) = executeSmt(
+        val (result, _) = executeSmt(
             script,
             nonlinearInteger = NonlinearIntegerTheoryParams(
                 maximumCandidates = 1L,
@@ -33,7 +33,7 @@ class NonlinearIntegerBlockExecutionTest {
             boundCancellation = ExecutionControl { true },
         )
 
-        assertIs<OpenTheoryResult.Unsat>(execution.result.result)
+        assertIs<OpenTheoryResult.Unsat>(result)
     }
 
     @Test
@@ -51,9 +51,9 @@ class NonlinearIntegerBlockExecutionTest {
             (check-sat)
         """.trimIndent()
 
-        val (execution, intNames) = executeSmt(script)
+        val (result, intNames) = executeSmt(script)
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
         assertEquals(2L, assignment.intValue(intNames.getValue("x")).toLong())
         assertEquals(-3L, assignment.intValue(intNames.getValue("u")).toLong())
         assertEquals(7L, assignment.intValue(intNames.getValue("w")).toLong())
@@ -70,11 +70,11 @@ class NonlinearIntegerBlockExecutionTest {
             (check-sat)
         """.trimIndent()
 
-        val (execution, _) = executeSmt(
+        val (result, _) = executeSmt(
             script,
             nonlinearInteger = NonlinearIntegerTheoryParams(maximumCandidates = 1L),
         )
 
-        assertIs<OpenTheoryResult.Unknown>(execution.result.result)
+        assertIs<OpenTheoryResult.Unknown>(result)
     }
 }

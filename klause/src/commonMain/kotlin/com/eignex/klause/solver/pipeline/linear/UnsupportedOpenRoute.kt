@@ -6,7 +6,7 @@ import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceRouteExecutor
 import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.boundTo
-import com.eignex.klause.solver.execution.declineBeforeExecution
+import com.eignex.klause.solver.execution.declineReason
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.incompleteOpenExecution
@@ -26,12 +26,12 @@ internal object UnsupportedOpenRoute : SourceRouteExecutor<SourceProblemRoute.Un
         val invocation = run.invocation
         val route = run.route
         if (route.preparedPlan.decline == PreparedPlanDecline.RESOURCE) {
-            invocation.declineBeforeExecution(route.preparedPlan)?.let { declined ->
+            invocation.declineReason(route.preparedPlan)?.let { reason ->
                 return if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
-                    declined
+                    SourceExecutionResult.Declined(invocation, reason)
                 } else {
                     val objective = invocation.request.finiteObjective(invocation.workingLinearObjective)
-                    val incomplete = incompleteOpenExecution(objective, declined.reason)
+                    val incomplete = incompleteOpenExecution(objective, reason)
                         .withSourceSemantics(invocation.source.semantics)
                     SourceExecutionResult.Linear(invocation, incomplete, incomplete.sourceAnswer(invocation))
                 }

@@ -18,6 +18,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
@@ -197,7 +198,7 @@ class SourceStrategy internal constructor(
             compiledSchema.sourceBinding.bindOriginalSample(found, ExecutionControl.Never)
                 ?: return MinimizeResult.Unknown(TerminationReason.RepresentationDeclined, stats)
         }
-        val finite = (execution as SourceExecutionResult.Finite).result
+        val finite = (execution.evidence as NativeEvidence.Finite).result
         val score = requireNotNull(finite.bestScore) { "a scored incumbent carries its score" }
         return if (scored.optimal) {
             val gapBound = (finite.outcome as? FiniteSolveOutcome.Completed)?.gapBound
@@ -364,8 +365,9 @@ class SourceStrategy internal constructor(
         sense: ObjectiveSense,
         stopped: () -> TerminationReason,
     ): QuadraticOptimizationExecution {
-        if (execution !is SourceExecutionResult.Quadratic) return undecidedQuadratic(sense, execution.incompleteReason)
-        return compiledSchema?.sourceBinding?.bindResult(execution, stopped) ?: execution.result
+        val native = (execution.evidence as? NativeEvidence.Quadratic)?.execution
+            ?: return undecidedQuadratic(sense, execution.incompleteReason)
+        return compiledSchema?.sourceBinding?.bindResult(execution.invocation, native, stopped) ?: native
     }
 
     /**
@@ -625,11 +627,7 @@ private fun stopReason(stop: ExecutionControl, timeout: ExecutionControl): Termi
 
 // An engine that reports in this form adds a linear result and its publication, which the answer does not hold.
 private val SourceExecutionResult.nativeOptimization: OpenTheoryExecution.Optimize?
-    get() = when (this) {
-        is SourceExecutionResult.Linear -> result as? OpenTheoryExecution.Optimize
-        is SourceExecutionResult.TranscendentalOptimization -> result.result
-        else -> null
-    }
+    get() = (evidence as? NativeEvidence.Open)?.execution as? OpenTheoryExecution.Optimize
 
 // Only a finite search leaves a point without a native optimization, so that point is a sample of rational value.
 private fun SourceExecutionResult.openOptimization(): OpenTheoryExecution {

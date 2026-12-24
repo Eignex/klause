@@ -21,7 +21,7 @@ import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
@@ -61,7 +61,7 @@ class SourceSearchAdmissionTest {
         val invocation = prepareAnnotated(program, objective)
         val points = ArrayList<Sample>()
 
-        val result = assertIs<SourceExecutionResult.Finite>(SourceSetup.execute(
+        val result = assertFinite(SourceSetup.execute(
             SourceExecutionRequest(invocation, finiteRequest = { shape ->
                 FiniteSolveRequest(
                     shape, FiniteEngine.MIXED, PresolveConfig.parse("affine"), true, false, ExecutionControl.Never,
@@ -75,7 +75,7 @@ class SourceSearchAdmissionTest {
             SourceExecutionCallbacks(FiniteSolveCallbacks(points::add, { points += it.sample })),
         ))
 
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
+        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         val best = assertNotNull(outcome.bestSample)
         assertEquals(2L, objective.evaluateLong(best))
         assertEquals(listOf(2L, 3L, 1L), listOf("a", "b", "c").map {

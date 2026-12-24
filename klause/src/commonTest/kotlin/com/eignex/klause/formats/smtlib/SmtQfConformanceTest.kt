@@ -11,8 +11,8 @@ import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceFiniteControls
+import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.source.SourceSetup
@@ -386,8 +386,8 @@ class SmtQfConformanceTest {
             presolveConfig = PresolveConfig.NONE),
             SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ publications++ }, { publications++ })))
 
-        val finite = assertIs<SourceExecutionResult.Finite>(result)
-        val completed = assertIs<FiniteSolveOutcome.Completed>(finite.result.outcome)
+        val finite = assertFinite(result)
+        val completed = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
         assertTrue(checkedComposite)
         assertEquals(FiniteSolveVerdict.UNKNOWN, completed.verdict)
         assertNull(completed.bestSample)

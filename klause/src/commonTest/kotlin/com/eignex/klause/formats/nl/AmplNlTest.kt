@@ -16,7 +16,9 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertDeclined
+import com.eignex.klause.solver.execution.assertLinear
+import com.eignex.klause.solver.execution.assertPolynomial
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.execute
@@ -403,8 +405,9 @@ class AmplNlTest {
             SourceAttachment(model, ProblemSettings()), ExecutionOperation.OPTIMIZE, maximize = true,
         )
 
-        val result = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
+        assertLinear(result)
         val outcome = assertNotNull(result.linearSource)
         assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
         assertEquals(sqrt(2.0), assertNotNull(outcome.incumbent?.objective).toDouble())
@@ -539,17 +542,17 @@ class AmplNlTest {
         val cancelled = prepareSource(
             SourceAttachment(numerical, ProblemSettings()), engine = FiniteEngine.FIXED, cancellation = metered,
         )
-        val declined = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(cancelled)))
-        assertEquals(TerminationReason.Cancelled, declined.reason)
+        val declined = assertDeclined(SourceSetup.execute(SourceExecutionRequest(cancelled)))
+        assertEquals(TerminationReason.Cancelled, declined)
 
         val exact = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
         val exactInvocation = prepareSource(SourceAttachment(exact, ProblemSettings()), engine = FiniteEngine.FIXED)
-        val exactResult = assertIs<SourceExecutionResult.Polynomial>(
+        val exactResult = assertPolynomial(
             SourceSetup.execute(
                 SourceExecutionRequest(exactInvocation, polynomial = PolynomialTheoryParams(maximumWork = 100L)),
             ),
         )
-        assertIs<OpenTheoryResult.Unknown>(exactResult.result.result)
+        assertIs<OpenTheoryResult.Unknown>(exactResult)
     }
 
     @Test
@@ -623,12 +626,12 @@ class AmplNlTest {
 
         val exact = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
         val invocation = prepareSource(SourceAttachment(exact, ProblemSettings()), engine = FiniteEngine.FIXED)
-        val result = assertIs<SourceExecutionResult.Polynomial>(
+        val result = assertPolynomial(
             SourceSetup.execute(
                 SourceExecutionRequest(invocation, polynomial = PolynomialTheoryParams(maximumWork = 100L)),
             ),
         )
-        assertIs<OpenTheoryResult.Unknown>(result.result.result)
+        assertIs<OpenTheoryResult.Unknown>(result)
     }
 
     @Test
@@ -640,10 +643,10 @@ class AmplNlTest {
             assertIs<DeferredSourceOutcome.Ready>(numerical.prepare(ProblemSettings()))
             val exact = AmplNl.parse(text, SemanticOverrides(feasibilityTolerance = SourceTolerance()))
             val exactInv = prepareSource(SourceAttachment(exact, ProblemSettings()), engine = FiniteEngine.FIXED)
-            val exactRes = assertIs<SourceExecutionResult.Polynomial>(
+            val exactRes = assertPolynomial(
                 SourceSetup.execute(SourceExecutionRequest(exactInv)),
             )
-            assertIs<OpenTheoryResult.Sat>(exactRes.result.result)
+            assertIs<OpenTheoryResult.Sat>(exactRes)
         }
     }
 

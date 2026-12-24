@@ -32,6 +32,7 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
@@ -448,10 +449,8 @@ class CliModePublicationTest {
         val source = sourceFile(".smt2", "(declare-const x Real) (assert (= (* x x) 2)) (assert (> x 0)) (minimize x)")
         val solvable = SmtLibMode.newSession().load(source.absolutePath, RunContext(CliOptions(engine = "cp")))
         val pipeline = assertIs<SourceRendering.ExactSource>(solvable.rendering)
-        val execution = assertIs<SourceExecutionResult.Quadratic>(
-            SourceSetup.execute(SourceExecutionRequest(assertNotNull(solvable.sourceInvocation))),
-        )
-        val result = execution.result.result
+        val execution = SourceSetup.execute(SourceExecutionRequest(assertNotNull(solvable.sourceInvocation)))
+        val result = assertIs<NativeEvidence.Quadratic>(execution.evidence).execution.result
         val point = assertIs<QuadraticOptimizationResult.Optimal>(result).incumbent
         val model = pipeline.render(polynomialAssignment(point.sample))
         val output = SmtLibOutput()

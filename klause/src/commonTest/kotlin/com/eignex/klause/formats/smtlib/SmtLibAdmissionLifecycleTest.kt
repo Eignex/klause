@@ -5,7 +5,7 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -86,8 +86,8 @@ class SmtLibAdmissionLifecycleTest {
         val invocation = SourceSetup.prepare(request, onLpStats = { stopped = true })
 
         assertNull(invocation.preparedPlan)
-        val result = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(invocation)))
-        assertEquals(TerminationReason.Cancelled, result.reason)
+        val result = assertDeclined(SourceSetup.execute(SourceExecutionRequest(invocation)))
+        assertEquals(TerminationReason.Cancelled, result)
     }
 
     @Test

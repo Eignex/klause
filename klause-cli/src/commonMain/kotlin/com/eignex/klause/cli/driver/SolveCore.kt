@@ -19,6 +19,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -94,8 +95,7 @@ internal object SolveCore {
             SourceRendering.FiniteCp ->
                 executeFinite(rawSolvable, context, output, publication, engine,
                     requireNotNull(sourceControls.presolveConfig), sourceControls.presolveBudget) { callbacks ->
-                    val result = SourceSetup.execute(sourceControls, SourceExecutionCallbacks(finite = callbacks))
-                    result as SourceExecutionResult.Finite
+                    SourceSetup.execute(sourceControls, SourceExecutionCallbacks(finite = callbacks))
                 }
         }
     }
@@ -180,7 +180,7 @@ internal object SolveCore {
         engine: FiniteEngine,
         presolveConfig: PresolveConfig,
         presolveBudget: PresolveBudget?,
-        execute: (FiniteSolveCallbacks) -> SourceExecutionResult.Finite,
+        execute: (FiniteSolveCallbacks) -> SourceExecutionResult,
     ) {
         val workBefore = presolveBudget?.spent() ?: 0L
         val callbacks = FiniteSolveCallbacks(
@@ -212,7 +212,7 @@ internal object SolveCore {
             },
         )
         val execution = execute(callbacks)
-        val result = execution.result
+        val result = (execution.evidence as NativeEvidence.Finite).result
         val preparation = result.preparation
         cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
             val p0 = solvable.finiteProblem

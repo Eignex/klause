@@ -16,7 +16,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertLinear
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
@@ -165,9 +165,9 @@ class IndependentOpenComponentsTest {
         val invocation = prepareSource(SourceAttachment(source))
         assertIs<SourceProblemRoute.UnsupportedOpen>(invocation.engineRoute)
 
-        val result = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val result = assertLinear(SourceSetup.execute(SourceExecutionRequest(invocation)))
 
-        assertIs<OpenTheoryResult.Unsat>(assertIs<OpenTheoryExecution.Satisfy>(result.result).result)
+        assertIs<OpenTheoryResult.Unsat>(assertIs<OpenTheoryExecution.Satisfy>(result).result)
     }
 
     @Test

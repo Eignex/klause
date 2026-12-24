@@ -10,8 +10,8 @@ import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceFiniteControls
+import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
@@ -163,7 +163,7 @@ class SmtGroundArraysTest {
                 finite = FiniteSolveCallbacks({ models += source.reconstructModel(it) }, {})))
 
         val completed = assertIs<FiniteSolveOutcome.Completed>(
-            assertIs<SourceExecutionResult.Finite>(result).result.outcome)
+            assertFinite(result).outcome)
         assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
         val array = assertIs<SmtValue.Array>(models.single().values.single().second)
         assertEquals(SmtValue.Boolean(false), array.entries.last { it.first == SmtValue.Boolean(false) }.second)

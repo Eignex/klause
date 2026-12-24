@@ -17,7 +17,9 @@ import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertDeclined
+import com.eignex.klause.solver.execution.assertFinite
+import com.eignex.klause.solver.execution.assertLinear
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
@@ -65,8 +67,8 @@ class IndependentLinearSourceTest {
             assertEquals(published.size, values.size)
             assertEquals(BigFraction.ofLong(8), values.last())
             for (i in 1 until values.size) assertEquals(true, values[i] < values[i - 1])
-            val finite = assertIs<SourceExecutionResult.Finite>(result)
-            val solved = assertIs<FiniteSolveOutcome.Completed>(finite.result.outcome)
+            val finite = assertFinite(result)
+            val solved = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
             assertEquals(FiniteSolveVerdict.OPTIMAL, solved.verdict)
             if (tolerance.isExact) assertEquals(BigFraction.ofLong(8), result.linearSource?.nativeObjectiveBound?.value)
         }
@@ -110,7 +112,7 @@ class IndependentLinearSourceTest {
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
-        assertEquals(TerminationReason.Unsupported, assertIs<SourceExecutionResult.Declined>(result).reason)
+        assertEquals(TerminationReason.Unsupported, assertDeclined(result))
         assertEquals(LinearSourceConclusion.UNKNOWN, assertNotNull(result.linearSource).conclusion)
     }
 
@@ -125,7 +127,7 @@ class IndependentLinearSourceTest {
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
-        assertEquals(TerminationReason.Unsupported, assertIs<SourceExecutionResult.Declined>(result).reason)
+        assertEquals(TerminationReason.Unsupported, assertDeclined(result))
         assertEquals(LinearSourceConclusion.UNKNOWN, assertNotNull(result.linearSource).conclusion)
     }
 
@@ -140,7 +142,7 @@ class IndependentLinearSourceTest {
         val outcome = assertNotNull(result.linearSource)
         assertEquals(LinearSourceConclusion.UNKNOWN, outcome.conclusion)
         assertNull(outcome.incumbent)
-        val execution = assertIs<SourceExecutionResult.Linear>(result).result
+        val execution = assertLinear(result)
         val verdict = assertIs<OpenTheoryResult.Unknown>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
         assertEquals(TerminationReason.Cancelled, verdict.reason)
     }

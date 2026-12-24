@@ -10,6 +10,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.util.numbers.BigFraction
 import org.junit.BeforeClass
@@ -130,7 +131,7 @@ class LinearSourceBoundPublicationTest(private val sense: ObjectiveSense) {
 
         SolveCore.solve(solvable, context, output)
 
-        assertIs<SourceExecutionResult.Finite>(captured)
+        assertIs<NativeEvidence.Finite>(captured?.evidence)
         assertEquals(if (sense == ObjectiveSense.MINIMIZE) "1/4" else "7/10",
             collected["nativeObjectiveBound"])
         assertEquals(if (sense == ObjectiveSense.MINIMIZE) "lower" else "upper",

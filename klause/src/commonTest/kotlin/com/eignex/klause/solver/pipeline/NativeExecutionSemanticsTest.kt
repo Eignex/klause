@@ -8,7 +8,7 @@ import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertPolynomial
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialTheoryParams
@@ -36,7 +36,7 @@ class NativeExecutionSemanticsTest {
 
         val completed = SourceSetup.execute(SourceExecutionRequest(invocation,
             polynomial = PolynomialTheoryParams(cancellation = ExecutionControl { true })))
-        val result = assertIs<SourceExecutionResult.Polynomial>(completed).result.result
+        val result = assertPolynomial(completed)
 
         assertIs<OpenTheoryResult.Unknown>(result)
         assertSame(source.semantics, result.semantics)

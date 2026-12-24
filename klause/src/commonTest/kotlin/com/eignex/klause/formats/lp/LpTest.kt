@@ -17,7 +17,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -525,8 +525,8 @@ class LpTest {
             maximize = true,
             cancellation = ExecutionControl { ++polls >= 20 },
         )
-        val declined = assertIs<SourceExecutionResult.Declined>(SourceSetup.execute(SourceExecutionRequest(cancelled)))
-        assertEquals(TerminationReason.Cancelled, declined.reason)
+        val declined = assertDeclined(SourceSetup.execute(SourceExecutionRequest(cancelled)))
+        assertEquals(TerminationReason.Cancelled, declined)
 
         val ready = assertIs<DeferredSourceOutcome.Ready>(model.prepare(ProblemSettings()))
         val linear = assertIs<LinearSourceProblem>(ready.attachment.originalSource)

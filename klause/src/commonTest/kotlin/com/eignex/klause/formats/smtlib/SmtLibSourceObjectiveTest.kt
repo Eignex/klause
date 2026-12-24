@@ -2,7 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertQuadratic
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -24,14 +24,14 @@ class SmtLibSourceObjectiveTest {
         val objective = assertNotNull(source.objective).toLinearObjective()
         val invocation = prepareSource(source.source, ExecutionOperation.OPTIMIZE, objective = objective)
 
-        val execution = assertIs<SourceExecutionResult.Quadratic>(
+        val execution = assertQuadratic(
             SourceSetup.execute(SourceExecutionRequest(invocation)))
 
         assertNull(source.quadraticObjective)
         assertEquals(1, source.model.factors.count { it is Product && it.isReal })
         assertEquals(1.0, objective.realCoefficients[source.realVarNames.getValue("x")])
         assertEquals(BigFraction.ofLong(9),
-            assertIs<QuadraticOptimizationResult.Optimal>(execution.result.result).incumbent.value.rational)
+            assertIs<QuadraticOptimizationResult.Optimal>(execution.result).incumbent.value.rational)
     }
 
     @Test

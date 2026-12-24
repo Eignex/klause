@@ -2,6 +2,8 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.LinearSourceConclusion
+import com.eignex.klause.solver.execution.NativeEvidence
+import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
@@ -11,8 +13,10 @@ import com.eignex.klause.solver.execution.point
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.QuadraticIncumbentPublication
 import com.eignex.klause.solver.open.SourceIncumbentPublication
+import com.eignex.klause.solver.open.TranscendentalTheoryExecution
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 
 internal fun SourceWitnessPublication.callbacks(original: SourceExecutionCallbacks): SourceExecutionCallbacks {
@@ -32,11 +36,12 @@ internal fun SourceWitnessPublication.callbacks(original: SourceExecutionCallbac
 }
 
 internal fun SourceWitnessPublication.qualify(result: SourceExecutionResult): SourceExecutionResult {
-    when (result) {
-        is SourceExecutionResult.Linear ->
-            (result.result as? OpenTheoryExecution.Optimize)?.acceptedIncumbent?.sample?.let(::accept)
-        is SourceExecutionResult.Quadratic -> result.result.acceptedIncumbent?.incumbent?.sample?.let(::accept)
-        else -> Unit
+    when (val evidence = result.evidence) {
+        // A function optimization checked its points as it published them.
+        is NativeEvidence.Open -> (evidence.execution as? OpenTheoryExecution.Optimize)
+            ?.takeIf { result.work == null }?.acceptedIncumbent?.sample?.let(::accept)
+        is NativeEvidence.Quadratic -> evidence.execution.acceptedIncumbent?.incumbent?.sample?.let(::accept)
+        is NativeEvidence.Preparation, is NativeEvidence.Finite, null -> Unit
     }
     result.answer.point?.let { accept(it) }
     return if (failed) withhold(result).also {
@@ -45,24 +50,36 @@ internal fun SourceWitnessPublication.qualify(result: SourceExecutionResult): So
 }
 
 private fun SourceWitnessPublication.withhold(result: SourceExecutionResult): SourceExecutionResult {
-    fun unknown(verdict: OpenTheoryResult) = OpenTheoryResult.Unknown(reason, verdict.stats, verdict.semantics)
+    val invocation = result.invocation
     val answer = result.answer.weakenedTo(LinearSourceConclusion.UNKNOWN)
-    return when (result) {
-        is SourceExecutionResult.Linear -> SourceExecutionResult.Linear(result.invocation,
-            when (val execution = result.result) {
-                is OpenTheoryExecution.Satisfy -> OpenTheoryExecution.Satisfy(unknown(execution.result))
-                is OpenTheoryExecution.Optimize -> OpenTheoryExecution.Optimize(OpenTheoryOptimum.Bounded(
+    return when (val evidence = result.evidence) {
+        is NativeEvidence.Open -> when (val execution = evidence.execution) {
+            is OpenTheoryExecution.Satisfy -> {
+                val verdict = OpenTheoryResult.Unknown(reason, execution.result.stats, execution.result.semantics)
+                when (val work = result.work) {
+                    null -> SourceExecutionResult.Linear(invocation, OpenTheoryExecution.Satisfy(verdict), answer)
+                    is RouteWork.Polynomial -> SourceExecutionResult.Polynomial(invocation, PolynomialTheoryExecution(
+                        verdict, work.stats, work.resource, work.nativeWorkScope, work.nativeResource,
+                    ), answer)
+                    is RouteWork.Transcendental -> SourceExecutionResult.Transcendental(invocation,
+                        TranscendentalTheoryExecution(verdict, work.workSpent, work.representationDeclined), answer)
+                }
+            }
+            is OpenTheoryExecution.Optimize -> when (result.work) {
+                null -> SourceExecutionResult.Linear(invocation, OpenTheoryExecution.Optimize(OpenTheoryOptimum.Bounded(
                     null, null, reason, execution.result.stats, semantics = execution.semantics,
-                ))
-            }, answer)
-        is SourceExecutionResult.Polynomial -> SourceExecutionResult.Polynomial(result.invocation,
-            result.result.copy(result = unknown(result.result.result)), answer)
-        is SourceExecutionResult.Transcendental -> SourceExecutionResult.Transcendental(result.invocation,
-            result.result.copy(result = unknown(result.result.result)), answer)
-        is SourceExecutionResult.Quadratic -> SourceExecutionResult.Quadratic(result.invocation,
-            result.result.copy(result = QuadraticOptimizationResult.Unknown(null, reason,
-                result.result.result.sense, result.result.result.stats)), answer)
-        else -> SourceExecutionResult.Declined(result.invocation, reason)
+                )), answer)
+                is RouteWork.Polynomial, is RouteWork.Transcendental ->
+                    SourceExecutionResult.Declined(invocation, reason)
+            }
+        }
+        is NativeEvidence.Quadratic -> SourceExecutionResult.Quadratic(invocation, evidence.execution.copy(
+            result = evidence.execution.result.let {
+                QuadraticOptimizationResult.Unknown(null, reason, it.sense, it.stats)
+            },
+        ), answer)
+        is NativeEvidence.Preparation, is NativeEvidence.Finite, null ->
+            SourceExecutionResult.Declined(invocation, reason)
     }
 }
 

@@ -6,10 +6,12 @@ import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertDeclined
+import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
@@ -34,7 +36,7 @@ class SourcePreparationExecutionTest {
         val result = SourceSetup.execute(request,
             SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ points++ }, {})))
 
-        assertIs<FiniteSolveOutcome.PreparedOnly>(assertIs<SourceExecutionResult.Finite>(result).result.outcome)
+        assertIs<FiniteSolveOutcome.PreparedOnly>(assertFinite(result).outcome)
         assertTrue(request.prepareOnly)
         assertEquals(0, points)
     }
@@ -48,13 +50,14 @@ class SourcePreparationExecutionTest {
             ExecutionOptions(ExecutionOption.dryRunPresolve(true)), nodeBudget = budget)
         var points = 0
 
-        val result = assertIs<SourceExecutionResult.Prepared>(SourceSetup.execute(request,
-            SourceExecutionCallbacks(onLinearIncumbent = { points++ })))
+        val result = SourceSetup.execute(request,
+            SourceExecutionCallbacks(onLinearIncumbent = { points++ }))
 
+        val preparation = assertIs<NativeEvidence.Preparation>(result.evidence)
         assertSame(invocation, result.invocation)
-        assertSame(original, result.originalProblem)
-        assertEquals(1, result.result.model.numRealVars)
-        assertFalse(result.result.infeasible)
+        assertSame(original, preparation.originalProblem)
+        assertEquals(1, preparation.result.model.numRealVars)
+        assertFalse(preparation.result.infeasible)
         assertEquals(0L, budget.spent)
         assertEquals(0, points)
     }
@@ -66,7 +69,7 @@ class SourcePreparationExecutionTest {
         val request = SourceExecutionRequest(invocation,
             ExecutionOptions(ExecutionOption.dryRunPresolve(true)), presolveBudget = budget)
 
-        assertIs<SourceExecutionResult.Prepared>(SourceSetup.execute(request))
+        assertIs<NativeEvidence.Preparation>(SourceSetup.execute(request).evidence)
 
         assertSame(budget, request.presolveBudget)
         assertEquals(7L, budget.allowance)
@@ -85,7 +88,7 @@ class SourcePreparationExecutionTest {
         val result = SourceSetup.execute(request,
             SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ points++ }, {})))
 
-        assertIs<FiniteSolveOutcome.PreparedOnly>(assertIs<SourceExecutionResult.Finite>(result).result.outcome)
+        assertIs<FiniteSolveOutcome.PreparedOnly>(assertFinite(result).outcome)
         assertEquals(0, points)
     }
 
@@ -99,7 +102,7 @@ class SourcePreparationExecutionTest {
         val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()),
             SourceExecutionCallbacks(onLinearIncumbent = { points++ }))
 
-        assertEquals(TerminationReason.Unsupported, assertIs<SourceExecutionResult.Declined>(result).reason)
+        assertEquals(TerminationReason.Unsupported, assertDeclined(result))
         assertEquals(0, points)
     }
 
@@ -113,7 +116,7 @@ class SourcePreparationExecutionTest {
         val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()),
             SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ values += it.boolValue(0) }, {})))
 
-        assertIs<FiniteSolveOutcome.Completed>(assertIs<SourceExecutionResult.Finite>(result).result.outcome)
+        assertIs<FiniteSolveOutcome.Completed>(assertFinite(result).outcome)
         assertEquals(setOf(false, true), values)
     }
 }

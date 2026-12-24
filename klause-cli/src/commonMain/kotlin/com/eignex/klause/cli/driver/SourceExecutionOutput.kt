@@ -9,10 +9,10 @@ import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.asArithmetic
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.source.SourceSetup
@@ -30,10 +30,10 @@ internal fun solveCapturedSource(
     budgetSpent: (Boolean) -> Boolean,
 ) {
     if (controls.prepareOnly) {
-        val result = SourceSetup.execute(controls) as SourceExecutionResult.Prepared
-        val prepared = result.result
+        val preparation = SourceSetup.execute(controls).evidence as NativeEvidence.Preparation
+        val prepared = preparation.result
         printPresolved(
-            result.originalProblem, prepared.model, prepared.stats, result.elapsed,
+            preparation.originalProblem, prepared.model, prepared.stats, preparation.elapsed,
             loadElapsedMs = null, constructionBakeElapsed = Duration.ZERO,
         )
         printErrorLine("  open sides closed: ${prepared.closedSides}")

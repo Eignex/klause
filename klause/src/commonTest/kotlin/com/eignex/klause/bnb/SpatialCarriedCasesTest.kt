@@ -21,6 +21,9 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertLinear
+import com.eignex.klause.solver.execution.assertPolynomial
+import com.eignex.klause.solver.execution.assertTranscendentalOptimization
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -112,7 +115,7 @@ class SpatialCarriedCasesTest {
     }
 
     private fun SourceExecutionResult.optimization(): OpenTheoryExecution.Optimize =
-        assertIs<OpenTheoryExecution.Optimize>(assertIs<SourceExecutionResult.Linear>(this).result)
+        assertIs<OpenTheoryExecution.Optimize>(assertLinear(this))
 
     private fun SourceExecutionResult.optimal(): OpenTheoryOptimum.Optimal =
         assertIs<OpenTheoryOptimum.Optimal>(optimization().result)
@@ -201,8 +204,8 @@ class SpatialCarriedCasesTest {
             constraint float_sqrt(r, s);
             solve satisfy;
         """.trimIndent()
-        val resSpiral = assertIs<SourceExecutionResult.Polynomial>(executeFzn(fznSpiral, ExecutionOperation.SATISFY))
-        val satSpiral = assertIs<OpenTheoryResult.Sat>(resSpiral.result.result)
+        val resSpiral = assertPolynomial(executeFzn(fznSpiral, ExecutionOperation.SATISFY))
+        val satSpiral = assertIs<OpenTheoryResult.Sat>(resSpiral)
         assertEquals(exp(0.2), parseRealDouble(satSpiral.assignment.realValue(2)), 1e-4)
         assertEquals(exp(0.2) * cos(1.0), parseRealDouble(satSpiral.assignment.realValue(5)), 1e-4)
         assertEquals(exp(0.2) * sin(1.0), parseRealDouble(satSpiral.assignment.realValue(6)), 1e-4)
@@ -218,8 +221,8 @@ class SpatialCarriedCasesTest {
             constraint float_pow(a, b, c);
             solve satisfy;
         """.trimIndent()
-        val res = assertIs<SourceExecutionResult.Polynomial>(executeFzn(fzn, ExecutionOperation.SATISFY))
-        val sat = assertIs<OpenTheoryResult.Sat>(res.result.result)
+        val res = assertPolynomial(executeFzn(fzn, ExecutionOperation.SATISFY))
+        val sat = assertIs<OpenTheoryResult.Sat>(res)
         assertEquals(2.0, parseRealDouble(sat.assignment.realValue(1)), 1e-4)
     }
 
@@ -706,8 +709,8 @@ class SpatialCarriedCasesTest {
             constraint float_exp(x, y);
             solve satisfy;
         """.trimIndent()
-        val res = assertIs<SourceExecutionResult.Polynomial>(executeFzn(fzn, ExecutionOperation.SATISFY))
-        assertIs<OpenTheoryResult.Sat>(res.result.result)
+        val res = assertPolynomial(executeFzn(fzn, ExecutionOperation.SATISFY))
+        assertIs<OpenTheoryResult.Sat>(res)
     }
 
     @Test
@@ -719,8 +722,8 @@ class SpatialCarriedCasesTest {
             constraint float_exp(x, y);
             solve satisfy;
         """.trimIndent()
-        val res = assertIs<SourceExecutionResult.Polynomial>(executeFzn(fzn, ExecutionOperation.SATISFY))
-        assertIs<OpenTheoryResult.Sat>(res.result.result)
+        val res = assertPolynomial(executeFzn(fzn, ExecutionOperation.SATISFY))
+        assertIs<OpenTheoryResult.Sat>(res)
     }
 
     @Test
@@ -773,8 +776,8 @@ class SpatialCarriedCasesTest {
             b
             0 -1.0 1.0
         """.trimIndent()
-        val res = assertIs<SourceExecutionResult.Polynomial>(executeNl(nl, ExecutionOperation.SATISFY))
-        val sat = assertIs<OpenTheoryResult.Sat>(res.result.result)
+        val res = assertPolynomial(executeNl(nl, ExecutionOperation.SATISFY))
+        val sat = assertIs<OpenTheoryResult.Sat>(res)
         val v0 = parseRealDouble(sat.assignment.realValue(0))
         assertTrue(v0 >= -1e-6, "Expected v0 >= 0 to select -0.0 branch, got $v0")
         val check = AmplNl.checkWitness(nl, doubleArrayOf(v0))
@@ -789,8 +792,8 @@ class SpatialCarriedCasesTest {
             constraint float_sin(x, y);
             solve satisfy;
         """.trimIndent()
-        val res = assertIs<SourceExecutionResult.Polynomial>(executeFzn(fzn, ExecutionOperation.SATISFY))
-        assertIs<OpenTheoryResult.Unsat>(res.result.result)
+        val res = assertPolynomial(executeFzn(fzn, ExecutionOperation.SATISFY))
+        assertIs<OpenTheoryResult.Unsat>(res)
     }
 
     @Test
@@ -858,10 +861,10 @@ class SpatialCarriedCasesTest {
         val exactInv = prepareSource(
             SourceAttachment(Lp.parse(lp, overrides = exactOverrides), ProblemSettings()), ExecutionOperation.OPTIMIZE,
         )
-        val exactRes = assertIs<SourceExecutionResult.TranscendentalOptimization>(
+        val exactRes = assertTranscendentalOptimization(
             SourceSetup.execute(SourceExecutionRequest(exactInv)),
         )
-        val exactOpt = assertIs<OpenTheoryOptimum.Optimal>(exactRes.result.result.result)
+        val exactOpt = assertIs<OpenTheoryOptimum.Optimal>(exactRes.result)
         assertEquals(0.0, exactOpt.value.toDouble(), 1e-9)
     }
 

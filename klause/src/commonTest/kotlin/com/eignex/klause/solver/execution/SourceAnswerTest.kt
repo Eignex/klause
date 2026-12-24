@@ -78,8 +78,9 @@ class SourceAnswerTest : RuntimeInitializedTest() {
         val source = maximizedTenths(null, sourceRow(0 to 2L, upper = 7L))
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = true)
 
-        val result = assertIs<SourceExecutionResult.Linear>(invocation.executeRoute())
+        val result = invocation.executeRoute()
 
+        assertLinear(result)
         assertEquals(SourceValue.Rational(tenths(4)), optimalValue(result))
     }
 
@@ -89,8 +90,9 @@ class SourceAnswerTest : RuntimeInitializedTest() {
             maximizedTenths(2L), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = true,
         )
 
-        val result = assertIs<SourceExecutionResult.Finite>(invocation.executeRoute())
+        val result = invocation.executeRoute()
 
+        assertFinite(result)
         assertEquals(SourceValue.Rational(tenths(3)), optimalValue(result))
     }
 
@@ -98,9 +100,9 @@ class SourceAnswerTest : RuntimeInitializedTest() {
     fun `an exact open maximum without a linear result should be answered as the source states it`() {
         val invocation = exactOpenMaximumWithoutLinearResult()
 
-        val result = assertIs<SourceExecutionResult.Linear>(invocation.executeRoute())
+        val result = invocation.executeRoute()
 
-        assertNull(assertIs<OpenTheoryExecution.Optimize>(result.result).result.linearResult)
+        assertNull(assertIs<OpenTheoryExecution.Optimize>(assertLinear(result)).result.linearResult)
         assertEquals(SourceValue.Rational(tenths(3)), optimalValue(result))
     }
 
@@ -111,8 +113,9 @@ class SourceAnswerTest : RuntimeInitializedTest() {
             maximize = true,
         )
 
-        val result = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(request))
+        val result = SourceSetup.execute(request)
 
+        assertLinear(result)
         assertEquals(SourceValue.Rational(BigFraction.ofLong(7)), optimalValue(result))
     }
 
@@ -150,8 +153,9 @@ class SourceAnswerTest : RuntimeInitializedTest() {
             SourceAttachment(source, ProblemSettings()), FiniteEngine.BACKTRACK, square, ObjectiveSense.MAXIMIZE,
         ))
 
-        val result = assertIs<SourceExecutionResult.Quadratic>(SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
+        assertQuadratic(result)
         assertEquals(BigFraction.ofLong(4), assertIs<SourceValue.Algebraic>(optimalValue(result)).value.rational)
     }
 
@@ -163,7 +167,7 @@ class SourceAnswerTest : RuntimeInitializedTest() {
 
         val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
-        assertIs<SourceExecutionResult.TranscendentalOptimization>(result)
+        assertTranscendentalOptimization(result)
         assertEquals(SourceValue.Rational(BigFraction.ofLong(5)), optimalValue(result))
     }
 

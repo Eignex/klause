@@ -16,7 +16,8 @@ import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertDeclined
+import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.pipeline.execute
@@ -126,22 +127,22 @@ class DimacsDecoderTest {
         val stop = ExecutionControl { ++polls > 2 }
 
         val interrupted = prepareSource(attachment, cancellation = stop)
-        val declined = assertIs<SourceExecutionResult.Declined>(
+        val declined = assertDeclined(
             SourceSetup.execute(SourceExecutionRequest(interrupted, ExecutionOptions())),
         )
-        assertEquals(TerminationReason.Cancelled, declined.reason)
+        assertEquals(TerminationReason.Cancelled, declined)
 
         val enumInterrupted = prepareSource(
             attachment, ExecutionOperation.ENUMERATE, cancellation = ExecutionControl { true },
         )
-        val enumDeclined = assertIs<SourceExecutionResult.Declined>(
+        val enumDeclined = assertDeclined(
             SourceSetup.execute(SourceExecutionRequest(enumInterrupted, ExecutionOptions())),
         )
-        assertEquals(TerminationReason.Cancelled, enumDeclined.reason)
+        assertEquals(TerminationReason.Cancelled, enumDeclined)
 
         val retried = prepareSource(attachment)
         var witness: Sample? = null
-        val solved = assertIs<SourceExecutionResult.Finite>(
+        val solved = assertFinite(
             SourceSetup.execute(
                 SourceExecutionRequest(retried, ExecutionOptions()),
                 SourceExecutionCallbacks(
@@ -149,7 +150,7 @@ class DimacsDecoderTest {
                 ),
             ),
         )
-        val completed = assertIs<FiniteSolveOutcome.Completed>(solved.result.outcome)
+        val completed = assertIs<FiniteSolveOutcome.Completed>(solved.outcome)
         assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
         assertEquals(true, assertNotNull(witness).boolValue(2))
     }
@@ -170,17 +171,17 @@ class DimacsDecoderTest {
         val stop = ExecutionControl { ++polls > 2 }
 
         val interrupted = prepareSource(attachment, ExecutionOperation.OPTIMIZE, cancellation = stop)
-        val declined = assertIs<SourceExecutionResult.Declined>(
+        val declined = assertDeclined(
             SourceSetup.execute(SourceExecutionRequest(interrupted, ExecutionOptions())),
         )
-        assertEquals(TerminationReason.Cancelled, declined.reason)
+        assertEquals(TerminationReason.Cancelled, declined)
         assertContentEquals(firstSoftBefore, doc.softClauses[0].literals)
 
         val retried = prepareSource(attachment, ExecutionOperation.OPTIMIZE)
-        val solved = assertIs<SourceExecutionResult.Finite>(
+        val solved = assertFinite(
             SourceSetup.execute(SourceExecutionRequest(retried, ExecutionOptions())),
         )
-        val completed = assertIs<FiniteSolveOutcome.Completed>(solved.result.outcome)
+        val completed = assertIs<FiniteSolveOutcome.Completed>(solved.outcome)
         assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
         val exactCost = assertNotNull(retried.exactObjectiveValue)
         assertEquals(BigFraction.of(3L, 1L), exactCost(assertNotNull(completed.bestSample)))

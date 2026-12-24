@@ -20,9 +20,9 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -181,7 +181,7 @@ internal object PortfolioArithmeticLearningCapture {
                 val result = SourceSetup.execute(observed)
                 val elapsed = System.nanoTime() - opened
                 val cpuAfter = cpu?.processCpuTime
-                val finite = (result as? SourceExecutionResult.Finite)?.result
+                val finite = (result.evidence as? NativeEvidence.Finite)?.result
                 val completed = finite?.outcome as? FiniteSolveOutcome.Completed
                 val label = when {
                     replay -> "replay"
@@ -246,7 +246,7 @@ internal object PortfolioArithmeticLearningCapture {
                     put("seed", seed)
                     put("learning", label)
                     put("parameters", JsonArray(pairs.map(::JsonPrimitive)))
-                    put("executionKind", result::class.simpleName)
+                    put("executionKind", result.recordedKind())
                     put("sourceSemantics", invocation.source.semantics.toString())
                     put("suite", options["suite"])
                     put("problem", ref.name)

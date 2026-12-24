@@ -10,6 +10,7 @@ import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.LinearSourceConclusion
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.util.Cancellation
@@ -19,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LinearSourcePublicationTest {
@@ -55,7 +57,9 @@ class LinearSourcePublicationTest {
 
         SolveCore.solve(solvable, context, output)
 
-        assertIs<SourceExecutionResult.Declined>(output.sourceResult)
+        val declined = assertNotNull(output.sourceResult)
+        assertNull(declined.evidence)
+        assertNotNull(declined.reason)
         assertEquals(Verdict.UNKNOWN, output.verdict)
     }
 
@@ -88,8 +92,9 @@ class LinearSourcePublicationTest {
 
         assertEquals(listOf("v n=3" to BigFraction.ofLong(31) * BigFraction.ofLong(10).reciprocal()),
             output.rationalIncumbents)
-        val linear = assertIs<SourceExecutionResult.Linear>(output.sourceResult)
-        val native = assertIs<OpenTheoryExecution.Optimize>(linear.result)
+        val linear = assertNotNull(output.sourceResult)
+        assertNull(linear.work)
+        val native = assertIs<OpenTheoryExecution.Optimize>(assertIs<NativeEvidence.Open>(linear.evidence).execution)
         assertEquals(BigFraction.ofLong(31), assertNotNull(native.result.linearResult).value)
         assertEquals(Verdict.OPTIMAL, output.verdict)
     }
@@ -188,7 +193,9 @@ class LinearSourcePublicationTest {
 
         SolveCore.solve(solvable, context, output)
 
-        val result = assertIs<SourceExecutionResult.Linear>(retained)
+        val result = assertNotNull(retained)
+        assertIs<NativeEvidence.Open>(result.evidence)
+        assertNull(result.work)
         assertEquals(LinearSourceConclusion.UNBOUNDED, result.linearSource?.conclusion)
     }
 }

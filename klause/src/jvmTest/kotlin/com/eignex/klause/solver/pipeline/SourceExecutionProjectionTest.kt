@@ -2,7 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.assertLinear
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -22,9 +22,9 @@ class SourceExecutionProjectionTest {
         """.trimIndent()).source
         val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
 
-        val result = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val result = assertLinear(SourceSetup.execute(SourceExecutionRequest(invocation)))
 
-        assertIs<OpenTheoryResult.Unsat>(assertIs<OpenTheoryExecution.Satisfy>(result.result).result)
+        assertIs<OpenTheoryResult.Unsat>(assertIs<OpenTheoryExecution.Satisfy>(result).result)
     }
 
     @Test(timeout = 300)
@@ -42,8 +42,8 @@ class SourceExecutionProjectionTest {
         """.trimIndent()).source
         val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
 
-        val result = assertIs<SourceExecutionResult.Linear>(SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val result = assertLinear(SourceSetup.execute(SourceExecutionRequest(invocation)))
 
-        assertIs<OpenTheoryResult.Unsat>(assertIs<OpenTheoryExecution.Satisfy>(result.result).result)
+        assertIs<OpenTheoryResult.Unsat>(assertIs<OpenTheoryExecution.Satisfy>(result).result)
     }
 }
