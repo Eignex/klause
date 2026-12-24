@@ -80,6 +80,36 @@ class SourceStrategyTest {
         ),
     )
 
+    private fun heuristicParams(localSearch: LocalSearchParams) =
+        PolynomialTheoryParams(strategy = PolynomialStrategyParams(localSearch = localSearch))
+
+    private fun bothStrategies(source: Problem) =
+        listOf(BacktrackSolver.source(source), LocalSearchSolver.source(source))
+
+    private fun openInteger(vararg rows: Factor) = Problem(
+        0,
+        1,
+        arrayOf(IntDomain(-3, 3)),
+        arrayOf(*rows),
+        openIntLo = booleanArrayOf(true),
+        openIntHi = booleanArrayOf(true),
+    )
+
+    private fun distinctProductSource(realLower: DoubleArray) = Problem(
+        0,
+        2,
+        arrayOf(IntDomain(0, 2), IntDomain(0, 2).excludeValue(1)),
+        arrayOf(
+            Product.mixed(0, 0, 1),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+        ),
+        openIntHi = booleanArrayOf(true, false),
+        numRealVars = 2,
+        realLower = realLower,
+        realUpper = doubleArrayOf(1.0, 1.0),
+    )
+
     @Test
     fun `an explicit source portfolio should retain the compiled coordinate frame`() {
         val x = FloatHandle("x", 0.125, 0.125)
@@ -158,9 +188,7 @@ class SourceStrategyTest {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 100)), emptyArray())
         val initial = Sample(booleanArrayOf(), longArrayOf(73))
         val objective = LinearObjective(constant = 7)
-        val params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(
-            localSearch = LocalSearchParams(initialAssignment = initial, maxFlips = 1L, randomSeed = 17L),
-        ))
+        val params = heuristicParams(LocalSearchParams(initialAssignment = initial, maxFlips = 1L, randomSeed = 17L))
 
         val execution = LocalSearchSolver.source(source).optimizeOpen(objective, params)
 
@@ -178,10 +206,8 @@ class SourceStrategyTest {
         val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(3.0))
         for (sense in ObjectiveSense.entries) {
             val budget = NodeBudget(1000)
-            val params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 1, randomSeed = 17, nodeBudget = budget,
-                    initialAssignment = Sample(booleanArrayOf(), longArrayOf(0), doubleArrayOf(0.0))),
-            ))
+            val params = heuristicParams(LocalSearchParams(maxFlips = 1, randomSeed = 17, nodeBudget = budget,
+                initialAssignment = Sample(booleanArrayOf(), longArrayOf(0), doubleArrayOf(0.0))))
 
             val execution = assertIs<OpenTheoryExecution.Optimize>(LocalSearchSolver.source(source).optimizeOpen(
                 objective, params, TheoryParams(randomSeed = 17, nodeBudget = budget), sense,
@@ -206,9 +232,7 @@ class SourceStrategyTest {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         for (sense in ObjectiveSense.entries) {
             val budget = NodeBudget(1000)
-            val params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 1, randomSeed = 17, nodeBudget = budget),
-            ))
+            val params = heuristicParams(LocalSearchParams(maxFlips = 1, randomSeed = 17, nodeBudget = budget))
 
             val execution = assertIs<OpenTheoryExecution.Optimize>(LocalSearchSolver.source(source).optimizeOpen(
                 objective, params, TheoryParams(randomSeed = 17, nodeBudget = budget), sense,
@@ -268,9 +292,7 @@ class SourceStrategyTest {
     fun `affine optimization should complete a numerical source within its tolerance`() {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0))
         val budget = NodeBudget(100)
-        val localSearch = PolynomialTheoryParams(strategy = PolynomialStrategyParams(
-            localSearch = LocalSearchParams(maxFlips = 1, randomSeed = 17, nodeBudget = budget),
-        ))
+        val localSearch = heuristicParams(LocalSearchParams(maxFlips = 1, randomSeed = 17, nodeBudget = budget))
         val executions = mapOf(
             "backtrack" to BacktrackSolver.source(numericalSource()).optimizeOpen(objective,
                 sense = ObjectiveSense.MAXIMIZE),
@@ -314,13 +336,9 @@ class SourceStrategyTest {
 
     @Test
     fun `affine optimization should retain a source preparation refutation`() {
-        val source = Problem(
-            0, 1, arrayOf(IntDomain(-3, 3)),
-            arrayOf(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-            ),
-            openIntLo = booleanArrayOf(true), openIntHi = booleanArrayOf(true),
+        val source = openInteger(
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
         )
 
         val execution = BacktrackSolver.source(source).optimizeOpen(LinearObjective(intCoefficients = longArrayOf(1)))
@@ -346,20 +364,7 @@ class SourceStrategyTest {
 
     @Test
     fun `source optimize should close open integer bounds before exact continuous preparation`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2).excludeValue(1)),
-            arrayOf(
-                Product.mixed(0, 0, 1),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-            ),
-            openIntHi = booleanArrayOf(true, false),
-            numRealVars = 2,
-            realLower = doubleArrayOf(1.0, 0.0),
-            realUpper = doubleArrayOf(1.0, 1.0),
-        )
+        val source = distinctProductSource(realLower = doubleArrayOf(1.0, 0.0))
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 0))
 
         val result = BacktrackSolver.source(source).optimize(objective).result
@@ -404,14 +409,9 @@ class SourceStrategyTest {
             realLower = doubleArrayOf(1.0, 2.0),
             realUpper = doubleArrayOf(1.0, 2.0),
         )
-        val params = PolynomialTheoryParams(
-            maximumWork = 0,
-            strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 128, randomSeed = 17),
-            ),
-        )
+        val params = heuristicParams(LocalSearchParams(maxFlips = 128, randomSeed = 17)).copy(maximumWork = 0)
 
-        for (strategy in listOf(BacktrackSolver.source(source), LocalSearchSolver.source(source))) {
+        for (strategy in bothStrategies(source)) {
             val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve(params)).assignment
 
             assertEquals("2", witness.intValue(0))
@@ -445,28 +445,10 @@ class SourceStrategyTest {
 
     @Test
     fun `source solve should complete finitely with zero polynomial work allowance`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2).excludeValue(1)),
-            arrayOf(
-                Product.mixed(0, 0, 1),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 1),
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-            ),
-            openIntHi = booleanArrayOf(true, false),
-            numRealVars = 2,
-            realLower = doubleArrayOf(1.0, 1.0),
-            realUpper = doubleArrayOf(1.0, 1.0),
-        )
-        val params = PolynomialTheoryParams(
-            maximumWork = 0,
-            strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 128, randomSeed = 17),
-            ),
-        )
+        val source = distinctProductSource(realLower = doubleArrayOf(1.0, 1.0))
+        val params = heuristicParams(LocalSearchParams(maxFlips = 128, randomSeed = 17)).copy(maximumWork = 0)
 
-        for (strategy in listOf(BacktrackSolver.source(source), LocalSearchSolver.source(source))) {
+        for (strategy in bothStrategies(source)) {
             val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve(params)).assignment
 
             assertEquals("1", witness.intValue(0))
@@ -613,7 +595,7 @@ class SourceStrategyTest {
             realUpper = doubleArrayOf(2.0, 2.0),
         )
 
-        for (strategy in listOf(BacktrackSolver.source(source), LocalSearchSolver.source(source))) {
+        for (strategy in bothStrategies(source)) {
             val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve(seededEngines)).assignment
             val first = witness.intValue(0).toLong()
             val second = witness.intValue(1).toLong()
@@ -633,12 +615,8 @@ class SourceStrategyTest {
             realLower = doubleArrayOf(-1.0),
             realUpper = doubleArrayOf(1.0),
         )
-        val params = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 16, randomSeed = 17),
-            ),
-        )
-        for (strategy in listOf(BacktrackSolver.source(source), LocalSearchSolver.source(source))) {
+        val params = heuristicParams(LocalSearchParams(maxFlips = 16, randomSeed = 17))
+        for (strategy in bothStrategies(source)) {
             val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve(params)).assignment
             val real = assertNotNull(assertIs<OpenTheoryAssignment.Sampled>(witness).sample.exactReals)[0]
 
@@ -654,7 +632,7 @@ class SourceStrategyTest {
             override val linearForm: LinearForm? = null
         }
         val source = Problem(1, 0, emptyArray(), arrayOf<Factor>(unchecked))
-        for (strategy in listOf(BacktrackSolver.source(source), LocalSearchSolver.source(source))) {
+        for (strategy in bothStrategies(source)) {
             val result = strategy.solve(seededEngines)
 
             assertEquals(TerminationReason.Unsupported, assertIs<OpenTheoryResult.Unknown>(result).reason)
@@ -669,7 +647,7 @@ class SourceStrategyTest {
             realLower = doubleArrayOf(-1.0, 0.0),
             realUpper = doubleArrayOf(1.0, 0.0),
         )
-        for (strategy in listOf(BacktrackSolver.source(source), LocalSearchSolver.source(source))) {
+        for (strategy in bothStrategies(source)) {
             for (pin in listOf(true, false)) {
                 val params = PolynomialTheoryParams(
                     strategy = PolynomialStrategyParams(
@@ -688,22 +666,9 @@ class SourceStrategyTest {
     @Test
     fun `source solve should keep wide open integer values exact`() {
         val value = parseBigInt("18446744073709551617")
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(-3, 3)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, value),
-            ),
-            openIntLo = booleanArrayOf(true),
-            openIntHi = booleanArrayOf(true),
-        )
-        for (strategy in listOf(BacktrackSolver.source(source), LocalSearchSolver.source(source))) {
-            val params = PolynomialTheoryParams(
-                strategy = PolynomialStrategyParams(
-                    localSearch = LocalSearchParams(maxFlips = 4, maxInstructions = 1000, randomSeed = 17),
-                ),
-            )
+        val source = openInteger(Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, value))
+        for (strategy in bothStrategies(source)) {
+            val params = heuristicParams(LocalSearchParams(maxFlips = 4, maxInstructions = 1000, randomSeed = 17))
 
             val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve(params)).assignment
 
@@ -719,13 +684,9 @@ class SourceStrategyTest {
             realUpper = doubleArrayOf(1.0, Double.POSITIVE_INFINITY),
         )
         val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(0.0, 1.0))
-        val params = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 1, randomSeed = 17),
-            ),
-        )
+        val params = heuristicParams(LocalSearchParams(maxFlips = 1, randomSeed = 17))
 
-        for (strategy in listOf(BacktrackSolver.source(source), LocalSearchSolver.source(source))) {
+        for (strategy in bothStrategies(source)) {
             val execution = strategy.optimize(objective, params)
             val result = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result)
             val point = assertNotNull(result.incumbent.sample.algebraicReals)
@@ -746,24 +707,11 @@ class SourceStrategyTest {
     @Test
     fun `open optimize should keep exact wide integer objective values`() {
         val value = parseBigInt("18446744073709551617")
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(-3, 3)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, value),
-            ),
-            openIntLo = booleanArrayOf(true),
-            openIntHi = booleanArrayOf(true),
-        )
+        val source = openInteger(Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, value))
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val params = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 2, maxInstructions = 1000, randomSeed = 17),
-            ),
-        )
+        val params = heuristicParams(LocalSearchParams(maxFlips = 2, maxInstructions = 1000, randomSeed = 17))
 
-        for (strategy in listOf(BacktrackSolver.source(source), LocalSearchSolver.source(source))) {
+        for (strategy in bothStrategies(source)) {
             val execution = assertIs<OpenTheoryExecution.Optimize>(strategy.optimizeOpen(objective, params))
             val actual = when (val result = execution.result) {
                 is OpenTheoryOptimum.Optimal -> result.value
@@ -776,16 +724,7 @@ class SourceStrategyTest {
 
     @Test
     fun `source optimize should retain open integer lower bounds`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(-3, 3)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 42),
-            ),
-            openIntLo = booleanArrayOf(true),
-            openIntHi = booleanArrayOf(true),
-        )
+        val source = openInteger(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 42))
 
         val result = BacktrackSolver.source(source).optimize(LinearObjective(intCoefficients = longArrayOf(1))).result
 
@@ -798,16 +737,9 @@ class SourceStrategyTest {
 
     @Test
     fun `source optimize should retain the native certificate after bound refutation`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(-3, 3)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
-            ),
-            openIntLo = booleanArrayOf(true),
-            openIntHi = booleanArrayOf(true),
+        val source = openInteger(
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
         )
 
         val result = BacktrackSolver.source(source).optimize(LinearObjective(intCoefficients = longArrayOf(1))).result
