@@ -9,12 +9,14 @@ import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceWitnessPublication
+import com.eignex.klause.solver.execution.boundTo
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.solve
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.executeNumericalOpenLinear
+import com.eignex.klause.solver.pipeline.linear.prepareSourceExecution
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.independentLayout
@@ -24,7 +26,6 @@ import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
-import com.eignex.klause.solver.source.containingDeadline
 import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
@@ -244,11 +245,4 @@ private fun executeSourceHeuristic(
     invocation.maximizeSourceObjective,
     cores,
     callbacks.onLinearIncumbent,
-)
-
-internal fun TheoryParams.boundTo(invocation: PreparedSourceInvocation): TheoryParams = copy(
-    cancellation = cancellation.withAccounting(
-        if (cancellation.accounting != null) cancellation else invocation.cancellation,
-    ).includingStop( invocation.cancellation),
-    timeout = timeout.includingStop( invocation.containingDeadline(timeout)),
 )

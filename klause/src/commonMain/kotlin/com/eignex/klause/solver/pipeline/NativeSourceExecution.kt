@@ -1,11 +1,14 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceWitnessPublication
+import com.eignex.klause.solver.execution.boundTo
+import com.eignex.klause.solver.execution.declineBeforeExecution
+import com.eignex.klause.solver.execution.nativeDeadline
+import com.eignex.klause.solver.execution.sourceSense
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
@@ -26,10 +29,7 @@ import com.eignex.klause.solver.pipeline.transcendental.asQuadraticExecution
 import com.eignex.klause.solver.pipeline.transcendental.execute
 import com.eignex.klause.solver.pipeline.transcendental.optimizeTranscendental
 import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.plan.PreparedPlanDecline
-import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.linearWorkingPlan
-import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.maximizeSourceObjective
@@ -61,30 +61,6 @@ internal fun executeDeclinedSource(
     val reason = if (invocation.nativeDeadline()()) TerminationReason.Timeout else route.reason
     return SourceExecutionResult.Declined(invocation, reason)
 }
-
-private fun PreparedSourceInvocation.declineBeforeExecution(
-    plan: PreparedSourcePlan,
-): SourceExecutionResult.Declined? {
-    plan.decline?.let { decline ->
-        return SourceExecutionResult.Declined(
-            this,
-            when {
-                nativeDeadline()() -> TerminationReason.Timeout
-                cancellation() -> TerminationReason.Cancelled
-                decline == PreparedPlanDecline.RESOURCE -> TerminationReason.BudgetExhausted
-                else -> TerminationReason.Unsupported
-            },
-        )
-    }
-    return if (arithmetic == SourceArithmetic.UNSUPPORTED) {
-        SourceExecutionResult.Declined(this, TerminationReason.Unsupported)
-    } else {
-        null
-    }
-}
-
-private val PreparedSourceInvocation.sourceSense: ObjectiveSense
-    get() = if (maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
 
 internal fun executeIntegerPolynomialSource(
     request: SourceExecutionRequest,
@@ -213,6 +189,3 @@ internal fun executePolynomialSource(
         }
     }
 }
-
-internal fun PreparedSourceInvocation.nativeDeadline(): ExecutionControl =
-    cancellation.deadline()?.let { ExecutionControl.until(it) } ?: ExecutionControl.Never
