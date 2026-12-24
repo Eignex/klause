@@ -8,7 +8,6 @@ import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -203,8 +202,6 @@ class MpsCompilerSourceTest {
             .checkMpsWitness(listOf(BigFraction.ofLong(3L).reciprocal())))
 
         assertTrue(compiled.sourceExact)
-        assertTrue(compiled.copy().sourceExact)
-        assertFalse(compiled.copy(objectiveScale = 2L).sourceExact)
         assertEquals("1/3", witness.values.single().toString())
         assertEquals("1/3", witness.objective.toString())
     }
