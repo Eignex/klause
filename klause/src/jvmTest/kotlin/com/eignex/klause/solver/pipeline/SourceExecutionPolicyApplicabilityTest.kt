@@ -2,9 +2,6 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.formats.smtlib.admitSmt
-import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.LinearSourceVariable
-import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import org.junit.runner.RunWith
@@ -27,13 +24,11 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
         )
     }
 
+    private fun nativeInvocation() = prepareSource(sourceText?.let { admitSmt(it).source } ?: freeIntegerSource())
+
     @Test
     fun `native sources should reject explicit finite LP policy before constructing workers`() {
-        val source = sourceText?.let { admitSmt(it).source } ?: SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()),
-            ProblemSettings(),
-        )
-        val invocation = prepareSource(source)
+        val invocation = nativeInvocation()
         var calls = 0
 
         assertFailsWith<PipelineConfigException> {
@@ -51,11 +46,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
 
     @Test
     fun `native sources should reject explicit pricing even when it equals the default`() {
-        val source = sourceText?.let { admitSmt(it).source } ?: SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()),
-            ProblemSettings(),
-        )
-        val invocation = prepareSource(source)
+        val invocation = nativeInvocation()
 
         assertFailsWith<PipelineConfigException> {
             SourceExecutionRequest(
@@ -69,11 +60,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
 
     @Test
     fun `native presolve tuning should require canonical source preparation`() {
-        val source = sourceText?.let { admitSmt(it).source } ?: SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()),
-            ProblemSettings(),
-        )
-        val invocation = prepareSource(source)
+        val invocation = nativeInvocation()
         val options = ExecutionOptions(ExecutionOption.presolveMaxRounds(2))
 
         if (SourceSetup.executionKind(invocation) == SourceExecutionKind.LINEAR || invocation.canonicalPolynomial) {
@@ -85,10 +72,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
 
     @Test
     fun `preparation diagnostics should require a supported source phase`() {
-        val source = sourceText?.let { admitSmt(it).source } ?: SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
-        )
-        val invocation = prepareSource(source)
+        val invocation = nativeInvocation()
         val options = ExecutionOptions(ExecutionOption.dryRunPresolve(true))
 
         if (SourceSetup.executionKind(invocation) == SourceExecutionKind.LINEAR && sourceText != null) {
@@ -100,10 +84,7 @@ class SourceExecutionPolicyApplicabilityTest(private val sourceText: String?) {
 
     @Test
     fun `disabled preparation diagnostics should retain native execution admission`() {
-        val source = sourceText?.let { admitSmt(it).source } ?: SourceAttachment(
-            LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList()), ProblemSettings(),
-        )
-        val invocation = prepareSource(source)
+        val invocation = nativeInvocation()
 
         val request = SourceExecutionRequest(invocation, ExecutionOptions(ExecutionOption.dryRunPresolve(false)))
 

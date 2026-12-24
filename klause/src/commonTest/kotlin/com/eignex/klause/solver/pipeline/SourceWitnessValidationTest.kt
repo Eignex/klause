@@ -26,6 +26,23 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SourceWitnessValidationTest {
+    private fun execute(invocation: PreparedSourceInvocation, callbacks: SourceExecutionCallbacks) =
+        SourceSetup.execute(
+            SourceExecutionRequest(
+                invocation, finiteRequest = { backtrackRequest(it) }, presolveConfig = PresolveConfig.NONE,
+            ),
+            callbacks,
+        )
+
+    // The result beside the number of finite, linear and quadratic points published on the way.
+    private fun executeCounting(invocation: PreparedSourceInvocation): Pair<SourceExecutionResult, Int> {
+        var publications = 0
+        val result = execute(invocation, SourceExecutionCallbacks(
+            finite = FiniteSolveCallbacks({ publications++ }, { publications++ }),
+            onLinearIncumbent = { publications++ }, onQuadraticIncumbent = { publications++ }))
+        return result to publications
+    }
+
     @Test
     fun `source checking should charge the solve accounting owner`() {
         for (text in listOf("(declare-const b Bool) (assert b)",
@@ -42,10 +59,7 @@ class SourceWitnessValidationTest {
             val invocation = prepareSource(source)
 
             SourceSetup.execute(SourceExecutionRequest(invocation,
-                finiteRequest = {
-                    FiniteSolveRequest(it,
-                        SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L, cancellation = control)))
-                },
+                finiteRequest = { backtrackRequest(it, BacktrackParams(randomSeed = 0L, cancellation = control)) },
                 theory = TheoryParams(cancellation = control), presolveConfig = PresolveConfig.NONE))
 
             assertEquals(7L, checked)
@@ -60,15 +74,8 @@ class SourceWitnessValidationTest {
             val parsed = admitSmt(text).copy(sourceChecks = listOf(SmtSourceCheck { false }))
                 .withSourceWitnessValidation()
             val invocation = prepareSource(parsed.source)
-            var publications = 0
 
-            val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-                finiteRequest = {
-                    FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))
-                },
-                presolveConfig = PresolveConfig.NONE), SourceExecutionCallbacks(
-                finite = FiniteSolveCallbacks({ publications++ }, { publications++ }),
-                onLinearIncumbent = { publications++ }, onQuadraticIncumbent = { publications++ }))
+            val (result, publications) = executeCounting(invocation)
 
             if (result is SourceExecutionResult.Finite) {
                 val outcome = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
@@ -97,11 +104,7 @@ class SourceWitnessValidationTest {
             val invocation = prepareSource(parsed.source)
             var publications = 0
 
-            val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-                finiteRequest = {
-                    FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))
-                },
-                presolveConfig = PresolveConfig.NONE), SourceExecutionCallbacks(
+            val result = execute(invocation, SourceExecutionCallbacks(
                 finite = FiniteSolveCallbacks({ publications++ }, { publications++ })))
 
             if (result is SourceExecutionResult.Finite) {
@@ -126,9 +129,9 @@ class SourceWitnessValidationTest {
         val invocation = prepareSource(attachment)
         var publications = 0
 
-        val result = FinitePipeline.solve(FiniteSolveRequest(invocation.finiteShape(),
-            SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L))),
-            FiniteSolveCallbacks({ publications++ }, { publications++ }))
+        val result = FinitePipeline.solve(
+            backtrackRequest(invocation.finiteShape()), FiniteSolveCallbacks({ publications++ }, { publications++ }),
+        )
 
         assertEquals(FiniteSolveVerdict.UNKNOWN, assertIs<FiniteSolveOutcome.Completed>(result.outcome).verdict)
         assertEquals(0, publications)
@@ -142,10 +145,8 @@ class SourceWitnessValidationTest {
         val first = prepareSource(rejected)
         val second = prepareSource(accepted)
 
-        val refused = FinitePipeline.solve(FiniteSolveRequest(first.finiteShape(),
-            SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L))), FiniteSolveCallbacks({}, {}))
-        val allowed = FinitePipeline.solve(FiniteSolveRequest(second.finiteShape(),
-            SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L))), FiniteSolveCallbacks({}, {}))
+        val refused = FinitePipeline.solve(backtrackRequest(first.finiteShape()), FiniteSolveCallbacks({}, {}))
+        val allowed = FinitePipeline.solve(backtrackRequest(second.finiteShape()), FiniteSolveCallbacks({}, {}))
 
         assertEquals(FiniteSolveVerdict.UNKNOWN, assertIs<FiniteSolveOutcome.Completed>(refused.outcome).verdict)
         assertEquals(FiniteSolveVerdict.SAT, assertIs<FiniteSolveOutcome.Completed>(allowed.outcome).verdict)
@@ -162,12 +163,10 @@ class SourceWitnessValidationTest {
         })).withSourceWitnessValidation()
         val invocation = prepareSource(checked.source)
 
-        val result = FinitePipeline.solve(FiniteSolveRequest(invocation.finiteShape(),
-            SourceFiniteControls.Backtrack(BacktrackParams(
-                randomSeed = 0L,
-                cancellation = ExecutionControl { stopped },
-            ))),
-            FiniteSolveCallbacks({}, {}))
+        val params = BacktrackParams(randomSeed = 0L, cancellation = ExecutionControl { stopped })
+        val result = FinitePipeline.solve(
+            backtrackRequest(invocation.finiteShape(), params), FiniteSolveCallbacks({}, {}),
+        )
 
         assertTrue(stopped)
         assertEquals(FiniteSolveVerdict.UNKNOWN, assertIs<FiniteSolveOutcome.Completed>(result.outcome).verdict)
@@ -183,15 +182,8 @@ class SourceWitnessValidationTest {
             val objective = LinearObjective(boolWeights = LongArray(parsed.boolVarNames.size) { 1L },
                 realCoefficients = DoubleArray(parsed.realVarNames.size) { 1.0 })
             val invocation = prepareSource(parsed.source, ExecutionOperation.OPTIMIZE, objective = objective)
-            var publications = 0
 
-            val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-                finiteRequest = {
-                    FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))
-                },
-                presolveConfig = PresolveConfig.NONE), SourceExecutionCallbacks(
-                finite = FiniteSolveCallbacks({ publications++ }, { publications++ }),
-                onLinearIncumbent = { publications++ }, onQuadraticIncumbent = { publications++ }))
+            val (result, publications) = executeCounting(invocation)
 
             if (result is SourceExecutionResult.Finite) {
                 val outcome = assertIs<FiniteSolveOutcome.Completed>(result.result.outcome)
