@@ -51,7 +51,6 @@ internal class PseudocostStore(
 
     fun downObservations(column: Int): Int = downCount.getOrDefault(column, 0)
     fun upObservations(column: Int): Int = upCount.getOrDefault(column, 0)
-    fun minObservations(column: Int): Int = min(downObservations(column), upObservations(column))
     fun hasHistory(column: Int): Boolean = downObservations(column) > 0 || upObservations(column) > 0
 
     fun isReliable(column: Int): Boolean =
@@ -76,9 +75,6 @@ internal class PseudocostStore(
     // Achterberg product score: `max(d-, eps) * max(d+, eps)`.
     fun score(downGain: Double, upGain: Double): Double =
         max(downGain, PSEUDOCOST_SCORE_FLOOR) * max(upGain, PSEUDOCOST_SCORE_FLOOR)
-
-    fun estimatedScore(column: Int, fraction: Double): Double =
-        score(estimatedDownGain(column, fraction), estimatedUpGain(column, fraction))
 }
 
 internal sealed interface BranchSelection {

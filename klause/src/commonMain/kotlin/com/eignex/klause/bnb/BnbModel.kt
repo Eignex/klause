@@ -219,8 +219,6 @@ internal data class BnbConfig(
 internal class BnbStats {
     var nodesProcessed: Long = 0L
     var nodeLpSolves: Long = 0L
-    var rootCutRounds: Int = 0
-    var rootCutsAdded: Int = 0
     var totalLpIterations: Long = 0L
     var probeLpIterations: Long = 0L
     var probeCandidatesEvaluated: Long = 0L
@@ -236,7 +234,6 @@ internal class BnbStats {
     var restarts: Long = 0L
     var peakOpenNodes: Long = 0L
     var maxDepth: Int = 0
-    var incumbentsFound: Long = 0L
     var unresolvedLeaves: Long = 0L
 
     fun telemetry(rootCutRounds: Long, rootCutsAdded: Long): Map<String, Long> = linkedMapOf(

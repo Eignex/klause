@@ -117,9 +117,7 @@ internal class NumericalLinearSearch(
     val reuses: Long get() = lp.reuses
     val rootCutRounds: Int get() = lp.rootCutRounds
     val rootCutsAdded: Int get() = lp.rootCutsAdded
-    val hasObjective: Boolean get() = objective
     val numColumns: Int get() = source.columns.size
-    val numRealVars: Int get() = source.problem.numRealVars
 
     fun columnKind(column: Int): BnbColumnKind =
         if (column < source.problem.numRealVars) BnbColumnKind.REAL else BnbColumnKind.INTEGER
@@ -149,10 +147,6 @@ internal class NumericalLinearSearch(
         } else if (lowestRetiredBound?.let { bound < it } != false) {
             lowestRetiredBound = bound
         }
-    }
-
-    fun recordUnresolved() {
-        retiredWithoutBound = true
     }
 
     fun closesGap(incumbent: BigFraction, bound: BigFraction): Boolean =

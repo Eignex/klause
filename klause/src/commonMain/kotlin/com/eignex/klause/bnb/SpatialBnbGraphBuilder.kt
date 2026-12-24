@@ -76,20 +76,6 @@ internal data class SpatialBnbGraphBuild(
         }
         return graph.repairForwardNumerical(rounded, stop)
     }
-
-    fun fromSample(sample: Sample, basePoint: DoubleArray): DoubleArray {
-        val out = basePoint.copyOf(graph.numColumns)
-        for (b in 0 until minOf(sourceBoolCount, sample.numBoolVars)) {
-            out[boolOffset + b] = if (sample.boolValue(b)) 1.0 else 0.0
-        }
-        for (i in 0 until minOf(sourceIntCount, sample.numIntVars)) {
-            out[intOffset + i] = sample.intValue(i).toDouble()
-        }
-        for (r in 0 until minOf(sourceRealCount, sample.numRealVars)) {
-            out[realOffset + r] = sample.approximateRealValue(r)
-        }
-        return out
-    }
 }
 
 /**
@@ -194,9 +180,6 @@ internal object SpatialBnbGraphBuilder {
                     upper = hi,
                     exactLower = exactLo,
                     exactUpper = exactHi,
-                    realVarId = r,
-                    nominalLower = lo,
-                    nominalUpper = hi,
                 ),
             )
         }
@@ -216,7 +199,6 @@ internal object SpatialBnbGraphBuilder {
                     upper = 1.0,
                     exactLower = BigFraction.ZERO,
                     exactUpper = BigFraction.ONE,
-                    isOriginal = false,
                 ),
             )
             return id
@@ -395,7 +377,7 @@ internal object SpatialBnbGraphBuilder {
                         // The product uses the member itself, even when the operand lies elsewhere in its band.
                         val member = columns.size
                         columns += SpatialColumnSpec("_member_$member", BnbColumnKind.REAL,
-                            choices.valueAt(0), choices.valueAt(choices.size - 1), isOriginal = false)
+                            choices.valueAt(0), choices.valueAt(choices.size - 1))
                         if (!selectMember(choices.operand, choices.size, choices::valueAt, choices, member)) {
                             return SpatialBnbGraphResult.Unsupported
                         }
@@ -460,7 +442,6 @@ internal object SpatialBnbGraphBuilder {
                                 SpatialColumnSpec(
                                     name = "_extremum_$id", kind = BnbColumnKind.REAL,
                                     lower = value, upper = value, exactLower = exact, exactUpper = exact,
-                                    isOriginal = false,
                                 ),
                             )
                             operands + id

@@ -33,12 +33,8 @@ internal data class SpatialColumnSpec(
     val exactUpper: BigFraction? = upper.takeIf { it.isFinite() }?.let { BigFraction.ofDouble(it) },
     val strictLower: Boolean = false,
     val strictUpper: Boolean = false,
-    val isOriginal: Boolean = true,
-    val realVarId: Int = -1,
     val intVarId: Int = -1,
     val boolVarId: Int = -1,
-    val nominalLower: Double = lower,
-    val nominalUpper: Double = upper,
 ) {
     fun numericalBox(): RealBox = RealBox(lower, upper)
 
@@ -184,16 +180,6 @@ internal class SpatialExpressionGraph(
         }
     }
 
-    /** Columns that appear as an argument or result of any nonlinear operator. */
-    val isNonlinearColumn: BooleanArray = BooleanArray(columns.size).also { mask ->
-        for (op in ops) {
-            for (arg in op.arguments) {
-                if (arg in mask.indices) mask[arg] = true
-            }
-            if (op.result in mask.indices) mask[op.result] = true
-        }
-    }
-
     val opsByColumn: Array<IntArray>
     val rowsByColumn: Array<IntArray>
     val topologicalOps: IntArray
@@ -308,8 +294,6 @@ internal class SpatialExpressionGraph(
      * Build the base [ExactLpModel] containing all structural columns and linear rows as written (with no
      * nonlinear estimators yet — those are added per node as scoped local rows).
      */
-    fun buildBaseLpModel(): ExactLpModel? = buildBaseLpModelWithRows()?.model
-
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     fun buildBaseLpModelWithRows(): SpatialBaseLpModel? {
         val n = columns.size
