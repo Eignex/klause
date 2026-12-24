@@ -19,6 +19,7 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.PresolveInvocationOutcome
@@ -26,6 +27,7 @@ import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -291,7 +293,7 @@ class PresolvePipelineTest {
     }
 
     @Test
-    fun `automatic pure continuous harvest should skip before LP construction`() {
+    fun `automatic pure continuous presolve should defer infeasibility to the LP solve`() {
         val problem = Problem.of(
             0,
             0,
@@ -308,12 +310,12 @@ class PresolvePipelineTest {
             PresolveEmphasis.AGGRESSIVE,
             overrides = PresolvePass.entries.filter { it != PresolvePass.LP_HARVEST }.associateWith { false },
         )
-        val budget = PresolveBudget(Long.MAX_VALUE)
 
-        val outcome = PresolvePipeline.run(problem, null, config, false, presolveBudget = budget)
+        val outcome = PresolvePipeline.run(problem, null, config, false)
+        val solved = BacktrackSolver(outcome.problem.bake()).solve()
 
-        assertEquals(PresolveInvocationOutcome.ELIGIBILITY_SKIP, budget.invocations.single().outcome)
-        assertEquals(0.0, outcome.stats.lpStats.rootPasses.sum)
+        assertFalse(outcome.stats.infeasible)
+        assertIs<SolveResult.Unsat>(solved)
     }
 
     @Test

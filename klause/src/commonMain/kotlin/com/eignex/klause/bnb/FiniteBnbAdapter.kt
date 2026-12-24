@@ -760,6 +760,38 @@ internal class FiniteBnbAdapter(
     ): BnbBranch? =
         (if (result.isFallback) null else violatedRowBranch(result.primal)) ?: findUnfixedCpBranch()
 
+    override fun checkUnbounded(
+        node: BnbNode,
+        result: BnbNodeLpResult.Unbounded,
+        stop: ExecutionControl,
+    ): Any? {
+        if (!hasReals || stop() || findUnfixedCpBranch() != null) return null
+        val solver = leafRealSolver ?: return null
+        val bools = BooleanArray(problem.numBoolVars) { session.boolValue(it) ?: return null }
+        val ints = LongArray(problem.numIntVars) {
+            val d = session.intDomain(it)
+            if (!d.isFixed) return null
+            d.min
+        }
+        val discrete = Sample(bools, ints)
+        val leaf = solver.solve(discrete, stop, params.toleranceCheck)
+        if (leaf.verdict != LpVerdict.UNBOUNDED) return null
+        val direction = leaf.direction ?: return null
+        if (leaf.toleranceCompletion && params.toleranceCheck == null) return null
+        val sample = discrete.copy(reals = leaf.reals, exactReals = leaf.exactReals)
+        val tolerated = leaf.toleranceCompletion && params.toleranceCheck?.invoke(sample) == true
+        if (problem.factorProjections?.requiresRealSourceCheck == true && !tolerated &&
+            verifyRealCoordinates(problem, sample, stop) !is Verification.Accepted
+        ) return null
+        val accepted = params.toleranceCheck?.invoke(sample) ?: discreteRows.hold(sample, numericalMode)
+        if (!accepted) return null
+        val exactObj = (params.toleranceCheck as? FiniteSourceAcceptance)?.objective?.invoke(sample)
+            ?: if (!numericalMode && integralObjective) exactIntegralObjective(sample) else null
+        val objDouble = exactObj?.toDouble() ?: objective.evaluate(sample)
+        if (!objDouble.isFinite()) return null
+        return FiniteBnbUnboundedWitness(sample, objDouble, direction)
+    }
+
     // The row of an open guard may be what bounds the objective, so settle that guard before giving up on the node.
     override fun onUnboundedRelaxation(
         node: BnbNode,
@@ -1252,3 +1284,9 @@ internal class FiniteBnbAdapter(
         }
     }
 }
+
+internal data class FiniteBnbUnboundedWitness(
+    val sample: Sample,
+    val objective: Double,
+    val direction: List<BigFraction>,
+)
