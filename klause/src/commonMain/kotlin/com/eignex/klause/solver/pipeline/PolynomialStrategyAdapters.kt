@@ -1,7 +1,5 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.propagation.PropagationResult
@@ -10,28 +8,11 @@ import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
-
-/** Finite strategy controls for polynomial satisfaction and finite-objective optimization. */
-data class PolynomialStrategyParams(
-    /** Complete finite traversal parameters; theory components are supplied by the pipeline. */
-    val backtrack: BacktrackParams = BacktrackParams(),
-    /** Finite heuristic walk parameters. Continuous completion is owned by the pipeline. */
-    val localSearch: LocalSearchParams = LocalSearchParams(),
-    /** Common finite pins captured for this invocation. */
-    val assumptions: Assumptions = Assumptions.None,
-    /** ALNS destroy/repair iteration cap; the maximum leaves it unlimited. */
-    val alnsIterations: Int = Int.MAX_VALUE,
-) {
-    init {
-        require(alnsIterations >= 0)
-    }
-}
 
 internal class PolynomialStrategyAdapters(
     private val plan: PreparedSourcePlan,

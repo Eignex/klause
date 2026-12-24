@@ -37,16 +37,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.TimeSource
 
-/** Source optimization result and cumulative native arithmetic diagnostics for real function constraints. */
-data class TranscendentalOptimizationExecution(
-    /** Checked incumbent or source-wide proof, in the common open optimization format. */
-    val result: OpenTheoryExecution.Optimize,
-    /** Total native work across the feasibility query and all strict improvement queries. */
-    val workSpent: Long,
-    /** A required arithmetic representation exceeded its configured capacity. */
-    val representationDeclined: Boolean,
-)
-
 internal fun TranscendentalOptimizationExecution.asQuadraticExecution(
     source: Problem,
     objective: QuadraticObjectiveSpec,
@@ -269,21 +259,6 @@ internal class TranscendentalDescent(
         round?.close()
         round = null
     }
-}
-
-internal fun TranscendentalExpression.supportsTranscendentalObjective(): Boolean {
-    val pending = ArrayDeque<TranscendentalExpression>()
-    pending.addLast(this)
-    while (pending.isNotEmpty()) {
-        when (val expression = pending.removeLast()) {
-            is TranscendentalExpression.Constant, is TranscendentalExpression.Variable -> Unit
-            is TranscendentalExpression.Sum -> pending.addAll(expression.operands)
-            is TranscendentalExpression.Product -> pending.addAll(expression.operands)
-            is TranscendentalExpression.Power -> pending.addLast(expression.base)
-            else -> return false
-        }
-    }
-    return true
 }
 
 private fun TranscendentalProblem.objectiveExpression(spec: QuadraticObjectiveSpec): TranscendentalExpression {

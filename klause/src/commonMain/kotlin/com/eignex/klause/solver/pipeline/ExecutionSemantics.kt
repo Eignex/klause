@@ -1,11 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
-import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.result.withSourceSemantics as withFiniteSourceSemantics
-
-internal val PreparedSourcePlan.sourceSemantics: EffectiveSourceSemantics?
-    get() = (originalSource as? SourceSemanticsOwner)?.semantics
 
 private fun requireMatchingSemantics(previous: EffectiveSourceSemantics?, semantics: EffectiveSourceSemantics) {
     require(previous == null ||
