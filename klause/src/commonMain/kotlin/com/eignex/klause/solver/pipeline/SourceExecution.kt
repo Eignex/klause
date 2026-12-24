@@ -502,6 +502,9 @@ fun SourceSetup.execute(
         kind == SourceExecutionKind.FINITE || kind == SourceExecutionKind.REFUTED -> null
         kind == SourceExecutionKind.LINEAR && invocation.engineRoute is SourceProblemRoute.OpenTheory -> null
         invocation.canonicalPolynomial && !invocation.source.semantics.relaxesFeasibility -> null
+        kind == SourceExecutionKind.NONLINEAR_INTEGER &&
+            invocation.operation == ExecutionOperation.SATISFY &&
+            invocation.arithmetic == SourceArithmetic.EXACT -> null
         else -> (invocation.enginePlan?.factorProjections ?: invocation.linearSource?.independentChecks?.projections)
             ?.independentLayout(invocation.cancellation.includingStop(request.theory.cancellation)
                 .includingStop(request.theory.timeout), request.presolveBudget)
@@ -527,6 +530,7 @@ fun SourceSetup.execute(
                 is OpenTheoryExecution.Satisfy -> execution.result.stats.presolve
                 is OpenTheoryExecution.Optimize -> execution.result.stats.presolve
             }
+            is SourceExecutionResult.Polynomial -> result.result.result.stats.presolve
             else -> null
         }
         val config = request.presolveConfig ?: PresolveConfig.DEFAULT
