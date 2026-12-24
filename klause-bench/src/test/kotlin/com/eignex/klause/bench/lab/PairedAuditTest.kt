@@ -392,7 +392,8 @@ class PairedAuditTest {
         val (trBase, trCand) = row(seed = 2, first = 2)
         val treatedDifferingOutcome = listOf(
             trBase.withComponentSignatures(*signatures),
-            trCand.withComponentSignatures("presolvedModel" to "a", "presolve.pass.bve" to "c").with("record.proven", false),
+            trCand.withComponentSignatures("presolvedModel" to "a", "presolve.pass.bve" to "c")
+                .with("record.proven", false),
         )
 
         val report = audit(
