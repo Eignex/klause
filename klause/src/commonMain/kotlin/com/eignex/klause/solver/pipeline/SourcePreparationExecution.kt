@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.open.OpenPreparation
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.independentLayout

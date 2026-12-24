@@ -12107,6 +12107,74 @@ public final class com/eignex/klause/solver/execution/FiniteSolveVerdict : java/
 	public static fun values ()[Lcom/eignex/klause/solver/execution/FiniteSolveVerdict;
 }
 
+public final class com/eignex/klause/solver/execution/SourceExecutionCallbacks {
+	public fun <init> ()V
+	public fun <init> (Lcom/eignex/klause/solver/execution/FiniteSolveCallbacks;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/execution/FiniteSolveCallbacks;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/execution/FiniteSolveCallbacks;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/execution/FiniteSolveCallbacks;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getFinite ()Lcom/eignex/klause/solver/execution/FiniteSolveCallbacks;
+	public final fun getOnLinearIncumbent ()Lkotlin/jvm/functions/Function1;
+	public final fun getOnLinearSourceIncumbent ()Lkotlin/jvm/functions/Function1;
+	public final fun getOnQuadraticIncumbent ()Lkotlin/jvm/functions/Function1;
+}
+
+public final class com/eignex/klause/solver/execution/SourceExecutionKind : java/lang/Enum {
+	public static final field FINITE Lcom/eignex/klause/solver/execution/SourceExecutionKind;
+	public static final field FUNCTIONS Lcom/eignex/klause/solver/execution/SourceExecutionKind;
+	public static final field HEURISTIC Lcom/eignex/klause/solver/execution/SourceExecutionKind;
+	public static final field LINEAR Lcom/eignex/klause/solver/execution/SourceExecutionKind;
+	public static final field NONLINEAR_INTEGER Lcom/eignex/klause/solver/execution/SourceExecutionKind;
+	public static final field POLYNOMIAL Lcom/eignex/klause/solver/execution/SourceExecutionKind;
+	public static final field REFUTED Lcom/eignex/klause/solver/execution/SourceExecutionKind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/execution/SourceExecutionKind;
+	public static fun values ()[Lcom/eignex/klause/solver/execution/SourceExecutionKind;
+}
+
+public final class com/eignex/klause/solver/execution/SourceExecutionKindKt {
+	public static final fun getExecutionKind (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;)Lcom/eignex/klause/solver/execution/SourceExecutionKind;
+}
+
+public final class com/eignex/klause/solver/execution/SourceExecutionPolicy {
+	public fun <init> ()V
+	public fun <init> (Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpConfig;Ljava/lang/Integer;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Z)V
+	public synthetic fun <init> (Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpConfig;Ljava/lang/Integer;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun finiteRequest (Lcom/eignex/klause/solver/source/FiniteSolveShape;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/presolve/PresolveConfig;ZLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;ILcom/eignex/klause/solver/source/ExecutionOptions;Ljava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Ljava/lang/Long;ZLjava/lang/Long;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solver/execution/FiniteSolveRequest;
+	public static synthetic fun finiteRequest$default (Lcom/eignex/klause/solver/execution/SourceExecutionPolicy;Lcom/eignex/klause/solver/source/FiniteSolveShape;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/presolve/PresolveConfig;ZLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;ILcom/eignex/klause/solver/source/ExecutionOptions;Ljava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Ljava/lang/Long;ZLjava/lang/Long;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/solver/execution/FiniteSolveRequest;
+	public final fun getExplicitPresolve ()Z
+	public final fun getLpCeiling ()Lcom/eignex/klause/lp/bounding/LpConfig;
+	public final fun getPortfolioArms ()Ljava/lang/Integer;
+	public final fun getPortfolioLpCeiling ()Lcom/eignex/klause/lp/bounding/LpConfig;
+	public final fun getZeroObjectivePricing ()Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;
+}
+
+public final class com/eignex/klause/solver/execution/SourceExecutionRequest {
+	public fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/execution/SourceExecutionPolicy;Lcom/eignex/klause/solver/source/ExecutionOptions;Lkotlin/jvm/functions/Function1;ILjava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveConfig;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/execution/SourceExecutionPolicy;Lcom/eignex/klause/solver/source/ExecutionOptions;Lkotlin/jvm/functions/Function1;ILjava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveConfig;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/open/NonlinearIntegerTheoryParams;I)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/open/NonlinearIntegerTheoryParams;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/open/TranscendentalTheoryParams;I)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/open/TranscendentalTheoryParams;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/source/ExecutionOptions;Lkotlin/jvm/functions/Function1;ILjava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveConfig;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/source/ExecutionOptions;Lkotlin/jvm/functions/Function1;ILjava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveConfig;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/open/TheoryParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;ILcom/eignex/klause/presolve/PresolveConfig;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;)V
+	public synthetic fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/open/TheoryParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;ILcom/eignex/klause/presolve/PresolveConfig;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCores ()I
+	public final fun getFiniteRequest ()Lkotlin/jvm/functions/Function1;
+	public final fun getInvocation ()Lcom/eignex/klause/solver/source/PreparedSourceInvocation;
+	public final fun getNodeBudget ()Lcom/eignex/klause/backtrack/NodeBudget;
+	public final fun getNonlinearInteger ()Lcom/eignex/klause/solver/open/NonlinearIntegerTheoryParams;
+	public final fun getPolicy ()Lcom/eignex/klause/solver/execution/SourceExecutionPolicy;
+	public final fun getPolynomial ()Lcom/eignex/klause/solver/open/PolynomialTheoryParams;
+	public final fun getPrepareOnly ()Z
+	public final fun getPresolveBudget ()Lcom/eignex/klause/presolve/PresolveBudget;
+	public final fun getPresolveCancellation ()Lcom/eignex/klause/util/ExecutionControl;
+	public final fun getPresolveConfig ()Lcom/eignex/klause/presolve/PresolveConfig;
+	public final fun getTheory ()Lcom/eignex/klause/solver/open/TheoryParams;
+	public final fun getTranscendental ()Lcom/eignex/klause/solver/open/TranscendentalTheoryParams;
+}
+
 public final class com/eignex/klause/solver/incumbent/Candidate {
 	public fun <init> (Ljava/lang/Object;Ljava/lang/Object;)V
 	public final fun component1 ()Ljava/lang/Object;
@@ -13067,74 +13135,9 @@ public final class com/eignex/klause/solver/pipeline/LinearSourceOutcome {
 	public final fun getSource ()Lcom/eignex/klause/ir/LinearSourceProblem;
 }
 
-public final class com/eignex/klause/solver/pipeline/SourceExecutionCallbacks {
-	public fun <init> ()V
-	public fun <init> (Lcom/eignex/klause/solver/execution/FiniteSolveCallbacks;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/execution/FiniteSolveCallbacks;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/execution/FiniteSolveCallbacks;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)V
-	public synthetic fun <init> (Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/execution/FiniteSolveCallbacks;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getFinite ()Lcom/eignex/klause/solver/execution/FiniteSolveCallbacks;
-	public final fun getOnLinearIncumbent ()Lkotlin/jvm/functions/Function1;
-	public final fun getOnLinearSourceIncumbent ()Lkotlin/jvm/functions/Function1;
-	public final fun getOnQuadraticIncumbent ()Lkotlin/jvm/functions/Function1;
-}
-
-public final class com/eignex/klause/solver/pipeline/SourceExecutionKind : java/lang/Enum {
-	public static final field FINITE Lcom/eignex/klause/solver/pipeline/SourceExecutionKind;
-	public static final field FUNCTIONS Lcom/eignex/klause/solver/pipeline/SourceExecutionKind;
-	public static final field HEURISTIC Lcom/eignex/klause/solver/pipeline/SourceExecutionKind;
-	public static final field LINEAR Lcom/eignex/klause/solver/pipeline/SourceExecutionKind;
-	public static final field NONLINEAR_INTEGER Lcom/eignex/klause/solver/pipeline/SourceExecutionKind;
-	public static final field POLYNOMIAL Lcom/eignex/klause/solver/pipeline/SourceExecutionKind;
-	public static final field REFUTED Lcom/eignex/klause/solver/pipeline/SourceExecutionKind;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/pipeline/SourceExecutionKind;
-	public static fun values ()[Lcom/eignex/klause/solver/pipeline/SourceExecutionKind;
-}
-
 public final class com/eignex/klause/solver/pipeline/SourceExecutionKt {
-	public static final fun execute (Lcom/eignex/klause/solver/source/SourceSetup;Lcom/eignex/klause/solver/pipeline/SourceExecutionRequest;Lcom/eignex/klause/solver/pipeline/SourceExecutionCallbacks;)Lcom/eignex/klause/solver/pipeline/SourceExecutionResult;
-	public static synthetic fun execute$default (Lcom/eignex/klause/solver/source/SourceSetup;Lcom/eignex/klause/solver/pipeline/SourceExecutionRequest;Lcom/eignex/klause/solver/pipeline/SourceExecutionCallbacks;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SourceExecutionResult;
-	public static final fun getExecutionKind (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;)Lcom/eignex/klause/solver/pipeline/SourceExecutionKind;
-}
-
-public final class com/eignex/klause/solver/pipeline/SourceExecutionPolicy {
-	public fun <init> ()V
-	public fun <init> (Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpConfig;Ljava/lang/Integer;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;Z)V
-	public synthetic fun <init> (Lcom/eignex/klause/lp/bounding/LpConfig;Lcom/eignex/klause/lp/bounding/LpConfig;Ljava/lang/Integer;Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun finiteRequest (Lcom/eignex/klause/solver/source/FiniteSolveShape;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/presolve/PresolveConfig;ZLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;ILcom/eignex/klause/solver/source/ExecutionOptions;Ljava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Ljava/lang/Long;ZLjava/lang/Long;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solver/execution/FiniteSolveRequest;
-	public static synthetic fun finiteRequest$default (Lcom/eignex/klause/solver/pipeline/SourceExecutionPolicy;Lcom/eignex/klause/solver/source/FiniteSolveShape;Lcom/eignex/klause/solver/plan/FiniteEngine;Lcom/eignex/klause/presolve/PresolveConfig;ZLcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;ILcom/eignex/klause/solver/source/ExecutionOptions;Ljava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Ljava/lang/Long;ZLjava/lang/Long;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/solver/execution/FiniteSolveRequest;
-	public final fun getExplicitPresolve ()Z
-	public final fun getLpCeiling ()Lcom/eignex/klause/lp/bounding/LpConfig;
-	public final fun getPortfolioArms ()Ljava/lang/Integer;
-	public final fun getPortfolioLpCeiling ()Lcom/eignex/klause/lp/bounding/LpConfig;
-	public final fun getZeroObjectivePricing ()Lcom/eignex/klause/lp/engine/LpZeroObjectivePricing;
-}
-
-public final class com/eignex/klause/solver/pipeline/SourceExecutionRequest {
-	public fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/open/NonlinearIntegerTheoryParams;I)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/open/NonlinearIntegerTheoryParams;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/open/TranscendentalTheoryParams;I)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/open/TranscendentalTheoryParams;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/pipeline/SourceExecutionPolicy;Lcom/eignex/klause/solver/source/ExecutionOptions;Lkotlin/jvm/functions/Function1;ILjava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveConfig;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/pipeline/SourceExecutionPolicy;Lcom/eignex/klause/solver/source/ExecutionOptions;Lkotlin/jvm/functions/Function1;ILjava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveConfig;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/source/ExecutionOptions;Lkotlin/jvm/functions/Function1;ILjava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveConfig;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lcom/eignex/klause/solver/source/ExecutionOptions;Lkotlin/jvm/functions/Function1;ILjava/lang/Long;Lcom/eignex/klause/backtrack/NodeBudget;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveConfig;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/open/TheoryParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;ILcom/eignex/klause/presolve/PresolveConfig;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;)V
-	public synthetic fun <init> (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/solver/open/TheoryParams;Lcom/eignex/klause/solver/open/PolynomialTheoryParams;ILcom/eignex/klause/presolve/PresolveConfig;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/presolve/PresolveBudget;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getCores ()I
-	public final fun getFiniteRequest ()Lkotlin/jvm/functions/Function1;
-	public final fun getInvocation ()Lcom/eignex/klause/solver/source/PreparedSourceInvocation;
-	public final fun getNodeBudget ()Lcom/eignex/klause/backtrack/NodeBudget;
-	public final fun getNonlinearInteger ()Lcom/eignex/klause/solver/open/NonlinearIntegerTheoryParams;
-	public final fun getPolicy ()Lcom/eignex/klause/solver/pipeline/SourceExecutionPolicy;
-	public final fun getPolynomial ()Lcom/eignex/klause/solver/open/PolynomialTheoryParams;
-	public final fun getPrepareOnly ()Z
-	public final fun getPresolveBudget ()Lcom/eignex/klause/presolve/PresolveBudget;
-	public final fun getPresolveCancellation ()Lcom/eignex/klause/util/ExecutionControl;
-	public final fun getPresolveConfig ()Lcom/eignex/klause/presolve/PresolveConfig;
-	public final fun getTheory ()Lcom/eignex/klause/solver/open/TheoryParams;
-	public final fun getTranscendental ()Lcom/eignex/klause/solver/open/TranscendentalTheoryParams;
+	public static final fun execute (Lcom/eignex/klause/solver/source/SourceSetup;Lcom/eignex/klause/solver/execution/SourceExecutionRequest;Lcom/eignex/klause/solver/execution/SourceExecutionCallbacks;)Lcom/eignex/klause/solver/pipeline/SourceExecutionResult;
+	public static synthetic fun execute$default (Lcom/eignex/klause/solver/source/SourceSetup;Lcom/eignex/klause/solver/execution/SourceExecutionRequest;Lcom/eignex/klause/solver/execution/SourceExecutionCallbacks;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/SourceExecutionResult;
 }
 
 public abstract class com/eignex/klause/solver/pipeline/SourceExecutionResult : com/eignex/klause/ir/SourceSemanticsOwner {

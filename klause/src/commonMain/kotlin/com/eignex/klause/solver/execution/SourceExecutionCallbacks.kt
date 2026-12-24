@@ -1,0 +1,30 @@
+package com.eignex.klause.solver.execution
+
+import com.eignex.klause.solver.open.QuadraticIncumbentPublication
+import com.eignex.klause.solver.open.SourceIncumbentPublication
+
+/** Streaming publications retain their native source-coordinate and exact-value contracts. */
+class SourceExecutionCallbacks(
+    /** Finite source samples and portfolio improvements. */
+    val finite: FiniteSolveCallbacks = FiniteSolveCallbacks({}, {}),
+    /** Checked source improvements with rational objective values. */
+    val onLinearIncumbent: ((SourceIncumbentPublication) -> Unit)? = null,
+    /** Checked exact polynomial source improvements, including algebraic values. */
+    val onQuadraticIncumbent: ((QuadraticIncumbentPublication) -> Unit)? = null,
+) {
+    private var sourceIncumbent: ((com.eignex.klause.solver.validation.LinearSourceWitness) -> Unit)? = null
+
+    /** Checked original-unit linear point, emitted before its ordinary engine callback. */
+    val onLinearSourceIncumbent: ((com.eignex.klause.solver.validation.LinearSourceWitness) -> Unit)?
+        get() = sourceIncumbent
+
+    /** Observe original declaration coordinates and source-unit values after source checking. */
+    constructor(
+        onLinearSourceIncumbent: (com.eignex.klause.solver.validation.LinearSourceWitness) -> Unit,
+        finite: FiniteSolveCallbacks = FiniteSolveCallbacks({}, {}),
+        onLinearIncumbent: ((SourceIncumbentPublication) -> Unit)? = null,
+        onQuadraticIncumbent: ((QuadraticIncumbentPublication) -> Unit)? = null,
+    ) : this(finite, onLinearIncumbent, onQuadraticIncumbent) {
+        sourceIncumbent = onLinearSourceIncumbent
+    }
+}
