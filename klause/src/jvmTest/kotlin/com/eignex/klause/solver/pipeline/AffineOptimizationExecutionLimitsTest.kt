@@ -13,9 +13,11 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
@@ -47,26 +49,21 @@ class AffineOptimizationExecutionLimitsTest(private val sense: ObjectiveSense, p
         }
     }
 
+    private fun optimize(request: PolynomialTheoryRequest): QuadraticOptimizationResult {
+        val engine = FiniteEngine.BACKTRACK
+        return if (affine) OpenTheoryPipeline.optimize(request, linear, engine = engine, sense = sense).result
+        else OpenTheoryPipeline.minimize(request, quadratic, engine = engine, sense = sense).result
+    }
+
+    private fun AlgebraicArithmetic.objectiveAt(x: AlgebraicReal): AlgebraicReal =
+        add(rational(BigFraction.ofLong(7)), multiply(rational(BigFraction.ofLong(coefficient)), x))
+
     @Test
     fun `a strict affine limit should stay unattained in source direction`() {
         val parsed = SmtLibPolynomial.parse("(declare-const x Real) (assert (> x 0)) (check-sat)")
         val request = parsed.realSource(defaultIrSemantics).pipelineRequest()
 
-        val result = if (affine) {
-            OpenTheoryPipeline.optimize(
-                request,
-                linear,
-                engine = FiniteEngine.BACKTRACK,
-                sense = sense,
-            ).result
-        } else {
-            OpenTheoryPipeline.minimize(
-                request,
-                quadratic,
-                engine = FiniteEngine.BACKTRACK,
-                sense = sense,
-            ).result
-        }
+        val result = optimize(request)
 
         val limit = assertIs<QuadraticOptimizationResult.UnattainedLimit>(result)
         val arithmetic = AlgebraicArithmetic()
@@ -86,30 +83,13 @@ class AffineOptimizationExecutionLimitsTest(private val sense: ObjectiveSense, p
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
 
-        val result = if (affine) {
-            OpenTheoryPipeline.optimize(
-                source.pipelineRequest(),
-                linear,
-                engine = FiniteEngine.BACKTRACK,
-                sense = sense,
-            ).result
-        } else {
-            OpenTheoryPipeline.minimize(
-                source.pipelineRequest(),
-                quadratic,
-                engine = FiniteEngine.BACKTRACK,
-                sense = sense,
-            ).result
-        }
+        val result = optimize(source.pipelineRequest())
 
         val unbounded = assertIs<QuadraticOptimizationResult.Unbounded>(result)
         assertEquals(sense, unbounded.sense)
         val x = requireNotNull(unbounded.incumbent.sample.algebraicReals)[0]
         val arithmetic = AlgebraicArithmetic()
-        val expected = arithmetic.add(
-            arithmetic.rational(BigFraction.ofLong(7)),
-            arithmetic.multiply(arithmetic.rational(BigFraction.ofLong(coefficient)), x),
-        )
+        val expected = arithmetic.objectiveAt(x)
         assertEquals(0, arithmetic.compare(expected, unbounded.incumbent.value))
     }
 
@@ -117,21 +97,7 @@ class AffineOptimizationExecutionLimitsTest(private val sense: ObjectiveSense, p
     fun `affine infeasibility should not produce an incumbent`() {
         val source = realProblem(realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(0.0))
 
-        val result = if (affine) {
-            OpenTheoryPipeline.optimize(
-                source.pipelineRequest(),
-                linear,
-                engine = FiniteEngine.BACKTRACK,
-                sense = sense,
-            ).result
-        } else {
-            OpenTheoryPipeline.minimize(
-                source.pipelineRequest(),
-                quadratic,
-                engine = FiniteEngine.BACKTRACK,
-                sense = sense,
-            ).result
-        }
+        val result = optimize(source.pipelineRequest())
 
         assertEquals(sense, assertIs<QuadraticOptimizationResult.Infeasible>(result).sense)
     }
@@ -144,31 +110,14 @@ class AffineOptimizationExecutionLimitsTest(private val sense: ObjectiveSense, p
             realUpper = doubleArrayOf(2.0, 2.0),
         )
 
-        val result = if (affine) {
-            OpenTheoryPipeline.optimize(
-                source.pipelineRequest(),
-                linear,
-                engine = FiniteEngine.BACKTRACK,
-                sense = sense,
-            ).result
-        } else {
-            OpenTheoryPipeline.minimize(
-                source.pipelineRequest(),
-                quadratic,
-                engine = FiniteEngine.BACKTRACK,
-                sense = sense,
-            ).result
-        }
+        val result = optimize(source.pipelineRequest())
 
         val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result)
         val arithmetic = AlgebraicArithmetic()
         val x = requireNotNull(optimum.incumbent.sample.algebraicReals)[0]
         assertEquals(0, arithmetic.signAt(RationalPolynomial.of(-2, 0, 1), x))
         assertTrue(arithmetic.sign(x) > 0)
-        val expected = arithmetic.add(
-            arithmetic.rational(BigFraction.ofLong(7)),
-            arithmetic.multiply(arithmetic.rational(BigFraction.ofLong(coefficient)), x),
-        )
+        val expected = arithmetic.objectiveAt(x)
         assertEquals(0, arithmetic.compare(expected, optimum.incumbent.value))
         assertEquals(0, arithmetic.compare(expected, optimum.bound.value))
         assertEquals(sense, optimum.sense)
