@@ -499,46 +499,34 @@ class OpenTheoryMinimizer internal constructor(
     private fun Problem.withRow(row: Factor): Problem =
         withFactors(factors + row, impliedFactorMask?.let { it + false })
 
-    private fun LinearObjective.valueOf(assignment: OpenTheoryAssignment): BigInt {
-        var total = bigIntOf(constant)
-        when (assignment) {
-            is SourceCoordinateWitness -> for (i in terms.indices) {
-                total += bigIntOf(coefficients[i]) * assignment.integer(terms[i])
-            }
+    private fun LinearObjective.valueOf(assignment: OpenTheoryAssignment): BigInt = when (assignment) {
+        is SourceCoordinateWitness -> weighted { assignment.integer(it) }
 
-            is OpenTheoryAssignment.Difference -> for (i in terms.indices) {
-                total += bigIntOf(coefficients[i]) * bigIntOf(assignment.sample.intValue(terms[i]))
-            }
+        is OpenTheoryAssignment.Difference -> weighted { bigIntOf(assignment.sample.intValue(it)) }
 
-            is OpenTheoryAssignment.Sampled -> for (i in terms.indices) {
-                total += bigIntOf(coefficients[i]) * assignment.sample.exactIntValue(terms[i])
-            }
+        is OpenTheoryAssignment.Sampled -> weighted { assignment.sample.exactIntValue(it) }
 
-            is TranscendentalAssignment -> for (i in terms.indices) {
-                total += bigIntOf(coefficients[i]) * assignment.sample.exactIntValue(terms[i])
-            }
+        is TranscendentalAssignment -> weighted { assignment.sample.exactIntValue(it) }
 
-            // A mixed model carries continuous columns the objective does not weight, so its value is
-            // still the integer sum; the reals are decided alongside and contribute nothing to it.
-            is OpenTheoryAssignment.ExactLira -> for (i in terms.indices) {
-                total += bigIntOf(coefficients[i]) * assignment.assignment.intValue(terms[i])
-            }
+        // A mixed model carries continuous columns the objective does not weight, so its value is
+        // still the integer sum; the reals are decided alongside and contribute nothing to it.
+        is OpenTheoryAssignment.ExactLira -> weighted { assignment.assignment.intValue(it) }
 
-            // A real-only route has no integer column to read, which only a constant objective may ask of
-            // it: every weighted term names one.
-            is OpenTheoryAssignment.ExactLra, is OpenTheoryAssignment.ExactNra -> check(terms.isEmpty()) {
-                "a route with no integer column cannot value an objective weighting one"
-            }
-
-            // A rebuild that recovered integer columns is the only place their values exist; one that
-            // recovered none leaves them to the witness underneath, at that route's own width.
-            is OpenTheoryAssignment.Rebuilt -> {
-                val recovered = assignment.ints ?: return valueOf(assignment.base)
-                for (i in terms.indices) {
-                    total += bigIntOf(coefficients[i]) * recovered[terms[i]]
-                }
-            }
+        // A real-only route has no integer column to read, which only a constant objective may ask of
+        // it: every weighted term names one.
+        is OpenTheoryAssignment.ExactLra, is OpenTheoryAssignment.ExactNra -> weighted {
+            error("a route with no integer column cannot value an objective weighting one")
         }
+
+        // A rebuild that recovered integer columns is the only place their values exist; one that
+        // recovered none leaves them to the witness underneath, at that route's own width.
+        is OpenTheoryAssignment.Rebuilt ->
+            assignment.ints?.let { recovered -> weighted { recovered[it] } } ?: valueOf(assignment.base)
+    }
+
+    private inline fun LinearObjective.weighted(value: (Int) -> BigInt): BigInt {
+        var total = bigIntOf(constant)
+        for (i in terms.indices) total += bigIntOf(coefficients[i]) * value(terms[i])
         return total
     }
 

@@ -123,6 +123,7 @@ internal class RationalTheoryDescent(
     ): MinimizeResult? {
         result?.let { return it }
         check(!closed)
+        val stop = global or params.timeout.withAccounting(params.cancellation) or params.cancellation
         val startWork = work
         val deadline = if (sliceMillis == Long.MAX_VALUE) {
             null
@@ -137,8 +138,7 @@ internal class RationalTheoryDescent(
                 BigFraction.ONE
             }
             val completed = invocation.runSlice(global, sliceMillis, sliceNodes) { sample, exact ->
-                attestWitness(sample,
-                    global or params.timeout.withAccounting(params.cancellation) or params.cancellation)
+                attestWitness(sample, stop)
                 onIncumbent(
                     MinimizeResult.BestFound(
                         sample,
@@ -220,8 +220,7 @@ internal class RationalTheoryDescent(
             if (advanced && (work >= endWork || deadline?.hasPassedNow() == true)) return null
             val current = round ?: run {
                 external()?.let { (sample, _) ->
-                    if (!proofDeclined || retainChecked(sample,
-                            global or params.timeout.withAccounting(params.cancellation) or params.cancellation)) {
+                    if (!proofDeclined || retainChecked(sample, stop)) {
                         val exact = objective.evaluateExact(sample)
                         if (value == null || exact < requireNotNull(value)) {
                             incumbent = sample
@@ -268,8 +267,7 @@ internal class RationalTheoryDescent(
                     val exact = objective.evaluateExact(sample)
                     check(value == null || exact < requireNotNull(value))
                     val standing = checkedIncumbent
-                    if (proofDeclined && !retainChecked(sample,
-                            global or params.timeout.withAccounting(params.cancellation) or params.cancellation)) {
+                    if (proofDeclined && !retainChecked(sample, stop)) {
                         return finish(
                             if (params.timeout()) {
                                 TerminationReason.Timeout
@@ -282,8 +280,7 @@ internal class RationalTheoryDescent(
                     }
                     incumbent = sample
                     value = exact
-                    attestWitness(sample,
-                        global or params.timeout.withAccounting(params.cancellation) or params.cancellation)
+                    attestWitness(sample, stop)
                     if (proofDeclined) linearResult = partial(TerminationReason.BudgetExhausted)
                     if (!proofDeclined || checkedIncumbent !== standing) {
                         publish(
@@ -312,8 +309,11 @@ internal class RationalTheoryDescent(
                 is OpenTheoryResult.Unknown -> return finish(verdict.reason)
             }
         }
-        return finish(if (params.timeout()) TerminationReason.Timeout else TerminationReason.Cancelled)
+        return finish(interruption())
     }
+
+    private fun interruption(): TerminationReason =
+        if (params.timeout()) TerminationReason.Timeout else TerminationReason.Cancelled
 
     fun linearSnapshot(reason: TerminationReason): LinearOptimizationResult? {
         if (proofDeclined) return partial(reason)
@@ -445,28 +445,12 @@ internal class RationalTheoryDescent(
 
     override fun close() {
         if (closed) return
-        if (linearResult == null) {
-            linearResult = linearSnapshot(
-                if (params.timeout()) {
-                    TerminationReason.Timeout
-                } else {
-                    TerminationReason.Cancelled
-                },
-            )
-        }
+        if (linearResult == null) linearResult = linearSnapshot(interruption())
         linear?.close()
         round?.let { pending -> nativeStats = pending.stats.copy(lp = nativeStats.lp.mergedWith(pending.stats.lp)) }
         round?.close()
         round = null
-        if (proofDeclined && result == null) {
-            linearResult = partial(
-                if (params.timeout()) {
-                    TerminationReason.Timeout
-                } else {
-                    TerminationReason.Cancelled
-                },
-            )
-        }
+        if (proofDeclined && result == null) linearResult = partial(interruption())
         closed = true
     }
 }
