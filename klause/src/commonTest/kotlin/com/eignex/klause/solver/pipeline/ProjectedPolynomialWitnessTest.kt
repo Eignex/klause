@@ -10,6 +10,7 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
@@ -22,14 +23,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ProjectedPolynomialWitnessTest {
+    private val x = PolynomialExpression.Variable(SourceRealId(0))
+    private val auxiliary = PolynomialExpression.Variable(SourceRealId(1))
+    private val zero = PolynomialExpression.Constant.of(BigFraction.ZERO.num)
+    private val auxiliarySquareIsX =
+        PolynomialRealFormula.Atom(PolynomialExpression.Power(auxiliary, 2), PolynomialRelation.EQ, x)
+
     @Test
     fun `a complete source point should be checked without isolating its roots again`() {
-        val x = PolynomialExpression.Variable(SourceRealId(0))
-        val zero = PolynomialExpression.Constant.of(BigFraction.ZERO.num)
-        val source = PolynomialRealProblem(PolynomialRealFormula.Atom(x, PolynomialRelation.GT, zero),
-            1, 0, 1, 0, mapOf("x" to 0), emptyMap())
-        val root = AlgebraicArithmetic().roots(RationalPolynomial.of(-2, 0, 1)).last()
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.5), algebraicReals = listOf(root))
+        val source = projectedSource(PolynomialRealFormula.Atom(x, PolynomialRelation.GT, zero))
+        val point = algebraicPoint(1.5, squareRootsOfTwo().last())
         val limits = PolynomialLimits(maxDenseCoefficients = 1, maxMatrixCells = 0)
 
         val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, limits).finish()
@@ -39,14 +42,12 @@ class ProjectedPolynomialWitnessTest {
 
     @Test
     fun `resumed source checking should spend the same work as uninterrupted checking`() {
-        val x = PolynomialExpression.Variable(SourceRealId(0))
         val formula = PolynomialRealFormula.And(List(65) { index ->
             PolynomialRealFormula.Atom(x, PolynomialRelation.GT,
                 PolynomialExpression.Constant.of(BigFraction.ofLong(-index.toLong()).num))
         })
-        val source = PolynomialRealProblem(formula, 1, 0, 1, 0, mapOf("x" to 0), emptyMap())
-        val root = AlgebraicArithmetic().roots(RationalPolynomial.of(-2, 0, 1)).last()
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.5), algebraicReals = listOf(root))
+        val source = projectedSource(formula)
+        val point = algebraicPoint(1.5, squareRootsOfTwo().last())
         val resumedBudget = ArithmeticBudget(ExecutionControl.Never, 100_000)
         val uninterruptedBudget = ArithmeticBudget(ExecutionControl.Never, 100_000)
 
@@ -63,20 +64,8 @@ class ProjectedPolynomialWitnessTest {
 
     @Test
     fun `projected rational point should admit an irrational lowering auxiliary`() {
-        val x = PolynomialExpression.Variable(SourceRealId(0))
-        val auxiliary = PolynomialExpression.Variable(SourceRealId(1))
-        val formula = PolynomialRealFormula.Atom(
-            PolynomialExpression.Power(auxiliary, 2),
-            PolynomialRelation.EQ,
-            x,
-        )
-        val source = PolynomialRealProblem(formula, 2, 0, 1, 0, mapOf("x" to 0), emptyMap())
-        val point = Sample(
-            booleanArrayOf(),
-            longArrayOf(),
-            doubleArrayOf(2.0),
-            exactReals = listOf(BigFraction.ofLong(2)),
-        )
+        val source = projectedSource(auxiliarySquareIsX, realColumns = 2)
+        val point = rationalPoint(2)
 
         val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, PolynomialLimits())
             .use { pending ->
@@ -89,79 +78,35 @@ class ProjectedPolynomialWitnessTest {
 
     @Test
     fun `projected algebraic point should admit its lowering extension`() {
-        val x = PolynomialExpression.Variable(SourceRealId(0))
-        val auxiliary = PolynomialExpression.Variable(SourceRealId(1))
         val formula = PolynomialRealFormula.Atom(
             auxiliary,
             PolynomialRelation.EQ,
             PolynomialExpression.Power(x, 2),
         )
-        val source = PolynomialRealProblem(formula, 2, 0, 1, 0, mapOf("x" to 0), emptyMap())
-        val root = AlgebraicArithmetic().roots(
-            RationalPolynomial(
-                listOf(BigFraction.ofLong(-2), BigFraction.ZERO, BigFraction.ONE),
-            ),
-        ).last()
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.5), algebraicReals = listOf(root))
+        val source = projectedSource(formula, realColumns = 2)
+        val point = algebraicPoint(1.5, squareRootsOfTwo().last())
 
-        val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, PolynomialLimits())
-            .finish()
+        val checked = checkProjected(source, point)
 
         assertIs<SourceEvidenceCheck.Checked>(checked)
     }
 
     @Test
     fun `another root of the same polynomial should not replace the source point`() {
-        val x = PolynomialExpression.Variable(SourceRealId(0))
-        val zero = PolynomialExpression.Constant.of(BigFraction.ZERO.num)
-        val source = PolynomialRealProblem(
-            PolynomialRealFormula.Atom(x, PolynomialRelation.GT, zero),
-            1,
-            0,
-            1,
-            0,
-            mapOf("x" to 0),
-            emptyMap(),
-        )
-        val root = AlgebraicArithmetic().roots(
-            RationalPolynomial(
-                listOf(BigFraction.ofLong(-2), BigFraction.ZERO, BigFraction.ONE),
-            ),
-        ).first()
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-1.5), algebraicReals = listOf(root))
+        val source = projectedSource(PolynomialRealFormula.Atom(x, PolynomialRelation.GT, zero))
+        val point = algebraicPoint(-1.5, squareRootsOfTwo().first())
 
-        val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, PolynomialLimits())
-            .finish()
+        val checked = checkProjected(source, point)
 
         assertIs<SourceEvidenceCheck.Rejected>(checked)
     }
 
     @Test
     fun `source point without a real lowering extension should be rejected`() {
-        val x = PolynomialExpression.Variable(SourceRealId(0))
-        val auxiliary = PolynomialExpression.Variable(SourceRealId(1))
-        val source = PolynomialRealProblem(
-            PolynomialRealFormula.Atom(
-                PolynomialExpression.Power(auxiliary, 2),
-                PolynomialRelation.EQ,
-                x,
-            ),
-            2,
-            0,
-            1,
-            0,
-            mapOf("x" to 0),
-            emptyMap(),
-        )
-        val point = Sample(
-            booleanArrayOf(),
-            longArrayOf(),
-            doubleArrayOf(-1.0),
-            exactReals = listOf(BigFraction.MINUS_ONE),
-        )
+        val source = projectedSource(auxiliarySquareIsX, realColumns = 2)
+        val point = rationalPoint(-1)
 
-        val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, PolynomialLimits())
-            .finish()
+        val checked = checkProjected(source, point)
 
         assertIs<SourceEvidenceCheck.Rejected>(checked)
     }
@@ -172,8 +117,7 @@ class ProjectedPolynomialWitnessTest {
         val source = PolynomialRealProblem(auxiliary, 0, 1, 0, 0, emptyMap(), emptyMap())
         val point = Sample(booleanArrayOf(), longArrayOf())
 
-        val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, PolynomialLimits())
-            .finish()
+        val checked = checkProjected(source, point)
 
         assertIs<SourceEvidenceCheck.Checked>(checked)
     }
@@ -184,27 +128,17 @@ class ProjectedPolynomialWitnessTest {
         val source = PolynomialRealProblem(variable, 0, 1, 0, 1, emptyMap(), mapOf("b" to 0))
         val point = Sample(booleanArrayOf(false), longArrayOf())
 
-        val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, PolynomialLimits())
-            .finish()
+        val checked = checkProjected(source, point)
 
         assertIs<SourceEvidenceCheck.Rejected>(checked)
     }
 
     @Test
     fun `approximate source coordinates should withhold exact checking`() {
-        val source = PolynomialRealProblem(
-            PolynomialRealFormula.Constant(true),
-            1,
-            0,
-            1,
-            0,
-            mapOf("x" to 0),
-            emptyMap(),
-        )
+        val source = projectedSource(PolynomialRealFormula.Constant(true))
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
 
-        val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, PolynomialLimits())
-            .finish()
+        val checked = checkProjected(source, point)
 
         assertIs<SourceEvidenceCheck.Unavailable>(checked)
     }
@@ -218,31 +152,31 @@ class ProjectedPolynomialWitnessTest {
                 spent += units
             }
         }
-        val x = PolynomialExpression.Variable(SourceRealId(0))
-        val auxiliary = PolynomialExpression.Variable(SourceRealId(1))
-        val source = PolynomialRealProblem(
-            PolynomialRealFormula.Atom(
-                PolynomialExpression.Power(auxiliary, 2),
-                PolynomialRelation.EQ,
-                x,
-            ),
-            2,
-            0,
-            1,
-            0,
-            mapOf("x" to 0),
-            emptyMap(),
-        )
-        val point = Sample(
-            booleanArrayOf(),
-            longArrayOf(),
-            doubleArrayOf(2.0),
-            exactReals = listOf(BigFraction.ofLong(2)),
-        )
+        val source = projectedSource(auxiliarySquareIsX, realColumns = 2)
+        val point = rationalPoint(2)
 
         val checked = prepareProjectedPolynomialWitness(source, point, cancellation, PolynomialLimits()).finish()
 
         assertIs<SourceEvidenceCheck.Unavailable>(checked)
         assertTrue(spent >= 4L)
     }
+
+    // Column 0 is the source column x; every further real column is an auxiliary of the lowering.
+    private fun projectedSource(formula: PolynomialRealFormula, realColumns: Int = 1) =
+        PolynomialRealProblem(formula, realColumns, 0, 1, 0, mapOf("x" to 0), emptyMap())
+
+    private fun squareRootsOfTwo() = AlgebraicArithmetic().roots(RationalPolynomial.of(-2, 0, 1))
+
+    private fun algebraicPoint(approximation: Double, exact: AlgebraicReal) =
+        Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(approximation), algebraicReals = listOf(exact))
+
+    private fun rationalPoint(value: Long) = Sample(
+        booleanArrayOf(),
+        longArrayOf(),
+        doubleArrayOf(value.toDouble()),
+        exactReals = listOf(BigFraction.ofLong(value)),
+    )
+
+    private fun checkProjected(source: PolynomialRealProblem, point: Sample) =
+        prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, PolynomialLimits()).finish()
 }
