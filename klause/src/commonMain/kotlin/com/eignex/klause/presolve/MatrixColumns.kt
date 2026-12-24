@@ -341,29 +341,7 @@ internal class MatrixColumns private constructor(
             realColumnsModified = true
             return true
         }
-        if (normalized > currentUpper) {
-            if (relaxesRows) {
-                val prevFeasLo = if (currentLower.isFinite()) {
-                    currentLower - boundSlack(currentLower)
-                } else {
-                    Double.NEGATIVE_INFINITY
-                }
-                val feasLo = maxOf(prevFeasLo, normalized - boundSlack(normalized))
-                val feasHi = currentUpper + boundSlack(currentUpper)
-                if (feasLo <= feasHi) {
-                    val mid = normalizeZero((0.5 * feasLo + 0.5 * feasHi).coerceIn(feasLo, feasHi))
-                    if (currentLower == mid && currentUpper == mid) return false
-                    realLower[r] = mid
-                    realUpper[r] = mid
-                    realColumnsModified = true
-                    return true
-                }
-            }
-            realLower[r] = normalized
-            infeasible = true
-            realColumnsModified = true
-            return true
-        }
+        if (normalized > currentUpper) return crossReal(r, normalized, currentUpper)
         realLower[r] = normalized
         realColumnsModified = true
         return true
@@ -381,30 +359,31 @@ internal class MatrixColumns private constructor(
             realColumnsModified = true
             return true
         }
-        if (normalized < currentLower) {
-            if (relaxesRows) {
-                val feasLo = currentLower - boundSlack(currentLower)
-                val prevFeasHi = if (currentUpper.isFinite()) {
-                    currentUpper + boundSlack(currentUpper)
-                } else {
-                    Double.POSITIVE_INFINITY
-                }
-                val feasHi = minOf(prevFeasHi, normalized + boundSlack(normalized))
-                if (feasLo <= feasHi) {
-                    val mid = normalizeZero((0.5 * feasLo + 0.5 * feasHi).coerceIn(feasLo, feasHi))
-                    if (currentLower == mid && currentUpper == mid) return false
-                    realLower[r] = mid
-                    realUpper[r] = mid
-                    realColumnsModified = true
-                    return true
-                }
-            }
-            realUpper[r] = normalized
-            infeasible = true
-            realColumnsModified = true
-            return true
-        }
+        if (normalized < currentLower) return crossReal(r, currentLower, normalized)
         realUpper[r] = normalized
+        realColumnsModified = true
+        return true
+    }
+
+    // Stores a lower side above the upper one. Sides whose slacks overlap still fix the column inside the overlap.
+    private fun crossReal(r: Int, lower: Double, upper: Double): Boolean {
+        val currentLower = realLower[r]
+        val currentUpper = realUpper[r]
+        if (relaxesRows) {
+            val feasLo = maxOf(currentLower - boundSlack(currentLower), lower - boundSlack(lower))
+            val feasHi = minOf(currentUpper + boundSlack(currentUpper), upper + boundSlack(upper))
+            if (feasLo <= feasHi) {
+                val mid = normalizeZero((0.5 * feasLo + 0.5 * feasHi).coerceIn(feasLo, feasHi))
+                if (currentLower == mid && currentUpper == mid) return false
+                realLower[r] = mid
+                realUpper[r] = mid
+                realColumnsModified = true
+                return true
+            }
+        }
+        realLower[r] = lower
+        realUpper[r] = upper
+        infeasible = true
         realColumnsModified = true
         return true
     }

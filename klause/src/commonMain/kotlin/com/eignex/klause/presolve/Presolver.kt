@@ -543,46 +543,35 @@ object Presolver {
             config.abortFraction,
         )
         val m = host.matrix
-        val foldsSingleVar = PresolvePass.STRENGTHEN_COEFFICIENTS in passes ||
-            PresolvePass.REMOVE_REDUNDANT in passes
-        var postFolded = false
-        if (!rounds.infeasible && m != null && !m.infeasible && foldsSingleVar && !stop()) {
-            val pollOnly = ExecutionControl { stop() }
-            postFolded = m.foldAllSingleVarRows(pollOnly)
-        }
+        val folded = if (rounds.infeasible || m == null) null else foldLeftoverRows(m, passes, stop)
         cancellation()
         val infeasible = rounds.infeasible || m?.infeasible == true
-        val fired = if (postFolded && rounds.fired.isEmpty()) {
-            listOf(
-                if (PresolvePass.STRENGTHEN_COEFFICIENTS in passes) {
-                    PresolvePass.STRENGTHEN_COEFFICIENTS
-                } else {
-                    PresolvePass.REMOVE_REDUNDANT
-                },
-            )
-        } else {
-            rounds.fired
+        val fired = rounds.fired.ifEmpty { listOfNotNull(folded) }
+        val transformed = when {
+            infeasible -> problem
+            m == null || (!m.modified && fired.isEmpty()) -> return SourcePresolved(problem)
+            else -> checkNotNull(PresolveMatrixCodec.materialize(m))
         }
-        if (infeasible) {
-            return SourcePresolved(
-                problem,
-                fired,
-                infeasible = true,
-                rebuild = host.composedRebuilds(),
-                objective = host.ctx.linearObjective,
-            )
-        }
-        if (m == null || (!m.modified && fired.isEmpty())) {
-            return SourcePresolved(problem)
-        }
-        val materialized = checkNotNull(PresolveMatrixCodec.materialize(m))
         return SourcePresolved(
-            materialized,
+            transformed,
             fired,
-            infeasible = false,
+            infeasible = infeasible,
             rebuild = host.composedRebuilds(),
             objective = host.ctx.linearObjective,
         )
+    }
+
+    // Folds the single-variable rows the rounds left into column bounds. Returns the pass that owns the change.
+    private fun foldLeftoverRows(
+        matrix: PresolveMatrix,
+        passes: List<PresolvePass>,
+        stop: ExecutionControl,
+    ): PresolvePass? {
+        val owner = listOf(PresolvePass.STRENGTHEN_COEFFICIENTS, PresolvePass.REMOVE_REDUNDANT)
+            .firstOrNull { it in passes } ?: return null
+        if (matrix.infeasible || stop()) return null
+        val pollOnly = ExecutionControl { stop() }
+        return owner.takeIf { matrix.foldAllSingleVarRows(pollOnly) }
     }
 
     private fun problemPasses(
@@ -664,22 +653,10 @@ object Presolver {
         }
 
         val m = host.matrix
-        val foldsSingleVar = PresolvePass.STRENGTHEN_COEFFICIENTS in passes ||
-            PresolvePass.REMOVE_REDUNDANT in passes
-        var postFolded = false
-        if (!infeasible && m != null && !m.infeasible && foldsSingleVar && !stop()) {
-            val pollOnly = ExecutionControl { stop() }
-            postFolded = m.foldAllSingleVarRows(pollOnly)
-            if (m.infeasible) infeasible = true
-        }
-        if (postFolded && fired.isEmpty()) {
-            fired.add(
-                if (PresolvePass.STRENGTHEN_COEFFICIENTS in passes) {
-                    PresolvePass.STRENGTHEN_COEFFICIENTS
-                } else {
-                    PresolvePass.REMOVE_REDUNDANT
-                },
-            )
+        if (!infeasible && m != null && !m.infeasible) {
+            val folded = foldLeftoverRows(m, passes, stop)
+            if (folded != null && fired.isEmpty()) fired.add(folded)
+            infeasible = m.infeasible
         }
         cancellation()
 
@@ -701,25 +678,14 @@ object Presolver {
             val domains = Array(m.numIntVars) { v ->
                 m.columns.closedIntDomainOrNull(v) ?: problem.rootIntDomain(v)
             }
-            if (infeasible || m.infeasible) {
-                observation.preparationRefuted()
+            val refuted = infeasible || m.infeasible
+            if (refuted || ctx.presolveBudget?.admitsRootConstruction(materialized, token) == false) {
+                if (refuted) observation.preparationRefuted() else observation.preparationInterrupted()
                 BakedProblem.fromPresolvedRoot(
                     base = problem,
                     domains = domains,
                     factors = materialized.factors.asList(),
-                    deductions = PropagationResult.Unsat(),
-                    cancellation = token,
-                    realLower = materialized.realLower,
-                    realUpper = materialized.realUpper,
-                    numBoolVars = m.numBoolVars,
-                )
-            } else if (ctx.presolveBudget?.admitsRootConstruction(materialized, token) == false) {
-                observation.preparationInterrupted()
-                BakedProblem.fromPresolvedRoot(
-                    base = problem,
-                    domains = domains,
-                    factors = materialized.factors.asList(),
-                    deductions = m.columns.boolFixings(),
+                    deductions = if (refuted) PropagationResult.Unsat() else m.columns.boolFixings(),
                     cancellation = token,
                     realLower = materialized.realLower,
                     realUpper = materialized.realUpper,
