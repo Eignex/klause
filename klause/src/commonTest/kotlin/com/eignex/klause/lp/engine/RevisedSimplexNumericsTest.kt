@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisRepairControl
+import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
@@ -261,6 +262,52 @@ class RevisedSimplexNumericsTest {
             val thrown = assertFailsWith<RuntimeException> { simplex.solve() }
 
             assertSame(failure, thrown)
+        }
+    }
+
+    @Test
+    fun `bad solve quality on a fresh basis should still reach the optimum without a rebuild`() {
+        val builder = LpBuilder()
+        repeat(10) {
+            val x = builder.addVar(0L, 10L, cost = 1L)
+            builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
+        }
+        val model = builder.build(Sense.MINIMIZE)
+        var distortions = 0
+
+        RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(enabled = false),
+            basisSolverFactory = { matrix ->
+                val delegate = FailingRefactorBasisSolver(KotlinBasisSolver(matrix), failAt = 2)
+                object : BasisSolver by delegate {
+                    override fun btran(x: IndexedVector, expectedDensity: Double) {
+                        delegate.btran(x, expectedDensity)
+                        if (delegate.updateCount == 0 && distortions < 8) {
+                            val scaled = x.toDoubleArray()
+                            for (i in scaled.indices) scaled[i] *= 10.0
+                            x.scatter(scaled)
+                            distortions++
+                        }
+                    }
+
+                    override fun solveQuality(
+                        rhs: DoubleArray,
+                        solution: IndexedVector,
+                        transpose: Boolean,
+                    ): BasisSolveQuality = if (delegate.updateCount == 0) {
+                        BasisSolveQuality(1e-4, 1e-4)
+                    } else {
+                        delegate.solveQuality(rhs, solution, transpose)
+                    }
+                }
+            },
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            assertTrue(result.optimal)
+            assertEquals(10.0, result.objective, 1e-9)
+            assertEquals(10L, integerDualLowerBoundCeil(model, result.duals))
         }
     }
 

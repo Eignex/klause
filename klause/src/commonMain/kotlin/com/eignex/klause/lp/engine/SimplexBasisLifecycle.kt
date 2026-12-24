@@ -20,15 +20,19 @@ internal class SimplexBasisLifecycle(m: Int, numVars: Int) {
     var unitRows = IntArray(0)
     private var retiredWork: BasisOperationWork? = null
 
+    @Suppress("LongParameterList")
     fun solver(
         matrix: SparseMatrix,
         factory: ((SparseMatrix) -> BasisSolver)?,
+        updateLimit: Int,
         entryLimit: Long,
         workLimit: Long,
         initialOrder: SymbolicLu? = null,
         cancelled: () -> Boolean,
     ): BasisSolver = current ?: (factory?.invoke(matrix) ?: KotlinBasisSolver(
-        matrix, policy = LuPivotPolicy(maxEntries = entryLimit, maxWork = workLimit, cancelled = cancelled),
+        matrix,
+        policy = LuPivotPolicy(maxEntries = entryLimit, maxWork = workLimit, cancelled = cancelled),
+        updateLimit = updateLimit,
         initialOrder = initialOrder,
     )).also { current = it }
 
