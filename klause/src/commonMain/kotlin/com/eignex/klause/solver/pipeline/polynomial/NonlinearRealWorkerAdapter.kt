@@ -6,8 +6,6 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.selector.SolutionGuided
-import com.eignex.klause.engine.SearchEvent
-import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
@@ -37,28 +35,22 @@ import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.incumbent.QuadraticWitnessPublication
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.objective.quadraticBoxBound
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
-import com.eignex.klause.solver.open.publishedDouble
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.arm
-import com.eignex.klause.solver.result.QuadraticCertificate
-import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticIncumbent
-import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.search.FiniteFactorEnforcement
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
@@ -72,7 +64,6 @@ import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation
 import com.eignex.klause.theory.qfnra.QfNraReason
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.QfNraStats
-import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.runAll
 import com.eignex.util.numbers.BigFraction
@@ -122,13 +113,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         private val finite = bakeFinite(request.preparedPlan, model.finite, native.polynomial)
         private val sourceBoolCount = request.problem.sourceBoolCount
         private val sourceRealCount = request.problem.sourceRealCount
-        private var incumbent: QuadraticIncumbent? = null
-        private var bestLimit: AlgebraicReal? = null
-        private var limitAttained = false
-        private val branchProofs = mutableListOf<SourceDerivation>()
         private var incomplete = false
         private var repairPoint: QuadraticIncumbent? = null
-        private var rootBound: QuadraticObjectiveBound? = null
         private var rootPrepared = false
         private var traversal: QuadraticTraversalCursor? = null
         private var neighborhood: QuadraticNeighborhoodCursor? = null
@@ -136,9 +122,13 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         private val runtime = QuadraticWorkerRuntime(native, sense, { stats }, ::partial) {
             runAll({ traversal?.close() }, { neighborhood?.close() }, sink::stop)
         }
+        private val ledger = QuadraticIncumbentLedger(
+            identity, proofScope, sense, limitSense = sense, gapTolerance = request.gapTolerance, params.strategy,
+            engine, native, runtime, sink, { stats }, { completion.algebraic },
+        )
         private var terminal: QuadraticOptimizationResult? by runtime::terminal
         var readIncumbent: () -> QuadraticIncumbent? = { null }
-        var onAccepted: ((QuadraticIncumbent) -> Unit)? = null
+        var onAccepted: ((QuadraticIncumbent) -> Unit)? by ledger::onAccepted
         private val stats: SolveStats get() = neighborhood?.let { sink.snapshot().mergedWith(it.stats) }
             ?: sink.snapshot()
         private val repairCompletion = ExactNeighborhoodCompletion { condition, cancellation ->
@@ -152,8 +142,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                 quadraticBoxBound(model.source, objective, assumptions, sense,
                     completion.algebraic.arithmetic::step)?.let {
                     val value = completion.algebraic.rational(it.first)
-                    if (!native.stopped) rootBound = QuadraticObjectiveBound(value, false,
-                        certificate(QuadraticEngineDerivation.Box(it.second), QuadraticClaim.Bound))
+                    if (!native.stopped) ledger.boundRoot(value, false, QuadraticEngineDerivation.Box(it.second))
                 }
                 rootPrepared = true
             } finally {
@@ -203,25 +192,6 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
 
         override fun close() = runtime.close()
 
-        private fun better(left: AlgebraicReal, right: AlgebraicReal): Boolean =
-            completion.algebraic.compare(left, right).let { if (sense == ObjectiveSense.MINIMIZE) it < 0 else it > 0 }
-
-        private fun accept(candidate: QuadraticIncumbent, heuristic: Boolean = false) {
-            if (incumbent == null || better(candidate.value, requireNotNull(incumbent).value)) {
-                if (candidate.sample.witnessCertificate?.quadraticPublication == null) {
-                    candidate.sample.witnessCertificate = EvidenceCertificate.published(identity,
-                        QuadraticWitnessPublication(requireNotNull(proofScope), candidate))
-                }
-                incumbent = candidate
-                onAccepted?.invoke(candidate)
-                runtime.publish(candidate)
-                val approximate = candidate.value.publishedDouble()
-                sink.ls.recordIncumbent(approximate, 0.0, sink.elapsedMs())
-                val listener = if (heuristic) params.strategy.localSearch.onEvent else params.strategy.backtrack.onEvent
-                listener?.invoke(SearchEvent.Incumbent(approximate))
-            }
-        }
-
         private fun complete(): QuadraticOptimizationResult {
             while (terminal == null && !native.stopped) advanceComplete(ExecutionControl.Never, Long.MAX_VALUE, -1)
             return terminal ?: partial()
@@ -233,10 +203,10 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                 return
             }
             prepare()
-            readIncumbent()?.let { accept(it) }
+            readIncumbent()?.let { ledger.accept(it) }
             val stop = params.strategy.backtrack.cancellation.withAccounting(native.polynomial) or native
                 .polynomial or global
-            if (closeGap(stop)) return
+            if (ledger.closeGap(stop)) return
             val cursor = traversal ?: QuadraticTraversalCursor(finite, params.strategy.backtrack.copy(
                 assumptions = assumptions, cancellation =
                 params.strategy.backtrack.cancellation.withAccounting(native.polynomial) or native.polynomial,
@@ -246,85 +216,31 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             }.also { traversal = it }
             val event = cursor.advance(global, millis, nodes) { result ->
                 when (result) {
-                    is QuadraticBranchResult.Optimal -> record(result.incumbent, result.limit, true, result.proof)
-                    is QuadraticBranchResult.Limit -> record(result.incumbent, result.limit, false, result.proof)
-                    is QuadraticBranchResult.Unbounded -> {
-                        accept(result.incumbent)
-                        if (!stop()) terminal = QuadraticOptimizationResult.Unbounded(requireNotNull(incumbent),
-                            certificate(result.proof, QuadraticClaim.Unbounded), sense, stats)
+                    is QuadraticBranchResult.Optimal -> {
+                        ledger.accept(result.incumbent)
+                        ledger.record(result.limit, true, result.proof)
                     }
-                    is QuadraticBranchResult.Infeasible -> branchProofs += result.proof
+                    is QuadraticBranchResult.Limit -> {
+                        ledger.accept(result.incumbent)
+                        ledger.record(result.limit, false, result.proof)
+                    }
+                    is QuadraticBranchResult.Unbounded -> {
+                        ledger.accept(result.incumbent)
+                        if (!stop()) terminal = ledger.unbounded(result.proof)
+                    }
+                    is QuadraticBranchResult.Infeasible -> ledger.record(result.proof)
                     QuadraticBranchResult.Unknown -> incomplete = true
                 }
-                if (terminal == null) closeGap(stop)
+                if (terminal == null) ledger.closeGap(stop)
                 terminal == null
             }
             if (terminal != null) return
             if (event is SearchOutcome.Exhausted && !event.indeterminate && !incomplete && !stop()) {
-                terminal = completed(stop)
+                terminal = ledger.completed(stop)
             } else if (event != null || stop()) terminal = partial()
         }
 
-        private fun completed(stop: ExecutionControl): QuadraticOptimizationResult {
-            val proofs = QuadraticEngineDerivation.Branches(branchProofs)
-            val limit = bestLimit
-            if (limit == null) return QuadraticOptimizationResult.Infeasible(
-                certificate(proofs, QuadraticClaim.Infeasible), sense, stats,
-            )
-            val point = requireNotNull(incumbent)
-            val bound = QuadraticObjectiveBound(limit, !limitAttained, certificate(proofs, QuadraticClaim.Bound))
-            return if (limitAttained) {
-                check(completion.algebraic.compare(point.value, limit) == 0)
-                if (stop()) partial() else QuadraticOptimizationResult.Optimal(
-                    point, bound, certificate(proofs, QuadraticClaim.Optimal), sense, stats,
-                )
-            } else if (stop()) partial() else QuadraticOptimizationResult.UnattainedLimit(
-                point, bound, certificate(proofs, QuadraticClaim.UnattainedLimit), sense, stats,
-            )
-        }
-
-        private fun closeGap(stop: ExecutionControl): Boolean {
-            val policy = request.gapTolerance
-            if (policy == null || policy.isExact || stop()) return false
-            val point = incumbent ?: return false
-            val bound = rootBound ?: return false
-            if (!policy.closesDeclaredGap(point.value, bound.value, sense, completion.algebraic) || stop()) return false
-            terminal =
-                QuadraticOptimizationResult.Optimal(point, bound, bound.certificate, sense, stats, gapClosed = true)
-            return true
-        }
-
-        private fun record(
-            point: QuadraticIncumbent,
-            limit: AlgebraicReal,
-            attained: Boolean,
-            proof: SourceDerivation,
-        ) {
-            accept(point)
-            branchProofs += proof
-            val current = bestLimit
-            if (current == null || better(limit, current)) {
-                bestLimit = limit
-                limitAttained = attained
-            } else if (completion.algebraic.compare(limit, current) == 0) {
-                limitAttained = limitAttained || attained
-            }
-        }
-
-        private fun certificate(proof: SourceDerivation, claim: QuadraticClaim): QuadraticCertificate =
-            QuadraticCertificate.engine(identity, requireNotNull(proofScope), claim, proof)
-
-        private fun partial(): QuadraticOptimizationResult {
-            val worker = if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
-                params.strategy.localSearch.cancellation
-            } else params.strategy.backtrack.cancellation
-            val reason = if (!native.stopped && (runtime.interrupted || worker())) {
-                TerminationReason.Cancelled
-            } else native.reason()
-            return incumbent?.let {
-                QuadraticOptimizationResult.BestFound(it, rootBound, reason, sense, stats)
-            } ?: QuadraticOptimizationResult.Unknown(rootBound, reason, sense, stats)
-        }
+        private fun partial(): QuadraticOptimizationResult = ledger.partial()
 
         private fun condition(
             sample: Sample,
@@ -351,8 +267,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             val total = sourceBoolCount + model.source.numIntVars + sourceRealCount
             return QuadraticNeighborhoodCursor(total, adaptive, controls.randomSeed ?: 0L, allowance, stop,
                 { native.work }, propose = { released, radius, random ->
-                    readIncumbent()?.let { accept(it, heuristic = true) }
-                    val current = incumbent?.sample
+                    readIncumbent()?.let { ledger.accept(it, heuristic = true) }
+                    val current = ledger.incumbent?.sample
                     val pins = mutableMapOf<Int, Boolean>()
                     val lower = mutableMapOf<Int, BigFraction>()
                     val upper = mutableMapOf<Int, BigFraction>()
@@ -389,8 +305,8 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                     ExactNeighborhoodCondition(pins, lower, upper)
                 }, completion = repairCompletion, accept = {
                     val point = requireNotNull(repairPoint)
-                    val improved = incumbent == null || better(point.value, requireNotNull(incumbent).value)
-                    accept(point, heuristic = true)
+                    val improved = ledger.improves(point)
+                    ledger.accept(point, heuristic = true)
                     improved
                 }).also { neighborhood = it }
         }
@@ -444,7 +360,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                                 QuadraticBranchResult.Unknown -> return ExactNeighborhoodResult.Undecided
                             }
                             if (point != null) {
-                                if (repairPoint == null || better(point.value, requireNotNull(repairPoint).value)) {
+                                if (repairPoint?.let { ledger.better(point.value, it.value) } != false) {
                                     repairPoint = point
                                 }
                             }
