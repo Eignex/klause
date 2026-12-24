@@ -11,10 +11,6 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.subExactOrNull
 
-// Matches DifferenceGraph's relaxation polling stride: lands inside one pass over a large edge set
-// without adding measurable overhead to each relaxation.
-private const val REAL_DIFFERENCE_POLL_INTERVAL = 8192
-
 private val HALF = BigFraction.of(1L, 2L)
 
 internal sealed interface RealPotentials {
@@ -67,14 +63,14 @@ internal class RealDifferenceGraph(val numVars: Int) {
         val distVal = initial?.values?.copyOf() ?: Array(numVars) { BigFraction.ZERO }
         val distEps = initial?.strictOffsets?.copyOf() ?: LongArray(numVars)
         val predecessor = IntArray(numVars) { -1 }
-        var untilPoll = REAL_DIFFERENCE_POLL_INTERVAL
+        var untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
         repeat(numVars) {
             onWork?.invoke(size.toLong())
             if (cancelled()) return RealPotentials.Abandoned
             var changed = false
             for (e in 0 until size) {
                 if (--untilPoll <= 0) {
-                    untilPoll = REAL_DIFFERENCE_POLL_INTERVAL
+                    untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
                     if (cancelled()) return RealPotentials.Abandoned
                 }
                 if (active != null && !active[e]) continue
@@ -165,16 +161,16 @@ internal class RealDifferenceGraph(val numVars: Int) {
         onWork?.invoke(numVars.toLong() * 6L)
         if (cancelled()) return null
         val visited = IntArray(numVars) { -1 }
-        var untilPoll = REAL_DIFFERENCE_POLL_INTERVAL
+        var untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
         for (start in 0 until numVars) {
             if (--untilPoll <= 0) {
-                untilPoll = REAL_DIFFERENCE_POLL_INTERVAL
+                untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
                 if (cancelled()) return null
             }
             var vertex = start
             while (visited[vertex] == -1 && predecessor[vertex] >= 0) {
                 if (--untilPoll <= 0) {
-                    untilPoll = REAL_DIFFERENCE_POLL_INTERVAL
+                    untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
                     if (cancelled()) return null
                 }
                 visited[vertex] = start
@@ -187,7 +183,7 @@ internal class RealDifferenceGraph(val numVars: Int) {
             var overflow = false
             do {
                 if (--untilPoll <= 0) {
-                    untilPoll = REAL_DIFFERENCE_POLL_INTERVAL
+                    untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
                     if (cancelled()) return null
                 }
                 val edge = predecessor[vertex]
@@ -204,7 +200,7 @@ internal class RealDifferenceGraph(val numVars: Int) {
                     val edges = IntArrayList()
                     do {
                         if (--untilPoll <= 0) {
-                            untilPoll = REAL_DIFFERENCE_POLL_INTERVAL
+                            untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
                             if (cancelled()) return null
                         }
                         val edge = predecessor[vertex]
