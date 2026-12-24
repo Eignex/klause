@@ -55,6 +55,8 @@ import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.solver.search.toCheck
+import com.eignex.klause.theory.LateEntry
+import com.eignex.klause.theory.retractLate
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
@@ -236,7 +238,7 @@ class IncrementalLiraComponent :
         if (literal < 0) return false
         val normalized = normalizeRelation(terms, op, rhs, strict) ?: return false
         val currentDepth = context?.decisionLevel ?: 0
-        val row = GuardedRow(literal, normalized, reified, minSeenDepth = currentDepth)
+        val row = GuardedRow(literal, normalized, reified, minSeenLevel = currentDepth)
         val variable = literal ushr 1
         val bucket = guardedByBoolVar[variable] ?: ArrayList<GuardedRow>().also { guardedByBoolVar.put(variable, it) }
         bucket.add(row)
@@ -402,18 +404,7 @@ class IncrementalLiraComponent :
         for (row in unconditionalRows) {
             if (row.assertedDepth > decisionLevel) row.assertedDepth = -1
         }
-        if (lateGuardedRows.isNotEmpty()) {
-            var write = 0
-            for (index in lateGuardedRows.indices) {
-                val row = lateGuardedRows[index]
-                if (row.minSeenDepth > decisionLevel) {
-                    row.minSeenDepth = decisionLevel
-                    pendingLateRecheck = true
-                }
-                if (row.minSeenDepth > 0) lateGuardedRows[write++] = row
-            }
-            while (lateGuardedRows.size > write) lateGuardedRows.removeAt(lateGuardedRows.lastIndex)
-        }
+        lateGuardedRows.retractLate(decisionLevel) { pendingLateRecheck = true }
         if (lpInstalled && (lp.state?.depth ?: 0) > decisionLevel) {
             if (!lp.atLevel(decisionLevel)) declined = true
         }
@@ -1173,8 +1164,8 @@ class IncrementalLiraComponent :
         val literal: Int,
         val relation: NormalizedRelation,
         val reified: Boolean,
-        var minSeenDepth: Int,
-    )
+        override var minSeenLevel: Int,
+    ) : LateEntry
 
     private data class AssertedRelation(
         val relation: NormalizedRelation,

@@ -7,6 +7,8 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.toCheck
+import com.eignex.klause.theory.LateEntry
+import com.eignex.klause.theory.retractLate
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -352,35 +354,11 @@ class CongruenceClosureComponent : SearchComponent {
         for (edge in unconditionalDisequalities) {
             if (edge.appliedLevel > decisionLevel) edge.appliedLevel = -1
         }
-        if (lateEqWatches.isNotEmpty()) {
-            var write = 0
-            for (index in lateEqWatches.indices) {
-                val late = lateEqWatches[index]
-                if (late.minSeenLevel > decisionLevel) {
-                    late.minSeenLevel = decisionLevel
-                    if (eqWatches[late.watchIndex].reified) {
-                        indexEqWatchAtLevel(late.watchIndex, decisionLevel)
-                    }
-                    pendingLateRecheck = true
-                }
-                if (late.minSeenLevel > 0) lateEqWatches[write++] = late
-            }
-            while (lateEqWatches.size > write) lateEqWatches.removeAt(lateEqWatches.lastIndex)
+        lateEqWatches.retractLate(decisionLevel) { late ->
+            if (eqWatches[late.watchIndex].reified) indexEqWatchAtLevel(late.watchIndex, decisionLevel)
+            pendingLateRecheck = true
         }
-        if (lateDistinctConstants.isNotEmpty()) {
-            var write = 0
-            for (index in lateDistinctConstants.indices) {
-                val late = lateDistinctConstants[index]
-                if (late.minSeenLevel > decisionLevel) {
-                    late.minSeenLevel = decisionLevel
-                    indexDistinctAtLevel(late.term, late.group, decisionLevel)
-                }
-                if (late.minSeenLevel > 0) lateDistinctConstants[write++] = late
-            }
-            while (lateDistinctConstants.size > write) {
-                lateDistinctConstants.removeAt(lateDistinctConstants.lastIndex)
-            }
-        }
+        lateDistinctConstants.retractLate(decisionLevel) { indexDistinctAtLevel(it.term, it.group, decisionLevel) }
         for (listener in retractListeners) listener(decisionLevel)
     }
 
@@ -643,12 +621,7 @@ class CongruenceClosureComponent : SearchComponent {
             val positive = (literal and 1) == 0
             if (assigned == positive) continue
             val proof = cc.explainEquality(lhs, rhs, ::chargeContext) ?: continue
-            if (assigned != null) {
-                val conflict = if (literal in proof) proof else proof + literal
-                clearPendingPropagations()
-                return ComponentResult.Conflict(SearchExplanation(conflict))
-            }
-            val res = context.imply(literal, SearchExplanation(proof + literal))
+            val res = context.implyProven(literal, proof, falsified = assigned != null)
             if (res !is ComponentResult.Consistent) {
                 clearPendingPropagations()
                 return res
@@ -695,8 +668,8 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     private data class EqualityWatch(val literal: Int, val lhs: Int, val rhs: Int, val reified: Boolean)
-    private class LateEqWatch(val watchIndex: Int, var minSeenLevel: Int)
-    private class LateDistinct(val term: Int, val group: Int, var minSeenLevel: Int)
+    private class LateEqWatch(val watchIndex: Int, override var minSeenLevel: Int) : LateEntry
+    private class LateDistinct(val term: Int, val group: Int, override var minSeenLevel: Int) : LateEntry
     private data class ActiveDiseq(val lhs: Int, val rhs: Int, val literal: Int, val level: Int)
     private class UnconditionalEdge(val lhs: Int, val rhs: Int, var appliedLevel: Int)
 
@@ -726,3 +699,9 @@ class CongruenceClosureComponent : SearchComponent {
 
 internal fun injectLemma(context: SearchContext, literals: IntArray): ComponentCheck =
     context.addLemma(SearchExplanation(literals)).toCheck()
+
+// `proof` negates the premises that imply `literal`; a literal already false makes them a conflict.
+internal fun SearchContext.implyProven(literal: Int, proof: IntArray, falsified: Boolean): ComponentResult {
+    if (!falsified) return imply(literal, SearchExplanation(proof + literal))
+    return ComponentResult.Conflict(SearchExplanation(if (literal in proof) proof else proof + literal))
+}
