@@ -26,10 +26,8 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 
-/**
- * What one quadratic worker has established: its incumbent, root bound and closed branches, and the certified
- * result they add up to. Incumbents and bounds are in source direction.
- */
+// What one quadratic worker has established: its incumbent, root bound and closed branches, and the certified
+// result they add up to. Incumbents and bounds are in source direction.
 internal class QuadraticIncumbentLedger(
     private val identity: ModelIdentity,
     private val scope: QuadraticEngineInvocation?,
@@ -76,12 +74,12 @@ internal class QuadraticIncumbentLedger(
         rootBound = QuadraticObjectiveBound(value, strict, certificate(proof, QuadraticClaim.Bound))
     }
 
-    /** Close a branch that holds nothing beyond the limits recorded for the others. */
+    // Close a branch that holds nothing beyond the limits recorded for the others.
     fun record(proof: SourceDerivation) {
         proofs += proof
     }
 
-    /** Close a branch whose best objective is [value], in the direction of the recorded limits. */
+    // Close a branch whose best objective is [value], in the direction of the recorded limits.
     fun record(value: AlgebraicReal, closedAttained: Boolean, proof: SourceDerivation) {
         proofs += proof
         val comparison = limit?.let { compared(value, it, limitSense) } ?: -1
@@ -91,7 +89,7 @@ internal class QuadraticIncumbentLedger(
         } else if (comparison == 0) attained = attained || closedAttained
     }
 
-    /** End the worker when the incumbent is within the declared gap of the root bound. */
+    // End the worker when the incumbent is within the declared gap of the root bound.
     fun closeGap(stop: ExecutionControl): Boolean {
         if (gapTolerance == null || gapTolerance.isExact || stop()) return false
         val point = incumbent ?: return false
@@ -106,7 +104,7 @@ internal class QuadraticIncumbentLedger(
         requireNotNull(incumbent), certificate(proof, QuadraticClaim.Unbounded), sense, stats(),
     )
 
-    /** The result once the recorded branches cover the whole source. */
+    // The result once the recorded branches cover the whole source.
     fun completed(stop: ExecutionControl): QuadraticOptimizationResult {
         val coverage = QuadraticEngineDerivation.Branches(proofs)
         val best = limit ?: return QuadraticOptimizationResult.Infeasible(
@@ -127,10 +125,8 @@ internal class QuadraticIncumbentLedger(
         }
     }
 
-    /**
-     * The result of a worker that ended early. A stop of the solve itself is the reason even when the worker was
-     * cancelled too, because that cancellation is usually the response to it.
-     */
+    // The result of a worker that ended early. A stop of the solve itself is the reason even when the worker was
+    // cancelled too, because that cancellation is usually the response to it.
     fun partial(): QuadraticOptimizationResult {
         val worker = if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
             strategy.localSearch.cancellation
