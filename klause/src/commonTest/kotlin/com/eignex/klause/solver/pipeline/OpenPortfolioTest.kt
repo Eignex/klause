@@ -1,13 +1,14 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.boundsUpTo
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solver.objective.LinearObjective
@@ -20,7 +21,6 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -51,14 +51,7 @@ class OpenPortfolioTest {
         assertTrue(result.stats.portfolio.arms.all { it.failure == null })
     }
 
-    private fun openColumns(n: Int, vararg factors: Factor): Problem {
-        val open = Bits(n).also { bits -> for (v in 0 until n) bits.set(v) }
-        return Problem(
-            numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(LongArray(n), LongArray(n), open, open),
-            factors = arrayOf(*factors),
-        )
-    }
+    private fun openColumns(n: Int, vararg factors: Factor) = Problem(0, openBounds(n), arrayOf(*factors))
 
     private fun params() = TheoryParams(cancellation = ExecutionControl.after(10.seconds))
 
@@ -69,16 +62,7 @@ class OpenPortfolioTest {
     @Test
     fun `completion should keep source identity beside a bound narrowed execution model`() {
         val original = openColumns(1, Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 7))
-        val working = Problem(
-            numBoolVars = 0,
-            factors = original.factors,
-            intBounds = IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(0),
-                Bits(1),
-                Bits(1).also { it.set(0) },
-            ),
-        )
+        val working = Problem(0, boundsUpTo(null), original.factors)
         val plan = working.prepareExecutionPlan(original, objective = null, maximize = false, preferFinite = false)
         val request = OpenTheoryRequest(
             working,
@@ -105,17 +89,20 @@ class OpenPortfolioTest {
 
     @Test
     fun `local search should find a witness of an open model no theory decides`() {
-        val model = openColumns(
-            3,
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 3),
-            Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 4),
-            Product(0, 1, 2),
-        )
+        val model = fixedProduct()
 
         val result = satisfied(OpenTheoryPipeline.searchWithoutTheory(model, params()))
 
         assertEquals("12", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(2))
     }
+
+    // The product of a column fixed to three and a column fixed to four.
+    private fun fixedProduct() = openColumns(
+        3,
+        Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 3),
+        Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 4),
+        Product(0, 1, 2),
+    )
 
     @Test
     fun `the theory arm should refute an unsatisfiable open model on one lane or several`() {
@@ -183,12 +170,7 @@ class OpenPortfolioTest {
 
     @Test
     fun `local search should bound the optimum of an open model no theory decides`() {
-        val model = openColumns(
-            3,
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 3),
-            Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 4),
-            Product(0, 1, 2),
-        )
+        val model = fixedProduct()
         val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 1))
         val params = TheoryParams(nodeBudget = NodeBudget(2_000))
 
