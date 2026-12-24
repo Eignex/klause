@@ -17,33 +17,11 @@ internal class LpComponentGroups(
     ): LpComponentGroups? {
         require(mergeWork >= 0L)
         if (mergeWork == 0L || blocks < 2) return this
-        projection?.reserve(12L * blocks + 1L, 4L * blocks, matrix = true)
-        val groupOf = IntArray(blocks)
-        var groups = 0
-        var pending = -1
-        var pendingRows = 0L
-        var pendingColumns = 0L
-        for (block in 0 until blocks) {
-            if (token()) return null
-            val rowCount = rows[block].size.toLong()
-            val columnCount = columns[block].size.toLong()
-            if (3L * rowCount + columnCount >= mergeWork) {
-                groupOf[block] = groups++
-                continue
-            }
-            val extraCells = pendingRows * columnCount + rowCount * pendingColumns +
-                2L * pendingRows * rowCount
-            if (pending < 0 || extraCells >= mergeWork) {
-                pending = groups++
-                pendingRows = 0L
-                pendingColumns = 0L
-            }
-            groupOf[block] = pending
-            pendingRows += rowCount
-            pendingColumns += columnCount
-        }
-        if (groups == blocks) return this
-        return rebuild(model, rowIndex, groupOf, groups, token, projection)
+        return regroup(model, rowIndex, token, projection,
+            separate = { rowCount, columnCount -> 3L * rowCount + columnCount >= mergeWork },
+            overflows = { pendingRows, pendingColumns, rowCount, columnCount ->
+                pendingRows * columnCount + rowCount * pendingColumns + 2L * pendingRows * rowCount >= mergeWork
+            })
     }
 
     // Pack small disconnected blocks into block-diagonal groups when thousands of tiny components would otherwise
@@ -57,30 +35,46 @@ internal class LpComponentGroups(
     ): LpComponentGroups? {
         require(maxBlocks >= 2)
         if (blocks <= maxBlocks) return this
-        projection?.reserve(12L * blocks + 1L, 4L * blocks, matrix = true)
         val targetRows = maxOf(64L, (model.m.toLong() + maxBlocks - 1L) / maxBlocks)
         val targetCols = maxOf(64L, (model.n.toLong() + maxBlocks - 1L) / maxBlocks)
+        return regroup(model, rowIndex, token, projection,
+            separate = { rowCount, columnCount -> rowCount >= targetRows || columnCount >= targetCols },
+            overflows = { pendingRows, pendingColumns, rowCount, columnCount ->
+                pendingRows + rowCount > targetRows || pendingColumns + columnCount > targetCols
+            })
+    }
+
+    // Fills one pending group at a time, in block order, until the next block `overflows` it.
+    private inline fun regroup(
+        model: LpModel,
+        rowIndex: LpRowIndex,
+        token: ExecutionControl,
+        projection: LpProjectionMeter?,
+        separate: (Long, Long) -> Boolean,
+        overflows: (Long, Long, Long, Long) -> Boolean,
+    ): LpComponentGroups? {
+        projection?.reserve(12L * blocks + 1L, 4L * blocks, matrix = true)
         val groupOf = IntArray(blocks)
         var groups = 0
         var pending = -1
         var pendingRows = 0L
-        var pendingCols = 0L
+        var pendingColumns = 0L
         for (block in 0 until blocks) {
             if (token()) return null
             val rowCount = rows[block].size.toLong()
-            val colCount = columns[block].size.toLong()
-            if (rowCount >= targetRows || colCount >= targetCols) {
+            val columnCount = columns[block].size.toLong()
+            if (separate(rowCount, columnCount)) {
                 groupOf[block] = groups++
                 continue
             }
-            if (pending < 0 || pendingRows + rowCount > targetRows || pendingCols + colCount > targetCols) {
+            if (pending < 0 || overflows(pendingRows, pendingColumns, rowCount, columnCount)) {
                 pending = groups++
                 pendingRows = 0L
-                pendingCols = 0L
+                pendingColumns = 0L
             }
             groupOf[block] = pending
             pendingRows += rowCount
-            pendingCols += colCount
+            pendingColumns += columnCount
         }
         if (groups == blocks) return this
         return rebuild(model, rowIndex, groupOf, groups, token, projection)
