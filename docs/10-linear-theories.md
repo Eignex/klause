@@ -132,10 +132,12 @@ a - b <= 3        b - c <= -5        c - a <= 1
 add up to `0 <= -1`. The arrows on the cycle are the reason for the conflict. If there is
 no negative cycle, distances in the graph give a solution directly.
 
-For pure integer problems of this shape, Klause uses the graph alongside the general
-linear machinery. As the search adds arrows, the graph also tells which undecided
-constraints can no longer hold, namely those whose arrow would close a negative cycle.
-Real difference constraints and mixtures with other rows go through the LP.
+For pure integer and pure real problems of this shape, Klause uses the graph alongside the general
+linear machinery. As the search adds arrows, the graph also tells which undecided constraints can no
+longer hold, namely those whose arrow would close a negative cycle. On real constraints, strict
+inequalities carry an infinitesimal shift so zero-length cycles containing a strict arrow are
+rejected and feasible potentials turn directly into exact rational witnesses. Mixtures with general
+rows go through the LP.
 
 ## Mixed problems
 
