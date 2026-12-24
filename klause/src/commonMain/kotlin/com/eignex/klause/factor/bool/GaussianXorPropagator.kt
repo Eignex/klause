@@ -134,26 +134,7 @@ internal class GaussianXorPropagator(private val constraints: List<Xor>, val boo
         }
         cache.valid.set(1)
 
-        for (r in 0 until n) {
-            val pop = popcount(mask[r])
-            if (pop == 0) {
-                if (rhs[r] == 1) {
-                    cache.conflictVars = reasonLiterals(state, reason[r], excludeCol = -1)
-                    return false
-                }
-                continue
-            }
-            if (pop == 1) {
-                val col = firstSetBit(mask[r])
-                val v = boolVars[col]
-                if (!state.boolAssignedAt(v)) {
-                    if (!state.pinBool(v, rhs[r] == 1, reasonLiterals(state, reason[r], excludeCol = col))) {
-                        return false
-                    }
-                }
-            }
-        }
-        return true
+        return pinUnitRows(state, cache) >= 0
     }
 
     private fun incrementalStep(state: PropagationState, cache: IncrState): Boolean {
@@ -171,28 +152,30 @@ internal class GaussianXorPropagator(private val constraints: List<Xor>, val boo
                 progress = true
                 applyAssignment(cache, col, bit, n)
             }
-            for (r in 0 until n) {
-                val pop = rowPopCount(cache, r)
-                if (pop == 0) {
-                    if (cache.rhs[r] == 1) {
-                        cache.conflictVars = rowReasonLiterals(state, cache, r, excludeCol = -1)
-                        return false
-                    }
-                    continue
-                }
-                if (pop == 1) {
-                    val col = rowFirstCol(cache, r)
-                    val v = boolVars[col]
-                    if (!state.boolAssignedAt(v)) {
-                        if (!state.pinBool(v, cache.rhs[r] == 1, rowReasonLiterals(state, cache, r, col))) {
-                            return false
-                        }
-                        progress = true
-                    }
-                }
-            }
+            val pinned = pinUnitRows(state, cache)
+            if (pinned < 0) return false
+            if (pinned > 0) progress = true
         }
         return true
+    }
+
+    // The number of variables pinned, or -1 on a conflict.
+    private fun pinUnitRows(state: PropagationState, cache: IncrState): Int {
+        var pinned = 0
+        for (r in rowMask.indices) {
+            val pop = rowPopCount(cache, r)
+            if (pop == 0 && cache.rhs[r] == 1) {
+                cache.conflictVars = rowReasonLiterals(state, cache, r, excludeCol = -1)
+                return -1
+            }
+            if (pop != 1) continue
+            val col = rowFirstCol(cache, r)
+            val v = boolVars[col]
+            if (state.boolAssignedAt(v)) continue
+            if (!state.pinBool(v, cache.rhs[r] == 1, rowReasonLiterals(state, cache, r, col))) return -1
+            pinned++
+        }
+        return pinned
     }
 
     private fun applyAssignment(cache: IncrState, col: Int, bit: Int, n: Int) {
@@ -212,20 +195,6 @@ internal class GaussianXorPropagator(private val constraints: List<Xor>, val boo
         } else {
             for (r in 0 until n) if (rowGetBit(cache, r, col)) substituteOut(cache, r, col, bit)
         }
-    }
-
-    private fun reasonLiterals(state: PropagationState, reasonBits: LongArray, excludeCol: Int): IntArray? {
-        var count = 0
-        for (i in boolVars.indices) if (i != excludeCol && getBit(reasonBits, i)) count++
-        if (count == 0) return null
-        val out = IntArray(count)
-        var w = 0
-        for (i in boolVars.indices) {
-            if (i == excludeCol || !getBit(reasonBits, i)) continue
-            val v = boolVars[i]
-            out[w++] = Lit.make(v, !state.boolValueAt(v))
-        }
-        return out
     }
 
     private fun rowPopCount(cache: IncrState, r: Int): Int {
@@ -290,19 +259,6 @@ internal class GaussianXorPropagator(private val constraints: List<Xor>, val boo
 
     private fun xorInto(dst: LongArray, src: LongArray) {
         for (w in dst.indices) dst[w] = dst[w] xor src[w]
-    }
-
-    private fun popcount(row: LongArray): Int {
-        var c = 0
-        for (w in row) c += w.countOneBits()
-        return c
-    }
-
-    private fun firstSetBit(row: LongArray): Int {
-        for (w in row.indices) {
-            if (row[w] != 0L) return (w shl 6) + row[w].countTrailingZeroBits()
-        }
-        return -1
     }
 
     private fun swap(mask: Array<LongArray>, reason: Array<LongArray>, rhs: IntArray, a: Int, b: Int) {
