@@ -192,19 +192,6 @@ internal class RunsDomain(
         }
     }
 
-    override fun forEachHole(action: IntConsumer) {
-        var k = 0
-        while (k < runs.size - 2) {
-            var v = runs[k + 1] + 1
-            val stop = runs[k + 2]
-            while (v < stop) {
-                action.accept(v)
-                v++
-            }
-            k += 2
-        }
-    }
-
     override fun forEachHoleInRange(lo: Long, hi: Long, action: IntConsumer) {
         val from = if (lo > min) lo else min
         val to = if (hi < max) hi else max

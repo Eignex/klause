@@ -107,7 +107,7 @@ interface IntDomain {
 
     /** Invoke [action] for each value excluded strictly between [min] and [max], ascending.
      *  No-op for a contiguous domain. */
-    fun forEachHole(action: IntConsumer)
+    fun forEachHole(action: IntConsumer) = forEachHoleInRange(min, max, action)
 
     /** Invoke [action] for each interior hole in `[lo, hi]`, ascending, clamped to `[min, max]`.
      *  Walks only the runs or survivors crossed, not every integer in the range. */
