@@ -38,7 +38,6 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
     protected var activePostings = 0L
 
     val activeCount: Int get() = rows.size - retiredCount
-    val activePostingCount: Long get() = activePostings
 
     protected fun postingCap(cap: Int): Long = cap.toLong().coerceAtLeast(1L) * PB_POSTING_CAP_PER_CLAUSE
 

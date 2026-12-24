@@ -450,9 +450,3 @@ class Linear private constructor(
         }
     }
 }
-
-internal fun fitsInt32(coeffs: LongArray, bound: Long): Boolean =
-    bound in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() &&
-        coeffs.all { it in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() }
-
-internal fun fitsInt32(values: LongArray): Boolean = values.all { it in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() }

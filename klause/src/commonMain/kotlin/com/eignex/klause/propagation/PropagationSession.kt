@@ -951,10 +951,6 @@ class PropagationSession private constructor(
     private fun seedImplied(reportImplied: Boolean): PropagationResult.Implied =
         if (reportImplied) computeImplied() else PropagationResult.Implied.EMPTY
 
-    internal fun retryInterruptedReseed() {
-        if (state.runCancelled) interruptedReseed = true
-    }
-
     private fun stopReseeding(pauseBetweenPins: (() -> Boolean)?): Boolean {
         if (state.runCancelled) return true
         if (!cancellation() && pauseBetweenPins?.invoke() != true) return false
