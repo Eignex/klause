@@ -419,6 +419,48 @@ class ElementPropagatorTest {
         assertTrue(maxReason.any { lit -> ConflictReasonOracle.litTrueUnder(problem, state, lit, aboveWitness) })
     }
 
+    @Test
+    fun `variable-array lazy disjointness reason should ignore holes carved after deduction`() {
+        val element = Element(idx = 0, result = 1, arr = longArrayOf(2, 3), arrIsVars = true, indexOffset = 0)
+        val problem = intProblem(
+            element,
+            IntDomain(0, 1),
+            IntDomain(0, 4),
+            IntDomain(0, 4),
+            IntDomain(0, 4),
+        )
+        val state = recordingState(problem, level = 1)
+        // Cell 2 is {0, 2, 4} and result is {1, 3}, so position 0 is excluded by disjointness.
+        check(state.excludeIntValue(2, 1L) && state.excludeIntValue(2, 3L))
+        check(state.tightenIntMin(1, 1L) && state.tightenIntMax(1, 3L) && state.excludeIntValue(1, 2L))
+        val atDeduction = Array(problem.numIntVars) { state.intDomains[it] }
+        state.currentFactor = 0
+
+        check(state.factorAt(0).propagate(state, 0))
+        val idxLazy = state.intMinAntecedents[0]!!
+
+        // Carve 2 from cell 2 at a deeper level before materializing the disjointness reason.
+        state.currentLevel = 2
+        check(state.excludeIntValue(2, 2L))
+
+        val reason = state.reasonOf(idxLazy)!!
+        for (lit in reason) {
+            val atom = Lit.variable(lit) - problem.numBoolVars
+            val v = state.atoms.intVar[atom]
+            val threshold = state.atoms.threshold[atom]
+            val positive = Lit.isPositive(lit)
+            val d = atDeduction[v]
+            val falsified = when (state.atoms.kind[atom]) {
+                AtomKind.GE -> if (positive) d.max < threshold else d.min >= threshold
+                AtomKind.LE -> if (positive) d.min > threshold else d.max <= threshold
+                AtomKind.EQ -> if (positive) threshold !in d else d.min == threshold && d.max == threshold
+            }
+            assertTrue(falsified, "literal $lit was not falsified at the deduction boundary")
+        }
+        val overlapAt2 = Sample(BooleanArray(0), longArrayOf(0L, 2L, 2L, 1L))
+        assertTrue(reason.any { lit -> ConflictReasonOracle.litTrueUnder(problem, state, lit, overlapAt2) })
+    }
+
     private fun assertHistoricalReasonSound(
         problem: Problem,
         state: PropagationState,

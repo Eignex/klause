@@ -95,8 +95,14 @@ internal class ElementPropagator(
         }
         add(state.boundLiteral(if (da.min >= dr.min) a else result, true, lo, atTrail, atLevel))
         add(state.boundLiteral(if (da.max <= dr.max) a else result, false, hi, atTrail, atLevel))
-        da.forEachHoleInRange(lo, hi) { k -> add(state.absenceLiteral(a, k, atTrail, da)) }
-        dr.forEachHoleInRange(lo, hi) { k -> if (k in da) add(state.absenceLiteral(result, k, atTrail, dr)) }
+        da.forEachHoleInRange(lo, hi) { k ->
+            if (!state.inDomainAt(a, k, atTrail, da)) add(state.absenceLiteral(a, k, atTrail, da))
+        }
+        dr.forEachHoleInRange(lo, hi) { k ->
+            if (state.inDomainAt(a, k, atTrail, da) && !state.inDomainAt(result, k, atTrail, dr)) {
+                add(state.absenceLiteral(result, k, atTrail, dr))
+            }
+        }
     }
 
     private fun ReasonLiterals.resultBoundReason(
