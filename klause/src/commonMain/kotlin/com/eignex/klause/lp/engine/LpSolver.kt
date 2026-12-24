@@ -525,9 +525,7 @@ internal fun newRetainedLpSolver(
                 )
             },
             { parent, parts, solvers, isolated ->
-                factory.newRetainedComponentSolver(
-                    parent, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
-                )
+                factory.newComponentSolver(parent, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
             },
         )?.let { return it }
     }

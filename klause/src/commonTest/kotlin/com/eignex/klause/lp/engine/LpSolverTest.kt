@@ -41,12 +41,7 @@ internal class RecordingLpEngineFactory(delegate: LpEngineFactory = ProductionLp
         return create()
     }
 
-    override fun componentSolver(create: () -> ComponentLpSolverCapability): ComponentLpSolverCapability {
-        calls += EngineConstructionCall(EngineConstruction.COMPONENT)
-        return create()
-    }
-
-    override fun retainedComponentSolver(
+    override fun componentSolver(
         create: () -> RetainedComponentLpSolverCapability,
     ): RetainedComponentLpSolverCapability {
         calls += EngineConstructionCall(EngineConstruction.COMPONENT)
@@ -76,9 +71,11 @@ class LpSolverTest {
     fun `component capability should survive an injected factory decorator`() {
         val model = separateRealRows(50, Relation.LE, 1.0) { addRealVar(0.0, 1.0) }
         val factory = object : DecoratedLpEngineFactory() {
-            override fun componentSolver(create: () -> ComponentLpSolverCapability): ComponentLpSolverCapability {
+            override fun componentSolver(
+                create: () -> RetainedComponentLpSolverCapability,
+            ): RetainedComponentLpSolverCapability {
                 val delegate = create()
-                return object : ComponentLpSolverCapability, LpSolver by delegate {
+                return object : RetainedComponentLpSolverCapability, RetainedLpSolver by delegate {
                     override fun exactBound(
                         observer: LpCertificationObserver?,
                         policy: LpCertificationPolicy,

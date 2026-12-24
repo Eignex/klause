@@ -14,14 +14,9 @@ import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.boundingEngine
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.CertifiedLpBound
-import com.eignex.klause.lp.engine.ComponentLpSolverCapability
 import com.eignex.klause.lp.engine.DecoratedLpEngineFactory
-import com.eignex.klause.lp.engine.ExactLpWitness
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBuilder
-import com.eignex.klause.lp.engine.LpCertificationObserver
-import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpPricingOptions
@@ -111,26 +106,7 @@ private class LifecycleFactory : DecoratedLpEngineFactory() {
         }
     }
 
-    override fun componentSolver(create: () -> ComponentLpSolverCapability): ComponentLpSolverCapability {
-        val delegate = create()
-        val record = record(LifecycleKind.COMPONENT)
-        return object : ComponentLpSolverCapability, LpSolver by delegate {
-            override fun exactBound(
-                observer: LpCertificationObserver?,
-                policy: LpCertificationPolicy,
-            ): CertifiedLpBound? = delegate.exactBound(observer, policy)
-
-            override fun exactWitness(
-                observer: LpCertificationObserver?,
-                policy: LpCertificationPolicy,
-                cancellation: ExecutionControl,
-            ): ExactLpWitness? = delegate.exactWitness(observer, policy, cancellation)
-
-            override fun close() = record.close(delegate::close, fails(record))
-        }
-    }
-
-    override fun retainedComponentSolver(
+    override fun componentSolver(
         create: () -> RetainedComponentLpSolverCapability,
     ): RetainedComponentLpSolverCapability {
         val delegate = create()

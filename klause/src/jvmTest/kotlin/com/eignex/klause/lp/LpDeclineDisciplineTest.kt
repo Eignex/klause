@@ -25,7 +25,6 @@ import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.bounding.sparseCertifiedPrune
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CertifiedLpBound
-import com.eignex.klause.lp.engine.ComponentLpSolverCapability
 import com.eignex.klause.lp.engine.DecoratedLpEngineFactory
 import com.eignex.klause.lp.engine.ExactLpWitness
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -112,12 +111,7 @@ private class ConsumerRecordingFactory : DecoratedLpEngineFactory() {
         return RecordingSolver(create(), calls)
     }
 
-    override fun componentSolver(create: () -> ComponentLpSolverCapability): ComponentLpSolverCapability {
-        calls += DeclineCall.COMPONENT
-        return RecordingComponentSolver(create(), calls)
-    }
-
-    override fun retainedComponentSolver(
+    override fun componentSolver(
         create: () -> RetainedComponentLpSolverCapability,
     ): RetainedComponentLpSolverCapability {
         calls += DeclineCall.COMPONENT
@@ -156,15 +150,15 @@ private open class RecordingSolver(protected val delegate: LpSolver, private val
 }
 
 private class RecordingComponentSolver(
-    private val component: ComponentLpSolverCapability,
+    private val component: RetainedComponentLpSolverCapability,
     calls: MutableList<DeclineCall>,
 ) : RecordingSolver(component, calls),
     RetainedComponentLpSolverCapability {
     override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
-        (component as? RetainedComponentLpSolverCapability)?.adopt(state, token) ?: false
+        component.adopt(state, token)
 
     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
-        (component as? RetainedComponentLpSolverCapability)?.resolveBounds(allowance)
+        component.resolveBounds(allowance)
 
     override fun exactBound(observer: LpCertificationObserver?, policy: LpCertificationPolicy): CertifiedLpBound? =
         component.exactBound(observer, policy)

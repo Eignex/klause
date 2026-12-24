@@ -38,15 +38,6 @@ internal interface LpEngineFactory {
         isolated: IntArray,
         numericalDeductions: Boolean = false,
         feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
-    ): ComponentLpSolverCapability
-
-    fun newRetainedComponentSolver(
-        model: LpModel,
-        parts: List<LpNeighborhood>,
-        solvers: List<LpSolver>,
-        isolated: IntArray,
-        numericalDeductions: Boolean = false,
-        feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     ): RetainedComponentLpSolverCapability
 
     fun newTableauSolver(
@@ -81,26 +72,11 @@ private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOption
         workLimit: Long,
         pricing: LpPricingOptions,
         feasibilityTolerance: Double,
-    ): LpSolver = RevisedSimplex(
-        model,
-        cancellation,
-        workLimit = workLimit,
-        pricing = pricing,
-        scalingOptions = scalingOptions,
-        feasibilityTolerance = feasibilityTolerance,
+    ): LpSolver = newTableauSolver(
+        model, cancellation, iterationLimit = 0, workLimit, trackDegeneracy = false, pricing, feasibilityTolerance,
     )
 
     override fun newComponentSolver(
-        model: LpModel,
-        parts: List<LpNeighborhood>,
-        solvers: List<LpSolver>,
-        isolated: IntArray,
-        numericalDeductions: Boolean,
-        feasibilityTolerance: Double,
-    ): ComponentLpSolverCapability =
-        ComponentLpSolver(model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
-
-    override fun newRetainedComponentSolver(
         model: LpModel,
         parts: List<LpNeighborhood>,
         solvers: List<LpSolver>,
@@ -118,15 +94,9 @@ private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOption
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
         feasibilityTolerance: Double,
-    ): TableauCutSolver = RevisedSimplex(
-        model,
-        cancellation,
-        iterationLimit = iterationLimit,
-        workLimit = workLimit,
-        trackDegeneracy = trackDegeneracy,
-        pricing = pricing,
-        scalingOptions = scalingOptions,
-        feasibilityTolerance = feasibilityTolerance,
+    ): TableauCutSolver = newPersistentSolver(
+        model, cancellation, DEFAULT_REFACTOR_UPDATE_LIMIT, iterationLimit, workLimit, trackDegeneracy, pricing,
+        feasibilityTolerance,
     )
 
     override fun newPersistentSolver(
@@ -138,7 +108,7 @@ private class ScalingLpEngineFactory(private val scalingOptions: LpScalingOption
         trackDegeneracy: Boolean,
         pricing: LpPricingOptions,
         feasibilityTolerance: Double,
-    ): PersistentLpSolver = RevisedSimplex(
+    ): RevisedSimplex = RevisedSimplex(
         model,
         cancellation,
         refactorUpdateLimit = refactorUpdateLimit,

@@ -157,10 +157,7 @@ internal open class DecoratedLpEngineFactory(private val others: LpEngineFactory
     LpEngineFactory {
     protected open fun generalSolver(request: SolverRequest, create: () -> LpSolver): LpSolver = create()
 
-    protected open fun componentSolver(create: () -> ComponentLpSolverCapability): ComponentLpSolverCapability =
-        create()
-
-    protected open fun retainedComponentSolver(
+    protected open fun componentSolver(
         create: () -> RetainedComponentLpSolverCapability,
     ): RetainedComponentLpSolverCapability = create()
 
@@ -189,19 +186,8 @@ internal open class DecoratedLpEngineFactory(private val others: LpEngineFactory
         isolated: IntArray,
         numericalDeductions: Boolean,
         feasibilityTolerance: Double,
-    ): ComponentLpSolverCapability = componentSolver {
+    ): RetainedComponentLpSolverCapability = componentSolver {
         others.newComponentSolver(model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
-    }
-
-    final override fun newRetainedComponentSolver(
-        model: LpModel,
-        parts: List<LpNeighborhood>,
-        solvers: List<LpSolver>,
-        isolated: IntArray,
-        numericalDeductions: Boolean,
-        feasibilityTolerance: Double,
-    ): RetainedComponentLpSolverCapability = retainedComponentSolver {
-        others.newRetainedComponentSolver(model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
     }
 
     final override fun newTableauSolver(
