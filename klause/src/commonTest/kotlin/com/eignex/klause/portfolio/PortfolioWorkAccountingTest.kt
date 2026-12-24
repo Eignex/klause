@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.SlicePausableSearch

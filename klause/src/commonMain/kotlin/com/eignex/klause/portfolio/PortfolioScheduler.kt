@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.engine.PortfolioProgress
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.stats.PortfolioPhase
 import com.eignex.klause.stats.SolveStats

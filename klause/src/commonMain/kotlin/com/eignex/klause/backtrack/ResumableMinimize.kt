@@ -13,9 +13,11 @@ import com.eignex.klause.backtrack.selector.IndomainBest
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.ReseedGuard
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.engine.SliceWorkAccounting
+import com.eignex.klause.engine.terminationReason
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpRootPointDisposition
@@ -53,8 +55,6 @@ import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.SingleIntObjective
-import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.terminationReason
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult

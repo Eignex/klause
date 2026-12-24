@@ -1,15 +1,15 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.engine.GapBoundedSearch
+import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.engine.SliceWorkAccounting
+import com.eignex.klause.engine.terminationReason
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.result.SearchEvent
-import com.eignex.klause.solver.result.terminationReason
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation

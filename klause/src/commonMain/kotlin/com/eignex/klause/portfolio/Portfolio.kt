@@ -7,6 +7,8 @@ import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.IncumbentBootstrapSearch
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.InstructionSlicedSolve
+import com.eignex.klause.engine.PortfolioEvent
+import com.eignex.klause.engine.PortfolioLifecycleKind
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve

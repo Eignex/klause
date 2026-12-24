@@ -1,6 +1,6 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.solver.result.SearchEvent
+import com.eignex.klause.engine.SearchEvent
 
 /**
  * A named complete-search recipe: a label plus a factory that builds its [BacktrackParams] for a worker seed

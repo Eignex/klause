@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.engine.PortfolioEvent
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 

@@ -1,5 +1,7 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.engine.PortfolioEvent
+import com.eignex.klause.engine.PortfolioProgress
 import com.eignex.klause.stats.PortfolioPhase
 import com.eignex.klause.stats.SolveStats
 import com.eignex.kumulant.bandit.UnivariateBandit

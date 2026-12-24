@@ -6,6 +6,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.IncumbentBootstrapSearch
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.Optimizer
+import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.RepairSearch
 import com.eignex.klause.engine.RepairSearchStep
 import com.eignex.klause.engine.ResumableOptimizer
@@ -23,7 +24,6 @@ import com.eignex.klause.meta.alns.AlnsTestFixtures.selectProblem
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.Portfolio
 import com.eignex.klause.portfolio.PortfolioDiagnostics
-import com.eignex.klause.portfolio.PortfolioEvent
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.TrackingResumableSearch
 import com.eignex.klause.portfolio.fixedBandit

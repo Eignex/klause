@@ -1,4 +1,4 @@
-package com.eignex.klause.portfolio
+package com.eignex.klause.engine
 
 import com.eignex.klause.stats.PortfolioPhase
 
