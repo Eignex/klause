@@ -702,31 +702,25 @@ internal class LpExactCapture private constructor(
 
     fun encode(): ByteArray {
         validateFormat()
-        return CaptureWriter().apply {
-            bytes(EXACT_CAPTURE_MAGIC)
-            int(version)
-            settings(settings)
-            int(maxRetainedRows)
-            exactState(initialState)
-            int(events.size)
-            events.forEach { exactEvent(it) }
-        }.toByteArray()
+        return encodeTo(CaptureWriter())
     }
+
+    private fun encodeTo(writer: CaptureWriter): ByteArray = writer.apply {
+        bytes(EXACT_CAPTURE_MAGIC)
+        int(version)
+        settings(settings)
+        int(maxRetainedRows)
+        exactState(initialState)
+        int(events.size)
+        events.forEach { exactEvent(it) }
+    }.toByteArray()
 
     fun encodeWithin(valueLimit: Int, byteLimit: Int, cancellation: ExecutionControl): ByteArray? {
         require(valueLimit >= 0 && byteLimit >= 0)
         if (cancellation() || events.size > valueLimit) return null
         validateFormat()
         return try {
-            CaptureWriter(valueLimit, byteLimit, cancellation).apply {
-                bytes(EXACT_CAPTURE_MAGIC)
-                int(version)
-                settings(settings)
-                int(maxRetainedRows)
-                exactState(initialState)
-                int(events.size)
-                events.forEach { exactEvent(it) }
-            }.toByteArray()
+            encodeTo(CaptureWriter(valueLimit, byteLimit, cancellation))
         } catch (_: CaptureBudgetExceeded) {
             null
         }
