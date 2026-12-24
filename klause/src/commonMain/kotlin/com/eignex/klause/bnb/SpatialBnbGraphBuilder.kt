@@ -103,6 +103,7 @@ internal object SpatialBnbGraphBuilder {
         quadratic: QuadraticSourceProblem?,
         functionReals: List<Pair<Int, Int>>?,
         stop: ExecutionControl = ExecutionControl.Never,
+        sourceFactorCount: Int = problem.numFactors,
     ): SpatialBnbGraphResult {
         val boolCount = problem.numBoolVars
         val intCount = problem.numIntVars
@@ -189,8 +190,8 @@ internal object SpatialBnbGraphBuilder {
         val guardedRows = ArrayList<SpatialGuardedRow>()
         val ops = ArrayList<SpatialOpNode>()
 
-        fun addOp(operator: NonlinearOperator, arguments: IntArray, result: Int) {
-            ops += SpatialOpNode(ops.size, operator, arguments, result)
+        fun addOp(operator: NonlinearOperator, arguments: IntArray, result: Int, readsSlack: Boolean = true) {
+            ops += SpatialOpNode(ops.size, operator, arguments, result, readsSlack = readsSlack)
         }
 
         fun termColumn(ref: Int): Int? = when {
@@ -315,7 +316,8 @@ internal object SpatialBnbGraphBuilder {
                     val readsRowSlack = if (view != null) {
                         tolerancePolicy != null && !isStrictMargin && quadraticRowIdx >= 0
                     } else {
-                        tolerancePolicy != null && toleranceScope != null &&
+                        factorIdx < sourceFactorCount &&
+                            tolerancePolicy != null && toleranceScope != null &&
                             !isStrictMargin &&
                             factor.variables.reals.isNotEmpty() &&
                             !toleranceScope.isExact(factor.variables.reals[0])
@@ -405,8 +407,9 @@ internal object SpatialBnbGraphBuilder {
                     val colA = termColumn(factor.aRef) ?: return SpatialBnbGraphResult.Unsupported
                     val colB = termColumn(factor.bRef) ?: return SpatialBnbGraphResult.Unsupported
                     val colR = termColumn(factor.resultRef) ?: return SpatialBnbGraphResult.Unsupported
-                    if (colA == colB) addOp(NonlinearOperator.Square, intArrayOf(colA), colR)
-                    else addOp(NonlinearOperator.Product, intArrayOf(colA, colB), colR)
+                    val opReadsSlack = factorIdx < sourceFactorCount
+                    if (colA == colB) addOp(NonlinearOperator.Square, intArrayOf(colA), colR, opReadsSlack)
+                    else addOp(NonlinearOperator.Product, intArrayOf(colA, colB), colR, opReadsSlack)
                 }
                 is Power -> {
                     val op = if (factor.exponent == 2) NonlinearOperator.Square

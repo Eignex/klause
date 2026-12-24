@@ -6,7 +6,6 @@ import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FactorPolynomialProjection
 import com.eignex.klause.solver.plan.PreparedExecution
-import com.eignex.klause.solver.plan.numericalFlatZinc
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.validation.readsToleranceSlack
 
@@ -26,6 +25,7 @@ internal fun sourceArithmetic(
     request: SourceSetupRequest,
     route: SourceProblemRoute,
     linearSource: PreparedLinearSource?,
+    factorQuadratic: PreparedFactorQuadratic? = null,
 ): SourceArithmetic {
     // A requested tolerance envelope states the accepted points as an exact model of its own.
     val envelope = linearSource?.acceptedModelExact == true
@@ -57,8 +57,8 @@ internal fun sourceArithmetic(
 
         is SourceProblemRoute.IntegerPolynomial -> when {
             request.operation == ExecutionOperation.SATISFY -> route.request.satisfactionArithmetic
-            tolerant && request.objective != null && route.request.numericalProjection != null ->
-                SourceArithmetic.NUMERICAL
+            tolerant && (request.objective != null || factorQuadratic != null) &&
+                route.request.numericalProjection != null -> SourceArithmetic.NUMERICAL
             else -> exactOnly(tolerant)
         }
 
@@ -84,5 +84,5 @@ internal val NonlinearIntegerTheoryRequest.satisfactionArithmetic: SourceArithme
 // The projection a numerical search covers with floating-point boxes, or null when the source has no such search.
 internal val NonlinearIntegerTheoryRequest.numericalProjection: FactorPolynomialProjection?
     get() = (preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection?.takeIf {
-        it.original.numericalFlatZinc
+        it.original.semantics.relaxesFeasibility
     }

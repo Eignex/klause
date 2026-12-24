@@ -64,10 +64,19 @@ internal object PolynomialRoute : SourceRouteExecutor<SourceProblemRoute.Polynom
                 invocation, execution.execution.result.sourceAnswer(invocation),
                 NativeEvidence.Quadratic(execution.execution), preparationStats = observed,
             )
-            is PolynomialRouteExecution.NumericalOptimization -> SourceExecutionResult(
-                invocation, execution.execution.numericalAnswer(invocation),
-                NativeEvidence.Open(execution.execution), preparationStats = observed,
-            )
+            is PolynomialRouteExecution.NumericalOptimization -> if (invocation.request.requiresQuadraticCompletion) {
+                val answer = execution.execution.numericalAnswer(invocation)
+                val quadratic = execution.execution.asQuadraticExecution(invocation, answer)
+                SourceExecutionResult(
+                    invocation, quadratic.result.sourceAnswer(invocation),
+                    NativeEvidence.Quadratic(quadratic), preparationStats = observed,
+                )
+            } else {
+                SourceExecutionResult(
+                    invocation, execution.execution.numericalAnswer(invocation),
+                    NativeEvidence.Open(execution.execution), preparationStats = observed,
+                )
+            }
         }
     }
 }

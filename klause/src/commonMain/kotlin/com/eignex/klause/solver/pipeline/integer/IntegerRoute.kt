@@ -13,7 +13,9 @@ import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.sourceAnswer
+import com.eignex.klause.solver.pipeline.polynomial.asQuadraticExecution
 import com.eignex.klause.solver.pipeline.polynomial.boundTo
+import com.eignex.klause.solver.pipeline.polynomial.forwardQuadraticIncumbent
 import com.eignex.klause.solver.pipeline.polynomial.hasNoAssumptions
 import com.eignex.klause.solver.pipeline.polynomial.sourceAnswer
 import com.eignex.klause.solver.source.SourceArithmetic
@@ -22,6 +24,7 @@ import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.solver.source.numericalProjection
 import com.eignex.klause.solver.source.sourceObjective
 import com.eignex.klause.solver.source.sourceQuadraticObjective
+import com.eignex.klause.solver.source.workingLinearObjective
 import com.eignex.klause.util.ExecutionControl
 
 internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPolynomial> {
@@ -34,15 +37,25 @@ internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPol
         run.onScope?.invoke(ExecutionControl.Never, request.polynomial.strategy.hasNoAssumptions)
         val engine = invocation.request.engine
         val affine = invocation.sourceObjective
+        val workingAffine = invocation.workingLinearObjective
         val controls = request.nonlinearInteger ?: NonlinearIntegerTheoryParams(polynomial = request.polynomial)
         val params = controls.copy(polynomial = controls.polynomial.boundTo(invocation),
             nodeBudget = controls.nodeBudget ?: request.nodeBudget)
-        if (affine != null && invocation.arithmetic == SourceArithmetic.NUMERICAL) {
+        if (workingAffine != null && invocation.arithmetic == SourceArithmetic.NUMERICAL) {
+            val onAccepted = forwardQuadraticIncumbent(callbacks.onLinearIncumbent, callbacks.onQuadraticIncumbent)
             val result = route.request.optimizeNumerically(
-                requireNotNull(route.request.numericalProjection), affine,
-                invocation.maximizeSourceObjective, params, engine, callbacks.onLinearIncumbent,
+                requireNotNull(route.request.numericalProjection), workingAffine,
+                invocation.maximizeSourceObjective, params, engine, onAccepted, invocation.factorQuadratic,
             )
-            return SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))
+            return if (invocation.request.requiresQuadraticCompletion && result is OpenTheoryExecution.Optimize) {
+                val answer = result.sourceAnswer(invocation)
+                val quadratic = result.asQuadraticExecution(invocation, answer)
+                SourceExecutionResult(
+                    invocation, quadratic.result.sourceAnswer(invocation), NativeEvidence.Quadratic(quadratic),
+                )
+            } else {
+                SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))
+            }
         }
         val objective = invocation.sourceQuadraticObjective ?: affine?.toQuadraticObjectiveSpec()
         return if (objective == null) {

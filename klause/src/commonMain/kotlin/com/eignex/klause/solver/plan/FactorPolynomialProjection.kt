@@ -6,7 +6,6 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.PolynomialRealLowering
@@ -44,10 +43,10 @@ internal class FactorPolynomialProjection(
 
     init {
         projections.requireSource(model)
-        require(original.numIntVars == model.numIntVars && original.numRealVars == model.numRealVars &&
-            original.numBoolVars == model.numBoolVars)
-        require(original.numFactors == model.numFactors &&
-            model.factors.indices.all { original.factors[it] === model.factors[it] })
+        require(original.numIntVars == model.numIntVars && original.numBoolVars == model.numBoolVars &&
+            original.numRealVars <= model.numRealVars)
+        require(original.numFactors <= model.numFactors &&
+            (0 until original.numFactors).all { original.factors[it] === model.factors[it] })
         require(this.attributions.map { it.sourceFactorIndex } ==
             model.factors.indices.filter { finiteOwnership?.factorOwner(it) != FactorOwner.CP })
         require(formula.integerCoordinates == (0 until model.numIntVars).toList())
@@ -108,8 +107,8 @@ internal fun Problem.integerPolynomialProjection(
         val request = projections.requestEncoders(EncodingTarget.POLYNOMIAL, selected,
             fixedIntegers = fixedIntegers, cancellation = stop, onFailure = onFailure, onDecline = onDecline)
             ?: return null
-        val numericalFlatZinc = original.numericalFlatZinc
-        val discreteChecks = if (numericalFlatZinc && numRealVars > 0) ArrayList<PolynomialRealFormula>() else null
+        val numerical = original.semantics.relaxesFeasibility
+        val discreteChecks = if (numerical && numRealVars > 0) ArrayList<PolynomialRealFormula>() else null
         var discreteEncoding = false
         val lowering = PolynomialRealLowering(numIntVars + numRealVars) { definition ->
             if (discreteEncoding) {
@@ -117,7 +116,7 @@ internal fun Problem.integerPolynomialProjection(
                     definition.whenTrue, definition.whenFalse))
             }
         }
-        val margin = if (ownership != null || numericalFlatZinc) {
+        val margin = if (ownership != null || numerical) {
             original.semantics.effective.feasibilityTolerance.strictMargin()
         } else BigFraction.ZERO
         val strictScale by lazy(LazyThreadSafetyMode.NONE) { original.toleranceRowScale(request.cancellation) }
@@ -216,9 +215,6 @@ internal fun Problem.integerPolynomialProjection(
     }
 }
 
-internal val Problem.numericalFlatZinc: Boolean
-    get() = semantics.relaxesFeasibility && semantics.effective.format == SourceFormat.FLATZINC
-
 internal fun FactorPolynomialProjection.prepareExecutionPlan(): PreparedSourcePlan {
     val ownership = finiteOwnership
     val arithmetic = ExecutionComponentDescriptor(
@@ -248,10 +244,10 @@ internal fun FactorPolynomialProjection.prepareExecutionPlan(): PreparedSourcePl
     }
     return PreparedSourcePlan(
         original, PreparedExecution.NonlinearInteger(formula, this), components,
-        model.numBoolVars, model.numIntVars, model.numRealVars,
+        original.numBoolVars, original.numIntVars, original.numRealVars,
         integerCoordinates = formula.integerCoordinates,
-        realCoordinates = formula.realCoordinates,
-        operations = if (ownership != null && !original.numericalFlatZinc) setOf(ExecutionOperation.SATISFY)
+        realCoordinates = formula.realCoordinates.take(original.numRealVars),
+        operations = if (ownership != null && !original.semantics.relaxesFeasibility) setOf(ExecutionOperation.SATISFY)
         else sourceOperations,
         factorProjections = projections,
     )

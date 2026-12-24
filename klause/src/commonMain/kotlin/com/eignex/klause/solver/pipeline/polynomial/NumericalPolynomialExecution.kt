@@ -12,7 +12,9 @@ import com.eignex.klause.bnb.SpatialBnbGraphBuilder
 import com.eignex.klause.bnb.SpatialBnbGraphResult
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
+import com.eignex.klause.bnb.linear.NumericalSourceRays
 import com.eignex.klause.bnb.runNumericalSpatialBnb
+import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SourceCircularFunction
@@ -42,6 +44,7 @@ import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedPolynomialModel
+import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.check
@@ -122,11 +125,15 @@ private class NumericalPolynomialExecution(
         BigFraction.of(it.numerator, it.denominator).toDouble()
     } ?: 0.0
     private val quadraticSource = invocation.linearSource?.takeIf { it.quadratic != null }
+    private val factorQuadratic = invocation.factorQuadratic
     private val logisticRecession = quadraticSource?.quadratic?.takeIf { objective != null }?.let {
         NumericalLogisticRecession.prepare(it, stop)
     }
     private var unbounded: Pair<Sample, CheckedLogisticSourceRay>? = null
-    private val acceptance = if (quadraticSource == null) RealToleranceScope.of(model.source) else null
+    private var unboundedFactor: Pair<Sample, BigFraction>? = null
+    private val acceptance = if (quadraticSource == null) {
+        RealToleranceScope.of(factorQuadratic?.original ?: model.source)
+    } else null
     private val feasibility = requireNotNull(model.source.semantics.effective.feasibilityTolerance)
     private val absoluteFeasibility by lazy(LazyThreadSafetyMode.NONE) {
         BigFraction.of(feasibility.absolute.numerator, feasibility.absolute.denominator).toDouble()
@@ -156,10 +163,13 @@ private class NumericalPolynomialExecution(
             quadratic = quadraticSource?.quadratic,
             functionReals = quadraticSource?.functionReals,
             stop = stop,
+            sourceFactorCount = factorQuadratic?.sourceFactorCount ?: model.source.numFactors,
         )) {
             SpatialBnbGraphResult.Infeasible -> return true
             is SpatialBnbGraphResult.Ready -> {
                 val build = built.build
+                val discreteSource = quadraticSource == null &&
+                    (factorQuadratic?.original ?: model.source).numRealVars == 0
                 val config = SpatialBnbConfig(
                     numericalMode = true,
                     feasibilityTolerance = absoluteFeasibility,
@@ -168,29 +178,42 @@ private class NumericalPolynomialExecution(
                     absoluteGap = absoluteGap,
                     relativeGap = relativeGap,
                     satisfactionOnly = objective == null,
+                    discreteSource = discreteSource,
                 )
                 val checker = SpatialWitnessChecker { point, _, checkStop ->
                     val sample = build.toSample(point) ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
-                    if (discrete.check(Candidate(sample, Unit), checkStop, backtrack.assumptions)
-                            !is Verification.Accepted
-                    ) {
-                        return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                    when (discrete.check(Candidate(sample, Unit), checkStop, backtrack.assumptions)) {
+                        is Verification.Accepted -> Unit
+                        is Verification.Rejected -> return@SpatialWitnessChecker if (discreteSource) {
+                            SpatialWitnessOutcome.Refuted
+                        } else {
+                            SpatialWitnessOutcome.Rejected
+                        }
+                        is Verification.Indeterminate -> return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                     }
                     val reals = DoubleArray(model.source.numRealVars) { sample.approximateRealValue(it) }
                     val before = incumbent
                     val beforeVal = value
-                    val accepted = consider(sample, reals)
-                    if (accepted || incumbent !== before || value < beforeVal) {
+                    val outcome = consider(sample, reals, discreteSource)
+                    if (outcome == ConsiderOutcome.ACCEPTED || incumbent !== before || value < beforeVal) {
                         val best = incumbent ?: sample
                         SpatialWitnessOutcome.Accepted(
                             objective = if (objective == null) 0.0 else value,
                             exactObjective = exactValue,
                             witness = best,
                         )
+                    } else if (outcome == ConsiderOutcome.REFUTED && discreteSource) {
+                        SpatialWitnessOutcome.Refuted
                     } else {
                         SpatialWitnessOutcome.Rejected
                     }
                 }
+                val factorRays = if (quadraticSource == null && objective != null) {
+                    val minimized = if (invocation.maximizeSourceObjective) objective.negated() else objective
+                    NumericalSourceRays(model.source, minimized, feasibility) { id ->
+                        backtrack.assumptions.intValueOrNull(id) != null
+                    }.takeIf { it.mayDescend }
+                } else null
                 val rayChecker = logisticRecession?.let { plan ->
                     { primal: DoubleArray, direction: DoubleArray, _: ExecutionControl ->
                         val leaf = build.toSample(primal)
@@ -200,6 +223,20 @@ private class NumericalPolynomialExecution(
                             if (considerRay(leaf, rayPoint, rayDir, plan)) {
                                 unbounded
                             } else null
+                        } else null
+                    }
+                } ?: factorRays?.let { directions ->
+                    { primal: DoubleArray, _: DoubleArray, checkStop: ExecutionControl ->
+                        val raw = build.roundedPoint(primal, checkStop)?.let(build::toSample)
+                        val anchor = if (raw != null && factorQuadratic != null) {
+                            factorQuadratic.completeLoweredSample(factorQuadratic.projectSample(raw), checkStop)
+                        } else raw
+                        if (anchor != null && directions.admits(anchor) &&
+                            discrete.check(Candidate(anchor, Unit), checkStop, backtrack.assumptions)
+                                is Verification.Accepted &&
+                            considerFactorRay(anchor, directions, checkStop)
+                        ) {
+                            unboundedFactor
                         } else null
                     }
                 }
@@ -271,35 +308,99 @@ private class NumericalPolynomialExecution(
         return true
     }
 
-    private fun consider(leaf: Sample, point: DoubleArray): Boolean {
-        val sample = leaf.copy(reals = point.copyOf(model.source.numRealVars), exactReals = null)
-        val source = quadraticSource
-        if (source != null) {
-            val checked = source.check(sample, stop) as? LinearSourceCheck.Accepted
-            if (checked != null) return acceptSource(sample, checked, source)
-            val guided = analyticCandidate(sample, source, inverse = true)
-                ?: nominalAnalyticCandidate(sample, source)
-            if (guided != null) {
-                val candidate = source.check(guided, stop) as? LinearSourceCheck.Accepted
-                if (candidate != null) return acceptSource(guided, candidate, source)
-            }
-            val forward = analyticCandidate(sample, source, inverse = false)
-            if (forward != null) {
-                val candidate = source.check(forward, stop) as? LinearSourceCheck.Accepted
-                if (candidate != null) return acceptSource(forward, candidate, source)
-            }
-            val centered = centerFunctionResults(leaf, point, source) ?: return false
-            val centeredCheck = source.check(centered, stop) as? LinearSourceCheck.Accepted ?: return false
-            return acceptSource(centered, centeredCheck, source)
-        }
-        val goal = (objective?.evaluate(sample) ?: 0.0) * sign
-        if (!goal.isFinite() || goal >= value) return false
-        if (requireNotNull(acceptance).verify(model.source, sample, feasibility, stop, integerRows = false)
+    private fun considerFactorRay(
+        anchor: Sample,
+        directions: NumericalSourceRays,
+        checkStop: ExecutionControl,
+    ): Boolean {
+        val factor = factorQuadratic
+        val projected = factor?.projectSample(anchor) ?: anchor
+        val checkProblem = factor?.original ?: model.source
+        if (requireNotNull(acceptance).verify(checkProblem, projected, feasibility, checkStop, integerRows = false)
                 !is Verification.Accepted
         ) {
             return false
         }
-        return accept(sample, requireNotNull(BigFraction.ofDouble(goal)), goal)
+        if (!directions.descendFrom(anchor, checkStop)) return false
+        val sourceValue = factor?.evaluateExact(projected, checkStop) ?: objective?.evaluateExact(anchor)
+            ?: return false
+        val minimized = if (invocation.maximizeSourceObjective) sourceValue.negated() else sourceValue
+        val upper = minimized.toOutwardUpperDouble()
+        if (!upper.isFinite()) return false
+        accept(projected, minimized, upper)
+        unboundedFactor = projected to sourceValue
+        return true
+    }
+
+    private enum class ConsiderOutcome { ACCEPTED, REJECTED, REFUTED }
+
+    private fun consider(leaf: Sample, point: DoubleArray, discreteSource: Boolean): ConsiderOutcome {
+        val sample = leaf.copy(reals = point.copyOf(model.source.numRealVars), exactReals = null)
+        val source = quadraticSource
+        if (source != null) {
+            val checked = source.check(sample, stop) as? LinearSourceCheck.Accepted
+            if (checked != null) {
+                return if (acceptSource(sample, checked, source)) ConsiderOutcome.ACCEPTED else ConsiderOutcome.REJECTED
+            }
+            val guided = analyticCandidate(sample, source, inverse = true)
+                ?: nominalAnalyticCandidate(sample, source)
+            if (guided != null) {
+                val candidate = source.check(guided, stop) as? LinearSourceCheck.Accepted
+                if (candidate != null) {
+                    return if (acceptSource(guided, candidate, source)) ConsiderOutcome.ACCEPTED
+                    else ConsiderOutcome.REJECTED
+                }
+            }
+            val forward = analyticCandidate(sample, source, inverse = false)
+            if (forward != null) {
+                val candidate = source.check(forward, stop) as? LinearSourceCheck.Accepted
+                if (candidate != null) {
+                    return if (acceptSource(forward, candidate, source)) ConsiderOutcome.ACCEPTED
+                    else ConsiderOutcome.REJECTED
+                }
+            }
+            val centered = centerFunctionResults(leaf, point, source) ?: return ConsiderOutcome.REJECTED
+            val centeredCheck = source.check(centered, stop) as? LinearSourceCheck.Accepted
+                ?: return ConsiderOutcome.REJECTED
+            return if (acceptSource(centered, centeredCheck, source)) ConsiderOutcome.ACCEPTED
+            else ConsiderOutcome.REJECTED
+        }
+        val factor = factorQuadratic
+        if (factor != null) return considerFactorQuadratic(sample, factor, discreteSource)
+        val goal = (objective?.evaluate(sample) ?: 0.0) * sign
+        if (!goal.isFinite() || goal >= value) return ConsiderOutcome.REJECTED
+        if (requireNotNull(acceptance).verify(model.source, sample, feasibility, stop, integerRows = false)
+                !is Verification.Accepted
+        ) {
+            return ConsiderOutcome.REJECTED
+        }
+        return if (accept(sample, requireNotNull(BigFraction.ofDouble(goal)), goal)) ConsiderOutcome.ACCEPTED
+        else ConsiderOutcome.REJECTED
+    }
+
+    private fun considerFactorQuadratic(
+        sample: Sample,
+        factor: PreparedFactorQuadratic,
+        discreteSource: Boolean,
+    ): ConsiderOutcome {
+        val projected = factor.projectSample(sample)
+        val originalValue = factor.evaluateExact(projected, stop) ?: return ConsiderOutcome.REJECTED
+        val minimized = if (invocation.maximizeSourceObjective) originalValue.negated() else originalValue
+        val upper = minimized.toOutwardUpperDouble()
+        if (!upper.isFinite()) return ConsiderOutcome.REJECTED
+        val standing = exactValue
+        val worse = standing != null && minimized >= standing
+        if (worse && !discreteSource) return ConsiderOutcome.REJECTED
+        val checked = requireNotNull(acceptance).verify(
+            factor.original, projected, feasibility, stop, integerRows = false,
+        )
+        when (checked) {
+            is Verification.Accepted -> Unit
+            is Verification.Rejected -> return ConsiderOutcome.REFUTED
+            is Verification.Indeterminate -> return ConsiderOutcome.REJECTED
+        }
+        if (worse) return ConsiderOutcome.REFUTED
+        return if (accept(projected, minimized, upper)) ConsiderOutcome.ACCEPTED else ConsiderOutcome.REJECTED
     }
 
     private fun analyticCandidate(sample: Sample, source: PreparedLinearSource, inverse: Boolean): Sample? {
@@ -445,10 +546,15 @@ private class NumericalPolynomialExecution(
         val gapBound = closedBound.takeIf { it < value }?.let { BigFraction.ofDouble(it) }
         val nonrationalBound = if (complete && nonrational) BigFraction.ofDouble(closedBound) else null
         val recession = unbounded?.takeUnless { stop() }
+        val factorRay = unboundedFactor?.takeUnless { stop() }
         val result = when {
             recession != null -> OpenTheoryOptimum.Unbounded(
                 OpenTheoryAssignment.Sampled(recession.first.withSourceSemantics(semantics)),
                 checkNotNull(recession.second.base.objective), stats, semantics = semantics,
+            )
+            factorRay != null -> OpenTheoryOptimum.Unbounded(
+                OpenTheoryAssignment.Sampled(factorRay.first.withSourceSemantics(semantics)),
+                factorRay.second, stats, semantics = semantics,
             )
             complete && point != null && goal != null && !nonrational ->
                 OpenTheoryOptimum.Optimal(point, goal, stats, semantics = semantics, gapBound = gapBound)

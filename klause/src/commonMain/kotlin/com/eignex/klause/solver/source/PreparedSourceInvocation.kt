@@ -22,6 +22,7 @@ internal class SourceRouteSelection(
     val workingDefinitionReferences: SourceDefinitionReferences? = null,
     val deferredMetadata: Any? = null,
     val exactObjectiveValue: ((Sample) -> BigFraction)? = null,
+    val factorQuadratic: PreparedFactorQuadratic? = null,
 ) {
     fun withDeferred(
         metadata: Any?,
@@ -31,7 +32,7 @@ internal class SourceRouteSelection(
     } else {
         SourceRouteSelection(
             request, route, cancellation, linearSource, workingDefinitionReferences,
-            metadata ?: deferredMetadata, exactObjective ?: exactObjectiveValue,
+            metadata ?: deferredMetadata, exactObjective ?: exactObjectiveValue, factorQuadratic,
         )
     }
     val source: SourceAttachment get() = request.source
@@ -49,7 +50,7 @@ internal class SourceRouteSelection(
 
     val admission: StrategyAdmission? = preparedPlan?.capabilities?.admission(request.engine, operation)
 
-    val arithmetic: SourceArithmetic = sourceArithmetic(request, route, linearSource)
+    val arithmetic: SourceArithmetic = sourceArithmetic(request, route, linearSource, factorQuadratic)
 
     private val finite = route as? SourceProblemRoute.Finite
 
@@ -85,6 +86,7 @@ class PreparedSourceInvocation internal constructor(
     internal val request: SourceSetupRequest get() = selection.request
     internal val cancellation: ExecutionControl get() = selection.cancellation
     internal val linearSource: PreparedLinearSource? get() = selection.linearSource
+    internal val factorQuadratic: PreparedFactorQuadratic? get() = selection.factorQuadratic
 
     /** Existing source route selected once by library setup. */
     val route: SourceProblemRoute get() = selection.route

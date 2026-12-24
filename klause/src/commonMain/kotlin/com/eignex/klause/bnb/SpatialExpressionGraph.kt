@@ -129,6 +129,7 @@ internal class SpatialOpNode(
     val operator: NonlinearOperator,
     val arguments: IntArray,
     val result: Int,
+    val readsSlack: Boolean = true,
 )
 
 internal class SpatialObjective(

@@ -39,6 +39,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.sourceSemantics
+import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.numericalProjection
 import com.eignex.klause.solver.source.satisfactionArithmetic
@@ -123,11 +124,12 @@ internal fun NonlinearIntegerTheoryRequest.optimizeNumerically(
     params: NonlinearIntegerTheoryParams,
     engine: FiniteEngine,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+    factorQuadratic: PreparedFactorQuadratic? = null,
 ): OpenTheoryExecution = if (engine.pureLocalSearch) {
     incompleteOpenExecution(objective, TerminationReason.Unsupported)
         .withSourceSemantics(preparedPlan.sourceSemantics)
 } else {
-    optimizeNumericalNonlinearInteger(projection, params, objective, maximize, onAccepted)
+    optimizeNumericalNonlinearInteger(projection, params, objective, maximize, onAccepted, factorQuadratic)
 }
 
 internal class NonlinearIntegerInvocation(

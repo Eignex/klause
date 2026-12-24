@@ -276,11 +276,7 @@ object SourceSetup {
                 objective.boolWeightValues.any { it == Long.MIN_VALUE }
         } == true
         if (activeRequest.quadraticObjective != null || exactNormalization) {
-            return SourceRouteSelection(
-                activeRequest,
-                prepareFactorQuadratic(activeRequest, projections, polynomialStop, stop, onLpStats),
-                stop,
-            )
+            return prepareFactorQuadratic(activeRequest, projections, polynomialStop, stop, onLpStats)
         }
         val weighted = activeRequest.source.weightedClauses
         val units = weighted?.prepareUnitCosts(stop)

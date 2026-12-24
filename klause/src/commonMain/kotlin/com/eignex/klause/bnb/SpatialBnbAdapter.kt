@@ -159,8 +159,8 @@ internal class SpatialBnbAdapter(
     private val hasAnyToleranceSlack: Boolean =
         baseRowSources.any { it != null } ||
             graph.guardedRows.any { it.row.readsSlack } ||
-            config.operatorResidualAbsTol > 0.0 ||
-            config.operatorResidualRelTol > 0.0
+            ((config.operatorResidualAbsTol > 0.0 || config.operatorResidualRelTol > 0.0) &&
+                graph.ops.any { it.readsSlack })
     private val maxFbbtLpBound: Double = run {
         var maxOrig = 1e10
         for (col in graph.columns) {
@@ -1977,6 +1977,7 @@ internal class SpatialBnbAdapter(
         if (config.operatorResidualAbsTol <= 0.0 && config.operatorResidualRelTol <= 0.0) return null
         var copy: DoubleArray? = null
         for (op in graph.ops) {
+            if (!op.readsSlack) continue
             val resCol = op.result
             if (resCol >= point.size || resCol >= repaired.size) continue
             val v = point[resCol]
@@ -2001,7 +2002,7 @@ internal class SpatialBnbAdapter(
     }
 
     private fun cutRelaxationDelta(op: SpatialOpNode, cut: NumericalLinearCut): Double? {
-        if (cut.resultCoeff == 0.0 ||
+        if (!op.readsSlack || cut.resultCoeff == 0.0 ||
             (config.operatorResidualAbsTol <= 0.0 && config.operatorResidualRelTol <= 0.0)
         ) {
             return 0.0

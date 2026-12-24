@@ -56,7 +56,8 @@ internal fun executePolynomialRoute(
     val params = controls.boundTo(invocation)
     val model = original.resolvedModel().source
     if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
-        val numerical = executeNumericalPolynomial(invocation, original, params, nodeBudget, onLinearIncumbent)
+        val onAccepted = forwardQuadraticIncumbent(onLinearIncumbent, onQuadraticIncumbent)
+        val numerical = executeNumericalPolynomial(invocation, original, params, nodeBudget, onAccepted)
         return when (numerical) {
             NumericalPolynomialResult.Unsupported ->
                 PolynomialRouteExecution.Declined(TerminationReason.Unsupported, null)
