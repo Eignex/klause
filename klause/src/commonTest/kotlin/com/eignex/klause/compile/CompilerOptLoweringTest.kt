@@ -2,6 +2,7 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.GaussianXor
@@ -9,9 +10,9 @@ import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.formats.json.JsonSchema
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -718,21 +719,18 @@ class CompilerOptLoweringTest {
 
     @Test
     fun `reified cumulative at Long MAX_VALUE capacity should detect overflowed demand sum`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0L, 0L), IntDomain(0L, 0L)),
-            factors = arrayOf(
-                Reified(
-                    auxBoolVar = 0,
-                    body = Cumulative(
-                        starts = intArrayOf(0, 1),
-                        durations = longArrayOf(1L, 1L),
-                        resources = longArrayOf(Long.MAX_VALUE, 1L),
-                        capacity = Long.MAX_VALUE,
-                    ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0L, 0L), IntDomain(0L, 0L)),
+            Reified(
+                auxBoolVar = 0,
+                body = Cumulative(
+                    starts = intArrayOf(0, 1),
+                    durations = longArrayOf(1L, 1L),
+                    resources = longArrayOf(Long.MAX_VALUE, 1L),
+                    capacity = Long.MAX_VALUE,
                 ),
             ),
+            numBoolVars = 1,
         )
 
         val directBaked = problem.bake()
@@ -763,21 +761,18 @@ class CompilerOptLoweringTest {
 
     @Test
     fun `tight presolve budget should keep reified global intact rather than dropping equivalence clauses`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0L, 2L), IntDomain(0L, 2L), IntDomain(0L, 2L)),
-            factors = arrayOf(
-                Reified(
-                    auxBoolVar = 0,
-                    body = Cumulative(
-                        starts = intArrayOf(0, 1, 2),
-                        durations = longArrayOf(2L, 2L, 2L),
-                        resources = longArrayOf(2L, 2L, 2L),
-                        capacity = 3L,
-                    ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0L, 2L), IntDomain(0L, 2L), IntDomain(0L, 2L)),
+            Reified(
+                auxBoolVar = 0,
+                body = Cumulative(
+                    starts = intArrayOf(0, 1, 2),
+                    durations = longArrayOf(2L, 2L, 2L),
+                    resources = longArrayOf(2L, 2L, 2L),
+                    capacity = 3L,
                 ),
             ),
+            numBoolVars = 1,
         )
         val overloadedStarts = mapOf(0 to 0L, 1 to 0L, 2 to 0L)
         val invalid = BacktrackParams(
@@ -815,22 +810,19 @@ class CompilerOptLoweringTest {
     @Test
     fun `pinned true reified cumulative with overflowing integrated overage should preserve overload scoring`() {
         val quarterMax = Long.MAX_VALUE / 4L
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0L, 16L), IntDomain(0L, 16L), IntDomain(0L, 16L)),
-            factors = arrayOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Reified(
-                    auxBoolVar = 0,
-                    body = Cumulative(
-                        starts = intArrayOf(0, 1, 2),
-                        durations = longArrayOf(8L, 8L, 8L),
-                        resources = longArrayOf(quarterMax, quarterMax, quarterMax),
-                        capacity = 2L * quarterMax,
-                    ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0L, 16L), IntDomain(0L, 16L), IntDomain(0L, 16L)),
+            Clause(intArrayOf(Lit.make(0, true))),
+            Reified(
+                auxBoolVar = 0,
+                body = Cumulative(
+                    starts = intArrayOf(0, 1, 2),
+                    durations = longArrayOf(8L, 8L, 8L),
+                    resources = longArrayOf(quarterMax, quarterMax, quarterMax),
+                    capacity = 2L * quarterMax,
                 ),
             ),
+            numBoolVars = 1,
         )
 
         val presolved = PresolvePipeline.run(problem, null, PresolveConfig.parse("off,+structural"), true)
@@ -852,21 +844,18 @@ class CompilerOptLoweringTest {
     @Test
     fun `native reified cumulative propagation should stop when cancelled mid scan`() {
         val tasks = 64
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = tasks,
-            intDomains = Array(tasks) { IntDomain(0L, 0L) },
-            factors = arrayOf(
-                Reified(
-                    auxBoolVar = 0,
-                    body = Cumulative(
-                        starts = IntArray(tasks) { it },
-                        durations = LongArray(tasks) { 1L },
-                        resources = LongArray(tasks) { 1L },
-                        capacity = tasks.toLong(),
-                    ),
+        val problem = intProblem(
+            Array(tasks) { IntDomain(0L, 0L) },
+            Reified(
+                auxBoolVar = 0,
+                body = Cumulative(
+                    starts = IntArray(tasks) { it },
+                    durations = LongArray(tasks) { 1L },
+                    resources = LongArray(tasks) { 1L },
+                    capacity = tasks.toLong(),
                 ),
             ),
+            numBoolVars = 1,
         )
         var polls = 0
         val result = BacktrackSolver(problem.bake()).solve(
@@ -878,22 +867,19 @@ class CompilerOptLoweringTest {
     @Test
     fun `native reified cumulative local search scoring should stop when cancelled mid scan`() {
         val tasks = 64
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = tasks,
-            intDomains = Array(tasks) { IntDomain(0L, 10_000_000L) },
-            factors = arrayOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Reified(
-                    auxBoolVar = 0,
-                    body = Cumulative(
-                        starts = IntArray(tasks) { it },
-                        durations = LongArray(tasks) { 1L },
-                        resources = LongArray(tasks) { 1L },
-                        capacity = (tasks - 1).toLong(),
-                    ),
+        val problem = intProblem(
+            Array(tasks) { IntDomain(0L, 10_000_000L) },
+            Clause(intArrayOf(Lit.make(0, true))),
+            Reified(
+                auxBoolVar = 0,
+                body = Cumulative(
+                    starts = IntArray(tasks) { it },
+                    durations = LongArray(tasks) { 1L },
+                    resources = LongArray(tasks) { 1L },
+                    capacity = (tasks - 1).toLong(),
                 ),
             ),
+            numBoolVars = 1,
         )
         val initial = Sample(bools = booleanArrayOf(true), ints = LongArray(tasks) { 0L })
         var polls = 0
@@ -910,14 +896,11 @@ class CompilerOptLoweringTest {
 
     @Test
     fun `pinned true reified nValue with Long MIN_VALUE target should preserve positive violation score`() {
-        val problem = Problem(
+        val problem = intProblem(
+            arrayOf(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE), IntDomain(0L, 0L)),
+            Clause(intArrayOf(Lit.make(0, true))),
+            Reified(auxBoolVar = 0, body = NValue(n = 0, xs = intArrayOf(1))),
             numBoolVars = 1,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(Long.MIN_VALUE, Long.MIN_VALUE), IntDomain(0L, 0L)),
-            factors = arrayOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Reified(auxBoolVar = 0, body = NValue(n = 0, xs = intArrayOf(1))),
-            ),
         )
         val presolved = PresolvePipeline.run(problem, null, PresolveConfig.parse("off,+structural"), true)
         val state = LocalSearchState(LocalSearchModel.open(presolved.problem), Random(0))
@@ -930,11 +913,10 @@ class CompilerOptLoweringTest {
 
     @Test
     fun `generic reified wrapper should support arbitrary discrete body factors in search and local search`() {
-        val problem = Problem(
+        val problem = intProblem(
+            arrayOf(IntDomain(0L, 1L), IntDomain(0L, 1L)),
+            Reified(auxBoolVar = 0, body = AllDifferentFactor(intArrayOf(0, 1))),
             numBoolVars = 1,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0L, 1L), IntDomain(0L, 1L)),
-            factors = arrayOf(Reified(auxBoolVar = 0, body = AllDifferentFactor(intArrayOf(0, 1)))),
         )
         val baked = problem.bake()
         assertIs<SolveResult.Sat>(
@@ -975,13 +957,9 @@ class CompilerOptLoweringTest {
 
     @Test
     fun `reified small clause should score and solve in local search without casting wrapper`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(
-                Reified(auxBoolVar = 0, body = Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true)))),
-            ),
+        val problem = boolProblem(
+            3,
+            Reified(auxBoolVar = 0, body = Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true)))),
         )
         val baked = problem.bake()
         val lsFalse = assertIs<SolveResult.Sat>(
