@@ -821,6 +821,9 @@ private class CpSatisfactionTraversalPolicy(
     var clauseExchangeEnded = false
     private var activeMaxDecisions = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
     private var activeNodeBudget = params.nodeBudget
+
+    // Learned store maintenance reports its sweeps, so it takes the listener of the current query.
+    private var maintenanceParams = params
     private var queryDecisions = 0L
 
     private val session: PropagationSession get() = cp.session
@@ -927,6 +930,7 @@ private class CpSatisfactionTraversalPolicy(
         if (queryParams != null) {
             activeMaxDecisions = minOf(queryParams.maxDecisions, queryParams.maxInstructions ?: Long.MAX_VALUE)
             activeNodeBudget = queryParams.nodeBudget
+            maintenanceParams = params.copy(onEvent = queryParams.onEvent)
             brancher.resetForQuery(querySink, queryParams.onEvent, queryParams.branchObserver)
         }
         inprocessing?.reset()
@@ -941,7 +945,7 @@ private class CpSatisfactionTraversalPolicy(
         val heap = session.nativeCapContinuationHeap
         val operation = session.nativeCapContinuationOperation
         if (context.decisionLevel == 0 && slice != null && session.nativeCapWindowPending) {
-            forgetIfOverCap(session, params, inprocessing?.retainsPublication == true)
+            forgetIfOverCap(session, maintenanceParams, inprocessing?.retainsPublication == true)
         }
         val simplified = simplify(context, false)
         return if (simplified == SearchRunDisposition.Continue) capContinuation(cursor, heap, operation) else simplified
@@ -963,13 +967,13 @@ private class CpSatisfactionTraversalPolicy(
             seenCursor = session.nativeCapContinuationCursor
             seenHeap = session.nativeCapContinuationHeap
             seenOperation = session.nativeCapContinuationOperation
-            forgetIfOverCap(session, params, inprocessing?.retainsPublication == true)
+            forgetIfOverCap(session, maintenanceParams, inprocessing?.retainsPublication == true)
         }
         return SearchRunDisposition.Continue
     }
 
     private fun simplify(context: SearchContext, restart: Boolean): SearchRunDisposition {
-        learnedMemory.run(session, params, inprocessing, sink?.search, this.restart.conflicts)
+        learnedMemory.run(session, maintenanceParams, inprocessing, sink?.search, this.restart.conflicts)
         if (context.decisionLevel != 0) return SearchRunDisposition.Continue
         val refresh = if (restart) inprocessing?.onRestart(session, params) else inprocessing?.onRoot(session, params)
         if (session.isUnsatAtRoot) return SearchRunDisposition.Exhausted
@@ -1019,7 +1023,7 @@ private class CpSatisfactionTraversalPolicy(
         val cursor = session.nativeCapContinuationCursor
         val heap = session.nativeCapContinuationHeap
         val operation = session.nativeCapContinuationOperation
-        forgetIfOverCap(session, params, inprocessing?.retainsPublication == true)
+        forgetIfOverCap(session, maintenanceParams, inprocessing?.retainsPublication == true)
         val simplified = simplify(context, true)
         if (simplified != SearchRunDisposition.Continue) return simplified
         pooledIncumbents?.poll()?.let { brancher.importPooledSolution(it.assignment, replay = true) }
