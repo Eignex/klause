@@ -461,4 +461,15 @@ class DisjunctivePropagatorTest {
         assertTrue(result is PropagationResult.Implied, "$result")
         assertEquals(4, result.ints[2], "implied=${result.ints}")
     }
+
+    @Test
+    fun `an overlap at the lowest starts should conflict`() {
+        val first = Long.MIN_VALUE + 1
+        val factor = Cumulative.unary(starts = intArrayOf(0, 1), durations = longArrayOf(9, 9))
+        val problem = intProblem(factor, IntDomain(first, first + 4), IntDomain(first, first + 4))
+
+        val result = problem.propagate()
+
+        assertTrue(result is PropagationResult.Unsat, "$result")
+    }
 }
