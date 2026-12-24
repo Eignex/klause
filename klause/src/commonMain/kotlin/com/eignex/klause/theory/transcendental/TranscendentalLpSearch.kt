@@ -112,16 +112,7 @@ internal class TranscendentalLpSearch(
             when (openRegionSpatialBnb(region, accept)) {
                 RegionOpenOutcome.READY -> Unit
                 RegionOpenOutcome.INFEASIBLE -> return finishRegion()
-                RegionOpenOutcome.UNAVAILABLE -> {
-                    region.lpIncomplete = true
-                    if (!region.exactFinished) {
-                        pendingExact.addLast(region)
-                        exactTurn = false
-                        return leaveRegion()
-                    }
-                    incomplete = true
-                    return finishRegion()
-                }
+                RegionOpenOutcome.UNAVAILABLE -> return abandonLp(region)
             }
         }
         val currentEngine = engine
@@ -145,14 +136,7 @@ internal class TranscendentalLpSearch(
                 }
                 else -> {
                     retire()
-                    region.lpIncomplete = true
-                    if (!region.exactFinished) {
-                        pendingExact.addLast(region)
-                        exactTurn = false
-                        return leaveRegion()
-                    }
-                    incomplete = true
-                    return finishRegion()
+                    return abandonLp(region)
                 }
             }
         }
@@ -299,6 +283,18 @@ internal class TranscendentalLpSearch(
                 null
             }
         }
+    }
+
+    // Leaves the region to the exact search alone, or closes it undecided when that search has ended.
+    private fun abandonLp(region: Region): TranscendentalCheckResult? {
+        region.lpIncomplete = true
+        if (!region.exactFinished) {
+            pendingExact.addLast(region)
+            exactTurn = false
+            return leaveRegion()
+        }
+        incomplete = true
+        return finishRegion()
     }
 
     private fun leaveRegion(): TranscendentalCheckResult? {
