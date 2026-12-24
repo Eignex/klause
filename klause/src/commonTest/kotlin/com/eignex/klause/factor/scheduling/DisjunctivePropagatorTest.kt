@@ -487,4 +487,80 @@ class DisjunctivePropagatorTest {
 
         assertTrue(result is PropagationResult.Unsat, "$result")
     }
+
+    @Test
+    fun `edge-finding should accept a satisfiable model whose completion times exceed the long range`() {
+        val latest = Long.MAX_VALUE - 1
+        val factor = Cumulative.unary(starts = intArrayOf(0, 1), durations = longArrayOf(5, 5))
+        val problem = intProblem(factor, IntDomain(0, latest), IntDomain(0, latest))
+
+        val result = problem.propagate()
+
+        assertTrue(result is PropagationResult.Implied, "$result")
+    }
+
+    @Test
+    fun `edge-finding should accept a task that starts at the last time`() {
+        val factor = Cumulative.unary(starts = intArrayOf(0, 1), durations = longArrayOf(1, 1))
+        val problem = intProblem(factor, IntDomain(0, 0), IntDomain(Long.MAX_VALUE, Long.MAX_VALUE))
+
+        val result = problem.propagate()
+
+        assertTrue(result is PropagationResult.Implied, "$result")
+    }
+
+    @Test
+    fun `edge-finding should accept a satisfiable model at far negative starts`() {
+        val origin = -(1L shl 62)
+        val factor = Cumulative.unary(starts = intArrayOf(0, 1), durations = longArrayOf(1, 1))
+        val problem = intProblem(
+            factor, IntDomain(origin - 20, origin + 50), IntDomain(origin - 10, origin - 5),
+        )
+
+        val result = problem.propagate()
+
+        assertTrue(result is PropagationResult.Implied, "$result")
+    }
+
+    @Test
+    fun `edge-finding should accept a satisfiable model at far positive starts`() {
+        val origin = 1L shl 62
+        val factor = Cumulative.unary(starts = intArrayOf(0, 1), durations = longArrayOf(1, 1))
+        val problem = intProblem(
+            factor, IntDomain(origin - 50, origin + 20), IntDomain(origin + 5, origin + 10),
+        )
+
+        val result = problem.propagate()
+
+        assertTrue(result is PropagationResult.Implied, "$result")
+    }
+
+    @Test
+    fun `tasks that overlap while running past the long range should conflict`() {
+        for (start in longArrayOf(Long.MAX_VALUE - 1, Long.MAX_VALUE)) {
+            val factor = Cumulative.unary(starts = intArrayOf(0, 1), durations = longArrayOf(5, 5))
+            val problem = intProblem(factor, IntDomain(start, start), IntDomain(start, start))
+
+            val result = problem.propagate()
+
+            assertTrue(result is PropagationResult.Unsat, "start $start: $result")
+        }
+    }
+
+    @Test
+    fun `a precedence at the lowest starts should push the later task`() {
+        val first = Long.MIN_VALUE + 1
+        val factor = Cumulative.unary(starts = intArrayOf(0, 1), durations = longArrayOf(2, 10))
+        val state = PropagationState(
+            intProblem(factor, IntDomain(first, first + 4), IntDomain(first, 0)), Assumptions.None,
+        )
+        state.undoLogging = true
+        state.currentLevel = 1
+        check(state.tightenIntMax(0, first + 2))
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        assertEquals(first + 2, state.intDomains[1].min)
+    }
 }
