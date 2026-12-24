@@ -5,22 +5,15 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.foldTree
 
 internal fun reduceSmtGroundFunctions(input: SmtReduction, cancellation: ExecutionControl): SmtReduction {
-    val pending = ArrayDeque<SExpr>()
-    for (command in input.commands) pending.addLast(command)
-    var needed = false
-    while (pending.isNotEmpty() && !needed) {
-        cancellation.polynomialSourceCheckpoint(1)
-        val expression = pending.removeLast()
-        if (expression is SExpr.SList) {
-            val head = (expression.items.firstOrNull() as? SExpr.Atom)?.text
-            needed = head in setOf("declare-sort", "define-sort", "as") ||
-                (head == "define-fun" && expression.polynomialName(1) in setOf("let", "as", "_", "!")) ||
-                (head == "declare-fun" &&
-                    (expression.items.getOrNull(2) as? SExpr.SList)?.items?.isNotEmpty() == true)
-            for (item in expression.items) pending.addLast(item)
-        }
+    input.commands.forEachNode({ cancellation.polynomialSourceCheckpoint(1) }) { expression ->
+        if (expression !is SExpr.SList) return@forEachNode
+        val head = (expression.items.firstOrNull() as? SExpr.Atom)?.text
+        if (head in setOf("declare-sort", "define-sort", "as") ||
+            (head == "define-fun" && expression.polynomialName(1) in setOf("let", "as", "_", "!")) ||
+            (head == "declare-fun" && (expression.items.getOrNull(2) as? SExpr.SList)?.items?.isNotEmpty() == true)
+        ) return SmtGroundFunctionReducer(input, cancellation, encodeUninterpreted = true).reduce()
     }
-    return if (needed) SmtGroundFunctionReducer(input, cancellation, encodeUninterpreted = true).reduce() else input
+    return input
 }
 
 internal fun exposeSmtGroundFunctions(input: SmtReduction, cancellation: ExecutionControl): SmtReduction =

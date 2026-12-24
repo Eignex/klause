@@ -138,15 +138,9 @@ internal class SmtLibIncrementalBackend(
         if (globalDeclarations) {
             logicalDepth = 0
             disabledAtDepth = 0
-            return
+        } else {
+            onReset()
         }
-        termSession.reset()
-        datatypes = SmtDatatypes(cancellation)
-        termSortToSmtSort.clear()
-        frames.clear()
-        frames.add(Frame())
-        logicalDepth = 0
-        disabledAtDepth = Int.MAX_VALUE
     }
 
     fun onReset() {

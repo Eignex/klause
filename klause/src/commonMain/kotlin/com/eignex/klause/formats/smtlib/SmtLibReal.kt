@@ -3,7 +3,6 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.holds
@@ -113,15 +112,18 @@ internal fun Compiler.Builder.assertRealLinear(node: SExpr.SList) {
     for (i in 0 until terms.size - 1) assertRealRelation(op, terms[i], terms[i + 1])
 }
 
+// The operator of a real relation, with its strictness.
+private fun realRelation(op: String): Pair<LinearOp, Boolean> = when (op) {
+    "<=" -> LinearOp.LE to false
+    ">=" -> LinearOp.GE to false
+    "<" -> LinearOp.LE to true
+    ">" -> LinearOp.GE to true
+    "=" -> LinearOp.EQ to false
+    else -> smtUnsupported("real relation '$op'")
+}
+
 private fun Compiler.Builder.assertRealRelation(op: String, a: RealComb, b: RealComb) {
-    val (linOp, strict) = when (op) {
-        "<=" -> LinearOp.LE to false
-        ">=" -> LinearOp.GE to false
-        "<" -> LinearOp.LE to true
-        ">" -> LinearOp.GE to true
-        "=" -> LinearOp.EQ to false
-        else -> smtUnsupported("real relation '$op'")
-    }
+    val (linOp, strict) = realRelation(op)
     val d = a.plus(b.scaled(BigFraction.MINUS_ONE))
     if (d.isConstant) {
         if (!linOp.holds(d.constant.signum(), strict)) forceTrue(Lit.negate(trueLit()))
@@ -130,30 +132,24 @@ private fun Compiler.Builder.assertRealRelation(op: String, a: RealComb, b: Real
     factors.add(realRow(d, linOp, strict))
 }
 
-internal fun Compiler.Builder.realRow(d: RealComb, op: LinearOp, strict: Boolean = false): Linear =
-    exactRealRow(d, op, strict)
-
-internal fun impliedRealRow(d: RealComb, op: LinearOp, activatorLit: Int): Linear = Linear.exact(
+internal fun realRow(
+    d: RealComb,
+    op: LinearOp,
+    strict: Boolean = false,
+    reification: Linear.Reification = Linear.Reification.NONE,
+    activatorLit: Int = Lit.NONE,
+): Linear = Linear.exact(
     (d.intCoeffs.keys.map(Term::ofIntVar) + d.realCoeffs.keys.map(Term::ofRealVar)).toIntArray(),
     d.intCoeffs.values.toList() + d.realCoeffs.values.toList(),
     op,
     d.constant.negated(),
-    strict = false,
-    reification = Linear.Reification.IMPLIED,
-    activatorLit = activatorLit,
+    strict,
+    reification,
+    activatorLit,
 )
 
-private fun exactRealRow(
-    d: RealComb,
-    op: LinearOp,
-    strict: Boolean,
-    activator: Int = LinearRow.ALWAYS,
-): Linear = Linear.exact(
-    (d.intCoeffs.keys.map(Term::ofIntVar) + d.realCoeffs.keys.map(Term::ofRealVar)).toIntArray(),
-    d.intCoeffs.values.toList() + d.realCoeffs.values.toList(), op, d.constant.negated(), strict,
-    reification = if (activator == LinearRow.ALWAYS) Linear.Reification.NONE else Linear.Reification.EQUIVALENT,
-    activatorLit = if (activator == LinearRow.ALWAYS) Lit.NONE else Lit.make(activator, true),
-)
+internal fun impliedRealRow(d: RealComb, op: LinearOp, activatorLit: Int): Linear =
+    realRow(d, op, reification = Linear.Reification.IMPLIED, activatorLit = activatorLit)
 
 // An equality is the conjunction of its two inequality atoms, since its complement is a disjunction no single
 // row expresses. Integer-only rows retain exact lattice thresholds.
@@ -164,13 +160,7 @@ internal fun Compiler.Builder.reifyRealRel(op: String, a: RealComb, b: RealComb)
             listOf(reifyRealAtom(d, LinearOp.LE, strict = false), reifyRealAtom(d, LinearOp.GE, strict = false)),
         )
     }
-    val (linOp, strict) = when (op) {
-        "<=" -> LinearOp.LE to false
-        ">=" -> LinearOp.GE to false
-        "<" -> LinearOp.LE to true
-        ">" -> LinearOp.GE to true
-        else -> throw UnsupportedSmtException("real relation '$op'")
-    }
+    val (linOp, strict) = realRelation(op)
     return reifyRealAtom(d, linOp, strict)
 }
 
@@ -179,9 +169,9 @@ private fun Compiler.Builder.reifyRealAtom(d: RealComb, linOp: LinearOp, strict:
         return if (linOp.holds(d.constant.signum(), strict)) trueLit() else Lit.negate(trueLit())
     }
     return realPredicates.literal(d, linOp, strict) {
-        val w = newBool()
-        factors.add(exactRealRow(d, linOp, strict, w))
-        Lit.make(w, true)
+        val lit = Lit.make(newBool(), true)
+        factors.add(realRow(d, linOp, strict, Linear.Reification.EQUIVALENT, lit))
+        lit
     }
 }
 

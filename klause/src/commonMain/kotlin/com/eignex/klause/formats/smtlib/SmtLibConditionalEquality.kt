@@ -414,31 +414,23 @@ internal class SmtLibConditionalEquality(private val workLimit: Int = 65_536) {
     }
 }
 
-private fun Compiler.Builder.foldConditionalAnd(literals: List<Int>): Int {
-    val truth = trueLit()
-    val retained = LinkedHashSet<Int>()
-    for (literal in literals) {
-        if (literal == Lit.negate(truth) || Lit.negate(literal) in retained) return Lit.negate(truth)
-        if (literal != truth) retained += literal
-    }
-    return when (retained.size) {
-        0 -> truth
-        1 -> retained.first()
-        else -> reifyAnd(retained.toList())
-    }
-}
+private fun Compiler.Builder.foldConditionalAnd(literals: List<Int>): Int =
+    foldConditional(literals, trueLit()) { reifyAnd(it) }
 
-private fun Compiler.Builder.foldConditionalOr(literals: List<Int>): Int {
-    val truth = trueLit()
+private fun Compiler.Builder.foldConditionalOr(literals: List<Int>): Int =
+    foldConditional(literals, Lit.negate(trueLit())) { reifyOr(it) }
+
+// Joins the literals under an operator whose [neutral] literal changes nothing and whose negation decides it.
+private fun foldConditional(literals: List<Int>, neutral: Int, join: (List<Int>) -> Int): Int {
     val retained = LinkedHashSet<Int>()
     for (literal in literals) {
-        if (literal == truth || Lit.negate(literal) in retained) return truth
-        if (literal != Lit.negate(truth)) retained += literal
+        if (literal == Lit.negate(neutral) || Lit.negate(literal) in retained) return Lit.negate(neutral)
+        if (literal != neutral) retained += literal
     }
     return when (retained.size) {
-        0 -> Lit.negate(truth)
+        0 -> neutral
         1 -> retained.first()
-        else -> reifyOr(retained.toList())
+        else -> join(retained.toList())
     }
 }
 

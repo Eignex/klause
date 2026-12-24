@@ -72,17 +72,12 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
             step()
             used += polynomialSymbol(name)
         }
-        val work = ArrayDeque<SExpr>()
-        input.commands.forEach(work::addLast)
-        while (work.isNotEmpty()) {
-            step()
-            when (val node = work.removeLast()) {
+        input.commands.forEachNode(::step) { node ->
+            when (node) {
                 is SExpr.Atom -> used += polynomialSymbol(node.text)
                 is SExpr.SList -> {
-                    if ((node.items.firstOrNull() as? SExpr.Atom)?.text?.let(::polynomialSymbol) == "log") {
-                        guardPartials = true
-                    }
-                    node.items.forEach(work::addLast)
+                    val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+                    if (head?.let(::polynomialSymbol) == "log") guardPartials = true
                 }
             }
         }

@@ -334,17 +334,19 @@ internal fun List<SExpr>.firstQueryPosition(): Int = indexOfFirst {
     (it as? SExpr.SList)?.polynomialHead() in setOf("check-sat", "check-sat-assuming", "get-model", "get-value", "exit")
 }.let { if (it < 0) size else it }
 
-// Visits the atoms below every expression, calling [checkpoint] once per node.
-internal inline fun List<SExpr>.forEachAtom(checkpoint: () -> Unit, visit: (SExpr.Atom) -> Unit) {
+// Visits every node of the expressions, calling [checkpoint] once per node.
+internal inline fun List<SExpr>.forEachNode(checkpoint: () -> Unit, visit: (SExpr) -> Unit) {
     val pending = ArrayDeque(this)
     while (pending.isNotEmpty()) {
         checkpoint()
-        when (val node = pending.removeLast()) {
-            is SExpr.Atom -> visit(node)
-            is SExpr.SList -> pending.addAll(node.items)
-        }
+        val node = pending.removeLast()
+        visit(node)
+        if (node is SExpr.SList) pending.addAll(node.items)
     }
 }
+
+internal inline fun List<SExpr>.forEachAtom(checkpoint: () -> Unit, visit: (SExpr.Atom) -> Unit) =
+    forEachNode(checkpoint) { if (it is SExpr.Atom) visit(it) }
 
 internal fun SExpr.SList.polynomialSize(expected: Int) {
     if (items.size != expected) smtUnsupported("${polynomialHead()} expects ${expected - 1} arguments")
@@ -393,16 +395,12 @@ private class PolynomialSourceInput(
 }
 
 private fun SExpr.hasFunctionSyntax(cancellation: ExecutionControl): Boolean {
-    val pending = ArrayDeque<SExpr>()
-    pending.addLast(this)
-    while (pending.isNotEmpty()) {
-        cancellation.polynomialSourceCheckpoint()
-        when (val node = pending.removeLast()) {
+    listOf(this).forEachNode({ cancellation.polynomialSourceCheckpoint() }) { node ->
+        when (node) {
             is SExpr.Atom -> if (node.text == "pi") return true
             is SExpr.SList -> {
                 val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
                 if (head in setOf("exp", "log", "sin", "cos", "pi")) return true
-                pending.addAll(node.items)
             }
         }
     }

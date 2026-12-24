@@ -456,7 +456,7 @@ class SmtLibSession private constructor(
                 val source = if (prepared == null || prepared.terms.isEmpty()) {
                     commands()
                 } else {
-                    commands() + prepared.terms.map { SExpr.SList(listOf(SExpr.Atom("assert"), it)) }
+                    commands() + prepared.terms.map { assertion(it) }
                 }
                 if (!isDefaultValidator()) validate(source, cancellation)
                 val fallback = solve(source + SExpr.SList(listOf(SExpr.Atom("check-sat"))))
@@ -555,11 +555,15 @@ class SmtLibSession private constructor(
         channels.regular("(objectives (${objective.smtText()} $value))")
     }
 
+    private fun requireUnsat() {
+        val current = result ?: fail("no check-sat result is available")
+        if (current.status != "unsat") fail("the last result was not unsat")
+    }
+
     private fun getUnsatCore(command: SExpr.SList) {
         command.size(1)
         if (!enabled(":produce-unsat-cores")) fail(":produce-unsat-cores is disabled")
-        val current = result ?: fail("no check-sat result is available")
-        if (current.status != "unsat") fail("the last result was not unsat")
+        requireUnsat()
         val entries = scopes.flatMap { it.entries }
         val selected = cachedUnsatCoreIndices ?: computeUnsatCoreIndices(entries).also {
             cachedUnsatCoreIndices = it
@@ -570,8 +574,7 @@ class SmtLibSession private constructor(
     private fun getUnsatAssumptions(command: SExpr.SList) {
         command.size(1)
         if (!enabled(":produce-unsat-assumptions")) fail(":produce-unsat-assumptions is disabled")
-        val current = result ?: fail("no check-sat result is available")
-        if (current.status != "unsat") fail("the last result was not unsat")
+        requireUnsat()
         val assumptions = lastCheckAssumptions ?: fail("the last check was not check-sat-assuming")
         val selected = cachedUnsatAssumptionIndices ?: computeUnsatAssumptionIndices(assumptions).also {
             cachedUnsatAssumptionIndices = it
@@ -579,11 +582,19 @@ class SmtLibSession private constructor(
         channels.regular(selected.joinToString(" ", "(", ")") { assumptions[it].first.smtText() })
     }
 
+    private fun assertion(term: SExpr) = SExpr.SList(listOf(SExpr.Atom("assert"), term))
+
+    // An objective matters to satisfiability only through the domain of its partial functions.
+    private fun constrains(entry: Entry): Boolean {
+        val head = (entry.command.items.firstOrNull() as? SExpr.Atom)?.text
+        return head !in setOf("minimize", "maximize") || containsPartialLog(entry.command.items[1])
+    }
+
     private fun computeUnsatCoreIndices(entries: List<Entry>): List<Int> {
         val candidates = entries.indices.filter { entries[it].assertionName != null }
         val activeAssumptions = lastCheckAssumptions?.let { all ->
             val indices = cachedUnsatAssumptionIndices ?: all.indices.toList()
-            indices.map { SExpr.SList(listOf(SExpr.Atom("assert"), all[it].second)) }
+            indices.map { assertion(all[it].second) }
         }.orEmpty()
         return quickXplainUnsatCore(
             candidates = candidates,
@@ -593,11 +604,7 @@ class SmtLibSession private constructor(
                     logic?.let(::add)
                     entries.forEachIndexed { index, entry ->
                         if (entry.assertionName != null && index !in active) return@forEachIndexed
-                        val head = (entry.command.items.firstOrNull() as? SExpr.Atom)?.text
-                        if (head in setOf("minimize", "maximize") && !containsPartialLog(entry.command.items[1])) {
-                            return@forEachIndexed
-                        }
-                        add(entry.command)
+                        if (constrains(entry)) add(entry.command)
                     }
                     addAll(activeAssumptions)
                     add(SExpr.SList(listOf(SExpr.Atom("check-sat"))))
@@ -615,11 +622,7 @@ class SmtLibSession private constructor(
             logic?.let(::add)
             entries.forEachIndexed { index, entry ->
                 if (activeCore != null && entry.assertionName != null && index !in activeCore) return@forEachIndexed
-                val head = (entry.command.items.firstOrNull() as? SExpr.Atom)?.text
-                if (head in setOf("minimize", "maximize") && !containsPartialLog(entry.command.items[1])) {
-                    return@forEachIndexed
-                }
-                add(entry.command)
+                if (constrains(entry)) add(entry.command)
             }
         }
         return quickXplainUnsatCore(
@@ -627,7 +630,7 @@ class SmtLibSession private constructor(
             isUnsat = { subset ->
                 val snapshot = buildList {
                     addAll(base)
-                    for (index in subset) add(SExpr.SList(listOf(SExpr.Atom("assert"), assumptions[index].second)))
+                    for (index in subset) add(assertion(assumptions[index].second))
                     add(SExpr.SList(listOf(SExpr.Atom("check-sat"))))
                 }
                 solve(snapshot).status == "unsat"
@@ -703,20 +706,17 @@ class SmtLibSession private constructor(
         (items.getOrNull(index) as? SExpr.Atom)?.text ?: fail("expected a symbol")
     private fun SExpr.SList.keyword(index: Int): String = atom(index).takeIf { it.length > 1 && it.startsWith(':') }
         ?: fail("expected a keyword")
-    private fun SExpr.SList.numeral(index: Int): Int {
+    private fun SExpr.SList.digits(index: Int): String {
         val text = atom(index)
         if (text.isEmpty() || text.any { it !in '0'..'9' } || (text.length > 1 && text[0] == '0')) {
             fail("expected a nonnegative numeral")
         }
-        return text.toIntOrNull() ?: fail("stack count exceeds available resources")
+        return text
     }
-    private fun SExpr.SList.nonNegativeLong(index: Int): Long {
-        val text = atom(index)
-        if (text.isEmpty() || text.any { it !in '0'..'9' } || (text.length > 1 && text[0] == '0')) {
-            fail("expected a nonnegative numeral")
-        }
-        return text.toLongOrNull() ?: fail("numeral exceeds available range")
-    }
+    private fun SExpr.SList.numeral(index: Int): Int =
+        digits(index).toIntOrNull() ?: fail("stack count exceeds available resources")
+    private fun SExpr.SList.nonNegativeLong(index: Int): Long =
+        digits(index).toLongOrNull() ?: fail("numeral exceeds available range")
 
     /** Session entry points for solvers that consume the parsed source directly. */
     companion object {
