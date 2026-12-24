@@ -18,6 +18,7 @@ import com.eignex.klause.solver.objective.ObjectiveBox
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.ObjectiveSupport
 import com.eignex.klause.solver.objective.ScopedObjective
+import com.eignex.klause.solver.pipeline.finite.sourceScorer
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals

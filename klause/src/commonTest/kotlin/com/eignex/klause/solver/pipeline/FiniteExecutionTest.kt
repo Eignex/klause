@@ -31,6 +31,14 @@ import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.pipeline.finite.FiniteExecutionVerdict
+import com.eignex.klause.solver.pipeline.finite.FinitePipeline
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveVerdict
+import com.eignex.klause.solver.pipeline.finite.finitePortfolioVerdict
+import com.eignex.klause.solver.pipeline.finite.portfolioExecutor
+import com.eignex.klause.solver.pipeline.finite.solve
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption

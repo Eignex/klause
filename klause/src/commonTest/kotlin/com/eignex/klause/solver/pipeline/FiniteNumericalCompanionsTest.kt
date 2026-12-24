@@ -26,6 +26,14 @@ import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.linearAuthorityContext
+import com.eignex.klause.solver.pipeline.finite.FiniteNumericalCompanions
+import com.eignex.klause.solver.pipeline.finite.FiniteNumericalOptions
+import com.eignex.klause.solver.pipeline.finite.FinitePipeline
+import com.eignex.klause.solver.pipeline.finite.finiteNumericalCompanionEligibility
+import com.eignex.klause.solver.pipeline.finite.finiteNumericalCompletion
+import com.eignex.klause.solver.pipeline.finite.numericalJointRepairEligibility
+import com.eignex.klause.solver.pipeline.finite.portfolioExecutor
+import com.eignex.klause.solver.pipeline.finite.requestsFiniteNumericalCompanions
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.prepareExecutionPlan

@@ -13,6 +13,7 @@ import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.open.resolvedModel
+import com.eignex.klause.solver.pipeline.finite.SourceWitnessPublication
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.source.NativeSourceExecution

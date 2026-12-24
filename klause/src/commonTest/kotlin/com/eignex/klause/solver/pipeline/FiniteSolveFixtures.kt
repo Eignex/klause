@@ -6,6 +6,12 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.pipeline.finite.FinitePipeline
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveImprovement
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveRequest
+import com.eignex.klause.solver.pipeline.finite.solve
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape

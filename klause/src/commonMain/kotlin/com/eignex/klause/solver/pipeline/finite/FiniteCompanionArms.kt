@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.evidence.SourceEvidence

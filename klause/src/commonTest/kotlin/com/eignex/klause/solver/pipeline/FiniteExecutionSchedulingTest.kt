@@ -9,6 +9,11 @@ import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.pipeline.finite.FinitePipeline
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveVerdict
+import com.eignex.klause.solver.pipeline.finite.solve
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions

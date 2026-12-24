@@ -33,7 +33,7 @@ import java.util.IdentityHashMap
 import kotlin.time.Duration.Companion.milliseconds
 
 internal object JointRepairLpCapture {
-    private const val PIPELINE = "com.eignex.klause.solver.pipeline."
+    private const val FINITE_ROUTE = "com.eignex.klause.solver.pipeline.finite."
     private const val NEIGHBORHOOD = "com.eignex.klause.solver.neighborhood."
 
     fun inspect(options: Map<String, String>, bytes: ByteArray, out: File) {
@@ -63,7 +63,7 @@ internal object JointRepairLpCapture {
         val objective = requireNotNull(preparation.objective)
         require(model.numBoolVars == 0 && model.numIntVars > 0 && model.numRealVars > 0)
         require(model.numIntVars + model.numRealVars <= 4096 && model.numFactors <= 16384 && !stop())
-        val companionType = Class.forName(PIPELINE + "FiniteNumericalCompanions")
+        val companionType = Class.forName(FINITE_ROUTE + "FiniteNumericalCompanions")
         val companion = companionType.getField("Companion").get(null)
         val captureContext = companion.javaClass.declaredMethods.single { it.name == "captureContext" }
             .apply { isAccessible = true }

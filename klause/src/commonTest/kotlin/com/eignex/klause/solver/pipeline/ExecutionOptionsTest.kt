@@ -10,6 +10,12 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.solver.pipeline.finite.FinitePipeline
+import com.eignex.klause.solver.pipeline.finite.FixedBacktrackPlanRequest
+import com.eignex.klause.solver.pipeline.finite.PortfolioPlan
+import com.eignex.klause.solver.pipeline.finite.PortfolioPlanRequest
+import com.eignex.klause.solver.pipeline.finite.planFixedBacktrack
+import com.eignex.klause.solver.pipeline.finite.planPortfolio
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.EngineParams
 import com.eignex.klause.solver.source.ExecutionOption

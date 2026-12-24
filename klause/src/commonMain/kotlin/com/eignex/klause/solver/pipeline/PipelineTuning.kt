@@ -20,24 +20,6 @@ internal val OPEN_SEED_BUDGET: Duration = 500.milliseconds
 
 internal const val REAL_LINEAR_RESTART_DECISIONS: Long = 768L
 
-// Models on which the default portfolio may start with weighted cores.
-internal const val WEIGHTED_CORE_COLUMNS: Int = 16_384
-internal const val WEIGHTED_CORE_FACTORS: Int = 16_384
-internal const val WEIGHTED_CORE_ENTRIES: Long = 2_000_000L
-
-// Independent components: the most groups whose outcomes are kept individually, and the slices the components take
-// turns in, which grow from the initial size to the maximum.
-internal const val MAX_INDIVIDUAL_OUTCOMES: Int = 64
-internal const val COMPONENT_INITIAL_SLICE_NODES: Long = 64L
-internal const val COMPONENT_MIN_WORK_SLICE_NODES: Long = 512L
-internal const val COMPONENT_MAX_SLICE_NODES: Long = 150_000L
-internal const val COMPONENT_INITIAL_SLICE_MS: Long = 250L
-internal const val COMPONENT_MAX_SLICE_MS: Long = 5_000L
-internal const val COMPONENT_MIN_DEADLINE_SLICE_MS: Long = 50L
-
-// Companion searches: the work granted per millisecond.
-internal const val COMPANION_WORK_PER_MS: Long = 5L
-
 // Nonlinear completion of finite leaves: the candidates of the first pass and the factor each later pass grows by.
 internal const val INITIAL_LEAF_CANDIDATES: Long = 64L
 internal const val LEAF_CANDIDATE_GROWTH: Long = 4L

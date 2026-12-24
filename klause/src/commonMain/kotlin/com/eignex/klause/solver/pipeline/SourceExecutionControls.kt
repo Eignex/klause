@@ -12,6 +12,9 @@ import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveRequest
+import com.eignex.klause.solver.pipeline.finite.requestsFiniteNumericalCompanions
+import com.eignex.klause.solver.pipeline.finite.requestsNumericalJointRepair
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.AttachedSourceFormula
 import com.eignex.klause.solver.source.ExecutionOption
