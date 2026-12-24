@@ -5,10 +5,7 @@ import com.eignex.klause.bnb.linear.linearValue
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceDerivation
-import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceCheck
-import com.eignex.klause.evidence.SourceEvidenceVerifier
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
@@ -19,8 +16,8 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.optimization.checkWitness
 import com.eignex.klause.lp.optimization.linearCoordinatesSupported
-import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.MinimizeResult
@@ -345,12 +342,7 @@ internal class RationalTheoryDescent(
             cancellation,
             numericalIndicators = true,
         )?.also { witnessContext = it } ?: return
-        val evidence = SourceEvidence(original.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
-        if (SourceEvidenceVerifier(original.withLinearAuthority()).verify(evidence, cancellation) !=
-            SourceEvidenceCheck.Checked
-        ) {
-            return
-        }
+        if (original.checkWitness(sample, cancellation) != SourceEvidenceCheck.Checked) return
         sample.witnessCertificate = publicationInvocation?.let { binding ->
             EvidenceCertificate.published(
                 CompletedEnginePublication.Witness(
@@ -364,12 +356,7 @@ internal class RationalTheoryDescent(
 
     private fun retainChecked(sample: Sample, cancellation: ExecutionControl): Boolean {
         val original = requireNotNull(context)
-        val evidence = SourceEvidence(original.scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
-        if (SourceEvidenceVerifier(original.withLinearAuthority()).verify(evidence, cancellation) !=
-            SourceEvidenceCheck.Checked
-        ) {
-            return false
-        }
+        if (original.checkWitness(sample, cancellation) != SourceEvidenceCheck.Checked) return false
         val exact = original.linearValue(sample, cancellation) ?: return false
         val standing = checkedValue
         val minimizes = original.scope.objective?.sense == ObjectiveSense.MINIMIZE

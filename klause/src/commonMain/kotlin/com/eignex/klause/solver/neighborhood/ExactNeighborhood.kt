@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.neighborhood
 
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -10,6 +11,7 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.ceil
 import kotlin.random.Random
@@ -50,6 +52,9 @@ internal fun interface ExactNeighborhoodProposal {
         radius: BigFraction, cutoff: BigFraction?,
     ): ExactNeighborhoodCondition
 }
+
+internal fun Problem.coordinateValues(sample: Sample): List<BigFraction> =
+    List(numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE) } + sample.exactReals.orEmpty()
 
 internal class ExactNeighborhood(
     private val boolCount: Int,
