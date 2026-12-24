@@ -5,10 +5,13 @@ import com.eignex.klause.solver.execution.SourceRouteExecutor
 import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.declineBeforeExecution
 import com.eignex.klause.solver.execution.nativeDeadline
+import com.eignex.klause.solver.execution.sourceAnswer
 import com.eignex.klause.solver.execution.sourceSense
 import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.linear.sourceAnswer
+import com.eignex.klause.solver.pipeline.polynomial.sourceAnswer
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.sourceQuadraticObjective
@@ -37,8 +40,8 @@ internal object FunctionRoute : SourceRouteExecutor<SourceProblemRoute.Functions
             nodeBudget = controls.nodeBudget ?: request.nodeBudget,
         )
         if (invocation.operation != ExecutionOperation.OPTIMIZE) {
-            return SourceExecutionResult.Transcendental(invocation,
-                OpenTheoryPipeline.execute(route.request, params, engine, request.cores))
+            val satisfaction = OpenTheoryPipeline.execute(route.request, params, engine, request.cores)
+            return SourceExecutionResult.Transcendental(invocation, satisfaction, satisfaction.result.sourceAnswer())
         }
         val validate = run.witnesses?.let { publication ->
             { candidate: TranscendentalAssignment, stop: ExecutionControl ->
@@ -47,11 +50,12 @@ internal object FunctionRoute : SourceRouteExecutor<SourceProblemRoute.Functions
         }
         val result = optimizeTranscendental(route.request, params, engine, run.callbacks.onLinearIncumbent, validate)
         return if (invocation.request.requiresQuadraticCompletion) {
-            SourceExecutionResult.Quadratic(invocation, result.asQuadraticExecution(
+            val quadratic = result.asQuadraticExecution(
                 invocation.source.problem, requireNotNull(invocation.sourceQuadraticObjective), invocation.sourceSense,
-            ))
+            )
+            SourceExecutionResult.Quadratic(invocation, quadratic, quadratic.result.sourceAnswer(invocation))
         } else {
-            SourceExecutionResult.TranscendentalOptimization(invocation, result)
+            SourceExecutionResult.TranscendentalOptimization(invocation, result, result.result.sourceAnswer(invocation))
         }
     }
 }

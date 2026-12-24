@@ -5,6 +5,7 @@ import com.eignex.klause.presolve.composeBlockModelSignatures
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.closesGap
+import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -163,7 +164,7 @@ internal fun composeOpenBlocks(
                     is OpenTheoryOptimum.Unbounded -> {
                         outcomes.add("UNBOUNDED")
                         ray = true
-                        result.numericalRecessionDirection?.let { local ->
+                        result.evidence.recessionDirection?.let { local ->
                             val n = request.model.numRealVars
                             val lifted = MutableList(n + request.model.numIntVars) { BigFraction.ZERO }
                             block.reals.forEachIndexed { k, id -> lifted[id] = local[k] }
@@ -212,12 +213,12 @@ internal fun composeOpenBlocks(
             OpenTheoryOptimum.Optimal(joined, value, report(), gapBound = lower.takeIf { it < value })
         else -> OpenTheoryOptimum.Bounded(joined, value, incomplete, report())
     }
-    return OpenTheoryExecution.Optimize(result).also {
-        it.terminalValueMinimized = true
-        if (outcomes.size == blocks.size) it.componentBound = lower
-        it.numericalRecessionDirection = direction
-        it.retainPublication(publication.latest)
-    }
+    return OpenTheoryExecution.Optimize(result, OpenEvidence(
+        publication = publication.latest,
+        terminalValueMinimized = true,
+        componentBound = lower.takeIf { outcomes.size == blocks.size },
+        recessionDirection = direction,
+    ))
 }
 
 private fun mergeBlockPresolve(left: PresolveStats?, right: PresolveStats?): PresolveStats? = when {

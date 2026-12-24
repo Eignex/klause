@@ -452,9 +452,12 @@ object OpenTheoryPipeline {
         action: (SourcePublicationObserver) -> OpenTheoryExecution,
     ): OpenTheoryExecution {
         val publication = SourcePublicationObserver(callback)
-        return publication.execute { action(publication) }.also { execution ->
-            if (execution is OpenTheoryExecution.Optimize) execution.retainPublication(publication.latest)
-        }.withSourceSemantics(semantics)
+        val execution = publication.execute { action(publication) }
+        val published = if (execution is OpenTheoryExecution.Optimize) {
+            OpenTheoryExecution.Optimize(execution.result,
+                execution.evidence.copy(publication = publication.latest), execution.semantics)
+        } else execution
+        return published.withSourceSemantics(semantics)
     }
 
     private fun integralMinimizer(request: OpenTheoryRequest, objective: LinearObjective): OpenTheoryMinimizer? {

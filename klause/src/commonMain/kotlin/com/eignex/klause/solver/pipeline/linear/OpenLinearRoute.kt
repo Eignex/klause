@@ -22,7 +22,7 @@ internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenThe
         val params = request.theory.boundTo(invocation)
         if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
             val result = executeNumericalOpenLinear(invocation, route.request, params, callbacks.onLinearIncumbent)
-            return SourceExecutionResult.Linear(invocation, result)
+            return SourceExecutionResult.Linear(invocation, result, result.sourceAnswer(invocation))
         }
         if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
             return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
@@ -52,6 +52,6 @@ internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenThe
                 prepared, params, invocation.request.engine, request.cores, callbacks.onLinearIncumbent,
             )
         }
-        return SourceExecutionResult.Linear(invocation, result)
+        return SourceExecutionResult.Linear(invocation, result, result.sourceAnswer(invocation))
     }
 }

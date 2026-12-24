@@ -30,6 +30,7 @@ import com.eignex.klause.solver.execution.SourceFiniteControls
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
+import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -633,13 +634,10 @@ class SourceStrategy internal constructor(
             )
             FiniteSolveVerdict.SAT -> error("source optimization returned a satisfaction verdict")
         }
-        return OpenTheoryExecution.Optimize(optimum).also { execution ->
-            outcome.bestSample?.let { sample ->
-                execution.retainPublication(SourceIncumbentPublication(
-                    1L, sample, SourceValue.Rational(requireNotNull(sourceValue)),
-                ))
-            }
+        val publication = outcome.bestSample?.let { sample ->
+            SourceIncumbentPublication(1L, sample, SourceValue.Rational(requireNotNull(sourceValue)))
         }
+        return OpenTheoryExecution.Optimize(optimum, OpenEvidence(publication = publication))
     }
 
     private fun scope(polynomial: PolynomialTheoryParams, theory: TheoryParams): SourceInvocation {

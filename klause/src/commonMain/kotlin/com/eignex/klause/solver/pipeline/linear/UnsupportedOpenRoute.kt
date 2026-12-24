@@ -24,16 +24,14 @@ internal object UnsupportedOpenRoute : SourceRouteExecutor<SourceProblemRoute.Un
         if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
             return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
         }
-        return SourceExecutionResult.Linear(
+        val result = executeSourceHeuristic(
             invocation,
-            executeSourceHeuristic(
-                invocation,
-                route.preparedPlan.linearWorkingPlan(),
-                request.theory.boundTo(invocation),
-                request.cores,
-                run.callbacks,
-            ),
+            route.preparedPlan.linearWorkingPlan(),
+            request.theory.boundTo(invocation),
+            request.cores,
+            run.callbacks,
         )
+        return SourceExecutionResult.Linear(invocation, result, result.sourceAnswer(invocation))
     }
 }
 
