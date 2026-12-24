@@ -11,12 +11,6 @@ import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.coroutines.cancellation.CancellationException
 
-/** An additional exact original-source check in retained source coordinates. */
-fun interface SourceWitnessValidator {
-    /** Check one complete candidate; unavailable checking cannot justify a witness or terminal claim. */
-    fun validate(assignment: OpenTheoryAssignment, cancellation: ExecutionControl): SourceEvidenceCheck
-}
-
 @OptIn(ExperimentalAtomicApi::class)
 internal class SourceWitnessPublication(
     private val source: SourceAttachment,
