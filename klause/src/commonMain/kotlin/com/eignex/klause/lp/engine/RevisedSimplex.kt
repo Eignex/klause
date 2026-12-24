@@ -640,13 +640,7 @@ internal class RevisedSimplex(
         continuationAvailable = false
         stoppedContinuationBasis = null
         exactBasisCache.clear()
-        solvedExactState = null
-        optimalBasis = null
-        optimalPrimal = null
-        infeasibleBasis = null
-        infeasibleRow = -1
-        infeasibleRay = null
-        floatRecession = null
+        clearSolveOutcome()
         val failure = basisLifecycle.retire()
         basicValueCache.invalidate()
         solvedExactState = null
@@ -713,8 +707,6 @@ internal class RevisedSimplex(
         try {
             basisLifecycle.factorized = try {
                 solver.refactorize(basicVar)
-            } catch (_: BasisArithmeticException) {
-                false
             } catch (_: ArithmeticException) {
                 false
             }
@@ -816,14 +808,7 @@ internal class RevisedSimplex(
 
     private fun invalidateBasisDependentState() {
         exactBasisCache.clear()
-        basicValueCache.invalidate()
-        solvedExactState = null
-        optimalBasis = null
-        optimalPrimal = null
-        infeasibleBasis = null
-        infeasibleRow = -1
-        infeasibleRay = null
-        floatRecession = null
+        clearNumericalPublication()
         ftranDensity = 0.0
         btranDensity = 0.0
         dseFtranDensity = 0.0
@@ -872,8 +857,6 @@ internal class RevisedSimplex(
         if ((!cadenceChecked && !shouldSampleQuality()) || (cadenceChecked && cancellation())) return
         val quality = try {
             solver.solveQuality(rhs, solution, transpose)
-        } catch (_: BasisArithmeticException) {
-            BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
         } catch (_: ArithmeticException) {
             BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
         }
@@ -1231,16 +1214,7 @@ internal class RevisedSimplex(
         ) return null
 
         staging.reserve(dualBoundPresence.adoptionWork(previous, next))
-        staging.reserveConstruction(view.refreshWorkBound(next))
-        staging.startConstruction()
-        var refreshed: LpScalingView? = null
-        try {
-            refreshed = view.refresh(next)
-        } finally {
-            staging.recordConstruction(refreshed?.let { LpSolveMetrics(preparationOps = it.metrics.work) },
-                complete = refreshed != null)
-        }
-        val nextView = refreshed ?: return null
+        val nextView = stagedRefresh(view, next, staging) ?: return null
         return LpScalarAdoption {
             check(model === previous && numerical === view && activeSolve == null)
             continuationAvailable = false
@@ -1251,6 +1225,19 @@ internal class RevisedSimplex(
             observations.termination = null
             clearNumericalPublication()
         }
+    }
+
+    private fun stagedRefresh(view: LpScalingView, next: LpModel, staging: LpComponentStaging): LpScalingView? {
+        staging.reserveConstruction(view.refreshWorkBound(next))
+        staging.startConstruction()
+        var refreshed: LpScalingView? = null
+        try {
+            refreshed = view.refresh(next)
+        } finally {
+            staging.recordConstruction(refreshed?.let { LpSolveMetrics(preparationOps = it.metrics.work) },
+                complete = refreshed != null)
+        }
+        return refreshed
     }
 
     internal fun scalarFork(
@@ -1285,16 +1272,7 @@ internal class RevisedSimplex(
         if (factors.entries > forkPricing.basisEntryLimit || factors.additionalWork > forkPricing.basisWorkLimit) {
             return null
         }
-        staging.reserveConstruction(view.refreshWorkBound(next))
-        staging.startConstruction()
-        var refreshed: LpScalingView? = null
-        try {
-            refreshed = view.refresh(next)
-        } finally {
-            staging.recordConstruction(refreshed?.let { LpSolveMetrics(preparationOps = it.metrics.work) },
-                complete = refreshed != null)
-        }
-        val nextView = refreshed ?: return null
+        val nextView = stagedRefresh(view, next, staging) ?: return null
         val workspaceWork = simplexWorkspaceWork(m, numVars)
         val copyHeaders = 6L * m + 64L
         if (factors.additionalWork > Long.MAX_VALUE - copyHeaders ||
@@ -1361,7 +1339,7 @@ internal class RevisedSimplex(
                 captureBasis(captureEligible = false)
             }
         } catch (primary: BasisArithmeticException) {
-            if (repairCallbackFailure === primary) rethrowRepairCallback(primary)
+            if (repairCallbackFailure === primary) closeAndRethrow(primary)
             close()
             null
         }
@@ -1383,13 +1361,7 @@ internal class RevisedSimplex(
         stoppedContinuationBasis = null
         refreshNumerical(next)
         solveControl.stopToken = token
-        solvedExactState = null
-        optimalBasis = null
-        optimalPrimal = null
-        infeasibleBasis = null
-        infeasibleRow = -1
-        infeasibleRay = null
-        floatRecession = null
+        clearSolveOutcome()
         return true
     }
 
@@ -1421,13 +1393,7 @@ internal class RevisedSimplex(
         numerical = refreshed
         pendingNumericalWork.add(refreshed.metrics.work)
         solveControl.stopToken = token
-        solvedExactState = null
-        optimalBasis = null
-        optimalPrimal = null
-        infeasibleBasis = null
-        infeasibleRow = -1
-        infeasibleRay = null
-        floatRecession = null
+        clearSolveOutcome()
         return true
     }
 
@@ -1523,7 +1489,7 @@ internal class RevisedSimplex(
 
     override fun takePendingPreparationWork(): Long = pendingNumericalWork.ops.also { pendingNumericalWork.reset() }
 
-    private fun clearNumericalPublication() {
+    private fun clearSolveOutcome() {
         solvedExactState = null
         optimalBasis = null
         optimalPrimal = null
@@ -1531,6 +1497,10 @@ internal class RevisedSimplex(
         infeasibleRow = -1
         infeasibleRay = null
         floatRecession = null
+    }
+
+    private fun clearNumericalPublication() {
+        clearSolveOutcome()
         basicValueCache.invalidate()
     }
 
@@ -1677,16 +1647,9 @@ internal class RevisedSimplex(
         close()
         observations.termination = if (cancelled) LpFloatTermination.CANCELLED else LpFloatTermination.WORK
         null
-    } catch (primary: LpScalingArithmeticException) {
-        if (repairCallbackFailure === primary) rethrowRepairCallback(primary)
-        if (allowUnscaledFallback && numerical.applied && resourcesRemain(progress)) {
-            installUnscaledFallback(model)
-            numericalSolve(progress, block, false, reset = false)
-        } else {
-            retireAfterArithmeticFailure(primary)
-        }
-    } catch (primary: BasisArithmeticException) {
-        if (repairCallbackFailure === primary) rethrowRepairCallback(primary)
+    } catch (primary: ArithmeticException) {
+        val recoverable = primary is LpScalingArithmeticException || primary is BasisArithmeticException
+        if (!recoverable || repairCallbackFailure === primary) closeAndRethrow(primary)
         if (allowUnscaledFallback && numerical.applied && resourcesRemain(progress)) {
             installUnscaledFallback(model)
             numericalSolve(progress, block, false, reset = false)
@@ -1694,12 +1657,11 @@ internal class RevisedSimplex(
             retireAfterArithmeticFailure(primary)
         }
     } catch (primary: Throwable) {
-        primary.suppressing { close() }
-        throw primary
+        closeAndRethrow(primary)
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun rethrowRepairCallback(primary: Throwable): Nothing {
+    private fun closeAndRethrow(primary: Throwable): Nothing {
         primary.suppressing { close() }
         throw primary
     }
@@ -1716,14 +1678,7 @@ internal class RevisedSimplex(
         }
         stoppedContinuationBasis = continuation
         continuationAvailable = continuation != null
-        optimalBasis = null
-        optimalPrimal = null
-        infeasibleBasis = null
-        infeasibleRow = -1
-        infeasibleRay = null
-        floatRecession = null
-        basicValueCache.invalidate()
-        solvedExactState = null
+        clearNumericalPublication()
         return null
     }
 
@@ -1736,13 +1691,7 @@ internal class RevisedSimplex(
         costPerturbation.clear()
         repairStop = null
         repairCallbackFailure = null
-        solvedExactState = null
-        optimalBasis = null
-        optimalPrimal = null
-        infeasibleBasis = null
-        infeasibleRow = -1
-        infeasibleRay = null
-        floatRecession = null
+        clearSolveOutcome()
         observations.reset(warmAttempted)
         solveControl.resetWork()
         observations.lastPreparationOps = takePendingPreparationWork()
@@ -2321,8 +2270,6 @@ internal class RevisedSimplex(
         var failed = false
         try {
             profiled(SimplexProfilePhase.FTRAN) { solver.ftran(pricingSpikeVec, ftranDensity) }
-        } catch (_: BasisArithmeticException) {
-            failed = true
         } catch (_: ArithmeticException) {
             failed = true
         } finally {
@@ -2862,8 +2809,6 @@ internal class RevisedSimplex(
                     directionalRowCosts(column, row, token, reducedCosts)
                 }
             }
-        } catch (_: BasisArithmeticException) {
-            null
         } catch (_: ArithmeticException) {
             null
         }

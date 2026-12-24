@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisRepairControl
 import com.eignex.klause.simplex.basis.BasisRepairStop
 import com.eignex.klause.simplex.basis.BasisSolver
@@ -115,53 +114,18 @@ internal class EngineBasisRepairer(private val exactRankLimits: ExactRankLimits 
             return failed(BasisRepairDecline.CANCELLED, evidence)
         }
         if (!control.check()) return stopped(control, evidence)
+        fun repairDeclined(decline: BasisRepairDecline): BasisRecoveryResult =
+            fallback(solver, structuralColumns, bounds, statuses, evidence, decline, control)
         val repaired = try {
             control.measure(solver) { solver.refactorizeRepairing(requested, control) }
-        } catch (failure: BasisArithmeticException) {
-            if (control.callbackFailure === failure) throw failure
-            return fallback(
-                solver,
-                structuralColumns,
-                bounds,
-                statuses,
-                evidence,
-                BasisRepairDecline.NUMERICAL_FAILURE,
-                control,
-            )
         } catch (failure: ArithmeticException) {
             if (control.callbackFailure === failure) throw failure
-            return fallback(
-                solver,
-                structuralColumns,
-                bounds,
-                statuses,
-                evidence,
-                BasisRepairDecline.NUMERICAL_FAILURE,
-                control,
-            )
+            return repairDeclined(BasisRepairDecline.NUMERICAL_FAILURE)
         }
         if (!control.check()) return stopped(control, evidence)
-        if (repaired == null) {
-            return fallback(
-                solver,
-                structuralColumns,
-                bounds,
-                statuses,
-                evidence,
-                BasisRepairDecline.UNSUPPORTED,
-                control,
-            )
-        }
+        if (repaired == null) return repairDeclined(BasisRepairDecline.UNSUPPORTED)
         val candidate = decodeBasisRepair(repaired, structuralColumns, bounds, statuses)
-            ?: return fallback(
-                solver,
-                structuralColumns,
-                bounds,
-                statuses,
-                evidence,
-                BasisRepairDecline.INVALID_REPAIR,
-                control,
-            )
+            ?: return repairDeclined(BasisRepairDecline.INVALID_REPAIR)
         successes = saturatedAdd(successes, 1L)
         avoidedLogicalRebuilds = saturatedAdd(avoidedLogicalRebuilds, 1L)
         if (repaired.repaired) repairedUnitSuccesses = saturatedAdd(repairedUnitSuccesses, 1L)
@@ -190,9 +154,6 @@ internal class EngineBasisRepairer(private val exactRankLimits: ExactRankLimits 
         if (!control.check()) return stopped(control, evidence)
         val factorized = try {
             control.measure(solver) { solver.refactorize(logicals) }
-        } catch (failure: BasisArithmeticException) {
-            if (control.callbackFailure === failure) throw failure
-            false
         } catch (failure: ArithmeticException) {
             if (control.callbackFailure === failure) throw failure
             false

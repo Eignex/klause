@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.util.ExecutionControl
 
 internal data class LpDirectionalGain(val down: Double, val up: Double)
@@ -193,9 +192,6 @@ internal class LpDirectionalProbes(
             }
         } catch (_: LpProjectionStop) {
             budget.decline = if (token()) LpProbeDecline.CANCELLED else LpProbeDecline.ALLOWANCE
-            return null
-        } catch (_: BasisArithmeticException) {
-            budget.decline = LpProbeDecline.CHILD
             return null
         } catch (_: ArithmeticException) {
             budget.decline = LpProbeDecline.CHILD
