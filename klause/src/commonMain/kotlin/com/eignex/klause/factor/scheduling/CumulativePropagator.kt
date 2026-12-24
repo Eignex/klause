@@ -359,6 +359,7 @@ internal class CumulativePropagator(
         val buffers = state.schedulingBuffers()
         val ests = buffers.starts(m)
         val lcts = buffers.completions(m)
+        val energies = buffers.energies(m)
         try {
             for (i in 0 until m) {
                 state.checkFiniteWork()
@@ -367,32 +368,41 @@ internal class CumulativePropagator(
                 ests[i] = if (reverse) subExact(0, addExact(domain.max, effDur[task])) else domain.min
                 lcts[i] = if (reverse) subExact(0, domain.min) else addExact(domain.max, effDur[task])
             }
+            var totalEnergy = 0L
+            for (i in 0 until m) {
+                // Charged work paces learning and inprocessing, so the forward direction leaves this loop uncharged.
+                if (reverse) state.checkFiniteWork()
+                val task = taskIds[i]
+                energies[i] = mulExact(effDur[task], effRes[task])
+                totalEnergy = addExact(totalEnergy, energies[i])
+            }
+            if (!envelopesFit(effCap, ests, lcts, totalEnergy, reverse)) return true
         } catch (_: CheckedLongOverflowException) {
             return true
         }
-        val energies = buffers.energies(m)
-        for (i in 0 until m) {
-            val task = taskIds[i]
-            energies[i] = effDur[task] * effRes[task]
-        }
-        if (reverse) {
-            try {
-                var totalEnergy = 0L
-                for (i in 0 until m) {
-                    state.checkFiniteWork()
-                    totalEnergy = addExact(totalEnergy, mulExact(effDur[taskIds[i]], effRes[taskIds[i]]))
-                    if (mulExact(effCap, ests[i]) <= CumulativeThetaTree.NO_ENV) return true
-                    addExact(mulExact(effCap, lcts[i]), totalEnergy)
-                }
-                val width = subExact(lcts.max(), ests.min())
-                addExact(mulExact(effCap, width), totalEnergy)
-                addExact(mulExact(effCap, ests.max()), totalEnergy)
-            } catch (_: CheckedLongOverflowException) {
-                return true
-            }
-        }
 
         return scanEdgeWindows(state, effDur, effCap, reverse, taskIds, ests, lcts, energies, effRes)
+    }
+
+    // Whether the scan, its tree and its reasons stay in range, throwing when a product or sum below does not.
+    // Every time they multiply by a capacity lies between the earliest start and the latest completion, and every
+    // energy they add is at most `energy`. The forward reasons read starts this pass has already raised, which
+    // only their completions bound; a reverse reason cites whole domains and computes nothing.
+    private fun envelopesFit(
+        cap: Long,
+        ests: LongArray,
+        lcts: LongArray,
+        energy: Long,
+        reverse: Boolean,
+    ): Boolean {
+        val first = ests.min()
+        val last = lcts.max()
+        val lastEnvelope = mulExact(cap, last)
+        addExact(if (reverse) mulExact(cap, ests.max()) else lastEnvelope, energy)
+        addExact(mulExact(cap, subExact(last, first)), energy)
+        // An empty left subtree offers the sentinel plus the right subtree's energy, which must lose to the
+        // right subtree's own envelope.
+        return mulExact(cap, first) > CumulativeThetaTree.NO_ENV
     }
 
     @Suppress("LongParameterList")

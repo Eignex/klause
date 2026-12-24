@@ -122,7 +122,8 @@ class CumulativeThetaTree(private val n: Int, capacity: Long) {
             energy[k] = energy[l] + energy[r]
             val envL = env[l]
             val envR = env[r]
-            // NO_ENV stays far below zero under any non-negative e(R), so empty children need no special case.
+            // While every C · est is above NO_ENV, NO_ENV + e(R) loses to env(R) and empty children need no
+            // special case.
             env[k] = maxOf(envL + energy[r], envR)
             k = k ushr 1
         }
