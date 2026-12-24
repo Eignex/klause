@@ -435,48 +435,23 @@ class LocalSearchState private constructor(
      * other primitives read occurrence deltas or maintained Boolean scores.
      */
     fun breakScore(move: Move): Int {
-        if (feedsDefinitions(move)) return evaluateMove(move).breakScore
-        return when (move) {
-            is Move.BoolFlip -> boolBreakCount[move.varId]
-
-            is Move.IntSet -> {
-                var count = 0
-                forEachIntFactorDelta(move.varId, move.newValue) { _, d -> if (d > 0) count++ }
-                count
-            }
-
-            is Move.RealSet -> {
-                var count = 0
-                forEachRealFactorDelta(move.varId, move.newValue) { _, d -> if (d > 0) count++ }
-                count
-            }
-
-            is Move.Compound -> evaluateMove(move).breakScore
-        }
+        if (move is Move.Compound || feedsDefinitions(move)) return evaluateMove(move).breakScore
+        if (move is Move.BoolFlip) return boolBreakCount[move.varId]
+        var count = 0
+        forEachFactorDelta(move) { _, d -> if (d > 0) count++ }
+        return count
     }
 
     /** Count of factors whose violation degree decreases under a primitive [move]. Definition
      *  inputs use a reversible propagated probe; other primitives use occurrence deltas or
      *  maintained Boolean scores. Compound moves return zero. */
     fun makeScore(move: Move): Int {
-        if (move !is Move.Compound && feedsDefinitions(move)) return evaluateMove(move).makeScore
-        return when (move) {
-            is Move.BoolFlip -> boolMakeCount[move.varId]
-
-            is Move.IntSet -> {
-                var count = 0
-                forEachIntFactorDelta(move.varId, move.newValue) { _, d -> if (d < 0) count++ }
-                count
-            }
-
-            is Move.RealSet -> {
-                var count = 0
-                forEachRealFactorDelta(move.varId, move.newValue) { _, d -> if (d < 0) count++ }
-                count
-            }
-
-            is Move.Compound -> 0 // Compound make rarely useful; skip the apply-revert dance.
-        }
+        if (move is Move.Compound) return 0 // Compound make rarely useful; skip the apply-revert dance.
+        if (feedsDefinitions(move)) return evaluateMove(move).makeScore
+        if (move is Move.BoolFlip) return boolMakeCount[move.varId]
+        var count = 0
+        forEachFactorDelta(move) { _, d -> if (d < 0) count++ }
+        return count
     }
 
     /** `breakScore(move) + shapingLambda · objectiveDelta(move)`; just the break score when shaping is off or the
@@ -598,28 +573,10 @@ class LocalSearchState private constructor(
 
     /** Net cost change if [move] were applied, without mutating state. */
     fun netDelta(move: Move): Long {
-        if (feedsDefinitions(move)) return evaluateMove(move).netDelta
-        return when (move) {
-            is Move.BoolFlip -> {
-                var sum = 0L
-                forEachBoolFactorDelta(move.varId) { _, d -> sum += d }
-                sum
-            }
-
-            is Move.IntSet -> {
-                var sum = 0L
-                forEachIntFactorDelta(move.varId, move.newValue) { _, d -> sum += d }
-                sum
-            }
-
-            is Move.RealSet -> {
-                var sum = 0L
-                forEachRealFactorDelta(move.varId, move.newValue) { _, d -> sum += d }
-                sum
-            }
-
-            is Move.Compound -> evaluateMove(move).netDelta
-        }
+        if (move is Move.Compound || feedsDefinitions(move)) return evaluateMove(move).netDelta
+        var sum = 0L
+        forEachFactorDelta(move) { _, d -> sum += d }
+        return sum
     }
 
     /**
@@ -649,37 +606,13 @@ class LocalSearchState private constructor(
      *  a probe checks [FactorWeightBook.allocated] first. */
     fun weightedNetDelta(move: Move): Double {
         val w = weights.factorWeights
-        if (feedsDefinitions(move)) return evaluateMove(move).weightedNetDelta
-        return when (move) {
-            is Move.BoolFlip -> {
-                var sum = 0.0
-                forEachBoolFactorDelta(move.varId) { fid, d ->
-                    if (d != 0) sum += w[fid] * d
-                }
-                sum
-            }
-
-            is Move.IntSet -> {
-                var sum = 0.0
-                forEachIntFactorDelta(move.varId, move.newValue) { fid, d ->
-                    if (d != 0) sum += w[fid] * d
-                }
-                sum
-            }
-
-            is Move.RealSet -> {
-                var sum = 0.0
-                forEachRealFactorDelta(move.varId, move.newValue) { fid, d ->
-                    if (d != 0) sum += w[fid] * d
-                }
-                sum
-            }
-
-            // Compound: exact, via the same apply-evaluate-revert raw netDelta uses, diffing
-            // per-factor degrees against the weight vector. A per-part approximation against the
-            // initial state would double-count intermediate breaks on strongly-coupled chains.
-            is Move.Compound -> evaluateMove(move).weightedNetDelta
-        }
+        // Compound: exact, via the same apply-evaluate-revert raw netDelta uses, diffing
+        // per-factor degrees against the weight vector. A per-part approximation against the
+        // initial state would double-count intermediate breaks on strongly-coupled chains.
+        if (move is Move.Compound || feedsDefinitions(move)) return evaluateMove(move).weightedNetDelta
+        var sum = 0.0
+        forEachFactorDelta(move) { fid, d -> if (d != 0) sum += w[fid] * d }
+        return sum
     }
 
     internal fun repairNetDelta(move: Move, weighted: Boolean): Double {
@@ -713,6 +646,13 @@ class LocalSearchState private constructor(
         if (repairs.isEmpty()) return null
         val parts = if (move is Move.Compound) move.parts else listOf(move)
         return Move.Compound(parts + repairs)
+    }
+
+    private inline fun forEachFactorDelta(move: Move, action: (factorId: Int, delta: Int) -> Unit) = when (move) {
+        is Move.BoolFlip -> forEachBoolFactorDelta(move.varId, action)
+        is Move.IntSet -> forEachIntFactorDelta(move.varId, move.newValue, action)
+        is Move.RealSet -> forEachRealFactorDelta(move.varId, move.newValue, action)
+        is Move.Compound -> error("a compound move is graded by a probe")
     }
 
     internal inline fun forEachBoolFactorDelta(v: Int, action: (factorId: Int, delta: Int) -> Unit) {
