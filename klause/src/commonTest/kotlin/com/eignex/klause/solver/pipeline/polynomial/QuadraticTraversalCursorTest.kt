@@ -2,9 +2,10 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.SearchOutcome
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
@@ -18,15 +19,11 @@ import kotlin.test.assertTrue
 class QuadraticTraversalCursorTest {
     @Test
     fun `decision slices should complete every pending finite candidate exactly once`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray()).bake()
         val completed = mutableListOf<Long>()
-        val sink = SolveStatsSink("quadratic").also { it.start() }
-        val cursor = QuadraticTraversalCursor(source, BacktrackParams(randomSeed = 0L), sink, { 0 }) { sample, _ ->
-            RetainedArithmeticCursor {
-                sequence {
-                    completed += sample.intValue(0)
-                    yield(QuadraticBranchResult.Unknown)
-                }.iterator()
+        val cursor = traversal(IntDomain(0, 2)) { sample ->
+            sequence {
+                completed += sample.intValue(0)
+                yield(QuadraticBranchResult.Unknown)
             }
         }
         var exhausted: SearchOutcome? = null
@@ -45,17 +42,13 @@ class QuadraticTraversalCursorTest {
 
     @Test
     fun `native completion overspend should pause before another finite assignment`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray()).bake()
         var native = 0L
         val completed = mutableListOf<Long>()
-        val sink = SolveStatsSink("quadratic").also { it.start() }
-        val cursor = QuadraticTraversalCursor(source, BacktrackParams(randomSeed = 0L), sink, { native }) { sample, _ ->
-            RetainedArithmeticCursor {
-                sequence {
-                    native += 10
-                    completed += sample.intValue(0)
-                    yield(QuadraticBranchResult.Unknown)
-                }.iterator()
+        val cursor = traversal(IntDomain(0, 1), nativeWork = { native }) { sample ->
+            sequence {
+                native += 10
+                completed += sample.intValue(0)
+                yield(QuadraticBranchResult.Unknown)
             }
         }
 
@@ -80,19 +73,15 @@ class QuadraticTraversalCursorTest {
 
     @Test
     fun `a suspended exact branch should resume before another finite candidate`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray()).bake()
-        val sink = SolveStatsSink("quadratic").also { it.start() }
         var native = 0L
         var opened = 0
         var completed = 0
-        val cursor = QuadraticTraversalCursor(source, BacktrackParams(randomSeed = 0L), sink, { native }) { _, _ ->
+        val cursor = traversal(nativeWork = { native }) {
             opened++
-            RetainedArithmeticCursor {
-                sequence {
-                    native++
-                    yield(null)
-                    yield(QuadraticBranchResult.Unknown)
-                }.iterator()
+            sequence {
+                native++
+                yield(null)
+                yield(QuadraticBranchResult.Unknown)
             }
         }
         val publish: (QuadraticBranchResult) -> Boolean = {
@@ -111,11 +100,7 @@ class QuadraticTraversalCursorTest {
 
     @Test
     fun `closing traversal should discard a pending candidate and reject resumption`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray()).bake()
-        val sink = SolveStatsSink("quadratic").also { it.start() }
-        val cursor = QuadraticTraversalCursor(source, BacktrackParams(randomSeed = 0L), sink, { 0 }) { _, _ ->
-            error("zero slice cannot complete a candidate")
-        }
+        val cursor = traversal(IntDomain(0, 1)) { error("zero slice cannot complete a candidate") }
         assertNull(cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, 0) { true })
 
         cursor.close()
@@ -125,4 +110,15 @@ class QuadraticTraversalCursorTest {
             cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, 1) { true }
         }
     }
+
+    private fun traversal(
+        vararg domains: IntDomain,
+        nativeWork: () -> Long = { 0 },
+        completion: (Sample) -> Sequence<QuadraticBranchResult?>,
+    ) = QuadraticTraversalCursor(
+        intColumns(*domains).bake(),
+        BacktrackParams(randomSeed = 0L),
+        SolveStatsSink("quadratic").also { it.start() },
+        nativeWork,
+    ) { sample, _ -> RetainedArithmeticCursor { completion(sample).iterator() } }
 }

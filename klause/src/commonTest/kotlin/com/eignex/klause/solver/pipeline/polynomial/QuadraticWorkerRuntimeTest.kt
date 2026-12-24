@@ -28,13 +28,9 @@ class QuadraticWorkerRuntimeTest {
     @Test
     fun `closing a pending handle should prevent another slice and clean up once`() {
         val native = QuadraticNativeScope(PolynomialTheoryParams())
-        val partial = QuadraticOptimizationResult.Unknown(
-            null, native.reason(), ObjectiveSense.MINIMIZE, SolveStats.EMPTY,
-        )
+        val partial = undecided(native.reason())
         var closed = 0
-        val runtime = QuadraticWorkerRuntime(native, ObjectiveSense.MINIMIZE, { SolveStats.EMPTY }, { partial }) {
-            closed++
-        }
+        val runtime = minimizing(native, onClose = { closed++ }) { partial }
         val handle = runtime.completeHandle({ 0L }) { _, _, _ -> }
 
         handle.close()
@@ -48,10 +44,8 @@ class QuadraticWorkerRuntimeTest {
     @Test
     fun `terminal completion should stay readable after closing the handle`() {
         val native = QuadraticNativeScope(PolynomialTheoryParams())
-        val partial = QuadraticOptimizationResult.Unknown(
-            null, native.reason(), ObjectiveSense.MINIMIZE, SolveStats.EMPTY,
-        )
-        val runtime = QuadraticWorkerRuntime(native, ObjectiveSense.MINIMIZE, { SolveStats.EMPTY }, { partial }) {}
+        val partial = undecided(native.reason())
+        val runtime = minimizing(native) { partial }
         val handle = runtime.completeHandle({ 7L }) { _, _, _ -> throw PolynomialInterrupted() }
         val result = handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1) {}
 
@@ -66,13 +60,11 @@ class QuadraticWorkerRuntimeTest {
     @Test
     fun `a resource decline should be visible when constructing the partial result`() {
         val native = QuadraticNativeScope(PolynomialTheoryParams())
-        val partial = QuadraticOptimizationResult.Unknown(
-            null, native.reason(), ObjectiveSense.MINIMIZE, SolveStats.EMPTY,
-        )
-        val runtime = QuadraticWorkerRuntime(native, ObjectiveSense.MINIMIZE, { SolveStats.EMPTY }, {
+        val partial = undecided(native.reason())
+        val runtime = minimizing(native) {
             assertEquals(PolynomialTheoryResource.MatrixCells, native.resource)
             partial
-        }) {}
+        }
         val handle = runtime.completeHandle({ native.work }) { _, _, _ ->
             throw PolynomialResourceLimit(PolynomialResource.MATRIX_CELLS)
         }
@@ -85,13 +77,12 @@ class QuadraticWorkerRuntimeTest {
     @Test
     fun `cancellation should mark interruption before constructing the partial result`() {
         val native = QuadraticNativeScope(PolynomialTheoryParams())
-        val partial = QuadraticOptimizationResult.Unknown(null, TerminationReason.Cancelled,
-            ObjectiveSense.MINIMIZE, SolveStats.EMPTY)
+        val partial = undecided(TerminationReason.Cancelled)
         lateinit var runtime: QuadraticWorkerRuntime
-        runtime = QuadraticWorkerRuntime(native, ObjectiveSense.MINIMIZE, { SolveStats.EMPTY }, {
+        runtime = minimizing(native) {
             assertTrue(runtime.interrupted)
             partial
-        }) {}
+        }
         val handle = runtime.completeHandle({ 0L }) { _, _, _ -> throw CancellationException() }
 
         handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1) {}
@@ -102,10 +93,8 @@ class QuadraticWorkerRuntimeTest {
     @Test
     fun `interrupted neighborhood preparation should retain its instruction charge`() {
         val native = QuadraticNativeScope(PolynomialTheoryParams())
-        val partial = QuadraticOptimizationResult.Unknown(
-            null, native.reason(), ObjectiveSense.MINIMIZE, SolveStats.EMPTY,
-        )
-        val runtime = QuadraticWorkerRuntime(native, ObjectiveSense.MINIMIZE, { SolveStats.EMPTY }, { partial }) {}
+        val partial = undecided(native.reason())
+        val runtime = minimizing(native) { partial }
         val handle = runtime.neighborhoodHandle(ExecutionControl.Never, { null }) {
             native.polynomial.charge(5)
             throw PolynomialInterrupted()
@@ -121,10 +110,8 @@ class QuadraticWorkerRuntimeTest {
     @Test
     fun `a failed publication callback should be removed before another slice`() {
         val native = QuadraticNativeScope(PolynomialTheoryParams())
-        val partial = QuadraticOptimizationResult.Unknown(
-            null, native.reason(), ObjectiveSense.MINIMIZE, SolveStats.EMPTY,
-        )
-        val runtime = QuadraticWorkerRuntime(native, ObjectiveSense.MINIMIZE, { SolveStats.EMPTY }, { partial }) {}
+        val partial = undecided(native.reason())
+        val runtime = minimizing(native) { partial }
         val point = QuadraticIncumbent(Sample(booleanArrayOf(), longArrayOf()),
             AlgebraicArithmetic().rational(BigFraction.ZERO))
         val handle = runtime.completeHandle({ 0L }) { _, _, _ -> runtime.publish(point) }
@@ -145,14 +132,10 @@ class QuadraticWorkerRuntimeTest {
     @Test
     fun `unexpected execution failures should release the worker without creating a terminal result`() {
         val native = QuadraticNativeScope(PolynomialTheoryParams())
-        val partial = QuadraticOptimizationResult.Unknown(
-            null, native.reason(), ObjectiveSense.MINIMIZE, SolveStats.EMPTY,
-        )
+        val partial = undecided(native.reason())
         val failure = IllegalArgumentException("failed execution")
         var closed = 0
-        val runtime = QuadraticWorkerRuntime(native, ObjectiveSense.MINIMIZE, { SolveStats.EMPTY }, { partial }) {
-            closed++
-        }
+        val runtime = minimizing(native, onClose = { closed++ }) { partial }
 
         val thrown = assertFailsWith<IllegalArgumentException> { runtime.execute { throw failure } }
 
@@ -160,4 +143,13 @@ class QuadraticWorkerRuntimeTest {
         assertEquals(1, closed)
         assertNull(runtime.terminal)
     }
+
+    private fun undecided(reason: TerminationReason) =
+        QuadraticOptimizationResult.Unknown(null, reason, ObjectiveSense.MINIMIZE, SolveStats.EMPTY)
+
+    private fun minimizing(
+        native: QuadraticNativeScope,
+        onClose: () -> Unit = {},
+        partial: () -> QuadraticOptimizationResult,
+    ) = QuadraticWorkerRuntime(native, ObjectiveSense.MINIMIZE, { SolveStats.EMPTY }, partial, onClose)
 }

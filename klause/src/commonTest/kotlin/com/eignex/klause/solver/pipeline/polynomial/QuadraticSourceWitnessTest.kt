@@ -1,14 +1,12 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.integerSource
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRealProblem
@@ -18,12 +16,9 @@ import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.realProblem
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.integer.minimize
@@ -31,7 +26,6 @@ import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -58,33 +52,14 @@ class QuadraticSourceWitnessTest {
         )
         val source = PolynomialRealProblem(formula, 2, 0, 1, 0, mapOf("x" to 0), emptyMap())
         val request = source.pipelineRequest()
-        val objective = QuadraticObjectiveSpec(
-            listOf(
-                QuadraticObjectiveTerm(
-                    SemanticRational.ONE,
-                    QuadraticVariable.Real(SourceRealId(0)),
-                ),
-            ),
-        )
+        val objective = coordinate(realVariable())
 
         val execution = OpenTheoryPipeline.minimize(request, objective, engine = FiniteEngine.MIXED)
 
         val point = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result).incumbent
         assertEquals(1, point.sample.numRealVars)
         assertEquals(BigFraction.ofLong(2), point.value.rational)
-        val publication = assertNotNull(point.sample.witnessCertificate?.quadraticPublication)
-        val expected = assertNotNull(
-            request.preparedPlan.quadraticEngineInvocation(
-                objective,
-                ObjectiveSense.MINIMIZE,
-                Assumptions.None,
-            ),
-        )
-        assertIs<SourceEvidenceCheck.Checked>(
-            publication.verify(expected, point, AlgebraicArithmetic()) {
-                checkQuadraticSourceWitness(request.preparedPlan, it, ExecutionControl.Never, PolynomialLimits())
-            },
-        )
+        assertPublicationVerifies(request.preparedPlan, point, objective)
     }
 
     @Test
@@ -101,12 +76,7 @@ class QuadraticSourceWitnessTest {
             exactReals = listOf(BigFraction.ONE, BigFraction.ofLong(2)),
         )
 
-        val checked = checkQuadraticSourceWitness(
-            source.pipelineRequest().preparedPlan,
-            point,
-            ExecutionControl.Never,
-            PolynomialLimits(),
-        )
+        val checked = checkQuadraticPoint(source.pipelineRequest().preparedPlan, point)
 
         assertIs<SourceEvidenceCheck.Rejected>(checked)
     }
@@ -116,22 +86,14 @@ class QuadraticSourceWitnessTest {
         val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(Lit.make(0, true)))))
         val point = Sample(booleanArrayOf(false), longArrayOf())
 
-        val checked = checkQuadraticSourceWitness(
-            source.preparePolynomialExecutionPlan(),
-            point,
-            ExecutionControl.Never,
-            PolynomialLimits(),
-        )
+        val checked = checkQuadraticPoint(source.preparePolynomialExecutionPlan(), point)
 
         assertIs<SourceEvidenceCheck.Rejected>(checked)
     }
 
     @Test
     fun `native integer checking should keep interleaved original numeric coordinates`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const n Int) (assert (= (* x x) (to_real n)))",
-            allowIntegers = true,
-        ).integerSource()
+        val source = squareEqualToInteger()
         val root = AlgebraicArithmetic().roots(
             RationalPolynomial(
                 listOf(BigFraction.ofLong(-2), BigFraction.ZERO, BigFraction.ONE),
@@ -139,22 +101,14 @@ class QuadraticSourceWitnessTest {
         ).last()
         val point = Sample(booleanArrayOf(), longArrayOf(2), doubleArrayOf(1.5), algebraicReals = listOf(root))
 
-        val checked = checkQuadraticSourceWitness(
-            source.pipelineRequest().preparedPlan,
-            point,
-            ExecutionControl.Never,
-            PolynomialLimits(),
-        )
+        val checked = checkQuadraticPoint(source.pipelineRequest().preparedPlan, point)
 
         assertIs<SourceEvidenceCheck.Checked>(checked)
     }
 
     @Test
     fun `native integer checking should reject a wrong original integer coordinate`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const n Int) (assert (= (* x x) (to_real n)))",
-            allowIntegers = true,
-        ).integerSource()
+        val source = squareEqualToInteger()
         val point = Sample(
             booleanArrayOf(),
             longArrayOf(2),
@@ -162,12 +116,7 @@ class QuadraticSourceWitnessTest {
             exactReals = listOf(BigFraction.ONE),
         )
 
-        val checked = checkQuadraticSourceWitness(
-            source.pipelineRequest().preparedPlan,
-            point,
-            ExecutionControl.Never,
-            PolynomialLimits(),
-        )
+        val checked = checkQuadraticPoint(source.pipelineRequest().preparedPlan, point)
 
         assertIs<SourceEvidenceCheck.Rejected>(checked)
     }
@@ -180,14 +129,7 @@ class QuadraticSourceWitnessTest {
             allowIntegers = true,
         ).integerSource()
         val request = source.pipelineRequest()
-        val objective = QuadraticObjectiveSpec(
-            listOf(
-                QuadraticObjectiveTerm(
-                    SemanticRational.ONE,
-                    QuadraticVariable.Int(SourceIntId(0)),
-                ),
-            ),
-        )
+        val objective = coordinate(integerVariable())
 
         val execution = OpenTheoryPipeline.minimize(request, objective, engine = FiniteEngine.MIXED)
 
@@ -197,17 +139,14 @@ class QuadraticSourceWitnessTest {
         assertSame(point.sample, publication.incumbent.sample)
         assertEquals(parseBigInt("9223372036854775808"), point.sample.exactIntValue(0))
         assertEquals("9223372036854775808", point.value.rational.toString())
-        val expected = assertNotNull(
-            request.preparedPlan.quadraticEngineInvocation(
-                objective,
-                ObjectiveSense.MINIMIZE,
-                Assumptions.None,
-            ),
-        )
-        assertIs<SourceEvidenceCheck.Checked>(
-            publication.verify(expected, point, AlgebraicArithmetic()) {
-                checkQuadraticSourceWitness(request.preparedPlan, it, ExecutionControl.Never, PolynomialLimits())
-            },
-        )
+        assertPublicationVerifies(request.preparedPlan, point, objective)
     }
+
+    private fun squareEqualToInteger() = SmtLibPolynomial.parse(
+        "(declare-const x Real) (declare-const n Int) (assert (= (* x x) (to_real n)))",
+        allowIntegers = true,
+    ).integerSource()
+
+    private fun coordinate(variable: QuadraticVariable) =
+        QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ONE, variable)))
 }

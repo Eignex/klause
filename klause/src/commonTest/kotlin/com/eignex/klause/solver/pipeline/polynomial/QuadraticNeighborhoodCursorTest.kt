@@ -20,28 +20,22 @@ class QuadraticNeighborhoodCursorTest {
         val wholeAllowance = QuadraticNeighborhoodAllowance(4, 100, null)
         val slicedAllowance = QuadraticNeighborhoodAllowance(4, 100, null)
         val completion = ExactNeighborhoodCompletion { _, _ -> ExactNeighborhoodResult.Refuted }
-        val unpaused = QuadraticNeighborhoodCursor(
-            2, true, 7, wholeAllowance, ExecutionControl.Never, { 0 },
-            { released, radius, random ->
-                ExactNeighborhoodCondition(
-                    mapOf(0 to random.nextBoolean()),
-                    mapOf(0 to if (0 in released) radius.negated() else BigFraction.ZERO),
-                    mapOf(0 to radius),
-                )
-                    .also { whole += it }
-            }, completion, { false },
-        )
-        val paused = QuadraticNeighborhoodCursor(
-            2, true, 7, slicedAllowance, ExecutionControl.Never, { 0 },
-            { released, radius, random ->
-                ExactNeighborhoodCondition(
-                    mapOf(0 to random.nextBoolean()),
-                    mapOf(0 to if (0 in released) radius.negated() else BigFraction.ZERO),
-                    mapOf(0 to radius),
-                )
-                    .also { sliced += it }
-            }, completion, { false },
-        )
+
+        fun recording(allowance: QuadraticNeighborhoodAllowance, proposed: MutableList<ExactNeighborhoodCondition>) =
+            QuadraticNeighborhoodCursor(
+                2, true, 7, allowance, ExecutionControl.Never, { 0 },
+                { released, radius, random ->
+                    ExactNeighborhoodCondition(
+                        mapOf(0 to random.nextBoolean()),
+                        mapOf(0 to if (0 in released) radius.negated() else BigFraction.ZERO),
+                        mapOf(0 to radius),
+                    )
+                        .also { proposed += it }
+                }, completion, { false },
+            )
+
+        val unpaused = recording(wholeAllowance, whole)
+        val paused = recording(slicedAllowance, sliced)
 
         unpaused.use { assertTrue(it.advance(ExecutionControl.Never, Long.MAX_VALUE)) }
         paused.use {

@@ -1,13 +1,9 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.realProblem
-import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
@@ -17,7 +13,6 @@ import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -84,17 +79,7 @@ class QuadraticIncumbentPublicationTest(
         } else {
             request.preparedPlan
         }
-        val expected = assertNotNull(
-            plan.quadraticEngineInvocation(
-                publication.invocation.objective,
-                sense,
-                quadraticAssumptions(params, engine),
-            ),
-        )
-        assertIs<SourceEvidenceCheck.Checked>(
-            publication.verify(expected, point, AlgebraicArithmetic()) {
-                checkQuadraticSourceWitness(plan, it, ExecutionControl.Never, PolynomialLimits())
-            },
-        )
+        val assumptions = quadraticAssumptions(params, engine)
+        assertPublicationVerifies(plan, point, publication.invocation.objective, sense, assumptions)
     }
 }

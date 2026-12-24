@@ -7,9 +7,8 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
-import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.portfolio.AcceptedPortfolioIncumbent
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.realProblem
@@ -78,21 +77,8 @@ class QuadraticPortfolioInvocationTest {
     @Test
     fun `copied native publication should not admit a different quadratic point`() {
         val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
-        val objective = QuadraticObjectiveSpec(
-            listOf(
-                QuadraticObjectiveTerm(
-                    SemanticRational.ONE,
-                    QuadraticVariable.Real(SourceRealId(0)),
-                ),
-            ),
-        )
-        val original = assertIs<QuadraticOptimizationResult.WithIncumbent>(
-            OpenTheoryPipeline.minimize(
-                source.pipelineRequest(),
-                objective,
-                engine = FiniteEngine.BACKTRACK,
-            ).result,
-        ).incumbent
+        val objective = singleReal(weight = 1)
+        val original = assertIs<QuadraticOptimizationResult.WithIncumbent>(backtrack(source, objective)).incumbent
         val point = Sample(
             booleanArrayOf(),
             longArrayOf(),
@@ -100,36 +86,13 @@ class QuadraticPortfolioInvocationTest {
             exactReals = listOf(BigFraction.ofLong(2)),
         )
         point.witnessCertificate = original.sample.witnessCertificate
-        val plan = source.preparePolynomialExecutionPlan().withObjective(objective)
-        val identity = ModelIdentity.of(source, objective)
-        val params = PolynomialTheoryParams()
+        val run = SingleWorkerRun(source, objective)
 
-        val result = QuadraticPortfolioInvocation(
-            plan,
-            objective,
-            ObjectiveSense.MINIMIZE,
-            params,
-            QuadraticNativeScope(params),
-            FiniteEngine.LOCAL_SEARCH,
-            1,
-            Assumptions.None,
-        )
-            .execute { strategy, _, _, _ ->
-                PortfolioWorker.ofMinimize("copied", strategy.arm) { _, _, _, _ ->
-                    sequenceOf(MinimizeResult.BestFound(point, 2.0, TerminationReason.BudgetExhausted))
-                }.bindSource(
-                    SourceWorkerBinding(
-                        identity,
-                        provesResults = false,
-                        preparedPlan = plan,
-                        quadraticInvocation = plan.quadraticEngineInvocation(
-                            objective,
-                            ObjectiveSense.MINIMIZE,
-                            Assumptions.None,
-                        ),
-                    ),
-                )
+        val result = run.execute(FiniteEngine.LOCAL_SEARCH, provesResults = false) { arm ->
+            PortfolioWorker.ofMinimize("copied", arm) { _, _, _, _ ->
+                sequenceOf(MinimizeResult.BestFound(point, 2.0, TerminationReason.BudgetExhausted))
             }
+        }
 
         assertIs<QuadraticOptimizationResult.Unknown>(result)
     }
@@ -157,15 +120,8 @@ class QuadraticPortfolioInvocationTest {
     @Test
     fun `ray certificate should keep its private witness without republishing over the accepted incumbent`() {
         val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(SemanticRational.ofLong(-1), x)))
-        val terminal = assertIs<QuadraticOptimizationResult.Unbounded>(
-            OpenTheoryPipeline.minimize(
-                source.pipelineRequest(),
-                objective,
-                engine = FiniteEngine.BACKTRACK,
-            ).result,
-        )
+        val objective = singleReal(weight = -1)
+        val terminal = assertIs<QuadraticOptimizationResult.Unbounded>(backtrack(source, objective))
         val arithmetic = AlgebraicArithmetic()
         val point = Sample(
             booleanArrayOf(),
@@ -173,70 +129,25 @@ class QuadraticPortfolioInvocationTest {
             doubleArrayOf(2.0),
             algebraicReals = listOf(arithmetic.rational(BigFraction.ofLong(2))),
         )
-        val plan = source.preparePolynomialExecutionPlan().withObjective(objective)
-        val identity = ModelIdentity.of(source, objective)
-        val invocation = requireNotNull(
-            plan.quadraticEngineInvocation(
-                objective,
-                ObjectiveSense.MINIMIZE,
-                Assumptions.None,
-            ),
-        )
+        val run = SingleWorkerRun(source, objective)
         point.witnessCertificate = EvidenceCertificate.published(
-            identity,
+            run.identity,
             QuadraticWitnessPublication(
-                invocation,
+                requireNotNull(run.invocation()),
                 QuadraticIncumbent(point, arithmetic.rational(BigFraction.ofLong(-2))),
             ),
         )
-        val params = PolynomialTheoryParams()
         val observer = QuadraticPublicationObserver(null)
 
-        val result = QuadraticPortfolioInvocation(
-            plan,
-            objective,
-            ObjectiveSense.MINIMIZE,
-            params,
-            QuadraticNativeScope(params),
+        val result = run.execute(
             FiniteEngine.BACKTRACK,
-            1,
-            Assumptions.None,
-        )
-            .execute(onAccepted = { observer.accepted(it.objective, it.version) }) { strategy, _, _, _ ->
-                PortfolioWorker.ofMinimize("complete", strategy.arm, resumable = {
-                    object : QuadraticPortfolioSearch {
-                        private var done = false
-                        override val completion: QuadraticOptimizationResult? get() = if (done) terminal else null
-                        override val isDone: Boolean get() = done
-                        override val stats: SolveStats get() = SolveStats.EMPTY
-                        override fun runSlice(
-                            global: ExecutionControl,
-                            sliceMillis: Long,
-                            sliceNodes: Long,
-                            onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                        ): MinimizeResult {
-                            onIncumbent(MinimizeResult.BestFound(point, -2.0, TerminationReason.BudgetExhausted))
-                            done = true
-                            return MinimizeResult.BestFound(
-                                terminal.incumbent.sample,
-                                0.0,
-                                TerminationReason.BudgetExhausted,
-                            )
-                        }
-                    }
-                }) { _, _, _, _ -> error("fixture runs by slice") }
-                    .bindSource(
-                        SourceWorkerBinding(
-                            identity,
-                            preparedPlan = plan,
-                            quadraticInvocation = plan.quadraticEngineInvocation(
-                                objective,
-                                ObjectiveSense.MINIMIZE,
-                                Assumptions.None,
-                            ),
-                        ),
-                    )
+            onAccepted = { observer.accepted(it.objective, it.version) },
+        ) { arm ->
+            completingWorker("complete", arm, terminal) { onIncumbent ->
+                onIncumbent(MinimizeResult.BestFound(point, -2.0, TerminationReason.BudgetExhausted))
+                MinimizeResult.BestFound(terminal.incumbent.sample, 0.0, TerminationReason.BudgetExhausted)
             }
+        }
         val execution = QuadraticOptimizationExecution(result, PolynomialTheoryStats(), 0, 0).also {
             it.retainPublication(observer.latest)
         }
@@ -247,6 +158,13 @@ class QuadraticPortfolioInvocationTest {
         assertEquals(1L, execution.acceptedIncumbent?.version)
     }
 
+    private fun singleReal(weight: Long) = QuadraticObjectiveSpec(
+        listOf(QuadraticObjectiveTerm(SemanticRational.ofLong(weight), realVariable())),
+    )
+
+    private fun backtrack(source: Problem, objective: QuadraticObjectiveSpec) =
+        OpenTheoryPipeline.minimize(source.pipelineRequest(), objective, engine = FiniteEngine.BACKTRACK).result
+
     private fun runInfeasibleClaim(
         engine: FiniteEngine,
         claimed: Assumptions,
@@ -254,62 +172,66 @@ class QuadraticPortfolioInvocationTest {
     ): QuadraticOptimizationResult {
         val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(Lit.make(0, true)))))
         val objective = QuadraticObjectiveSpec(emptyList())
-        val plan = source.preparePolynomialExecutionPlan().withObjective(objective)
-        val identity = ModelIdentity.of(source, objective)
-        val claimedInvocation = requireNotNull(
-            plan.quadraticEngineInvocation(
-                objective,
-                ObjectiveSense.MINIMIZE,
-                claimed,
-            ),
-        )
+        val run = SingleWorkerRun(source, objective)
         val certificate = QuadraticCertificate.engine(
-            identity,
-            claimedInvocation,
+            run.identity,
+            requireNotNull(run.invocation(claimed)),
             QuadraticClaim.Infeasible,
             QuadraticEngineDerivation.Branches(emptyList()),
         )
         val terminal = QuadraticOptimizationResult.Infeasible(certificate, ObjectiveSense.MINIMIZE, SolveStats.EMPTY)
-        val params = PolynomialTheoryParams()
-        return QuadraticPortfolioInvocation(
-            plan,
-            objective,
-            ObjectiveSense.MINIMIZE,
-            params,
-            QuadraticNativeScope(params),
-            engine,
-            1,
-            Assumptions.None,
-        ).execute { strategy, _, _, _ ->
-            PortfolioWorker.ofMinimize("conditional", strategy.arm, resumable = {
-                object : QuadraticPortfolioSearch {
-                    private var done = false
-                    override val completion: QuadraticOptimizationResult? get() = if (done) terminal else null
-                    override val isDone: Boolean get() = done
-                    override val stats: SolveStats get() = SolveStats.EMPTY
-                    override fun runSlice(
-                        global: ExecutionControl,
-                        sliceMillis: Long,
-                        sliceNodes: Long,
-                        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                    ): MinimizeResult {
-                        done = true
-                        return MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
-                    }
-                }
-            }) { _, _, _, _ -> error("fixture runs by slice") }
-                .bindSource(
+        return run.execute(engine, provesResults) { arm ->
+            completingWorker("conditional", arm, terminal) { MinimizeResult.Unknown(TerminationReason.BudgetExhausted) }
+        }
+    }
+
+    private fun completingWorker(
+        label: String,
+        arm: Int,
+        terminal: QuadraticOptimizationResult,
+        slice: ((MinimizeResult.WithSample) -> Unit) -> MinimizeResult,
+    ) = PortfolioWorker.ofMinimize(label, arm, resumable = {
+        object : QuadraticPortfolioSearch {
+            private var done = false
+            override val completion: QuadraticOptimizationResult? get() = if (done) terminal else null
+            override val isDone: Boolean get() = done
+            override val stats: SolveStats get() = SolveStats.EMPTY
+            override fun runSlice(
+                global: ExecutionControl,
+                sliceMillis: Long,
+                sliceNodes: Long,
+                onIncumbent: (MinimizeResult.WithSample) -> Unit,
+            ): MinimizeResult = slice(onIncumbent).also { done = true }
+        }
+    }) { _, _, _, _ -> error("fixture runs by slice") }
+
+    private class SingleWorkerRun(source: Problem, private val objective: QuadraticObjectiveSpec) {
+        private val plan = source.preparePolynomialExecutionPlan().withObjective(objective)
+        val identity = ModelIdentity.of(source, objective)
+
+        fun invocation(assumptions: Assumptions = Assumptions.None) =
+            plan.quadraticEngineInvocation(objective, ObjectiveSense.MINIMIZE, assumptions)
+
+        fun execute(
+            engine: FiniteEngine,
+            provesResults: Boolean = true,
+            onAccepted: ((AcceptedPortfolioIncumbent<QuadraticIncumbent>) -> Unit)? = null,
+            create: (arm: Int) -> PortfolioWorker,
+        ): QuadraticOptimizationResult {
+            val params = PolynomialTheoryParams()
+            return QuadraticPortfolioInvocation(
+                plan, objective, ObjectiveSense.MINIMIZE, params,
+                QuadraticNativeScope(params), engine, 1, Assumptions.None,
+            ).execute(onAccepted) { strategy, _, _, _ ->
+                create(strategy.arm).bindSource(
                     SourceWorkerBinding(
                         identity,
                         provesResults = provesResults,
                         preparedPlan = plan,
-                        quadraticInvocation = plan.quadraticEngineInvocation(
-                            objective,
-                            ObjectiveSense.MINIMIZE,
-                            Assumptions.None,
-                        ),
+                        quadraticInvocation = invocation(),
                     ),
                 )
+            }
         }
     }
 }
