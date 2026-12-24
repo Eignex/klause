@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.factor.arithmetic.internals.PairEquality
 import com.eignex.klause.factor.arithmetic.internals.collectLinearLiftedAntecedents
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
 import com.eignex.klause.factor.arithmetic.internals.integralQuotientOrNull
@@ -46,9 +47,21 @@ internal abstract class IndicatedLinearPropagator(
         else -> integralQuotientOrNull(checkNotNull(wideBound), checkNotNull(wideCoeffsOrNull)[0])
     }
 
-    // An interior hole at the target settles the row, so its removal wakes the factor too.
+    private val pairClassification: Any? = PairEquality.classify(
+        vars, op, equivalent, compactCoeffs, compactBound, wideCoeffsOrNull, wideBound,
+    )
+    private val pairEquality: PairEquality? = pairClassification as? PairEquality
+    private val pairImpossible: Boolean = pairClassification === PairEquality.IMPOSSIBLE
+
+    // An interior hole at the target (1-var) or in either variable of a 2-var equality/offset settles or mirrors
+    // the row, so value removals wake the factor too.
     override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars).let {
-        if (decidesByTarget && equalityTarget != null) it + IntEvent.pack(vars[0], IntEvent.VALUE_REMOVED) else it
+        when {
+            decidesByTarget && equalityTarget != null -> it + IntEvent.pack(vars[0], IntEvent.VALUE_REMOVED)
+            pairEquality != null ->
+                it + IntEvent.pack(vars[0], IntEvent.VALUE_REMOVED) + IntEvent.pack(vars[1], IntEvent.VALUE_REMOVED)
+            else -> it
+        }
     }
 
     // What the indicator demands of the row: that it holds, that it fails, or nothing.
@@ -66,6 +79,7 @@ internal abstract class IndicatedLinearPropagator(
         if (decidesByTarget && targetUnreachable(state)) {
             return unreachableEqualityReason(state, vars[0], equalityTarget, cause)
         }
+        if (pairImpossible) return cause?.let { intArrayOf(it) }
         val compact = compactCoeffs
         if (demand != null && compact != null) {
             val range = linearSumRange(state, compact, vars)
@@ -79,6 +93,10 @@ internal abstract class IndicatedLinearPropagator(
             val wide = checkNotNull(wideCoeffsOrNull)
             val (sumLo, sumHi) = wideSumRange(state, vars, wide)
             wideSide(sumLo, sumHi, holds = !demand)?.let { return wideSideReason(state, vars, wide, it, -1, cause) }
+        }
+        val pair = pairEquality
+        if (pair != null && (demand == null || demand == (op == LinearOp.EQ))) {
+            return pair.disjointReason(state, cause)
         }
         return collectLinearTightenAntecedents(
             state, vars, excludeIdx = -1, extraLit = cause ?: 0, includeExtraLit = cause != null,
@@ -131,7 +149,7 @@ internal abstract class IndicatedLinearPropagator(
         val value = state.boolValues[indicatorVar]
         if (!equivalent && value != null && demand(state) == null) return true
         val compact = compactCoeffs
-        return if (compact != null) propagateCompact(state, factorId, compact) else propagateWide(state)
+        return if (compact != null) propagateCompact(state, factorId, compact) else propagateWide(state, factorId)
     }
 
     // Records that the row holds or fails on its own; null when an implied row holds, which says nothing.
@@ -150,8 +168,16 @@ internal abstract class IndicatedLinearPropagator(
             null
         }
 
+    private fun settlePair(state: PropagationState, factorId: Int): Boolean? =
+        if (pairEquality != null && demand(state) == null && !pairEquality.hasWitness(state, factorId)) {
+            settle(state, holds = op == LinearOp.NE) { pairEquality.disjointReason(state, null) }
+        } else {
+            null
+        }
+
     private fun propagateCompact(state: PropagationState, factorId: Int, compact: LongArray): Boolean {
         propagateBinaryEquality(state)?.let { return it }
+        if (pairImpossible) settle(state, holds = op == LinearOp.NE) { null }?.let { return it }
         val range = linearSumRange(state, compact, vars)
         rowTruth(range[0].compareTo(compactBound), range[1].compareTo(compactBound))?.let { holds ->
             settle(state, holds) {
@@ -166,20 +192,29 @@ internal abstract class IndicatedLinearPropagator(
             }?.let { return it }
         }
         settleByTarget(state)?.let { return it }
+        settlePair(state, factorId)?.let { return it }
         val demand = demand(state) ?: return true
+        val effectiveOp = if (demand) op else op.complemented()
         val bound = when {
             demand -> compactBound
             op == LinearOp.LE -> successorOrNull(compactBound) ?: return false
             op == LinearOp.GE -> predecessorOrNull(compactBound) ?: return false
             else -> compactBound
         }
-        return propagateLinearBounds(
-            state, compact, vars, if (demand) op else op.complemented(), bound,
-            extraLit = indicatorCause(demand), includeExtraLit = true, factorId = factorId,
-        )
+        val cause = indicatorCause(demand)
+        if (!propagateLinearBounds(
+                state, compact, vars, effectiveOp, bound,
+                extraLit = cause, includeExtraLit = true, factorId = factorId,
+            )
+        ) {
+            return false
+        }
+        if (pairEquality != null && effectiveOp == LinearOp.EQ) return pairEquality.mirrorHoles(state, cause)
+        return true
     }
 
-    private fun propagateWide(state: PropagationState): Boolean {
+    private fun propagateWide(state: PropagationState, factorId: Int): Boolean {
+        if (pairImpossible) settle(state, holds = op == LinearOp.NE) { null }?.let { return it }
         val wide = checkNotNull(wideCoeffsOrNull)
         val exact = checkNotNull(wideBound)
         val (sumLo, sumHi) = wideSumRange(state, vars, wide)
@@ -191,16 +226,19 @@ internal abstract class IndicatedLinearPropagator(
             }?.let { return it }
         }
         settleByTarget(state)?.let { return it }
+        settlePair(state, factorId)?.let { return it }
         val demand = demand(state) ?: return true
+        val effectiveOp = if (demand) op else op.complemented()
         val bound = when {
             demand -> exact
             op == LinearOp.LE -> exact + BIG_ONE
             op == LinearOp.GE -> exact - BIG_ONE
             else -> exact
         }
-        return wideEnforceRow(
-            state, vars, wide, if (demand) op else op.complemented(), bound, indicatorCause(demand),
-        )
+        val cause = indicatorCause(demand)
+        if (!wideEnforceRow(state, vars, wide, effectiveOp, bound, cause)) return false
+        if (pairEquality != null && effectiveOp == LinearOp.EQ) return pairEquality.mirrorHoles(state, cause)
+        return true
     }
 
     private fun propagateBinaryEquality(state: PropagationState): Boolean? {

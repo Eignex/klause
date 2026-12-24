@@ -373,4 +373,117 @@ class ReifiedLinearPropagatorTest {
             assertEquals(op == LinearOp.NE, session.boolValue(0))
         }
     }
+
+    @Test
+    fun `two variable reified equality should settle on hole disjoint domains and mirror when active`() {
+        for (op in listOf(LinearOp.EQ, LinearOp.NE)) {
+            for ((coeffs, bound) in listOf(intArrayOf(1, -1) to 0, intArrayOf(1, 1) to 4)) {
+                val problem = intProblem(
+                    arrayOf(IntDomain(0L, 4L), IntDomain(0L, 4L)),
+                    Linear.reified(Lit.make(0, true), coeffs, intArrayOf(0, 1), op, bound),
+                    numBoolVars = 1,
+                )
+                assertEquals(
+                    Outcome.DEDUCTION,
+                    PropagationReasonOracle.assertReasonsImply(problem, "reif $op $bound hole disjoint") { state ->
+                        state.tightenIntMin(0, 1L) && state.tightenIntMax(0, 3L) &&
+                            state.excludeIntValue(0, 2L) &&
+                            state.tightenIntMin(1, 2L) && state.tightenIntMax(1, 2L)
+                    },
+                )
+                val eqIndicator = op == LinearOp.EQ
+                assertEquals(
+                    Outcome.DEDUCTION,
+                    PropagationReasonOracle.assertReasonsImply(problem, "reif $op $bound active mirror") { state ->
+                        state.pinBool(0, eqIndicator) && state.excludeIntValue(0, 2L)
+                    },
+                )
+                assertEquals(
+                    Outcome.CONFLICT,
+                    PropagationReasonOracle.assertReasonsImply(
+                        problem,
+                        "reif $op $bound active hole conflict",
+                    ) { state ->
+                        state.pinBool(0, eqIndicator) &&
+                            state.tightenIntMin(0, 1L) && state.tightenIntMax(0, 3L) &&
+                            state.excludeIntValue(0, 2L) &&
+                            state.tightenIntMin(1, 2L) && state.tightenIntMax(1, 2L)
+                    },
+                )
+
+                val state = recordingState(problem)
+                assertNull(state.runToFixpoint(allFactors = true))
+                val root = state.mark()
+                state.currentLevel = 1
+                assertTrue(state.tightenIntMin(0, 1L) && state.tightenIntMax(0, 3L))
+                assertTrue(state.tightenIntMin(1, 1L) && state.tightenIntMax(1, 3L))
+                assertTrue(state.excludeIntValue(0, 2L))
+                assertNull(state.runToFixpoint(allFactors = false))
+                assertNull(state.boolValues[0])
+
+                assertTrue(state.excludeIntValue(1, 1L) && state.excludeIntValue(1, 3L))
+                assertNull(state.runToFixpoint(allFactors = false))
+                assertEquals(op == LinearOp.NE, state.boolValues[0])
+
+                state.undoTo(root)
+                assertNull(state.boolValues[0])
+                state.currentLevel = 1
+                assertTrue(state.pinBool(0, eqIndicator))
+                assertNull(state.runToFixpoint(allFactors = false))
+                assertTrue(state.excludeIntValue(1, 2L))
+                assertNull(state.runToFixpoint(allFactors = false))
+                assertFalse(2L in state.intDomains[0])
+            }
+        }
+    }
+
+    @Test
+    fun `active two variable disequality should ignore interior holes while still excluding fixed values`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0L, 4L), IntDomain(0L, 4L)),
+            Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.NE, 0),
+            numBoolVars = 1,
+        )
+        val state = recordingState(problem)
+        assertNull(state.runToFixpoint(allFactors = true))
+        state.currentLevel = 1
+        assertTrue(state.pinBool(0, true))
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertTrue(state.excludeIntValue(0, 2L))
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertTrue(2L in state.intDomains[1])
+
+        assertTrue(state.setInt(0, 3L))
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertFalse(3L in state.intDomains[1])
+    }
+
+    @Test
+    fun `wide equal magnitude two variable reified equality should mirror holes and settle when disjoint`() {
+        val factor = Linear.reified(
+            Lit.make(0, true),
+            intArrayOf(0, 1),
+            arrayOf(wideUnit, -wideUnit),
+            LinearOp.EQ,
+            wideUnit,
+        )
+        val problem = wideProblem(factor, xHi = 4L, yHi = 4L)
+        val state = recordingState(problem)
+        assertNull(state.runToFixpoint(allFactors = true))
+        val root = state.mark()
+        state.currentLevel = 1
+        assertTrue(state.pinBool(0, true))
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertTrue(state.excludeIntValue(0, 3L))
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertFalse(2L in state.intDomains[1])
+
+        state.undoTo(root)
+        state.currentLevel = 1
+        assertTrue(state.tightenIntMin(0, 1L) && state.tightenIntMax(0, 4L))
+        assertTrue(state.tightenIntMin(1, 2L) && state.tightenIntMax(1, 2L))
+        assertTrue(state.excludeIntValue(0, 3L))
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertEquals(false, state.boolValues[0])
+    }
 }
