@@ -12,7 +12,6 @@ import com.eignex.klause.portfolio.FiniteObjectiveBound
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
-import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.LinearSourceBound
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.LinearSourceOutcome
@@ -21,14 +20,12 @@ import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.point
 import com.eignex.klause.solver.objective.closesGap
 import com.eignex.klause.solver.objective.gapAllowance
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
-import com.eignex.klause.solver.open.OpenTheoryOptimum
-import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.check
@@ -54,7 +51,6 @@ internal fun executeLinearSource(
 ): SourceExecutionResult {
     val invocation = request.invocation
     val prepared = requireNotNull(invocation.linearSource)
-    val polynomialRoute = invocation.engineRoute is SourceProblemRoute.Polynomial
     var stop = invocation.cancellation or request.theory.cancellation or request.theory.timeout or
         request.polynomial.cancellation or request.polynomial.timeout
     var incumbent: LinearSourceWitness? = null
@@ -75,8 +71,20 @@ internal fun executeLinearSource(
         callbacks.onLinearSourceIncumbent?.invoke(point)
         return point
     }
+    // The latest checked point, which a route may answer with again. A stop declines the reused check as it would a
+    // fresh one.
+    var checkedPoint: Any? = null
+    var latestCheck: LinearSourceCheck = LinearSourceCheck.Declined
+    fun check(assignment: OpenTheoryAssignment): LinearSourceCheck {
+        val point = (assignment as? OpenTheoryAssignment.Sampled)?.sample ?: assignment
+        if (point === checkedPoint) return if (stop()) LinearSourceCheck.Declined else latestCheck
+        return prepared.check(assignment, stop).also {
+            latestCheck = it
+            checkedPoint = point
+        }
+    }
     fun accept(sample: Sample): LinearSourceWitness? =
-        accept(prepared.check(sample, stop), OpenTheoryAssignment.Sampled(sample))
+        OpenTheoryAssignment.Sampled(sample).let { accept(check(it), it) }
     val observed = SourceExecutionCallbacks(
         finite = FiniteSolveCallbacks(
             { sample -> if (accept(sample) != null) callbacks.finite.onSample(sample) },
@@ -102,216 +110,35 @@ internal fun executeLinearSource(
         stop = stop or scope
         finiteUnrestricted = unrestricted
     }
-    var native = LinearSourceConclusion.UNKNOWN
-    var nativeOptimalValue: BigFraction? = null
-    var nativeOptimum: LinearSourceWitness? = null
-    var nativeNonrationalOptimum = false
-    // A native optimum's proved gap bound in original units, minimization direction; null for an exact optimum.
-    var nativeGapBound: BigFraction? = null
-    var unboundedBaseCovered = false
-    var unboundedSourceRay = false
+    val answer = result.answer
+    val open = (result as? SourceExecutionResult.Linear)?.result as? OpenTheoryExecution.Optimize
+    val linear = open?.result?.linearResult
+    val tail = open?.evidence?.logisticRay?.base?.takeIf { it.quadraticSource === prepared.quadratic }
     val numerical = prepared.view.source.semantics.effective.feasibilityTolerance?.isExact == false
-    fun coversUnboundedBase(point: LinearSourceWitness?): Boolean =
-        point != null && (prepared.acceptedModelExact || (prepared.view.exact && point.exact))
-    fun checked(check: LinearSourceCheck, assignment: OpenTheoryAssignment): LinearSourceWitness? {
-        accept(check, assignment)
-        return (check as? LinearSourceCheck.Accepted)?.witness
+    val native = answer.conclusion.takeUnless {
+        // An open optimization without a linear result states no native conclusion for a mere incumbent.
+        it == LinearSourceConclusion.SATISFIABLE && open != null && linear == null
+    } ?: LinearSourceConclusion.UNKNOWN
+    // A linear result keeps its best point apart from the base of its limit or ray.
+    val held = if (linear == null) answer.point else linear.incumbent?.let { OpenTheoryAssignment.Sampled(it) }
+    val heldWitness = held?.let { point ->
+        val check = if (tail != null) LinearSourceCheck.Accepted(tail) else check(point)
+        accept(check, point)
+        (check as? LinearSourceCheck.Accepted)?.witness
     }
-    fun sample(sample: Sample?): LinearSourceWitness? =
-        sample?.let { checked(prepared.check(it, stop), OpenTheoryAssignment.Sampled(it)) }
-    fun assignment(assignment: OpenTheoryAssignment?): LinearSourceWitness? =
-        assignment?.let { checked(prepared.check(it, stop), it) }
-    fun linear(result: com.eignex.klause.result.LinearOptimizationResult) {
-        val point = sample(result.incumbent)
-        if (result.gapClosed) {
-            native = LinearSourceConclusion.OPTIMAL
-            nativeOptimum = point
-            nativeOptimalValue = result.value
-            val bound = ((result.bound?.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
-            nativeGapBound = bound?.let {
-                (if (result.scope.objective?.sense == ObjectiveSense.MAXIMIZE) it.negated() else it) *
-                    prepared.view.objectiveScale.reciprocal()
-            }
-            return
+    var unboundedBaseCovered = false
+    var unboundedSourceRay = tail != null
+    if (answer is SourceAnswer.Unbounded && tail == null) {
+        val base = (check(answer.point) as? LinearSourceCheck.Accepted)?.witness
+        if (base != null) {
+            unboundedBaseCovered = prepared.acceptedModelExact || (prepared.view.exact && base.exact)
+            unboundedSourceRay = prepared.provedRay(result, numerical)
+                ?.let { checkLinearSourceRecession(base, it, stop, withinRounding = numerical) } == true
         }
-        native = when (val claim = result.terminal?.claim) {
-            is SourceClaim.Optimal -> {
-                nativeOptimum = point
-                nativeOptimalValue = when (val value = claim.value) {
-                    is SourceValue.Rational -> value.value
-                    is SourceValue.Algebraic -> value.value.linearRational()
-                    is SourceValue.Extension -> null
-                }
-                LinearSourceConclusion.OPTIMAL
-            }
-
-            SourceClaim.Refutation -> LinearSourceConclusion.UNSATISFIABLE
-
-            is SourceClaim.Limit -> LinearSourceConclusion.LIMIT
-
-            is SourceClaim.Unbounded -> {
-                val point = (prepared.check(claim.sample, stop) as? LinearSourceCheck.Accepted)?.witness
-                unboundedBaseCovered = coversUnboundedBase(point)
-                LinearSourceConclusion.UNBOUNDED
-            }
-
-            is SourceClaim.Ray -> {
-                val base = (prepared.check(claim.sample, stop) as? LinearSourceCheck.Accepted)?.witness
-                unboundedBaseCovered = coversUnboundedBase(base)
-                unboundedSourceRay = base != null &&
-                    checkLinearSourceRecession(base, prepared.sourceRay(claim), stop, withinRounding = numerical)
-                LinearSourceConclusion.UNBOUNDED
-            }
-
-            else -> if (result.incumbent != null) LinearSourceConclusion.SATISFIABLE else LinearSourceConclusion.UNKNOWN
-        }
-    }
-    when (result) {
-        is SourceExecutionResult.Prepared -> return result
-        is SourceExecutionResult.Finite -> (result.result.outcome as? FiniteSolveOutcome.Completed)?.let { completed ->
-            val point = sample(completed.bestSample)
-            native = when (completed.verdict) {
-                FiniteSolveVerdict.OPTIMAL -> {
-                    nativeOptimum = point
-                    nativeOptimalValue = completed.bestSample?.let { prepared.objective?.evaluateExact(it) }
-                    nativeGapBound = completed.gapBound?.let { it * prepared.view.objectiveScale.reciprocal() }
-                    LinearSourceConclusion.OPTIMAL
-                }
-
-                FiniteSolveVerdict.UNSAT -> LinearSourceConclusion.UNSATISFIABLE
-
-                FiniteSolveVerdict.UNBOUNDED -> {
-                    val base = completed.bestSample?.let {
-                        (prepared.check(it, stop) as? LinearSourceCheck.Accepted)?.witness
-                    }
-                    unboundedBaseCovered = coversUnboundedBase(base)
-                    unboundedSourceRay = numerical && base != null && completed.unboundedDirection
-                        ?.let(prepared::sourceRay)
-                        ?.let { ray -> checkLinearSourceRecession(base, ray, stop, withinRounding = true) } == true
-                    LinearSourceConclusion.UNBOUNDED
-                }
-
-                FiniteSolveVerdict.SAT, FiniteSolveVerdict.BEST_FOUND -> LinearSourceConclusion.SATISFIABLE
-
-                FiniteSolveVerdict.UNKNOWN -> LinearSourceConclusion.UNKNOWN
-            }
-        }
-
-        is SourceExecutionResult.Linear -> when (val execution = result.result) {
-            is OpenTheoryExecution.Satisfy -> when (val solved = execution.result) {
-                is OpenTheoryResult.Sat -> {
-                    assignment(solved.assignment)
-                    native = LinearSourceConclusion.SATISFIABLE
-                }
-
-                is OpenTheoryResult.Unsat -> native = LinearSourceConclusion.UNSATISFIABLE
-
-                is OpenTheoryResult.Unknown -> Unit
-            }
-
-            is OpenTheoryExecution.Optimize -> {
-                val optimum = execution.result
-                if (optimum.linearResult != null) {
-                    linear(requireNotNull(optimum.linearResult))
-                } else {
-                    when (optimum) {
-                        is OpenTheoryOptimum.Optimal -> {
-                            nativeOptimum = assignment(optimum.assignment)
-                            val minimized = polynomialRoute || execution.evidence.terminalValueMinimized
-                            nativeOptimalValue = if (minimized && invocation.maximizeSourceObjective) {
-                                optimum.value.negated()
-                            } else optimum.value
-                            nativeGapBound = optimum.gapBound?.let { it * prepared.view.objectiveScale.reciprocal() }
-                            native = LinearSourceConclusion.OPTIMAL
-                        }
-
-                        is OpenTheoryOptimum.ExactOptimal -> assignment(optimum.assignment)
-
-                        is OpenTheoryOptimum.Infeasible -> native = LinearSourceConclusion.UNSATISFIABLE
-
-                        is OpenTheoryOptimum.Unbounded -> {
-                            val tail = execution.evidence.logisticRay?.base
-                            if (tail != null && tail.quadraticSource === prepared.quadratic) {
-                                accept(LinearSourceCheck.Accepted(tail), optimum.witness)
-                                unboundedSourceRay = true
-                            } else {
-                                val base = assignment(optimum.witness)
-                                unboundedBaseCovered = coversUnboundedBase(base)
-                                unboundedSourceRay = base != null && execution.evidence.recessionDirection?.let {
-                                    checkLinearSourceRecession(base, it, stop, withinRounding = true)
-                                } == true
-                            }
-                            native = LinearSourceConclusion.UNBOUNDED
-                        }
-
-                        is OpenTheoryOptimum.Bounded -> {
-                            val point = assignment(optimum.incumbent)
-                            val bound = execution.evidence.nonrationalGapBound
-                            if (bound != null && point != null && point.nonrationalObjectiveBounds != null) {
-                                nativeOptimum = point
-                                nativeNonrationalOptimum = true
-                                nativeGapBound = bound
-                                native = LinearSourceConclusion.OPTIMAL
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        is SourceExecutionResult.Refuted -> native = LinearSourceConclusion.UNSATISFIABLE
-
-        is SourceExecutionResult.Declined -> Unit
-
-        is SourceExecutionResult.Polynomial -> when (val solved = result.result.result) {
-            is OpenTheoryResult.Sat -> {
-                assignment(solved.assignment)
-                native = LinearSourceConclusion.SATISFIABLE
-            }
-
-            is OpenTheoryResult.Unsat -> native = LinearSourceConclusion.UNSATISFIABLE
-
-            is OpenTheoryResult.Unknown -> Unit
-        }
-
-        is SourceExecutionResult.Quadratic -> {
-            val optimum = result.result.result
-            val point = (optimum as? QuadraticOptimizationResult.WithIncumbent)?.let { sample(it.incumbent.sample) }
-            native = when (optimum) {
-                is QuadraticOptimizationResult.Optimal -> {
-                    nativeOptimum = point
-                    nativeOptimalValue = if (optimum.gapClosed) optimum.incumbent.value.linearRational()
-                    else optimum.bound.value.linearRational()
-                    if (optimum.gapClosed) nativeGapBound = optimum.bound.value.linearRational()?.let {
-                        (if (optimum.sense == ObjectiveSense.MAXIMIZE) it.negated() else it) *
-                            prepared.view.objectiveScale.reciprocal()
-                    }
-                    LinearSourceConclusion.OPTIMAL
-                }
-
-                is QuadraticOptimizationResult.UnattainedLimit -> LinearSourceConclusion.LIMIT
-
-                is QuadraticOptimizationResult.Unbounded -> {
-                    unboundedBaseCovered = coversUnboundedBase(
-                        (prepared.check(optimum.incumbent.sample, stop) as? LinearSourceCheck.Accepted)?.witness,
-                    )
-                    LinearSourceConclusion.UNBOUNDED
-                }
-
-                is QuadraticOptimizationResult.BestFound -> LinearSourceConclusion.SATISFIABLE
-
-                is QuadraticOptimizationResult.Infeasible -> LinearSourceConclusion.UNSATISFIABLE
-
-                is QuadraticOptimizationResult.Unknown -> LinearSourceConclusion.UNKNOWN
-            }
-        }
-
-        is SourceExecutionResult.Transcendental, is SourceExecutionResult.TranscendentalOptimization ->
-            error("linear source selected function execution")
     }
     val strategy = request.polynomial.strategy
-    val polynomialScope =
-        polynomialRoute || result is SourceExecutionResult.Polynomial || result is SourceExecutionResult.Quadratic
+    val polynomialScope = invocation.engineRoute is SourceProblemRoute.Polynomial ||
+        result is SourceExecutionResult.Polynomial || result is SourceExecutionResult.Quadratic
     val nativeClaimsUnrestricted = finiteUnrestricted && if (polynomialScope) {
         listOf(strategy.assumptions, strategy.backtrack.assumptions, strategy.localSearch.assumptions)
             .all { it.isEmpty && it.deductions.isEmpty }
@@ -319,17 +146,24 @@ internal fun executeLinearSource(
         true
     }
     val equivalent = !numerical && prepared.view.exact && nativeClaimsUnrestricted
-    val nativeOptimalAttained = nativeOptimum?.let { point ->
-        // The incumbent is replaced only by a better point, so it is at least as good as this one.
-        if (nativeNonrationalOptimum) !stop()
-        else prepared.matchesNativeObjective(point, nativeOptimalValue, samePoint = true, stop) && incumbent?.let {
-            val samePoint = it.values == point.values
-            prepared.matchesNativeObjective(it, nativeOptimalValue, samePoint, stop)
-        } == true
-    } == true
+    val optimum = answer as? SourceAnswer.Optimal
+    val provedValue = optimum?.value?.rational()
+    val optimumAttained = optimum != null && heldWitness != null &&
+        if (numerical && provedValue == null && optimum.gapBound != null &&
+            heldWitness.nonrationalObjectiveBounds != null
+        ) {
+            // No rational value exists to compare, and the incumbent is replaced only by a better point.
+            !stop()
+        } else {
+            prepared.attains(heldWitness, provedValue, samePoint = true, stop) && incumbent?.let {
+                prepared.attains(it, provedValue, samePoint = it.values == heldWitness.values, stop)
+            } == true
+        }
     val sourceMaximizes = prepared.view.source.objective?.sense == ObjectiveSense.MAXIMIZE
+    val sourceGapBound = optimum?.gapBound?.value?.rational()
     // A gap optimum stands only when its proved bound closes the gap of the reported source point in original units.
-    val gapClosed = nativeGapBound?.let { bound ->
+    val gapClosed = sourceGapBound?.let { proved ->
+        val bound = if (sourceMaximizes) proved.negated() else proved
         val tolerance = prepared.view.source.semantics.effective.optimalityTolerance
         val point = incumbent ?: return@let false
         val interval = point.nonrationalObjectiveBounds
@@ -353,7 +187,7 @@ internal fun executeLinearSource(
 
         invocation.operation != ExecutionOperation.OPTIMIZE && incumbent != null -> LinearSourceConclusion.SATISFIABLE
 
-        native == LinearSourceConclusion.OPTIMAL && nativeClaimsUnrestricted && nativeOptimalAttained && gapClosed &&
+        native == LinearSourceConclusion.OPTIMAL && nativeClaimsUnrestricted && optimumAttained && gapClosed &&
             (numerical || (equivalent && incumbent?.exact == true)) -> native
 
         native == LinearSourceConclusion.LIMIT && equivalent -> native
@@ -364,32 +198,12 @@ internal fun executeLinearSource(
 
         else -> LinearSourceConclusion.UNKNOWN
     }
-    val composed = when (result) {
-        is SourceExecutionResult.Linear -> (result.result as? OpenTheoryExecution.Optimize)?.evidence?.componentBound
-        is SourceExecutionResult.Finite -> result.result.componentBound
-        else -> null
-    }
-    val bound = if (composed != null && nativeClaimsUnrestricted &&
-        (prepared.view.exact || prepared.acceptedModelExact) && prepared.view.source.objective != null
-    ) {
-        val sense = prepared.view.source.objective.sense
-        val value = if (sense == ObjectiveSense.MAXIMIZE) composed.negated() else composed
-        LinearSourceBound(value * prepared.view.objectiveScale.reciprocal(), sense, strict = false,
-            toleranceEnvelope = prepared.acceptedModelExact)
-    } else when (result) {
-        is SourceExecutionResult.Linear -> (result.result as? OpenTheoryExecution.Optimize)?.result?.linearResult?.bound
-            ?.let { prepared.qualifyBound(it, nativeClaimsUnrestricted) }
-        is SourceExecutionResult.Finite -> result.result.nativeObjectiveBound?.let {
-            prepared.qualifyBound(it.evidence, nativeClaimsUnrestricted, it)
-        }
-        else -> null
-    }
-    val sourceGapBound = nativeGapBound?.let { if (sourceMaximizes) it.negated() else it }
+    val bound = prepared.provedBound(result, nativeClaimsUnrestricted)
     // An accepted point can use slack to reach or pass the bound, which then leaves no gap to report.
-    val gapBound = sourceGapBound?.takeIf { bound ->
+    val gapBound = sourceGapBound?.takeIf { proved ->
         val value = incumbent?.objective
         conclusion == LinearSourceConclusion.OPTIMAL &&
-            (value == null || if (sourceMaximizes) value < bound else value > bound)
+            (value == null || if (sourceMaximizes) value < proved else value > proved)
     }
     val snapshot = LinearSourceOutcome(
         prepared.quadratic?.affine ?: prepared.view.source, incumbent, native, conclusion,
@@ -401,37 +215,71 @@ internal fun executeLinearSource(
         incumbent?.checkedObjective?.let { SourceAnswer.Incumbent(point, it, provedBound) }
             ?: SourceAnswer.Satisfied(point, provedBound)
     } ?: SourceAnswer.Undecided(provedBound)
-    val routeGap = (result.answer as? SourceAnswer.Optimal)?.gapBound
+    val routeGap = optimum?.gapBound
     val answerGap = when {
-        gapBound != null -> SourceBound(SourceValue.Rational(gapBound), routeGap?.strict == true)
+        gapBound != null -> SourceBound(SourceValue.Rational(gapBound), routeGap.strict)
         sourceGapBound != null -> null
         else -> routeGap
     }
-    val answer = result.answer.weakenedTo(conclusion, accepted, answerGap)
-    return when (result) {
-        is SourceExecutionResult.Prepared -> result
-        is SourceExecutionResult.Finite -> SourceExecutionResult.Finite(invocation, result.result, answer, snapshot)
-        is SourceExecutionResult.Linear -> SourceExecutionResult.Linear(invocation, result.result, answer, snapshot)
-        is SourceExecutionResult.Refuted -> SourceExecutionResult.Refuted(invocation, answer, snapshot)
-        is SourceExecutionResult.Declined -> SourceExecutionResult.Declined(invocation, result.reason, snapshot)
-        is SourceExecutionResult.Polynomial ->
-            SourceExecutionResult.Polynomial(invocation, result.result, answer, snapshot)
-        is SourceExecutionResult.Quadratic ->
-            SourceExecutionResult.Quadratic(invocation, result.result, answer, snapshot)
-        is SourceExecutionResult.Transcendental, is SourceExecutionResult.TranscendentalOptimization ->
-            error("linear source selected function execution")
-    }.also { it.preparationStats = result.preparationStats }
+    return result.concluded(answer.weakenedTo(conclusion, accepted, answerGap), snapshot)
+        .also { it.preparationStats = result.preparationStats }
 }
 
-// Whether `point` attains the native optimal value in the source objective. A numerical solve reads both values in
-// binary64, where it reports them, and admits any better value, which slack in the accepted point can give. A worse
-// value over integer columns alone never attains it, since only rounding separates equal values there. The native
-// optimal point's own value may be worse by the optimality gap, which scales with its objective term magnitudes because
-// evaluation noise does; any other accepted point may be worse by the feasibility slack only, so the gap never makes a
-// different point optimal.
-private fun PreparedLinearSource.matchesNativeObjective(
+private val SourceAnswer.conclusion: LinearSourceConclusion get() = when (this) {
+    is SourceAnswer.Satisfied, is SourceAnswer.Incumbent -> LinearSourceConclusion.SATISFIABLE
+    is SourceAnswer.Scored -> if (optimal) LinearSourceConclusion.OPTIMAL else LinearSourceConclusion.SATISFIABLE
+    is SourceAnswer.Optimal -> LinearSourceConclusion.OPTIMAL
+    SourceAnswer.Infeasible -> LinearSourceConclusion.UNSATISFIABLE
+    is SourceAnswer.Unbounded -> LinearSourceConclusion.UNBOUNDED
+    is SourceAnswer.Limit -> LinearSourceConclusion.LIMIT
+    SourceAnswer.Prepared, is SourceAnswer.Undecided -> LinearSourceConclusion.UNKNOWN
+}
+
+private fun SourceValue.rational(): BigFraction? = when (this) {
+    is SourceValue.Rational -> value
+    is SourceValue.Algebraic -> value.linearRational()
+    is SourceValue.Extension -> null
+}
+
+// The improving ray beside an unbounded answer, in source declaration order. Only a numerical finite solve offers one.
+private fun PreparedLinearSource.provedRay(result: SourceExecutionResult, numerical: Boolean): List<BigFraction>? =
+    when (result) {
+        is SourceExecutionResult.Linear -> (result.result as? OpenTheoryExecution.Optimize)?.let { open ->
+            (open.result.linearResult?.terminal?.claim as? SourceClaim.Ray)?.let { sourceRay(it) }
+                ?: open.evidence.recessionDirection
+        }
+        is SourceExecutionResult.Finite -> (result.result.outcome as? FiniteSolveOutcome.Completed)
+            ?.unboundedDirection?.takeIf { numerical }?.let { sourceRay(it) }
+        else -> null
+    }
+
+// The proved objective bound beside any answer, qualified for the original source.
+private fun PreparedLinearSource.provedBound(
+    result: SourceExecutionResult,
+    unrestricted: Boolean,
+): LinearSourceBound? {
+    val open = (result as? SourceExecutionResult.Linear)?.result as? OpenTheoryExecution.Optimize
+    val finite = (result as? SourceExecutionResult.Finite)?.result
+    val composed = open?.evidence?.componentBound ?: finite?.componentBound
+    val objective = view.source.objective
+    if (composed != null && unrestricted && (view.exact || acceptedModelExact) && objective != null) {
+        val value = if (objective.sense == ObjectiveSense.MAXIMIZE) composed.negated() else composed
+        return LinearSourceBound(value * view.objectiveScale.reciprocal(), objective.sense, strict = false,
+            toleranceEnvelope = acceptedModelExact)
+    }
+    return open?.result?.linearResult?.bound?.let { qualifyBound(it, unrestricted) }
+        ?: finite?.nativeObjectiveBound?.let { qualifyBound(it.evidence, unrestricted, it) }
+}
+
+// Whether `point` attains the proved optimal value, both in source units and direction. A numerical solve reads both
+// values in binary64, where it reports them, and admits any better value, which slack in the accepted point can give. A
+// worse value over integer columns alone never attains it, since only rounding separates equal values there. The
+// route's optimal point's own value may be worse by the optimality gap, which scales with its objective term magnitudes
+// because evaluation noise does; any other accepted point may be worse by the feasibility slack only, so the gap never
+// makes a different point optimal.
+private fun PreparedLinearSource.attains(
     point: LinearSourceWitness,
-    nativeValue: BigFraction?,
+    provedValue: BigFraction?,
     samePoint: Boolean,
     stop: ExecutionControl,
 ): Boolean {
@@ -439,13 +287,13 @@ private fun PreparedLinearSource.matchesNativeObjective(
         if (acceptedModelExact || !view.source.semantics.relaxesFeasibility) value
         else BigFraction.ofDouble(value.toDouble()) ?: value
     val value = point.objective?.let(::reported) ?: return false
-    val native = nativeValue?.let { reported(it * view.objectiveScale.reciprocal()) } ?: return false
-    if (value == native) return !stop()
+    val proved = provedValue?.let(::reported) ?: return false
+    if (value == proved) return !stop()
     val objective = view.source.objective ?: return false
     val semantics = view.source.semantics.effective
     val feasibility = semantics.feasibilityTolerance
     if (feasibility == null || feasibility.isExact) return false
-    if (if (objective.sense == ObjectiveSense.MAXIMIZE) value > native else value < native) return !stop()
+    if (if (objective.sense == ObjectiveSense.MAXIMIZE) value > proved else value < proved) return !stop()
     if (point.quadraticSource?.let { it.hasSourceRoot || it.hasSourceAnalyticFunction } == true ||
         view.objective?.realCoefficientValues?.isEmpty() != false
     ) return false
@@ -456,10 +304,10 @@ private fun PreparedLinearSource.matchesNativeObjective(
         val coordinate = point.evaluatedCoordinate(term.column) ?: return false
         terms += (BigFraction.of(term.coefficient.numerator, term.coefficient.denominator) * coordinate).magnitude()
     }
-    if (samePoint) return withinOptimalityGap(semantics.optimalityTolerance, value, native, terms) && !stop()
+    if (samePoint) return withinOptimalityGap(semantics.optimalityTolerance, value, proved, terms) && !stop()
     val constant = BigFraction.of(objective.constant.numerator, objective.constant.denominator).magnitude()
-    val difference = (value - native).magnitude()
-    return difference <= capturedSourceSlack(feasibility, native, native.magnitude() + constant + terms) && !stop()
+    val difference = (value - proved).magnitude()
+    return difference <= capturedSourceSlack(feasibility, proved, proved.magnitude() + constant + terms) && !stop()
 }
 
 // A ray over the working reals in source declaration order; integer backings never move along it.

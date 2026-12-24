@@ -24,7 +24,8 @@ internal fun QuadraticOptimizationResult.sourceAnswer(invocation: PreparedSource
     fun point(incumbent: QuadraticIncumbent) = OpenTheoryAssignment.Sampled(incumbent.sample)
     return when (this) {
         is QuadraticOptimizationResult.Optimal ->
-            SourceAnswer.Optimal(point(incumbent), value(incumbent.value), if (gapClosed) stated(bound) else null)
+            if (gapClosed) SourceAnswer.Optimal(point(incumbent), value(incumbent.value), stated(bound))
+            else SourceAnswer.Optimal(point(incumbent), value(bound.value))
         is QuadraticOptimizationResult.UnattainedLimit ->
             SourceAnswer.Limit(point(incumbent), value(incumbent.value), stated(bound))
         is QuadraticOptimizationResult.Unbounded ->

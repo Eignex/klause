@@ -215,7 +215,6 @@ internal fun composeOpenBlocks(
     }
     return OpenTheoryExecution.Optimize(result, OpenEvidence(
         publication = publication.latest,
-        terminalValueMinimized = true,
         componentBound = lower.takeIf { outcomes.size == blocks.size },
         recessionDirection = direction,
     ))

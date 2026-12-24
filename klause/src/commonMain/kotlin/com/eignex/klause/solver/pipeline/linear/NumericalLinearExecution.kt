@@ -190,7 +190,6 @@ private fun numericalLinearSearch(
             }
             OpenTheoryExecution.Optimize(optimum, OpenEvidence(
                 publication = publication.latest,
-                terminalValueMinimized = true,
                 recessionDirection = recession?.direction?.let {
                     if (linear != null) originalDirection(it) else it.takeIf { block != null }
                 },

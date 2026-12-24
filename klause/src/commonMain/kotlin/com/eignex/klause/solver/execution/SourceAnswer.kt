@@ -29,7 +29,7 @@ sealed interface SourceAnswer {
     data class Optimal(
         /** The optimal source point. */
         val point: OpenTheoryAssignment,
-        /** Objective value of [point]. */
+        /** The proved optimal value, which [point] attains, or within a declared gap the value of [point] itself. */
         val value: SourceValue,
         /** Proved bound that closed the declared gap, or null for an exact optimum, whose bound is [value]. */
         val gapBound: SourceBound? = null,
@@ -88,6 +88,17 @@ data class SourceBound(
     /** Whether every feasible objective value lies strictly beyond [value]. */
     val strict: Boolean,
 )
+
+// The point the answer rests on, if it holds one.
+internal val SourceAnswer.point: OpenTheoryAssignment? get() = when (this) {
+    is SourceAnswer.Satisfied -> point
+    is SourceAnswer.Optimal -> point
+    is SourceAnswer.Limit -> point
+    is SourceAnswer.Unbounded -> point
+    is SourceAnswer.Incumbent -> point
+    is SourceAnswer.Scored -> point
+    SourceAnswer.Prepared, SourceAnswer.Infeasible, is SourceAnswer.Undecided -> null
+}
 
 internal fun OpenTheoryResult.sourceAnswer(): SourceAnswer = when (this) {
     is OpenTheoryResult.Sat -> SourceAnswer.Satisfied(assignment)

@@ -750,6 +750,15 @@ class LinearSourceExecutionTest {
     }
 
     @Test
+    fun `an exact open maximum without a linear result should be proved optimal`() {
+        val result = exactOpenMaximumWithoutLinearResult().solveFinite { error("open source has no finite consumer") }
+
+        val outcome = assertNotNull(result.linearSource)
+        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
+        assertEquals(BigFraction.of(bigIntOf(3), bigIntOf(10)), outcome.incumbent?.objective)
+    }
+
+    @Test
     fun `a stopped source preparation should not construct a finite consumer or revive its scope`() {
         val source = LinearSourceProblem(listOf(LinearSourceVariable("n", true)), emptyList())
         val invocation = prepareSource(source, engine = FiniteEngine.FIXED, cancellation = ExecutionControl { true })
