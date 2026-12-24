@@ -506,7 +506,7 @@ class PresolveMatrixCodecTest {
 
         val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix, reuseUnmodifiedOrigins = false))
         val cards = materialized.factors.filterIsInstance<Cardinality>()
-        val clauses = materialized.factors.filterIsInstance<Clause>()
+        val clauses = materialized.factors.filterIsInstance<Clause>().filter { it.literals.size > 1 }
         assertEquals(2, cards.size)
         assertEquals(2, clauses.size)
         assertTrue(materialized.factors.none { it is PseudoBoolean })

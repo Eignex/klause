@@ -161,13 +161,15 @@ class MatrixBooleanPassesTest {
     @Test
     fun `structural reduction on matrix handles vacuous cardinality unit pb globals and clipped source declarations`() {
         val literals = intArrayOf(pos(0), pos(1))
+        val threeLiterals = intArrayOf(pos(0), pos(1), pos(2))
         val problem = Problem(
-            numBoolVars = 2,
+            numBoolVars = 3,
             numIntVars = 2,
             intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 100)),
             factors = listOf(
                 Cardinality(literals, min = 0, max = 2),
                 PseudoBoolean(longArrayOf(1L, 1L), literals, PbOp.LE, 1L),
+                PseudoBoolean(longArrayOf(1L, 1L, 1L), threeLiterals, PbOp.LE, 1L),
                 PseudoBoolean(longArrayOf(1L, 1L), literals, PbOp.LE, 2L),
                 Element(idx = 0, result = 1, arr = longArrayOf(10, 20, 30), arrIsVars = false, indexOffset = 0),
             ),
@@ -182,6 +184,8 @@ class MatrixBooleanPassesTest {
         val mat = assertNotNull(PresolveMatrixCodec.materialize(matrix))
         assertTrue(mat.factors.none { it is Element })
         assertTrue(mat.factors.none { it is PseudoBoolean })
+        val clause = mat.factors.filterIsInstance<Clause>().single()
+        assertEquals(listOf(neg(0), neg(1)), clause.literals.toList())
         val card = mat.factors.filterIsInstance<Cardinality>().single()
         assertEquals(0, card.min)
         assertEquals(1, card.max)
