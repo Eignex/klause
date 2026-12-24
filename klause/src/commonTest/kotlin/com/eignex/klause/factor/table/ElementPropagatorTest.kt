@@ -23,6 +23,7 @@ import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -106,9 +107,7 @@ class ElementPropagatorTest {
             Element(0, 1, longArrayOf(2), true, 0),
             IntDomain(0, 0), IntDomain(0, 4), IntDomain(0, 4),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         val mark = state.mark()
         state.currentLevel = 1
         assertTrue(state.excludeIntValue(1, 1) && state.excludeIntValue(1, 3))

@@ -24,6 +24,20 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ElementInvariantTest {
+    private fun LocalSearchState.assignWithSweep(factors: Array<Factor>, defined: Int, vararg ints: Long) {
+        val sweep = assertNotNull(DefinitionalSweep.infer(factors, ints.size, intArrayOf(defined)))
+        invariants = sweep.network(ints.size, problem.numBoolVars)
+        assignAndRecompute(*ints)
+    }
+
+    private fun LocalSearchState.proposedRepairs(factorId: Int): List<Move> {
+        factors[factorId].proposeRepairMoves(this, factorId, moveSink)
+        return moveSink.list
+    }
+
+    private fun LocalSearchState.proposedIntValues(factorId: Int): List<Long> =
+        proposedRepairs(factorId).filterIsInstance<Move.IntSet>().map { it.newValue }
+
     @Test
     fun `an index probe should read its new value when the selected cell aliases the index`() {
         val element = Element(0, 1, longArrayOf(2, 0), true, 0)
@@ -46,17 +60,14 @@ class ElementInvariantTest {
             Element(1, 2, cells, false, 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 3, intArrayOf(1))).network(3, 0)
-        state.assignAndRecompute(0, 0, 1)
+        state.assignWithSweep(problem.factors, 1, 0, 0, 1)
         val cost = state.cost
 
-        state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
-        val move = state.moveSink.list.single()
+        val move = state.proposedRepairs(1).single()
         val firstDelta = state.netDelta(move)
         val secondDelta = state.netDelta(move)
         state.moveSink.clear()
-        state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
-        val nextWindow = state.moveSink.list.filterIsInstance<Move.IntSet>().map { it.newValue }
+        val nextWindow = state.proposedIntValues(1)
 
         assertEquals(-cost, firstDelta)
         assertEquals(firstDelta, secondDelta)
@@ -77,8 +88,7 @@ class ElementInvariantTest {
             state.assignAndRecompute(start, 1)
             val before = state.cost
 
-            state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
-            val moves = state.moveSink.list.filterIsInstance<Move.IntSet>()
+            val moves = state.proposedRepairs(0).filterIsInstance<Move.IntSet>()
             val move = moves.single { it.newValue == start + 3 }
             state.assertClears(move, before)
 
@@ -98,14 +108,11 @@ class ElementInvariantTest {
             state.assignAndRecompute(0, 1)
         }
 
-        first.factors[0].proposeRepairMoves(first, 0, first.moveSink)
-        val firstWindow = first.moveSink.list.filterIsInstance<Move.IntSet>().map { it.newValue }
+        val firstWindow = first.proposedIntValues(0)
         first.moveSink.clear()
         first.recompute()
-        first.factors[0].proposeRepairMoves(first, 0, first.moveSink)
-        val nextWindow = first.moveSink.list.filterIsInstance<Move.IntSet>().map { it.newValue }
-        second.factors[0].proposeRepairMoves(second, 0, second.moveSink)
-        val otherWindow = second.moveSink.list.filterIsInstance<Move.IntSet>().map { it.newValue }
+        val nextWindow = first.proposedIntValues(0)
+        val otherWindow = second.proposedIntValues(0)
 
         assertEquals(listOf(1L), firstWindow)
         assertEquals(listOf(1L, 40L), nextWindow)
@@ -126,13 +133,11 @@ class ElementInvariantTest {
             val assumptions = if (protection == "pin") Assumptions.None.withInt(0, 0) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
             val factors = if (protection == "definition") problem.factors else problem.factors.copyOfRange(0, 2)
-            state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 5, intArrayOf(2))).network(5, 0)
             if (protection == "owner") state.moveSink.setOwners(intArrayOf(7, -1, -1, -1, -1))
-            state.assignAndRecompute(0, 0, 0, 9, 0)
+            state.assignWithSweep(factors, 2, 0, 0, 0, 9, 0)
             val before = state.cost
 
-            state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
-            val move = state.moveSink.list.filterIsInstance<Move.IntSet>().single { it.varId == 1 && it.newValue == 2L }
+            val move = state.proposedRepairs(1).single { it is Move.IntSet && it.varId == 1 && it.newValue == 2L }
             state.assertClears(move, before)
 
             assertEquals(0L, state.assignment.intValue(0))
@@ -166,20 +171,11 @@ class ElementInvariantTest {
                 factors,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 0)
-            state.assignment.setInt(2, 0)
-            state.assignment.setInt(3, 9)
-            state.assignment.setInt(4, 1L - bound)
-            state.assignment.setInt(5, 3L * (1L - bound))
-            state.assignment.setInt(6, 3)
             state.assignment.setBool(0, false)
-            state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 7, intArrayOf(2))).network(7, 1)
-            state.recompute()
+            state.assignWithSweep(factors, 2, 0, 0, 0, 9, 1L - bound, 3L * (1L - bound), 3)
             val before = state.cost
 
-            state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
-            val move = state.moveSink.list.single()
+            val move = state.proposedRepairs(1).single()
             state.assertClears(move, before)
 
             assertEquals(3L, state.assignment.intValue(2))
@@ -205,16 +201,10 @@ class ElementInvariantTest {
                 factors,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 0)
-            state.assignment.setInt(2, 0)
-            state.assignment.setInt(3, 9)
             state.assignment.setBool(0, false)
-            state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 4, intArrayOf(2))).network(4, 1)
-            state.recompute()
+            state.assignWithSweep(factors, 2, 0, 0, 0, 9)
 
-            state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
-            state.apply(state.moveSink.list.single())
+            state.apply(state.proposedRepairs(1).single())
 
             assertEquals(target.toLong(), state.assignment.intValue(2))
             assertEquals((target % 2).toLong(), state.assignment.intValue(1))
@@ -242,9 +232,9 @@ class ElementInvariantTest {
         state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 5, intArrayOf(1, 2, 3))).network(5, 0)
         state.recompute()
 
-        state.factors[3].proposeRepairMoves(state, 3, state.moveSink)
+        val moves = state.proposedRepairs(3)
 
-        assertTrue(state.moveSink.list.isEmpty())
+        assertTrue(moves.isEmpty())
     }
 
     @Test
@@ -267,16 +257,10 @@ class ElementInvariantTest {
                 factors,
             )
             val state = LocalSearchState(problem.bake(), Random(0))
-            state.assignment.setInt(0, rowOffset)
-            state.assignment.setInt(1, colOffset)
-            state.assignment.setInt(2, 0)
-            state.assignment.setInt(3, 9)
             state.assignment.setBool(0, false)
-            state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 4, intArrayOf(2))).network(4, 1)
-            state.recompute()
+            state.assignWithSweep(factors, 2, rowOffset, colOffset, 0, 9)
 
-            state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
-            state.apply(state.moveSink.list.single())
+            state.apply(state.proposedRepairs(1).single())
 
             assertEquals(0L, state.cost)
         }
@@ -297,16 +281,10 @@ class ElementInvariantTest {
             )
             val assumptions = if (pinned) Assumptions(ints = mapOf(0 to 1L)) else Assumptions.None
             val state = LocalSearchState(problem.bake(), Random(0), assumptions)
-            state.assignment.setInt(0, 1)
-            state.assignment.setInt(1, 0)
-            state.assignment.setInt(2, 2)
-            state.assignment.setInt(3, 9)
-            state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 4, intArrayOf(2))).network(4, 0)
             if (!pinned) state.moveSink.setOwners(intArrayOf(7, -1, -1, -1))
-            state.recompute()
+            state.assignWithSweep(factors, 2, 1, 0, 2, 9)
 
-            state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
-            state.apply(state.moveSink.list.single())
+            state.apply(state.proposedRepairs(1).single())
 
             assertEquals(1L, state.assignment.intValue(0))
             assertEquals(0L, state.cost)
@@ -325,15 +303,11 @@ class ElementInvariantTest {
             val domains = arrayOf(IntDomain(0, 1), IntDomain(0, cells.lastIndex.toLong()), IntDomain(9, 9))
             val problem = Problem(0, 3, domains, factors)
             val state = LocalSearchState(problem.bake(), Random(0))
-            state.assignment.setInt(0, 0)
-            state.assignment.setInt(1, 0)
-            state.assignment.setInt(2, 9)
-            state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 3, intArrayOf(1))).network(3, 0)
-            state.recompute()
+            state.assignWithSweep(factors, 1, 0, 0, 9)
 
-            state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
+            val moves = state.proposedRepairs(1)
 
-            assertTrue(state.moveSink.list.isEmpty(), "${cells.size} cells")
+            assertTrue(moves.isEmpty(), "${cells.size} cells")
         }
     }
 
@@ -347,8 +321,7 @@ class ElementInvariantTest {
             )
             val state = LocalSearchState(problem.bake(), Random(0))
             state.assignAndRecompute(start, 20)
-            state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
-            assertTrue(state.moveSink.list.any { it is Move.IntSet && it.varId == 0 && it.newValue == start + 1 })
+            assertTrue(state.proposedRepairs(0).any { it is Move.IntSet && it.varId == 0 && it.newValue == start + 1 })
         }
     }
 
@@ -363,8 +336,7 @@ class ElementInvariantTest {
                 )
                 val state = LocalSearchState(problem.bake(), Random(0))
                 state.assignAndRecompute(index, 30)
-                state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
-                val repair = state.moveSink.list.single() as Move.IntSet
+                val repair = state.proposedRepairs(0).single() as Move.IntSet
                 assertEquals(if (index < start) start else start + 1, repair.newValue)
             }
         }
@@ -385,8 +357,7 @@ class ElementInvariantTest {
             )
             val state = LocalSearchState(problem.bake(), Random(0), pins)
             state.assignAndRecompute(start, 20)
-            state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
-            assertTrue(state.moveSink.list.none { it is Move.IntSet && it.varId == 0 })
+            assertTrue(state.proposedRepairs(0).none { it is Move.IntSet && it.varId == 0 })
         }
     }
 
@@ -408,8 +379,7 @@ class ElementInvariantTest {
         state.recompute()
         val before = state.cost
 
-        state.factors[2].proposeRepairMoves(state, 2, state.moveSink)
-        val move = state.moveSink.list.single()
+        val move = state.proposedRepairs(2).single()
         state.assertClears(move, before)
 
         assertEquals(1L, state.assignment.intValue(0))
@@ -434,8 +404,7 @@ class ElementInvariantTest {
         sweep.sweep(state.assignment, state.rootDomains)
         state.recompute()
 
-        state.factors[2].proposeRepairMoves(state, 2, state.moveSink)
-        state.apply(state.moveSink.list.single())
+        state.apply(state.proposedRepairs(2).single())
 
         assertEquals(1L, state.assignment.intValue(0))
         assertEquals(2L, state.assignment.intValue(2))

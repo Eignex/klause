@@ -45,12 +45,7 @@ class NValueEliminationMovesTest {
             state.assignment.setBool(0, false)
             state.recompute()
 
-            state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-            val move = state.moveSink.list.first { candidate ->
-                candidate is Move.Compound && candidate.parts.contains(Move.IntSet(0, 1)) &&
-                    state.netDelta(candidate) == 0L
-            }
-            state.apply(move)
+            state.applyElimination(Move.IntSet(0, 1))
 
             assertEquals(1L, state.assignment.intValue(0))
             assertEquals(1L, state.assignment.intValue(5))
@@ -70,9 +65,9 @@ class NValueEliminationMovesTest {
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
             state.assignAndRecompute(2, 0, 0, 1, 1)
 
-            state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
+            val eliminations = state.eliminations(Move.IntSet(0, 1))
 
-            assertTrue(state.moveSink.list.none { it is Move.Compound && Move.IntSet(0, 1) in it.parts })
+            assertTrue(eliminations.isEmpty())
         }
     }
 
@@ -89,11 +84,7 @@ class NValueEliminationMovesTest {
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.assignAndRecompute(3, 2, 2, 0, 1)
 
-        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-        val move = state.moveSink.list.first { candidate ->
-            candidate is Move.Compound && Move.IntSet(0, 2) in candidate.parts && state.netDelta(candidate) == 0L
-        }
-        state.apply(move)
+        state.applyElimination(Move.IntSet(0, 2))
 
         assertEquals(0L, state.assignment.intValue(1))
         assertEquals(1L, state.assignment.intValue(2))
@@ -126,10 +117,7 @@ class NValueEliminationMovesTest {
             )
             state.assignAndRecompute(3, 2, 2, 0, 1, 0, 1, 2, 2, 2)
 
-            state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-            val moves = state.moveSink.list.filter { candidate ->
-                candidate is Move.Compound && Move.IntSet(0, 2) in candidate.parts && state.netDelta(candidate) == 0L
-            }
+            val moves = state.eliminations(Move.IntSet(0, 2)).filter { state.netDelta(it) == 0L }
 
             if (protection == "none") {
                 state.apply(moves.first())
@@ -149,9 +137,9 @@ class NValueEliminationMovesTest {
             val state = LocalSearchState(LocalSearchModel.open(p), Random(3), Assumptions(ints = pins))
             state.assignAndRecompute(2, 0, 0, 1, 1)
 
-            state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
+            val eliminations = state.eliminations(Move.IntSet(0, 1))
 
-            assertTrue(state.moveSink.list.none { it is Move.Compound && Move.IntSet(0, 1) in it.parts })
+            assertTrue(eliminations.isEmpty())
         }
     }
 
@@ -173,9 +161,7 @@ class NValueEliminationMovesTest {
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.assignAndRecompute(2, 0, 0, 1, bools = booleanArrayOf(false))
 
-        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-        val move = state.moveSink.list.first { it is Move.Compound && Move.IntSet(2, 1) in it.parts }
-        state.apply(move)
+        state.apply(state.eliminations(Move.IntSet(2, 1)).first())
 
         assertEquals(0L, state.assignment.intValue(1))
         assertEquals(1L, state.assignment.intValue(0))
@@ -237,8 +223,7 @@ class NValueEliminationMovesTest {
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.assignAndRecompute(2, 0, 1)
 
-        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-        val merges = state.moveSink.list.filter { it is Move.Compound && Move.IntSet(0, 1) in it.parts }
+        val merges = state.eliminations(Move.IntSet(0, 1))
 
         assertTrue(merges.isNotEmpty())
         assertTrue(merges.all { state.netDelta(it) > 0L })
@@ -254,9 +239,9 @@ class NValueEliminationMovesTest {
         state.moveSink.setOwners(intArrayOf(0, 1, 0, 1, 0))
         state.moveSink.proposer = 0
 
-        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
+        val eliminations = state.eliminations(Move.IntSet(0, 1))
 
-        assertTrue(state.moveSink.list.none { it is Move.Compound && Move.IntSet(0, 1) in it.parts })
+        assertTrue(eliminations.isEmpty())
     }
 
     @Test
@@ -285,9 +270,9 @@ class NValueEliminationMovesTest {
         state.invariants = assertNotNull(DefinitionalSweep.infer(p.factors, p.numIntVars)).network(4, 0)
         state.assignAndRecompute(2, 2, 4, 4)
 
-        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
+        val eliminations = state.eliminations(Move.IntSet(0, 1))
 
-        assertTrue(state.moveSink.list.none { it is Move.Compound && Move.IntSet(0, 1) in it.parts })
+        assertTrue(eliminations.isEmpty())
         assertEquals(0L, state.cost)
     }
 
@@ -305,11 +290,7 @@ class NValueEliminationMovesTest {
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.assignAndRecompute(2, 0, 1, 0, 0, bools = booleanArrayOf(true, true))
 
-        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-        val move = state.moveSink.list.first {
-            it is Move.Compound && Move.IntSet(0, 1) in it.parts &&
-                state.netDelta(it) == 0L
-        }
+        val move = state.eliminations(Move.IntSet(0, 1)).first { state.netDelta(it) == 0L }
         assertEquals(0L, state.cost)
         state.apply(move)
 
@@ -341,11 +322,7 @@ class NValueEliminationMovesTest {
         state.assignAndRecompute(2, 0, 0, 1, 1, 2, 0, 0)
         state.moveSink.proposer = 0
 
-        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-        val move = state.moveSink.list.first {
-            it is Move.Compound && Move.IntSet(0, 1) in it.parts && state.netDelta(it) == 0L
-        }
-        state.apply(move)
+        state.applyElimination(Move.IntSet(0, 1))
 
         assertEquals(1L, state.assignment.intValue(0))
         assertEquals(2L, state.assignment.intValue(5))
@@ -369,11 +346,7 @@ class NValueEliminationMovesTest {
         )
         state.assignAndRecompute(2, 0, 1, bools = booleanArrayOf(false))
 
-        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-        val move = state.moveSink.list.first {
-            it is Move.Compound && Move.IntSet(0, 1) in it.parts && state.netDelta(it) == 0L
-        }
-        state.apply(move)
+        state.applyElimination(Move.IntSet(0, 1))
 
         assertEquals(1L, state.assignment.intValue(0))
         assertTrue(state.assignment.boolValue(0))
@@ -402,11 +375,7 @@ class NValueEliminationMovesTest {
         state.assignAndRecompute(3, 0, 0, 1, 1, 2, 2)
         state.moveSink.proposer = 0
 
-        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-        val move = state.moveSink.list.first {
-            it is Move.Compound && Move.IntSet(0, 2) in it.parts && state.netDelta(it) == 0L
-        }
-        state.apply(move)
+        state.applyElimination(Move.IntSet(0, 2))
 
         assertEquals(2L, state.assignment.intValue(0))
         assertEquals(2, (1..5).map { state.assignment.intValue(it) }.distinct().size)
@@ -462,12 +431,7 @@ class NValueEliminationMovesTest {
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
         state.assignAndRecompute(2, 0, 0, 1, 1, 2, 2)
 
-        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-        val move = state.moveSink.list.first {
-            it is Move.Compound && Move.IntSet(0, 1) in it.parts &&
-                state.netDelta(it) == 0L
-        }
-        state.apply(move)
+        state.applyElimination(Move.IntSet(0, 1))
 
         assertEquals(1L, state.assignment.intValue(0))
         assertEquals(1L, state.assignment.intValue(5))
@@ -512,14 +476,9 @@ class NValueEliminationMovesTest {
             state.assignment.setBool(1, true)
             state.recompute()
 
-            state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
+            val eliminations = state.eliminations(Move.IntSet(0, 1))
 
-            assertTrue(
-                state.moveSink.list.none { move ->
-                    move is Move.Compound && Move.IntSet(0, 1) in move.parts && state.netDelta(move) == 0L
-                },
-                protection,
-            )
+            assertTrue(eliminations.none { state.netDelta(it) == 0L }, protection)
         }
     }
 
@@ -576,11 +535,7 @@ class NValueEliminationMovesTest {
             for (b in 0..2) state.assignment.setBool(b, true)
             state.recompute()
 
-            state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-            val completion = state.moveSink.list.first { move ->
-                move is Move.Compound && Move.IntSet(0, 1) in move.parts && state.netDelta(move) == 0L
-            }
-            state.apply(completion)
+            state.applyElimination(Move.IntSet(0, 1))
 
             assertEquals(1L, state.assignment.intValue(0))
             assertEquals(constant, state.assignment.intValue(5))
@@ -630,11 +585,7 @@ class NValueEliminationMovesTest {
         }
         state.recompute()
 
-        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
-        val move = state.moveSink.list.first { candidate ->
-            candidate is Move.Compound && Move.IntSet(0, 2) in candidate.parts && state.netDelta(candidate) == 0L
-        }
-        state.apply(move)
+        state.applyElimination(Move.IntSet(0, 2))
 
         assertEquals(1L, state.assignment.intValue(3))
         assertEquals(0L, state.assignment.intValue(5))
@@ -642,4 +593,12 @@ class NValueEliminationMovesTest {
         assertEquals(2L, state.assignment.intValue(0))
         assertEquals(0L, state.cost)
     }
+
+    private fun LocalSearchState.eliminations(part: Move.IntSet): List<Move> {
+        factors[0].proposeStructuredMoves(this, 0, moveSink)
+        return moveSink.list.filter { it is Move.Compound && part in it.parts }
+    }
+
+    private fun LocalSearchState.applyElimination(part: Move.IntSet) =
+        apply(eliminations(part).first { netDelta(it) == 0L })
 }

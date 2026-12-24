@@ -12,6 +12,7 @@ import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
@@ -45,9 +46,7 @@ class InversePropagatorTest {
     @Test
     fun `a mirrored Hall deletion should share the forward explanation`() {
         val problem = intProblem(Inverse(intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7)), *Array(8) { IntDomain(0, 3) })
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         state.levelToDecisionVar.add(0)
         state.currentLevel = 1
         for (v in intArrayOf(0, 3)) {
@@ -64,9 +63,7 @@ class InversePropagatorTest {
     @Test
     fun `a restored sibling should mirror only its own Hall deletions`() {
         val problem = intProblem(Inverse(intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7)), *Array(8) { IntDomain(0, 3) })
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         val root = state.mark()
         state.levelToDecisionVar.add(0)
         state.currentLevel = 1

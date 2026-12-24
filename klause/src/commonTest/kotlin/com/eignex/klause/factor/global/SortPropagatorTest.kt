@@ -16,6 +16,7 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
@@ -54,9 +55,7 @@ class SortPropagatorTest {
             IntDomain(0, 10), IntDomain(0, 2), IntDomain(8, 10),
             IntDomain(0, 2), IntDomain(0, 10), IntDomain(8, 10),
         ))
-        val state = PropagationState(problem, Assumptions.None)
-        check(state.runToFixpoint(allFactors = true) == null)
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         val root = state.mark()
         state.currentLevel = 1
         check(state.tightenIntMin(4, 4) && state.tightenIntMax(4, 6))

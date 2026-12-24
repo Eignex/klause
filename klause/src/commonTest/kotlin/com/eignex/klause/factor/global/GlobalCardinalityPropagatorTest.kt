@@ -19,6 +19,7 @@ import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.setIntAsDecision
 import com.eignex.klause.propagation.setIntMaxAsDecision
 import com.eignex.klause.propagation.setIntMinAsDecision
@@ -46,10 +47,7 @@ class GlobalCardinalityPropagatorTest {
             ),
             IntDomain(1, 3), IntDomain(2, 3), IntDomain(1, 3),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.beginRootFixpoint().forEach { }
-        while (state.rootFixpointPending) check(state.advanceRootFixpoint(ExecutionControl.Never) == null)
-        state.undoLogging = true
+        val state = rootPropagatedState(problem, resumable = true)
         state.currentLevel = 1
         check(state.setIntMinAsDecision(0, 2))
         state.beginSeedFixpoint().forEach { }
@@ -79,10 +77,7 @@ class GlobalCardinalityPropagatorTest {
         val factor = GlobalCardinality(
             IntArray(n) { it }, LongArray(5) { it + 1L }, countVars = IntArray(5) { n + it }, closed = true,
         )
-        val state = PropagationState(Problem(0, n + 5, domains, arrayOf(factor)), Assumptions.None)
-        state.beginRootFixpoint().forEach { }
-        while (state.rootFixpointPending) check(state.advanceRootFixpoint(ExecutionControl.Never) == null)
-        state.undoLogging = true
+        val state = rootPropagatedState(Problem(0, n + 5, domains, arrayOf(factor)), resumable = true)
         state.currentLevel = 1
         check(state.setIntMinAsDecision(0, 2) && state.setIntMinAsDecision(1, 2))
         state.beginSeedFixpoint().forEach { }
@@ -177,9 +172,7 @@ class GlobalCardinalityPropagatorTest {
             GlobalCardinality(intArrayOf(0, 1), longArrayOf(1, 2), countVars = intArrayOf(2, 3), closed = true),
             IntDomain(1, 2), IntDomain(1, 2), IntDomain(0, 2), IntDomain(0, 2),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        check(state.runToFixpoint(allFactors = true) == null)
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         val root = state.mark()
         state.currentLevel = 1
         check(state.setIntMinAsDecision(3, 2))
@@ -205,9 +198,7 @@ class GlobalCardinalityPropagatorTest {
             GlobalCardinality(intArrayOf(0, 1), longArrayOf(1, 2), countVars = intArrayOf(2, 3), closed = true),
             IntDomain(1, 2), IntDomain(1, 2), IntDomain(0, 2), IntDomain(0, 2),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        check(state.runToFixpoint(allFactors = true) == null)
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         state.currentLevel = 1
         check(state.setIntMinAsDecision(2, 2) && state.setIntMinAsDecision(3, 1) && state.setIntMaxAsDecision(3, 1))
 
@@ -234,9 +225,7 @@ class GlobalCardinalityPropagatorTest {
                 }
             },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        check(state.runToFixpoint(allFactors = true) == null)
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         val root = state.mark()
         state.currentLevel = 1
         check(state.setIntMaxAsDecision(4, 1) && state.setIntMaxAsDecision(5, 1))
@@ -261,9 +250,7 @@ class GlobalCardinalityPropagatorTest {
             ),
             *Array(6) { if (it < 2) IntDomain(1, 3) else IntDomain(0, 2) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        check(state.runToFixpoint(allFactors = true) == null)
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         state.currentLevel = 1
         check(state.setIntAsDecision(4, 0) && state.setIntAsDecision(5, 1))
 
@@ -289,10 +276,7 @@ class GlobalCardinalityPropagatorTest {
     fun `retracting an interrupted count repair should preserve sibling supports`() {
         val problem = denseVariableCountProblem()
         val lastCount = problem.numIntVars - 1
-        val state = PropagationState(problem, Assumptions.None)
-        state.beginRootFixpoint().forEach { }
-        while (state.rootFixpointPending) check(state.advanceRootFixpoint(ExecutionControl.Never) == null)
-        state.undoLogging = true
+        val state = rootPropagatedState(problem, resumable = true)
         val root = state.mark()
         state.currentLevel = 1
         check(state.setIntMinAsDecision(lastCount, 1))
@@ -584,9 +568,7 @@ class GlobalCardinalityPropagatorTest {
             ),
             *Array(3) { IntDomain(1, 3) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        check(state.runToFixpoint(allFactors = true) == null)
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         val root = state.mark()
         check((0..2).all { state.setIntMaxAsDecision(it, 2) })
 

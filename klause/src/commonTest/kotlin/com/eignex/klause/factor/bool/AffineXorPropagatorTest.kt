@@ -6,6 +6,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.mark
+import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
@@ -84,9 +85,7 @@ class AffineXorPropagatorTest {
         val seed = AffineXorSeed(intArrayOf(-1, -2, 0), intArrayOf(0), arrayOf(longArrayOf(3L)), 2)
         val rows = listOf(Xor(intArrayOf(0, 2, 4), 0))
         val problem = Problem(3, 0, emptyArray(), arrayOf<Factor>(GaussianXor(rows, seed)))
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        state.undoLogging = true
+        val state = rootPropagatedState(problem)
         val root = state.mark()
         val propagator = AffineXorPropagator(seed)
         assertTrue(state.pinBool(0, true))

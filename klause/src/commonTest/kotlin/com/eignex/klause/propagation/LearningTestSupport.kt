@@ -11,8 +11,10 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 // The conflict row of `sum(coefficients * variables) <= bound`, premised on [guard] when one is given.
 internal fun atMostRow(variables: IntArray, coefficients: LongArray, bound: Long, guard: Int = Lit.NONE) =
@@ -58,6 +60,18 @@ internal fun recordingState(problem: Problem, level: Int = 0): PropagationState 
     val state = PropagationState(problem, Assumptions.None)
     state.undoLogging = true
     if (level > 0) state.currentLevel = level
+    return state
+}
+
+internal fun rootPropagatedState(problem: Problem, resumable: Boolean = false): PropagationState {
+    val state = PropagationState(problem, Assumptions.None)
+    if (resumable) {
+        state.beginRootFixpoint().forEach { }
+        while (state.rootFixpointPending) assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+    } else {
+        assertNull(state.runToFixpoint(allFactors = true))
+    }
+    state.undoLogging = true
     return state
 }
 

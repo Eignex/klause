@@ -9,6 +9,7 @@ import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.setIntMinAsDecision
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
@@ -67,10 +68,7 @@ class SingleValueCountPropagatorTest {
             IntArray(size) { it }, longArrayOf(1), countLow = intArrayOf(0), countHigh = intArrayOf(1),
         )
         val problem = Problem(0, size, Array(size) { IntDomain(0, 1) }, arrayOf(factor))
-        val state = PropagationState(problem, Assumptions.None)
-        state.beginRootFixpoint().forEach { }
-        while (state.rootFixpointPending) check(state.advanceRootFixpoint(ExecutionControl.Never) == null)
-        state.undoLogging = true
+        val state = rootPropagatedState(problem, resumable = true)
         state.currentLevel = 1
         check(state.setIntMinAsDecision(0, 1))
         state.beginSeedFixpoint().forEach { }

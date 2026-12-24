@@ -8,7 +8,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RelaxationCapability
-import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -16,7 +15,6 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.executionCapabilities
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random
@@ -30,20 +28,21 @@ class TableTest {
 
     private val allPairs = Table(intArrayOf(0, 1), longArrayOf(0, 0, 0, 1, 1, 0, 1, 1))
 
+    private val tableSemantics = listOf(
+        Table(intArrayOf(0, 1), longArrayOf(0, 0, 2, 2)) to
+            { x: Long, y: Long -> x == y && x != 1L },
+        Table(intArrayOf(0, 1), longArrayOf(0, 1), longArrayOf(1, Long.MAX_VALUE)) to
+            { x: Long, y: Long -> x <= 1L && y >= 1L },
+        Table(intArrayOf(0, 0), longArrayOf(0, 1, 2, 2)) to
+            { x: Long, _: Long -> x == 2L },
+    )
+
     @Test
     fun `streamed keys should match materialized keys for sorted point and interval rows`() {
         val xs = intArrayOf(2, 0, 2)
         val rows = longArrayOf(3, -1, 3, 1, Long.MIN_VALUE, 1, 3, -1, 3)
         val upper = longArrayOf(4, 0, 4, 1, Long.MAX_VALUE, 1, 3, -1, 3)
-        for (table in listOf(Table(xs, rows), Table(xs, rows, upper))) {
-            val streamed = mutableListOf<Long>()
-            val materialized = mutableListOf<Long>()
-
-            table.writeStructuralKey(StreamingKeySink { streamed.add(it) })
-            table.structuralKey().writeTo { materialized.add(it) }
-
-            assertEquals(materialized, streamed)
-        }
+        for (table in listOf(Table(xs, rows), Table(xs, rows, upper))) assertStreamedKeyMatches(table)
     }
 
     @Test
@@ -97,32 +96,15 @@ class TableTest {
 
     @Test
     fun `table filtering should preserve every independently allowed assignment`() {
-        val variants = listOf(
-            Table(intArrayOf(0, 1), longArrayOf(0, 0, 2, 2)) to
-                { s: Sample -> s.ints[0] == s.ints[1] && s.ints[0] != 1L },
-            Table(intArrayOf(0, 1), longArrayOf(0, 1), longArrayOf(1, Long.MAX_VALUE)) to
-                { s: Sample -> s.ints[0] <= 1L && s.ints[1] >= 1L },
-            Table(intArrayOf(0, 0), longArrayOf(0, 1, 2, 2)) to
-                { s: Sample -> s.ints[0] == 2L },
-        )
-
-        for ((table, satisfies) in variants) {
+        for ((table, satisfies) in tableSemantics) {
             val problem = Problem(0, 2, Array(2) { IntDomain(0, 2) }, arrayOf<Factor>(table))
-            FactorPropagationOracle.assertSound(problem, satisfies = satisfies)
+            FactorPropagationOracle.assertSound(problem) { satisfies(it.ints[0], it.ints[1]) }
         }
     }
 
     @Test
     fun `complete table checks should agree with independent source semantics`() {
-        val variants = listOf(
-            Table(intArrayOf(0, 1), longArrayOf(0, 0, 2, 2)) to
-                { x: Long, y: Long -> x == y && x != 1L },
-            Table(intArrayOf(0, 1), longArrayOf(0, 1), longArrayOf(1, Long.MAX_VALUE)) to
-                { x: Long, y: Long -> x <= 1L && y >= 1L },
-            Table(intArrayOf(0, 0), longArrayOf(0, 1, 2, 2)) to
-                { x: Long, _: Long -> x == 2L },
-        )
-        for ((table, satisfies) in variants) {
+        for ((table, satisfies) in tableSemantics) {
             val problem = Problem(0, 2, Array(2) { IntDomain(0, 2) }, arrayOf<Factor>(table))
             val session = PropagationSession(problem)
             for (x in 0L..2L) {
@@ -138,15 +120,7 @@ class TableTest {
 
     @Test
     fun `table invariant satisfaction should agree with independent source semantics`() {
-        val variants = listOf(
-            Table(intArrayOf(0, 1), longArrayOf(0, 0, 2, 2)) to
-                { x: Long, y: Long -> x == y && x != 1L },
-            Table(intArrayOf(0, 1), longArrayOf(0, 1), longArrayOf(1, Long.MAX_VALUE)) to
-                { x: Long, y: Long -> x <= 1L && y >= 1L },
-            Table(intArrayOf(0, 0), longArrayOf(0, 1, 2, 2)) to
-                { x: Long, _: Long -> x == 2L },
-        )
-        for ((table, satisfies) in variants) {
+        for ((table, satisfies) in tableSemantics) {
             val problem = Problem(0, 2, Array(2) { IntDomain(0, 2) }, arrayOf<Factor>(table))
             val state = LocalSearchState(problem.bake(), Random(0))
             for (x in 0L..2L) {
