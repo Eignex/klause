@@ -5,6 +5,7 @@ import com.eignex.klause.cli.stats.CliRoutingStats
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
 import com.eignex.klause.solver.pipeline.executionKind
 import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.stats.SearchStats
@@ -33,7 +34,7 @@ internal fun cliInvocationStats(context: RunContext, rendering: SourceRendering)
     val invocation = (rendering as? SourceRendering.ExactSource)?.invocation
     val kind = invocation?.let { SourceSetup.executionKind(it) }
     val numericalPolynomial = invocation != null && invocation.route is SourceProblemRoute.PolynomialTheory &&
-        invocation.source.semantics.relaxesFeasibility
+        invocation.arithmetic == SourceArithmetic.NUMERICAL
     return CliInvocationStats(
         context.loadElapsedMs,
         context.frontendRouting,
@@ -57,7 +58,7 @@ internal fun cliInvocationStats(context: RunContext, rendering: SourceRendering)
 
                 numericalPolynomial -> "numerical_nra"
 
-                rendering.numericalInteger(kind) -> "incomplete_nia"
+                rendering.inexactInteger(kind) -> "incomplete_nia"
 
                 rendering.invocation.operation == ExecutionOperation.OPTIMIZE -> "quadratic_optimization"
 
@@ -86,15 +87,15 @@ private fun nativeCpStatPairs(search: SearchStats): List<Pair<String, String>> {
 
 private const val NANOS_PER_MS = 1_000_000L
 
-private fun SourceRendering.ExactSource.numericalInteger(kind: SourceExecutionKind?): Boolean =
-    kind == SourceExecutionKind.NONLINEAR_INTEGER && invocation.source.semantics.relaxesFeasibility
+private fun SourceRendering.ExactSource.inexactInteger(kind: SourceExecutionKind?): Boolean =
+    kind == SourceExecutionKind.NONLINEAR_INTEGER && invocation.arithmetic != SourceArithmetic.EXACT
 
 private fun SourceRendering.ExactSource.nativePipelineName(kind: SourceExecutionKind): String {
     if (kind == SourceExecutionKind.LINEAR) return "open-theory"
     if (kind == SourceExecutionKind.HEURISTIC) return "open-local-search"
     if (kind == SourceExecutionKind.REFUTED) return "refuted"
     if (invocation.operation == ExecutionOperation.OPTIMIZE && kind != SourceExecutionKind.FUNCTIONS &&
-        !numericalInteger(kind)
+        !inexactInteger(kind)
     ) {
         return if (kind == SourceExecutionKind.NONLINEAR_INTEGER) "quadratic-integer" else "quadratic-polynomial"
     }

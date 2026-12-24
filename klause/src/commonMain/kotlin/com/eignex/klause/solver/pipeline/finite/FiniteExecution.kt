@@ -40,6 +40,7 @@ import com.eignex.klause.solver.plan.remapped
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LinearSourceCheck
@@ -160,9 +161,8 @@ class FiniteSolveRequest(
     // tolerances too; every other source, and `--exact`, which zeroes the tolerance, certifies them exactly.
     internal val lpSolveContext: LpSolveContext get() {
         val policy = shape.sourceInvocation?.source?.semantics?.effective?.feasibilityTolerance
-        val numerical = policy?.isExact == false && shape.sourceInvocation?.linearSource?.acceptedModelExact != true
         return LpSolveContext.finite(
-            numerical = numerical,
+            numerical = shape.sourceInvocation?.arithmetic == SourceArithmetic.NUMERICAL,
             feasibilityTolerance = policy.simplexFeasibilityTolerance(),
         )
     }
@@ -475,10 +475,7 @@ internal fun FinitePipeline.solve(
     val invocation = request.shape.sourceInvocation
     val linearSource = invocation?.linearSource
     val finiteOptions = request.executionOptions
-    val permitsToleranceOptimum = invocation?.let {
-        it.source.semantics.effective.feasibilityTolerance?.isExact == false &&
-            it.linearSource?.acceptedModelExact != true
-    } ?: true
+    val permitsToleranceOptimum = invocation == null || invocation.arithmetic == SourceArithmetic.NUMERICAL
     val checkLinearSource: ((Sample, ExecutionControl) -> Boolean)? = linearSource?.let {
         { sample, checking ->
             it.check(sample, checking) is LinearSourceCheck.Accepted &&

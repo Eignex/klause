@@ -203,11 +203,13 @@ flowchart LR
     D -->|contradiction| F[Infeasible]
 ```
 
-A bound that cannot be proved is left missing. In exact mode the variable goes to an
-[arithmetic theory](10-linear-theories.md), and the bounded part of the model can still
-use finite propagation. In numerical mode it goes to a branch-and-bound over
-floating-point LPs. Running out of budget here costs speed and does not change the meaning
-of the model. Real variables take part through LP or a theory in either case.
+A bound that cannot be proved is left missing. Running out of budget here costs speed and
+does not change the meaning of the model. Klause then settles two things together: the
+route the model takes and the [arithmetic](08-numbers.md) that decides it there. In exact
+mode the open variable goes to an [arithmetic theory](10-linear-theories.md), and the
+bounded part of the model can still use finite propagation. In numerical mode it goes to a
+branch-and-bound over floating-point LPs, and a route without numerical machinery for the
+model answers `UNKNOWN`. Real variables take part through LP or a theory in either case.
 
 ## Independent blocks
 

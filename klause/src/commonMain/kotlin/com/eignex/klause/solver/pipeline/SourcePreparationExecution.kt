@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.solver.open.OpenPreparation
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.independentLayout
+import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.stats.PresolveStats
 import kotlin.time.TimeSource
@@ -12,7 +13,7 @@ internal fun prepareSourceExecution(request: SourceExecutionRequest): SourceExec
     val route = invocation.engineRoute as SourceProblemRoute.OpenTheory
     val original = route.request
     val stop = invocation.cancellation or request.theory.cancellation or request.theory.timeout
-    if (invocation.usesNumericalOpenLinear) {
+    if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
         val mark = TimeSource.Monotonic.markNow()
         val model = invocation.linearSource?.view?.model ?: original.preparedPlan.sourceModel ?: original.model
         val layout = original.componentPlan.factorProjections.forEngineView(model)

@@ -970,6 +970,18 @@ final enum class com.eignex.klause.solver.search/SearchStopCause : kotlin/Enum<c
     final fun values(): kotlin/Array<com.eignex.klause.solver.search/SearchStopCause> // com.eignex.klause.solver.search/SearchStopCause.values|values#static(){}[0]
 }
 
+final enum class com.eignex.klause.solver.source/SourceArithmetic : kotlin/Enum<com.eignex.klause.solver.source/SourceArithmetic> { // com.eignex.klause.solver.source/SourceArithmetic|null[0]
+    enum entry EXACT // com.eignex.klause.solver.source/SourceArithmetic.EXACT|null[0]
+    enum entry NUMERICAL // com.eignex.klause.solver.source/SourceArithmetic.NUMERICAL|null[0]
+    enum entry UNSUPPORTED // com.eignex.klause.solver.source/SourceArithmetic.UNSUPPORTED|null[0]
+
+    final val entries // com.eignex.klause.solver.source/SourceArithmetic.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.source/SourceArithmetic> // com.eignex.klause.solver.source/SourceArithmetic.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.eignex.klause.solver.source/SourceArithmetic // com.eignex.klause.solver.source/SourceArithmetic.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.eignex.klause.solver.source/SourceArithmetic> // com.eignex.klause.solver.source/SourceArithmetic.values|values#static(){}[0]
+}
+
 final enum class com.eignex.klause.solver.source/ValSelectorKind : kotlin/Enum<com.eignex.klause.solver.source/ValSelectorKind> { // com.eignex.klause.solver.source/ValSelectorKind|null[0]
     enum entry MAX // com.eignex.klause.solver.source/ValSelectorKind.MAX|null[0]
     enum entry MAX_SD // com.eignex.klause.solver.source/ValSelectorKind.MAX_SD|null[0]
@@ -16470,6 +16482,8 @@ final class com.eignex.klause.solver.source/LsResolution { // com.eignex.klause.
 final class com.eignex.klause.solver.source/PreparedSourceInvocation { // com.eignex.klause.solver.source/PreparedSourceInvocation|null[0]
     final val admission // com.eignex.klause.solver.source/PreparedSourceInvocation.admission|{}admission[0]
         final fun <get-admission>(): com.eignex.klause.solver.plan/StrategyAdmission? // com.eignex.klause.solver.source/PreparedSourceInvocation.admission.<get-admission>|<get-admission>(){}[0]
+    final val arithmetic // com.eignex.klause.solver.source/PreparedSourceInvocation.arithmetic|{}arithmetic[0]
+        final fun <get-arithmetic>(): com.eignex.klause.solver.source/SourceArithmetic // com.eignex.klause.solver.source/PreparedSourceInvocation.arithmetic.<get-arithmetic>|<get-arithmetic>(){}[0]
     final val declineDetail // com.eignex.klause.solver.source/PreparedSourceInvocation.declineDetail|{}declineDetail[0]
         final fun <get-declineDetail>(): kotlin/String? // com.eignex.klause.solver.source/PreparedSourceInvocation.declineDetail.<get-declineDetail>|<get-declineDetail>(){}[0]
     final val deferredMetadata // com.eignex.klause.solver.source/PreparedSourceInvocation.deferredMetadata|{}deferredMetadata[0]

@@ -50,6 +50,7 @@ import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.autoArms
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -59,15 +60,11 @@ import kotlin.time.TimeSource
 // Companions decide their working model exactly, which a tolerance source admits only when the user requested its exact
 // tolerance envelope: numerical mode never reverts to exact.
 internal val PreparedSourceInvocation.requestsFiniteNumericalCompanions: Boolean
-    get() = linearSource?.let {
-        it.acceptedModelExact || source.semantics.effective.feasibilityTolerance?.isExact != false
-    } == true
+    get() = linearSource != null && arithmetic == SourceArithmetic.EXACT
 
 internal val PreparedSourceInvocation.requestsNumericalJointRepair: Boolean
-    get() = operation == ExecutionOperation.OPTIMIZE && linearSource?.let {
-        !it.acceptedModelExact && source.semantics.effective.feasibilityTolerance?.isExact == false &&
-            it.view.model.numIntVars + it.view.model.numBoolVars > 0 && it.view.model.numRealVars > 0
-    } == true
+    get() = operation == ExecutionOperation.OPTIMIZE && arithmetic == SourceArithmetic.NUMERICAL &&
+        linearSource?.view?.model?.let { it.numIntVars + it.numBoolVars > 0 && it.numRealVars > 0 } == true
 
 internal fun finiteNumericalCompanionEligibility(
     problem: BakedProblem,

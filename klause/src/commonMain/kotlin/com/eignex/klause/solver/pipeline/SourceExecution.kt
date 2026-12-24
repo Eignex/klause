@@ -49,6 +49,7 @@ import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.NativeSourceExecution
 import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
@@ -430,7 +431,9 @@ sealed class SourceExecutionResult protected constructor(
 
 /** Inspect the selected execution family without allocating a worker or changing the source plan. */
 fun SourceSetup.executionKind(invocation: PreparedSourceInvocation): SourceExecutionKind =
-    if (invocation.engineRoute is SourceProblemRoute.OpenTheory && invocation.usesNumericalOpenLinear) {
+    if (invocation.engineRoute is SourceProblemRoute.OpenTheory &&
+        invocation.arithmetic == SourceArithmetic.NUMERICAL
+    ) {
         SourceExecutionKind.LINEAR
     } else executionKind(invocation.engineRoute, invocation.source)
 
@@ -575,9 +578,6 @@ private fun executeCapturedSource(
     val kind = SourceSetup.executionKind(invocation)
     val engine = invocation.request.engine
     val route = invocation.engineRoute
-    if (route is SourceProblemRoute.UnsupportedOpen && invocation.readsToleranceSlack) {
-        return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
-    }
     return when (route) {
         is SourceProblemRoute.NativeFormula -> executeNativeSource(request, route, callbacks, validation)
 
@@ -605,12 +605,13 @@ private fun executeCapturedSource(
 
         is SourceProblemRoute.OpenTheory -> {
             val params = request.theory.boundTo(invocation)
-            if (invocation.usesNumericalOpenLinear) {
+            if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
                 val result = executeNumericalOpenLinear(invocation, route.request, params, callbacks.onLinearIncumbent)
                 return SourceExecutionResult.Linear(invocation, result)
             }
-            if (invocation.readsToleranceSlack) return SourceExecutionResult.Declined(invocation,
-                TerminationReason.Unsupported)
+            if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
+                return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+            }
             // Native workers own the lowered view; the linear source stays with the invocation to qualify claims.
             val native = if (invocation.linearSource == null) route.request else
                 route.request.withPreparedPlan(route.preparedPlan.linearWorkingPlan(),
@@ -651,7 +652,7 @@ private fun executeCapturedSource(
         }
 
         is SourceProblemRoute.UnsupportedOpen -> {
-            if (invocation.source.semantics.relaxesFeasibility && invocation.linearSource?.acceptedModelExact != true) {
+            if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
                 return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
             }
             SourceExecutionResult.Linear(
