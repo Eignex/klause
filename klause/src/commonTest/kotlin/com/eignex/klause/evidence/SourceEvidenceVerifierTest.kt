@@ -644,23 +644,18 @@ class SourceEvidenceVerifierTest {
             doubleArrayOf(2.0),
             exactReals = listOf(BigFraction.ofLong(2)),
         )
-        val checker = LinearSourceSemanticsChecker(setOf(x), premises.values.toList(), mapOf(x to BigFraction.ONE))
-        val context = SourceProofContext(
-            scope,
-            setOf(x),
-            premises,
-            mapOf(x to BigFraction.ONE),
-            semanticsChecker = checker,
-        )
-        val claim = SourceClaim.Optimal(sample, SourceValue.Rational(BigFraction.ONE))
-        val proof = SourceDerivation.Optimum(SourceDerivation.SourceWitness, SourceDerivation.Premise("lower"))
 
-        assertIs<SourceEvidenceCheck.Rejected>(context.check(claim, proof))
+        assertIs<SourceEvidenceCheck.Rejected>(checkUnitOptimum(sample))
     }
 
     @Test
     fun `an attained original source bound should certify optimality`() {
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
+
+        assertEquals(SourceEvidenceCheck.Checked, checkUnitOptimum(sample))
+    }
+
+    private fun checkUnitOptimum(sample: Sample): SourceEvidenceCheck {
         val checker = LinearSourceSemanticsChecker(setOf(x), premises.values.toList(), mapOf(x to BigFraction.ONE))
         val context = SourceProofContext(
             scope,
@@ -671,8 +666,7 @@ class SourceEvidenceVerifierTest {
         )
         val claim = SourceClaim.Optimal(sample, SourceValue.Rational(BigFraction.ONE))
         val proof = SourceDerivation.Optimum(SourceDerivation.SourceWitness, SourceDerivation.Premise("lower"))
-
-        assertEquals(SourceEvidenceCheck.Checked, context.check(claim, proof))
+        return context.check(claim, proof)
     }
 
     @Test

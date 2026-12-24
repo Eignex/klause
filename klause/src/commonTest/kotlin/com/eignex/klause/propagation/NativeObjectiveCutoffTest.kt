@@ -17,6 +17,19 @@ class NativeObjectiveCutoffTest {
             Problem(numBoolVars, 0, emptyArray(), clauses.toList()), nativeSat = true, pbLearning = pbLearning,
         ).also { assertTrue(it.usesNativeSat) }
 
+    // Pinning 0 implies 2 and 3.
+    private fun implyingSession(limit: Long, vararg weights: Long): PropagationSession {
+        val session = nativeSession(
+            weights.size,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
+            pbLearning = true,
+        )
+        session.holdObjectiveCutoff(weights, longArrayOf())
+        session.tightenObjectiveCutoff(bigIntOf(limit))
+        return session
+    }
+
     private fun PropagationSession.backjumpAndLearn(learned: ConflictAnalyzer.AnalysisResult.LearnedPb) {
         popToLevel(learned.backjumpLevel)
         assertIs<PropagationResult.Implied>(
@@ -111,14 +124,7 @@ class NativeObjectiveCutoffTest {
         // At level 1: x1=true (slack 1). At level 2: d=true forces x2=true and x3=true -> conflict.
         // Cutting planes merges ¬x2 and ¬x3 onto ¬d with weight 2: 2·¬d + ¬x1 + ¬x4 + ¬x5 >= 3,
         // asserting ¬d=true at level 1 and pruning on any other single off term too.
-        val session = nativeSession(
-            6,
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
-            pbLearning = true,
-        )
-        session.holdObjectiveCutoff(longArrayOf(0, 1, 1, 1, 1, 1), longArrayOf())
-        session.tightenObjectiveCutoff(bigIntOf(2))
+        val session = implyingSession(2, 0, 1, 1, 1, 1, 1)
         assertIs<PropagationResult.Implied>(session.pinBool(1, true))
 
         val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
@@ -139,14 +145,7 @@ class NativeObjectiveCutoffTest {
         // Cutoff: x1 + x2 + x3 + x4 + x5 <= 2.
         // Level 1: x1=true (slack 1). Level 2: d=true forces x2=true (slack 0 -> cutoff pins x3=x4=x5=false),
         // and hard clause (¬d ∨ x3) conflicts with the cutoff pin x3=false.
-        val session = nativeSession(
-            6,
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
-            pbLearning = true,
-        )
-        session.holdObjectiveCutoff(longArrayOf(0, 2, 2, 2, 2, 2), longArrayOf())
-        session.tightenObjectiveCutoff(bigIntOf(4))
+        val session = implyingSession(4, 0, 2, 2, 2, 2, 2)
         assertIs<PropagationResult.Implied>(session.pinBool(1, true))
 
         val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
@@ -243,16 +242,7 @@ class NativeObjectiveCutoffTest {
 
     @Test
     fun `a dense cutoff conflict with merged weight should weaken excess non-falsified terms`() {
-        val totalVars = 100
-        val session = nativeSession(
-            totalVars,
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
-            pbLearning = true,
-        )
-        val weights = LongArray(totalVars) { if (it == 0) 0L else 1L }
-        session.holdObjectiveCutoff(weights, longArrayOf())
-        session.tightenObjectiveCutoff(bigIntOf(2))
+        val session = implyingSession(2, *LongArray(100) { if (it == 0) 0L else 1L })
         assertIs<PropagationResult.Implied>(session.pinBool(1, true))
         for (v in 10 until 60) assertIs<PropagationResult.Implied>(session.pinBool(v, false))
 
@@ -262,10 +252,7 @@ class NativeObjectiveCutoffTest {
         assertTrue(learned.asserting)
         assertEquals(1, learned.backjumpLevel)
         assertTrue(learned.literals.size <= 4, "expected compact PB row, got ${learned.literals.size}")
-        session.popToLevel(learned.backjumpLevel)
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
-        )
+        session.backjumpAndLearn(learned)
         assertEquals(false, session.boolValue(0))
     }
 
@@ -339,14 +326,7 @@ class NativeObjectiveCutoffTest {
 
     @Test
     fun `weakening satisfied non-falsified terms should collapse when no active partners remain`() {
-        val session = nativeSession(
-            6,
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
-            pbLearning = true,
-        )
-        session.holdObjectiveCutoff(longArrayOf(0, 1, 1, 1, 1, 1), longArrayOf())
-        session.tightenObjectiveCutoff(bigIntOf(2))
+        val session = implyingSession(2, 0, 1, 1, 1, 1, 1)
         assertIs<PropagationResult.Implied>(session.pinBool(4, false))
         assertIs<PropagationResult.Implied>(session.pinBool(5, false))
         assertIs<PropagationResult.Implied>(session.pinBool(1, true))
@@ -360,14 +340,7 @@ class NativeObjectiveCutoffTest {
 
     @Test
     fun `weakening lighter unassigned cutoff terms should preserve the weighted PB degree`() {
-        val session = nativeSession(
-            9,
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
-            pbLearning = true,
-        )
-        session.holdObjectiveCutoff(longArrayOf(0, 10, 10, 10, 4, 4, 4, 4, 4), longArrayOf())
-        session.tightenObjectiveCutoff(bigIntOf(25))
+        val session = implyingSession(25, 0, 10, 10, 10, 4, 4, 4, 4, 4)
         assertIs<PropagationResult.Implied>(session.pinBool(1, true))
 
         val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))

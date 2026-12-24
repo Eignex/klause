@@ -31,22 +31,15 @@ class AlgebraicArithmeticTest {
 
     @Test
     fun `a sparse root should preserve cheap enclosure checks on smaller powers`() {
-        val defining = Polynomial.of(listOf(
-            PolynomialTerm(Monomial.ONE, BigFraction.ofLong(-2)),
-            PolynomialTerm(Monomial.of(mapOf(0 to 65_536)), BigFraction.ONE),
-        ))
-        val root = arithmetic.roots(arithmetic.specialize(defining, 0, emptyMap())).last()
-        val checking = AlgebraicArithmetic(PolynomialArithmetic(ArithmeticBudget(ExecutionControl.Never, 200)))
-        val positive = Polynomial.of(listOf(
-            PolynomialTerm(Monomial.ONE, BigFraction.ONE),
-            PolynomialTerm(Monomial.of(mapOf(0 to 1_000)), BigFraction.ONE),
-        ))
-
-        assertEquals(1, checking.pointEvaluation(mapOf(0 to root)).signAt(positive))
+        assertEquals(1, signOfPowerPlusOneAtSparseRoot(1_000))
     }
 
     @Test
     fun `a sparse remainder enclosure should settle the witness sign before gcd`() {
+        assertEquals(1, signOfPowerPlusOneAtSparseRoot(65_537))
+    }
+
+    private fun signOfPowerPlusOneAtSparseRoot(degree: Int): Int {
         val defining = Polynomial.of(listOf(
             PolynomialTerm(Monomial.ONE, BigFraction.ofLong(-2)),
             PolynomialTerm(Monomial.of(mapOf(0 to 65_536)), BigFraction.ONE),
@@ -55,10 +48,9 @@ class AlgebraicArithmeticTest {
         val checking = AlgebraicArithmetic(PolynomialArithmetic(ArithmeticBudget(ExecutionControl.Never, 200)))
         val positive = Polynomial.of(listOf(
             PolynomialTerm(Monomial.ONE, BigFraction.ONE),
-            PolynomialTerm(Monomial.of(mapOf(0 to 65_537)), BigFraction.ONE),
+            PolynomialTerm(Monomial.of(mapOf(0 to degree)), BigFraction.ONE),
         ))
-
-        assertEquals(1, checking.pointEvaluation(mapOf(0 to root)).signAt(positive))
+        return checking.pointEvaluation(mapOf(0 to root)).signAt(positive)
     }
 
     @Test
