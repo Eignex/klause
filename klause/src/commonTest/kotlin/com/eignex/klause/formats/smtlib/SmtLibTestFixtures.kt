@@ -123,3 +123,26 @@ internal inline fun <reified R : OpenTheoryResult> assertSolves(
     val result = admitSmt(script).solveThroughSetup(params)
     assertIs<R>(result, "termination reason: ${(result as? OpenTheoryResult.Unknown)?.reason}")
 }
+
+// Every term evaluates to true.
+internal val trueModel: SmtSessionModel = object : SmtSessionModel {
+    override fun render(): String = "((define-fun p () Bool true))"
+    override fun evaluate(term: SExpr): String = "true"
+}
+
+internal data class RecordedSession(val replies: List<String>, val snapshots: List<String>)
+
+// Runs `script` in a new session that answers each query with `check`, keeping the replies and the solved snapshots.
+internal fun recordSession(script: String, check: (String) -> SmtSessionResult): RecordedSession {
+    val replies = ArrayList<String>()
+    val snapshots = ArrayList<String>()
+    val session = SmtLibSession({
+        snapshots += it
+        check(it)
+    }, replies::add)
+    session.execute(SExprReader(script))
+    return RecordedSession(replies, snapshots)
+}
+
+internal fun sessionReplies(script: String, check: (String) -> SmtSessionResult): List<String> =
+    recordSession(script, check).replies

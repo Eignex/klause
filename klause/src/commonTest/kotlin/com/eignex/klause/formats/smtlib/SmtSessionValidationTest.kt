@@ -9,11 +9,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class SmtSessionValidationTest {
-    private val trueModel = object : SmtSessionModel {
-        override fun render(): String = "()"
-        override fun evaluate(term: SExpr): String = "true"
-    }
-
     @Test
     fun `failed assertions should preserve the scoped product in the next snapshot`() {
         val replies = ArrayList<String>()
@@ -43,18 +38,11 @@ class SmtSessionValidationTest {
 
     @Test
     fun `named assumption terms introduce definitions without retaining the assumption`() {
-        val snapshots = ArrayList<String>()
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({
-            snapshots += it
-            SmtSessionResult("sat")
-        }, replies::add)
-
-        session.execute(SExprReader("""
+        val (replies, snapshots) = recordSession("""
             (check-sat-assuming ((! true :named label)))
             (assert label)
             (check-sat)
-        """.trimIndent()))
+        """.trimIndent()) { SmtSessionResult("sat") }
 
         assertEquals(listOf("sat", "sat"), replies)
         assertTrue("(define-fun label () Bool true)" in snapshots.last())
@@ -63,29 +51,23 @@ class SmtSessionValidationTest {
 
     @Test
     fun `closed named terms in recursive definitions enter the command scope`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (define-fun-rec f ((x Int)) Int (ite (! true :named ready) 0 (f x)))
             (assert ready)
             (check-sat)
-        """.trimIndent()))
+        """.trimIndent()) { SmtSessionResult("sat") }
 
         assertEquals(listOf("sat"), replies)
     }
 
     @Test
     fun `named terms cannot capture match variables with global names`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (declare-const y Int)
             (declare-datatype D ((box (field Int))))
             (define-fun f ((x D)) Int (match x (((box y) (! y :named captured)))))
             (assert (= captured 0))
-        """.trimIndent()))
+        """.trimIndent()) { SmtSessionResult("sat") }
 
         assertEquals(2, replies.size)
         assertTrue(replies.all { it.startsWith("(error ") })
@@ -93,36 +75,24 @@ class SmtSessionValidationTest {
 
     @Test
     fun `invalid assertions preserve the previous checked model`() {
-        val replies = ArrayList<String>()
-        val model = object : SmtSessionModel {
-            override fun render(): String = "((define-fun p () Bool true))"
-            override fun evaluate(term: SExpr): String = "true"
-        }
-        val session = SmtLibSession({ SmtSessionResult("sat", model) }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (set-option :produce-models true)
             (declare-const p Bool)
             (check-sat)
             (assert 1)
             (get-model)
-        """.trimIndent()))
+        """.trimIndent()) { SmtSessionResult("sat", trueModel) }
 
         assertEquals("sat", replies[0])
         assertTrue(replies[1].startsWith("(error "))
-        assertEquals(model.render(), replies[2])
+        assertEquals(trueModel.render(), replies[2])
     }
 
     @Test
     fun `later declarations cannot repair an earlier undefined assertion`() {
-        val replies = ArrayList<String>()
-        val snapshots = ArrayList<String>()
-        val session = SmtLibSession({
-            snapshots += it
+        val (replies, snapshots) = recordSession("(assert p) (declare-const p Bool) (check-sat)") {
             SmtSessionResult("sat")
-        }, replies::add)
-
-        session.execute(SExprReader("(assert p) (declare-const p Bool) (check-sat)"))
+        }
 
         assertTrue(replies[0].startsWith("(error "))
         assertEquals("sat", replies[1])
@@ -131,10 +101,7 @@ class SmtSessionValidationTest {
 
     @Test
     fun `named definitions survive global assertion scopes`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ SmtSessionResult("sat", trueModel) }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (set-option :global-declarations true)
             (set-option :produce-assignments true)
             (push 1)
@@ -142,21 +109,14 @@ class SmtSessionValidationTest {
             (pop 1)
             (check-sat)
             (get-assignment)
-        """.trimIndent()))
+        """.trimIndent()) { SmtSessionResult("sat", trueModel) }
 
         assertEquals(listOf("sat", "((label true))"), replies)
     }
 
     @Test
     fun `named value query definitions survive global scope pops`() {
-        val replies = ArrayList<String>()
-        val snapshots = ArrayList<String>()
-        val session = SmtLibSession({
-            snapshots += it
-            SmtSessionResult("sat", trueModel)
-        }, replies::add)
-
-        session.execute(SExprReader("""
+        val (replies, snapshots) = recordSession("""
             (set-option :global-declarations true)
             (set-option :produce-models true)
             (push 1)
@@ -165,7 +125,7 @@ class SmtSessionValidationTest {
             (pop 1)
             (assert label)
             (check-sat)
-        """.trimIndent()))
+        """.trimIndent()) { SmtSessionResult("sat", trueModel) }
 
         assertEquals(listOf("sat", "(((! true :named label) true))", "sat"), replies)
         assertTrue("(define-fun label () Bool true)" in snapshots.last())
@@ -174,31 +134,25 @@ class SmtSessionValidationTest {
 
     @Test
     fun `named Boolean and arithmetic terms keep their distinct assignment roles`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ SmtSessionResult("sat", trueModel) }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (set-option :produce-assignments true)
             (assert (! (= (! 1 :named one) 1) :named proposition))
             (check-sat)
             (get-assignment)
-        """.trimIndent()))
+        """.trimIndent()) { SmtSessionResult("sat", trueModel) }
 
         assertEquals(listOf("sat", "((proposition true))"), replies)
     }
 
     @Test
     fun `malformed model queries preserve the checked interpretation`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ SmtSessionResult("sat", trueModel) }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (set-option :produce-models true)
             (declare-const p Bool)
             (check-sat)
             (get-value ((not p p)))
             (get-value (p))
-        """.trimIndent()))
+        """.trimIndent()) { SmtSessionResult("sat", trueModel) }
 
         assertTrue(replies[1].startsWith("(error "))
         assertEquals("((p true))", replies[2])
@@ -250,10 +204,7 @@ class SmtSessionValidationTest {
 
     @Test
     fun `failed commands roll back partial named definitions`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (assert (and (! true :named temp) 1))
             (declare-const temp Bool)
             (assert temp)
@@ -261,7 +212,7 @@ class SmtSessionValidationTest {
             (declare-const bad_assume Bool)
             (assert bad_assume)
             (check-sat)
-        """.trimIndent()))
+        """.trimIndent()) { SmtSessionResult("sat") }
 
         assertEquals(3, replies.size)
         assertTrue(replies[0].startsWith("(error "))
@@ -271,16 +222,13 @@ class SmtSessionValidationTest {
 
     @Test
     fun `recursive definitions reject named labels referencing the recursive symbol`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (define-fun-rec f ((x Int)) Int (+ (! (f 0) :named bad) x))
             (declare-const f Int)
             (declare-const bad Int)
             (assert (= f bad))
             (check-sat)
-        """.trimIndent()))
+        """.trimIndent()) { SmtSessionResult("sat") }
 
         assertEquals(2, replies.size)
         assertTrue(replies[0].startsWith("(error "))
@@ -289,39 +237,33 @@ class SmtSessionValidationTest {
 
     @Test
     fun `popped named definitions can be redeclared when declarations are scoped`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (push 1)
             (assert (! true :named label))
             (pop 1)
             (declare-const label Int)
             (assert (= label 1))
             (check-sat)
-        """.trimIndent()))
+        """.trimIndent()) { SmtSessionResult("sat") }
 
         assertEquals(listOf("sat"), replies)
     }
 
     @Test
     fun `named value queries can reference model abstract values without leaking them`() {
-        val replies = ArrayList<String>()
         val model = object : SmtSessionModel {
             override fun render(): String = "()"
             override fun evaluate(term: SExpr): String = "true"
             override fun abstractValues(): Map<String, SmtSort> = mapOf("@u0" to SmtSort.Uninterpreted("U"))
         }
-        val session = SmtLibSession({ SmtSessionResult("sat", model) }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (set-option :produce-models true)
             (declare-sort U 0)
             (check-sat)
             (get-value ((! (= @u0 @u0) :named same_u0)))
             (get-value (same_u0))
             (assert (= @u0 @u0))
-        """.trimIndent()))
+        """.trimIndent()) { SmtSessionResult("sat", model) }
 
         assertEquals("sat", replies[0])
         assertEquals("(((! (= @u0 @u0) :named same_u0) true))", replies[1])
@@ -331,10 +273,7 @@ class SmtSessionValidationTest {
 
     @Test
     fun `popping a scope should release datatype sort and operator names for redeclaration`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (push 1)
             (declare-datatype Color ((red) (green)))
             (declare-const c Color)
@@ -345,23 +284,20 @@ class SmtSessionValidationTest {
             (declare-const c Color)
             (assert (match c ((red true) (blue false))))
             (check-sat)
-        """.trimIndent()))
+        """.trimIndent()) { SmtSessionResult("sat") }
 
         assertEquals(listOf("sat", "sat"), replies)
     }
 
     @Test
     fun `failed datatype declaration should not retain sort or operator names`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ SmtSessionResult("sat") }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (declare-datatypes ((Loop 0)) (((loop (next Loop)))))
             (declare-datatype Loop ((base)))
             (declare-const x Loop)
             (assert (= x base))
             (check-sat)
-        """.trimIndent()))
+        """.trimIndent()) { SmtSessionResult("sat") }
 
         assertEquals(2, replies.size)
         assertTrue(replies[0].startsWith("(error "))
