@@ -212,7 +212,12 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                     smtSortContainsAnyNamed(sort, datatypeNames, ::step)
                 }
                 if (!exposesDatatype) {
-                    output += command
+                    output += groundCommand(
+                        "declare-fun",
+                        SExpr.Atom(declaration.name),
+                        SExpr.SList(declaration.parameters.map(::sortExpression)),
+                        sortExpression(declaration.result),
+                    )
                     bindings[name] = Binding(bindings.size, passthrough = declaration)
                     return
                 }
