@@ -1,63 +1,31 @@
 package com.eignex.klause.solver.source
 
-// Scopes can overlap. Their order determines public key lists and diagnostics independently of CLI discovery.
-internal enum class ExecutionOptionScope(select: ExecutionOption.Companion.() -> Set<ExecutionOption<*>>) {
-    SHARED({ setOf(seed, reproducible, nodeLimit) }),
-    PRESOLVE({
-        setOf(
-            affinePivotOrder, presolveAbortFraction, presolveMaxRounds, presolveProbePerVar, presolveProbeTotal,
-        )
-    }),
-    SOURCE_BOUNDARY({ setOf(dryRunPresolve, nodeLimit, openLinearIncremental) }),
-    SOURCE_LP({ setOf(sourceLpWorkLimit, sourceLpAllocationLimit, sourceLpOperations) }),
-    SOURCE_CUTS({ setOf(sourceCuts) }),
+// The uses an option declares, which can overlap. `keys` follows option declaration order in key lists and diagnostics.
+internal enum class ExecutionOptionScope {
+    PRESOLVE,
+    SOURCE_BOUNDARY,
+    SOURCE_LP,
+    SOURCE_CUTS,
 
     // maxDecisions also reaches finite backtracking, so only these limits stop at the companion boundary.
-    COMPANION_STRATEGY({ setOf(maxFlips, maxInstructions) }),
-    OPEN_STRATEGY({ setOf(maxDecisions, maxFlips, maxInstructions, alnsIterations, portfolioProgress) }),
-    OPEN_LINEAR({ setOf(openWorkLimit, sharedRestart, maxLearned, lbdGlue, openBranching, openLinearIncremental) }),
+    COMPANION_STRATEGY,
+    OPEN_STRATEGY,
+    OPEN_LINEAR,
 
     // Polynomial, nonlinear integer and function routes share these limits with family-specific defaults.
-    POLYNOMIAL({ setOf(nraWorkLimit, nraDenseCoefficients, nraMatrixCells) }),
-    NONLINEAR_INTEGER({ setOf(niaCandidates, niaMoves) }),
-    BACKTRACK({
-        setOf(
-            maxDecisions, luby, adaptiveRestart, emaRestart, phaseSaving, targetPhasing, solutionPhasing,
-            rephaseInterval, maxLearned, lbdGlue, tieredDb, learnedMemoryWork,
-            learnedMemoryScratchBytes, midLbd, vivification, vivifyBatch, subsumption, subsumeBatch,
-            inprocessingCadence, rootSimplification, rootSimplifyBatch, rootProbeBatch, rootProbeWork,
-            rootProbeImplications, rootProbeBinaryGate, rootProbeGeneralGate, inprocessingWork,
-            inprocessingRootWork, inprocessingProbeWork,
-            inprocessingSubsumeWork, inprocessingVivifyWork, inprocessingInterval, inprocessingGrowth,
-            inprocessingCooldown, inprocessingWarmupWork, inprocessingProbeInterval, lpAutoOffReprobe,
-            lpComponentSplit, lpComponentReuse, lpAdaptiveWork, lpBranching, lpDirectionalAdvice, lpRootCuts,
-            pbLearning, integerRowLearning, integerRowAdmission, integerRowReuse, arithmeticLearningWork,
-            arithmeticLearningAllocationBytes, costAwarePropagation, objectiveGuidedValues, variableSelector,
-            valueSelector,
-        )
-    }),
-    BACKTRACK_SELECTORS({ setOf(variableSelector, valueSelector) }),
-    BACKTRACK_POOL({ setOf(backtrackArmsByLabel) }),
-    LOCAL_SEARCH({
-        setOf(
-            dryRunSolver, noise, cb, initialTemp, coolingRate, minTemp, smoothProb, smoothFactor, tabuTenure,
-            sources, scoring, acceptance, restart, strategy, localSearchArm, objectiveGuidance,
-        )
-    }),
-    PORTFOLIO({
-        setOf(
-            arms, localSearchArms, backtrackArms, seed, lambda, clauseShareLbd, clauseShareLen, sliceWork,
-            sliceMaxWork, sliceGrowth, portfolioWork, reproducible, rootMaintenance,
-            portfolioProgress, coreEarly, companionActiveMillis, coreRefinement, phaseRetention,
-            reseedStaleThreshold, lsResiduals, lsPhaseTimes,
-        )
-    }),
-    ARM_COUNTS({ setOf(arms, localSearchArms, backtrackArms) }),
-    PORTFOLIO_PROOF({ setOf(portfolioProofShare, booleanProofTasks) }),
+    POLYNOMIAL,
+    NONLINEAR_INTEGER,
+    BACKTRACK,
+    BACKTRACK_SELECTORS,
+    BACKTRACK_POOL,
+    LOCAL_SEARCH,
+    PORTFOLIO,
+    ARM_COUNTS,
+    PORTFOLIO_PROOF,
     ;
 
-    private val options = ExecutionOption.select()
-    val keys: Set<String> = options.mapTo(linkedSetOf()) { it.id }
-
-    operator fun contains(option: ExecutionOption<*>): Boolean = option in options
+    // Computed on first use, because the options name their scopes while they initialize.
+    val keys: Set<String> by lazy {
+        ExecutionOption.entries.filter { this in it.scopes }.mapTo(linkedSetOf()) { it.id }
+    }
 }
