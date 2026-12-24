@@ -19,6 +19,7 @@ import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
+import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.subExact
 
 // Time-tabling, pairwise detectable precedences, and Θ-tree edge-finding in both directions (P. Vilím,
@@ -333,7 +334,7 @@ internal class DisjunctivePropagator(
             val d = effDur[i]
             if (d == 0L) continue
             val dom = state.intDomains[starts[i]]
-            profile.addTask(lst = dom.max, ect = dom.min + d, resource = 1L)
+            profile.addTask(lst = dom.max, est = dom.min, duration = d, resource = 1L)
         }
         return profile
     }
@@ -344,12 +345,12 @@ internal class DisjunctivePropagator(
         val dom = state.intDomains[v]
         if (dom.min == dom.max) return true
         val lstI = dom.max
-        val ectI = dom.min + d
+        val ectI = saturatedAdd(dom.min, d)
         val ownsMandatory = lstI < ectI
         var newMin = dom.min
         while (newMin <= state.intDomains[v].max) {
             checkSubsetWork(state)
-            if (profile.overloadsAt(newMin, newMin + d, r = 1L, cap = 1L, ownsMandatory, lstI, ectI)) {
+            if (profile.overloadsAt(newMin, saturatedAdd(newMin, d), r = 1L, cap = 1L, ownsMandatory, lstI, ectI)) {
                 newMin++
             } else {
                 break
@@ -363,7 +364,7 @@ internal class DisjunctivePropagator(
         var newMax = state.intDomains[v].max
         while (newMax >= state.intDomains[v].min) {
             checkSubsetWork(state)
-            if (profile.overloadsAt(newMax, newMax + d, r = 1L, cap = 1L, ownsMandatory, lstI, ectI)) {
+            if (profile.overloadsAt(newMax, saturatedAdd(newMax, d), r = 1L, cap = 1L, ownsMandatory, lstI, ectI)) {
                 newMax--
             } else {
                 break
@@ -587,13 +588,13 @@ internal class DisjunctivePropagator(
         private fun covers(k: Int, t: Long) {
             task(k)
             startLe(k, t)
-            startGe(k, t - dur(k) + 1)
+            startGe(k, startReaching(t, dur(k)))
         }
 
         fun overloadAt(t: Long) {
             for (k in 0 until n) {
                 if (!present(k) || dur(k) == 0L) continue
-                if (lst(k) <= t && t < est(k) + dur(k)) covers(k, t)
+                if (lst(k) <= t && t <= lastTime(est(k), dur(k))) covers(k, t)
             }
         }
 
@@ -607,20 +608,20 @@ internal class DisjunctivePropagator(
             if (lower) {
                 startGe(i, est(i))
                 lo = est(i)
-                hi = bound + d - 2
+                hi = lastTime(bound - 1, d)
             } else {
                 startLe(i, lst(i))
                 lo = bound + 1
-                hi = lst(i) + d - 1
+                hi = lastTime(lst(i), d)
             }
             for (k in 0 until n) {
                 if (k == i || !present(k) || dur(k) == 0L) continue
                 val partLo = lst(k)
-                val partHi = est(k) + dur(k) - 1
+                val partHi = lastTime(est(k), dur(k))
                 if (partLo > partHi || partHi < lo || partLo > hi) continue
                 task(k)
                 startLe(k, partLo)
-                startGe(k, partHi - dur(k) + 1)
+                startGe(k, startReaching(partHi, dur(k)))
             }
         }
 

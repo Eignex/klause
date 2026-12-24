@@ -121,7 +121,7 @@ class Cumulative(
                 min2 = r
             }
         }
-        if (min1 + min2 <= capacity) return Unchanged
+        if (min1 <= capacity - min2) return Unchanged
         return Rewrite(listOf(unary(starts, durations, presents)))
     }
 

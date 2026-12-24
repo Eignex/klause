@@ -21,6 +21,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
+import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.subExact
 
 // CP propagator for `Cumulative`: energetic reasoning, profile-based height pruning, Θ-tree edge-finding
@@ -172,9 +173,9 @@ internal class CumulativePropagator(
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val d = effDur[i]
             val r = effRes[i]
-            if (d == 0L || r == 0L) continue
+            if (d <= 0L || r <= 0L) continue
             val dom = state.intDomains[starts[i]]
-            profile.addTask(lst = dom.max, ect = dom.min + d, resource = r)
+            profile.addTask(lst = dom.max, est = dom.min, duration = d, resource = r)
         }
         if (!profile.build(effCap)) return fail(state) { overloadAt(profile.overloadTime, -1) }
         for (i in 0 until n) {
@@ -182,19 +183,19 @@ internal class CumulativePropagator(
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val d = effDur[i]
             val r = effRes[i]
-            if (d == 0L || r == 0L) continue
+            if (d <= 0L || r <= 0L) continue
             val v = starts[i]
             val dom = state.intDomains[v]
             if (dom.min == dom.max) continue
             val oldMin = dom.min
             val oldMax = dom.max
             val lstI = oldMax
-            val ectI = oldMin + d
+            val ectI = saturatedAdd(oldMin, d)
             val ownsMandatory = lstI < ectI
             var newMin = oldMin
             while (newMin <= state.intDomains[v].max) {
                 state.checkFiniteWork()
-                if (profile.overloadsAt(newMin, newMin + d, r, effCap, ownsMandatory, lstI, ectI)) {
+                if (profile.overloadsAt(newMin, saturatedAdd(newMin, d), r, effCap, ownsMandatory, lstI, ectI)) {
                     newMin++
                 } else {
                     break
@@ -204,7 +205,7 @@ internal class CumulativePropagator(
             var newMax = state.intDomains[v].max
             while (newMax >= state.intDomains[v].min) {
                 state.checkFiniteWork()
-                if (profile.overloadsAt(newMax, newMax + d, r, effCap, ownsMandatory, lstI, ectI)) {
+                if (profile.overloadsAt(newMax, saturatedAdd(newMax, d), r, effCap, ownsMandatory, lstI, ectI)) {
                     newMax--
                 } else {
                     break
@@ -321,17 +322,16 @@ internal class CumulativePropagator(
         for (i in 0 until n) {
             state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-            val lst = state.intDomains[starts[i]].max
-            val ect = state.intDomains[starts[i]].min + minDur(state, i)
+            val start = state.intDomains[starts[i]]
             val h = minHeight(state, i)
-            if (lst < ect && h > 0) profile.addTask(lst, ect, h)
+            if (h > 0) profile.addTask(start.max, start.min, minDur(state, i), h)
         }
         if (!profile.build(cap)) return fail(state) { overloadAt(profile.overloadTime, -1) }
         for (i in 0 until n) {
             state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val lst = state.intDomains[starts[i]].max
-            val ect = state.intDomains[starts[i]].min + minDur(state, i)
+            val ect = saturatedAdd(state.intDomains[starts[i]].min, minDur(state, i))
             if (lst >= ect) continue
             val newUb = cap - (profile.maxLevelOver(lst, ect) - minHeight(state, i))
             if (!tightenMax(state, resourceVars[i], newUb) { intArrayOf(HEIGHT, i) }) return false
@@ -516,11 +516,11 @@ internal class CumulativePropagator(
             durGe(k, durMin(k))
             resGe(k, resMin(k))
             startLe(k, t)
-            startGe(k, t - durMin(k) + 1)
+            startGe(k, startReaching(t, durMin(k)))
         }
 
         private fun coversPoint(k: Int, t: Long): Boolean =
-            present(k) && durMin(k) > 0 && resMin(k) > 0 && lst(k) <= t && t < est(k) + durMin(k)
+            present(k) && durMin(k) > 0 && resMin(k) > 0 && lst(k) <= t && t <= lastTime(est(k), durMin(k))
 
         // The compulsory parts at `t`, apart from `except`'s, load the resource past `room`: cite the tallest of
         // them until they do, and the capacity they exceed.
@@ -552,7 +552,7 @@ internal class CumulativePropagator(
             val withinBounds = if (lower) bound <= lst(i) else bound >= est(i)
             if (shift <= d && withinBounds) {
                 val t = if (lower) bound - 1 else bound + d
-                if (lower) startGe(i, bound - d) else startLe(i, bound + d)
+                if (lower) startGe(i, startReaching(t, d)) else startLe(i, t)
                 overloadAt(t, i, capMax() - r)
                 return
             }
@@ -561,22 +561,22 @@ internal class CumulativePropagator(
             if (lower) {
                 startGe(i, old)
                 lo = old
-                hi = bound + d - 2
+                hi = lastTime(bound - 1, d)
             } else {
                 startLe(i, old)
                 lo = bound + 1
-                hi = old + d - 1
+                hi = lastTime(old, d)
             }
             for (k in 0 until n) {
                 if (k == i || !present(k) || durMin(k) == 0L || resMin(k) == 0L) continue
                 val partLo = lst(k)
-                val partHi = est(k) + durMin(k) - 1
+                val partHi = lastTime(est(k), durMin(k))
                 if (partLo > partHi || partHi < lo || partLo > hi) continue
                 task(k)
                 durGe(k, durMin(k))
                 resGe(k, resMin(k))
                 startLe(k, partLo)
-                startGe(k, partHi - durMin(k) + 1)
+                startGe(k, startReaching(partHi, durMin(k)))
             }
             capLe(capMax())
         }
@@ -677,11 +677,11 @@ internal class CumulativePropagator(
         // `i`'s height is bounded by the tallest stack of compulsory parts over its own compulsory part.
         fun heightReason(i: Int) {
             val lo = lst(i)
-            val hi = est(i) + durMin(i) - 1
+            val hi = lastTime(est(i), durMin(i))
             var peak = lo
             var peakLoad = Long.MIN_VALUE
             val points = (0 until n).filter { it != i && present(it) }
-                .flatMap { listOf(lst(it), est(it) + durMin(it) - 1) }
+                .flatMap { listOf(lst(it), lastTime(est(it), durMin(it))) }
             for (t in (points + lo).filter { it in lo..hi }) {
                 val load = (0 until n).filter { it != i && coversPoint(it, t) }.sumOf { resMin(it) }
                 if (load > peakLoad) {
@@ -692,7 +692,7 @@ internal class CumulativePropagator(
             task(i)
             durGe(i, durMin(i))
             startLe(i, peak)
-            startGe(i, peak - durMin(i) + 1)
+            startGe(i, startReaching(peak, durMin(i)))
             for (k in 0 until n) if (k != i && coversPoint(k, peak)) covers(k, peak)
             capLe(capMax())
         }
