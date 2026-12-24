@@ -25,12 +25,8 @@ internal fun certifiedTightObjectiveLowerBound(
     y: DoubleArray,
     observer: LpCertificationObserver?,
     policy: LpCertificationPolicy,
-): Double? {
-    return observeLpClaim(LpClaim.BOUND, observer) { observation ->
-        val safe = policy.acceptNullable(LpCertifier.SAFE_OBJECTIVE, safeObjectiveLowerBound(model, y, observation))
-        val exact = policy.acceptNullable(LpCertifier.INTEGER, model.exactObjectiveLowerBoundCeil(y, observation))
-        return@observeLpClaim tighterAcceptedLowerBound(safe, exact)
-    }
+): Double? = policy.tighterLowerBound(model, y, observer) { observation ->
+    model.exactObjectiveLowerBoundCeil(y, observation)?.let(::lowerBoundAsDouble)
 }
 
 internal fun certifiedTightObjectiveLowerBound(
@@ -39,22 +35,9 @@ internal fun certifiedTightObjectiveLowerBound(
     certificate: IntegerCertificate?,
     observer: LpCertificationObserver?,
     policy: LpCertificationPolicy,
-): Double? {
-    return observeLpClaim(LpClaim.BOUND, observer) { observation ->
-        val safe = policy.acceptNullable(LpCertifier.SAFE_OBJECTIVE, safeObjectiveLowerBound(model, y, observation))
-        return@observeLpClaim tighterAcceptedLowerBound(
-            safe,
-            policy.acceptNullable(
-                LpCertifier.INTEGER,
-                certificate?.takeIf {
-                    it.belongsTo(
-                        model,
-                        observation,
-                    ) && model.hasIntegralObjective()
-                }?.objectiveBoundCeil(0L),
-            ),
-        )
-    }
+): Double? = policy.tighterLowerBound(model, y, observer) { observation ->
+    certificate?.takeIf { it.belongsTo(model, observation) && model.hasIntegralObjective() }
+        ?.objectiveBoundCeil(0L)?.let(::lowerBoundAsDouble)
 }
 
 internal fun certifiedTightObjectiveLowerBound(
@@ -63,24 +46,29 @@ internal fun certifiedTightObjectiveLowerBound(
     certificate: LpDeductionCertificate?,
     observer: LpCertificationObserver?,
     policy: LpCertificationPolicy,
-): Double? {
-    return observeLpClaim(LpClaim.BOUND, observer) { observation ->
-        val safe = policy.acceptNullable(LpCertifier.SAFE_OBJECTIVE, safeObjectiveLowerBound(model, y, observation))
-        val exact = policy.acceptNullable(
-            LpCertifier.INTEGER,
-            certificate?.takeIf { it.belongsTo(model, observation) }?.let {
-                if (model.hasIntegralObjective()) {
-                    it.objectiveBoundCeil(0L)?.let(::lowerBoundAsDouble)
-                } else {
-                    it.exactObjectiveBound().lowerBoundDouble()
-                }
-            },
-        )
-        return@observeLpClaim when {
-            safe == null -> exact
-            exact == null -> safe
-            else -> maxOf(safe, exact)
+): Double? = policy.tighterLowerBound(model, y, observer) { observation ->
+    certificate?.takeIf { it.belongsTo(model, observation) }?.let {
+        if (model.hasIntegralObjective()) {
+            it.objectiveBoundCeil(0L)?.let(::lowerBoundAsDouble)
+        } else {
+            it.exactObjectiveBound().lowerBoundDouble()
         }
+    }
+}
+
+// The two bounds may lose different information, so neither replaces the other.
+private inline fun LpCertificationPolicy.tighterLowerBound(
+    model: LpModel,
+    y: DoubleArray,
+    observer: LpCertificationObserver?,
+    exactBound: (LpCertificationObserver?) -> Double?,
+): Double? = observeLpClaim(LpClaim.BOUND, observer) { observation ->
+    val safe = acceptNullable(LpCertifier.SAFE_OBJECTIVE, safeObjectiveLowerBound(model, y, observation))
+    val exact = acceptNullable(LpCertifier.INTEGER, exactBound(observation))
+    when {
+        safe == null -> exact
+        exact == null -> safe
+        else -> maxOf(safe, exact)
     }
 }
 
@@ -105,15 +93,5 @@ internal fun LpModel.certifiedTightVariableBound(
             maximize -> minOf(safe, exact)
             else -> maxOf(safe, exact)
         }
-    }
-}
-
-// The two bounds may lose different information, so neither replaces the other.
-private fun tighterAcceptedLowerBound(safe: Double?, exactCeil: Long?): Double? {
-    val exact = exactCeil?.let(::lowerBoundAsDouble)
-    return when {
-        safe == null -> exact
-        exact == null -> safe
-        else -> maxOf(safe, exact)
     }
 }
