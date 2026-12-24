@@ -3,7 +3,6 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.DefinitionHint.Operand
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 
 internal fun FlatZincCompiler.collectDefinitionHints(): List<DefinitionHint> {
@@ -100,15 +99,7 @@ private fun FlatZincCompiler.integerDefinition(c: FznConstraint, output: Int): D
 private fun FlatZincCompiler.booleanDefinition(c: FznConstraint, output: Int): DefinitionHint.Boolean? {
     val position = if (c.name == "array_bool_and" || c.name == "array_bool_or") 1 else c.args.lastIndex
     if (position < 0 || definitionBoolId(c.args[position]) != output) return null
-    val comparison = when (c.name) {
-        "int_eq_reif", "int_lin_eq_reif" -> LinearOp.EQ to false
-        "int_ne_reif", "int_lin_ne_reif" -> LinearOp.NE to false
-        "int_le_reif", "int_lin_le_reif" -> LinearOp.LE to false
-        "int_lt_reif", "int_lin_lt_reif" -> LinearOp.LE to true
-        "int_ge_reif", "int_lin_ge_reif" -> LinearOp.GE to false
-        "int_gt_reif", "int_lin_gt_reif" -> LinearOp.GE to true
-        else -> null
-    }
+    val comparison = c.name.takeIf { it.startsWith("int_") && it.endsWith("_reif") }?.let(::intComparison)
     if (comparison != null) {
         val coefficients: LongArray
         val inputs: Array<Operand>
@@ -124,7 +115,7 @@ private fun FlatZincCompiler.booleanDefinition(c: FznConstraint, output: Int): D
             )
             bound = 0L
         }
-        return DefinitionHint.Comparison(output, coefficients, inputs, bound, comparison.first, comparison.second)
+        return DefinitionHint.Comparison(output, coefficients, inputs, bound, comparison.first, comparison.second != 0)
     }
     return when (c.name) {
         "set_in_reif" -> {

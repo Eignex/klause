@@ -25,6 +25,7 @@ import com.eignex.klause.lowering.intAbs
 import com.eignex.klause.lowering.intVariableTerm
 import com.eignex.klause.lowering.isConstant
 import com.eignex.klause.lowering.linearDomain
+import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.lowering.newBooleanInt
 import com.eignex.klause.lowering.newIntExpression
 import com.eignex.klause.lowering.newIntExtreme
@@ -804,7 +805,7 @@ internal object Compiler {
 
         internal fun condition(text: String): Pair<LinearOp, Int> {
             val (opTok, rhs) = splitCondition(text)
-            val (op, delta) = relOp(opTok) ?: throw UnsupportedXcsp3Exception("condition op '$opTok'")
+            val (op, delta) = namedComparison(opTok) ?: throw UnsupportedXcsp3Exception("condition op '$opTok'")
             val k = rhs.toIntOrNull()
                 ?: throw UnsupportedXcsp3Exception("condition '$text' (only (op,const) supported)")
             return op to (k + delta)

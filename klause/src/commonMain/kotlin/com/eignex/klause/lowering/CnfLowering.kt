@@ -120,6 +120,17 @@ internal fun channelBoolTo01(factors: MutableList<Factor>, auxBoolVar: Int, intV
     )
 }
 
+// The row over `a - b` that a textual front-end spells `a le b`, `a lt b` and so on.
+internal fun namedComparison(name: String): Pair<LinearOp, Int>? = when (name) {
+    "le" -> LinearOp.LE to 0
+    "lt" -> LinearOp.LE to -1
+    "ge" -> LinearOp.GE to 0
+    "gt" -> LinearOp.GE to 1
+    "eq" -> LinearOp.EQ to 0
+    "ne" -> LinearOp.NE to 0
+    else -> null
+}
+
 internal fun constRelationHolds(op: LinearOp, bound: Int): Boolean = op.holds(0L, bound.toLong())
 
 internal fun constRelationHolds(op: LinearOp, bound: Long): Boolean = op.holds(0L, bound)

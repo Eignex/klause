@@ -11,26 +11,23 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.holds
 import com.eignex.klause.ir.mirrored
+import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.addExactOrNull
+
+// The comparison in an `int_` or `int_lin_` constraint name, reified or not.
+internal fun intComparison(name: String): Pair<LinearOp, Int>? =
+    namedComparison(name.removePrefix("int_").removePrefix("lin_").removeSuffix("_reif").removeSuffix("_imp"))
+
+private fun FlatZincCompiler.comparisonOf(c: FznConstraint): Pair<LinearOp, Int> =
+    intComparison(c.name) ?: failHere("unhandled int comparison `${c.name}`")
 
 internal fun FlatZincCompiler.emitIntCmp(c: FznConstraint) {
     expectArity(c, 2)
     val a = resolveIntVar(c.args[0])
     val b = resolveIntVar(c.args[1])
-    val op = when (c.name) {
-        "int_le", "int_lt" -> LinearOp.LE
-        "int_eq" -> LinearOp.EQ
-        "int_ne" -> LinearOp.NE
-        "int_ge", "int_gt" -> LinearOp.GE
-        else -> failHere("unhandled int cmp ${c.name}")
-    }
-    val strictAdjust = when (c.name) {
-        "int_lt" -> -1
-        "int_gt" -> 1
-        else -> 0
-    }
-    factors.add(Linear(intArrayOf(1, -1), intArrayOf(a, b), op, strictAdjust))
+    val (op, bound) = comparisonOf(c)
+    factors.add(Linear(intArrayOf(1, -1), intArrayOf(a, b), op, bound))
 }
 
 // A non-null reifyLit's variable channels the relation's truth.
@@ -49,12 +46,7 @@ internal fun FlatZincCompiler.emitIntLinear(c: FznConstraint, reified: Boolean) 
     val coeffs = evalIntConstArrayLong(c.args[0])
     val vars = evalIntVarArray(c.args[1])
     val bound = evalIntConst(c.args[2])
-    val op = when (c.name.removeSuffix("_reif")) {
-        "int_lin_le" -> LinearOp.LE
-        "int_lin_eq" -> LinearOp.EQ
-        "int_lin_ne" -> LinearOp.NE
-        else -> failHere("unhandled int linear ${c.name}")
-    }
+    val (op, _) = comparisonOf(c)
     val reifyLit = if (reified) resolveBoolLit(c.args[3]) else null
     postLinear(coeffs, vars, op, bound, reifyLit)
 }
@@ -161,15 +153,7 @@ internal fun FlatZincCompiler.emitIntCmpReif(c: FznConstraint) {
     val r = Lit.variable(resolveBoolLit(c.args[2]))
     val coeffs = intArrayOf(1, -1)
     val vars = intArrayOf(a, b)
-    val (op, bound) = when (c.name) {
-        "int_eq_reif" -> LinearOp.EQ to 0
-        "int_ne_reif" -> LinearOp.NE to 0
-        "int_le_reif" -> LinearOp.LE to 0
-        "int_lt_reif" -> LinearOp.LE to -1
-        "int_ge_reif" -> LinearOp.GE to 0
-        "int_gt_reif" -> LinearOp.GE to 1
-        else -> failHere("unhandled reified int cmp `${c.name}`")
-    }
+    val (op, bound) = comparisonOf(c)
     factors.add(Linear.reified(Lit.make(r, true), coeffs, vars, op, bound))
 }
 
@@ -178,15 +162,8 @@ internal fun FlatZincCompiler.emitIntCmpImp(c: FznConstraint) {
     val guard = resolveBoolLit(c.args[2])
     val aConst = evalIntConstOrNull(c.args[0])
     val bConst = evalIntConstOrNull(c.args[1])
-    val (op, bound) = when (c.name) {
-        "int_eq_imp" -> LinearOp.EQ to 0L
-        "int_ne_imp" -> LinearOp.NE to 0L
-        "int_le_imp" -> LinearOp.LE to 0L
-        "int_lt_imp" -> LinearOp.LE to -1L
-        "int_ge_imp" -> LinearOp.GE to 0L
-        "int_gt_imp" -> LinearOp.GE to 1L
-        else -> failHere("unhandled half-reified int cmp `${c.name}`")
-    }
+    val (op, shift) = comparisonOf(c)
+    val bound = shift.toLong()
     if (aConst != null && bConst != null) {
         val holds = op.holds(aConst.compareTo(bConst), strict = bound != 0L)
         if (!holds) factors.add(Clause(intArrayOf(Lit.negate(guard))))
@@ -216,12 +193,7 @@ internal fun FlatZincCompiler.emitIntLinearImp(c: FznConstraint) {
     val coeffs = evalIntConstArrayLong(c.args[0])
     val vars = evalIntVarArray(c.args[1])
     val bound = evalIntConst(c.args[2])
-    val op = when (c.name) {
-        "int_lin_le_imp" -> LinearOp.LE
-        "int_lin_eq_imp" -> LinearOp.EQ
-        "int_lin_ne_imp" -> LinearOp.NE
-        else -> failHere("unhandled half-reified int linear `${c.name}`")
-    }
+    val (op, _) = comparisonOf(c)
     factors.add(Linear.implied(resolveBoolLit(c.args[3]), coeffs, vars, op, bound))
 }
 
