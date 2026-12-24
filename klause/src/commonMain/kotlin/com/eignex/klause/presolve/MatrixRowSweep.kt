@@ -683,32 +683,8 @@ internal object MatrixRowSweep {
         row: MatrixRow,
         scan: PresolveScan,
     ): ActivityOutcome {
-        val coeffs = List(row.size) { k ->
-            when (row) {
-                is MatrixRow.LongRow -> BigFraction.ofLong(row.coeffs[k])
-                is MatrixRow.WideRow -> BigFraction.of(row.coeffs[k], BIG_ONE)
-                is MatrixRow.DoubleRow -> BigFraction.ofDouble(row.coeffs[k]) ?: return ActivityOutcome.Keep(row)
-            }
-        }
-        val loBound: BigFraction? = when (row) {
-            is MatrixRow.LongRow -> if (row.hasLower || row.excluded) BigFraction.ofLong(row.lower) else null
-            is MatrixRow.WideRow -> row.lower?.let { BigFraction.of(it, BIG_ONE) }
-            is MatrixRow.DoubleRow -> if (row.hasLower || row.excluded) {
-                BigFraction.ofDouble(row.lower) ?: return ActivityOutcome.Keep(row)
-            } else {
-                null
-            }
-        }
-        val hiBound: BigFraction? = when (row) {
-            is MatrixRow.LongRow -> if (row.hasUpper) BigFraction.ofLong(row.upper) else null
-            is MatrixRow.WideRow -> row.upper?.let { BigFraction.of(it, BIG_ONE) }
-            is MatrixRow.DoubleRow -> if (row.hasUpper) {
-                BigFraction.ofDouble(row.upper) ?: return ActivityOutcome.Keep(row)
-            } else {
-                null
-            }
-        }
-        return applyExactActivity(matrix, row, FractionNumbers, coeffs, loBound, hiBound, scan)
+        val coeffs = List(row.size) { row.exactCoeff(it) ?: return ActivityOutcome.Keep(row) }
+        return applyExactActivity(matrix, row, FractionNumbers, coeffs, row.exactLower(), row.exactUpper(), scan)
     }
 
     // The arithmetic an exact activity is summed in.
@@ -882,7 +858,7 @@ internal object MatrixRowSweep {
         // rows stay live for the LP engine and exact theories, and writing binary64 endpoints into
         // column boxes rounds non-dyadic bounds outward (injecting 53-bit denominators) and adds
         // redundant univariate bound atoms to exact polynomial models without shrinking the linear
-        // relaxation. Single-variable exact real rows still fold via exactBinary64Quotient.
+        // relaxation. Single-variable exact real rows still fold via exactBinary64OrNull.
         if (Term.isReal(ref)) return true
         val v = Term.intVar(ref)
         val upperSide = (numbers.compare(c, numbers.zero) > 0) == isUpper

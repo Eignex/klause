@@ -26,8 +26,6 @@ import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.arrays.emptyDoubleArray
-import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.numbers.BIG_ONE
@@ -417,111 +415,90 @@ internal object PresolveMatrixCodec {
 
     // Materializes a single canonical MatrixRow back into one or more immutable IR Factors.
     fun materializeRow(row: MatrixRow): List<Factor> = when {
-        row is MatrixRow.DoubleRow && !row.isUnconditional -> listOf(materializeReifiedDouble(row))
-        row.size == 0 -> materializeEmptyRow(row)
-        row.isBoolOnly && row !is MatrixRow.DoubleRow -> materializeBoolRow(row)
+        row.isUnconditional && !row.excluded && !row.hasLower && !row.hasUpper -> emptyList()
+        row is MatrixRow.DoubleRow && (!row.isUnconditional || row.hasReals) -> materializeDoubleRow(row)
+        row.size == 0 || row is MatrixRow.DoubleRow -> materializeExactRow(row)
+        row.isBoolOnly -> materializeBoolRow(row)
         row.isIntOnly -> materializeIntRow(row)
-        else -> materializeGeneralRow(row)
+        else -> materializeExactRow(row)
     }
 
-    private fun materializeReifiedDouble(row: MatrixRow.DoubleRow): Linear {
-        val op = when {
-            row.excluded -> LinearOp.NE
-            row.hasLower && row.hasUpper && row.lower == row.upper -> LinearOp.EQ
-            row.hasUpper && !row.hasLower -> LinearOp.LE
-            row.hasLower && !row.hasUpper -> LinearOp.GE
-            else -> error("reified floating row requires a single comparison")
-        }
+    private fun materializeDoubleRow(row: MatrixRow.DoubleRow): List<Linear> {
         val intStart = row.boolCount
         val realStart = intStart + row.intCount
-        return Linear.real(
-            intVars = IntArray(row.intCount) { Term.intVar(row.refs[intStart + it]) },
-            intCoeffs = row.coeffs.copyOfRange(intStart, realStart),
-            realVars = IntArray(row.realCount) { Term.realVar(row.refs[realStart + it]) },
-            realCoeffs = row.coeffs.copyOfRange(realStart, row.size),
-            op = op,
+        val boolLits = IntArray(row.boolCount) { Term.lit(row.refs[it]) }
+        val boolCoeffs = row.coeffs.copyOfRange(0, intStart)
+        val intVars = IntArray(row.intCount) { Term.intVar(row.refs[intStart + it]) }
+        val intCoeffs = row.coeffs.copyOfRange(intStart, realStart)
+        val realVars = IntArray(row.realCount) { Term.realVar(row.refs[realStart + it]) }
+        val realCoeffs = row.coeffs.copyOfRange(realStart, row.size)
+        fun comparison(op: LinearOp): Linear = Linear.real(
+            intVars, intCoeffs, realVars, realCoeffs, op,
             bound = if (op == LinearOp.LE) row.upper else row.lower,
-            strict = row.lowerStrict || row.upperStrict,
-            reification = Linear.Reification.EQUIVALENT,
-            activatorLit = Lit.make(row.activator, true),
-            boolLits = IntArray(row.boolCount) { Term.lit(row.refs[it]) },
-            boolCoeffs = row.coeffs.copyOfRange(0, intStart),
+            strict = if (op == LinearOp.LE) row.upperStrict else row.lowerStrict,
+            reification = reificationOf(row.activator),
+            activatorLit = activatorLitOf(row.activator),
+            boolLits = boolLits,
+            boolCoeffs = boolCoeffs,
         )
+        val relation = row.relation
+        if (relation != null) return listOf(comparison(relation))
+        check(row.isUnconditional) { "reified floating row requires a single comparison" }
+        if (realStart == 0 && row.lower < row.upper && !row.lowerStrict && !row.upperStrict) {
+            return listOf(Linear.realInterval(intVars, intCoeffs, realVars, realCoeffs, row.lower, row.upper))
+        }
+        return listOf(comparison(LinearOp.GE), comparison(LinearOp.LE))
     }
 
-    private fun exactRow(
-        refs: IntArray,
-        coeffs: List<BigFraction>,
+    private fun reificationOf(activator: Int): Linear.Reification =
+        if (activator == LinearRow.ALWAYS) Linear.Reification.NONE else Linear.Reification.EQUIVALENT
+
+    private fun activatorLitOf(activator: Int): Int =
+        if (activator == LinearRow.ALWAYS) Lit.NONE else Lit.make(activator, true)
+
+    private fun materializeExactRow(row: MatrixRow): List<Linear> {
+        val coeffs = List(row.size) { checkNotNull(row.exactCoeff(it)) }
+        val lower = row.exactLower()
+        val upper = row.exactUpper()
+        val relation = row.relation
+        if (row.size > 0 && row.isUnconditional && !row.lowerStrict && !row.upperStrict && needsInterval(row)) {
+            // An integer-only binary64 row derives the scale of each side from its constants.
+            val derivesScales = row is MatrixRow.DoubleRow && row.isIntOnly
+            val divisors = if (derivesScales) null else row.lowerDivisor to row.upperDivisor
+            return listOf(Linear.exactInterval(row.refs, coeffs, lower, upper, sourceDivisors = divisors))
+        }
+        fun comparison(op: LinearOp): Linear = Linear.exact(
+            row.refs, coeffs, op,
+            rhs = checkNotNull(if (op == LinearOp.LE) upper else lower),
+            strict = if (op == LinearOp.LE) row.upperStrict else row.lowerStrict,
+            reification = reificationOf(row.activator),
+            activatorLit = activatorLitOf(row.activator),
+        )
+        if (relation != null) return listOf(comparison(relation))
+        require(row.isUnconditional || row.size == 0) {
+            "cannot materialize activated two-sided linear interval into equivalent comparisons"
+        }
+        return listOf(comparison(LinearOp.GE), comparison(LinearOp.LE))
+    }
+
+    // Only an interval factor holds two different sides or the source scale of a side.
+    private fun needsInterval(row: MatrixRow): Boolean = !row.excluded &&
+        (row.relation == null || row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE)
+
+    private fun exactBoolRow(
+        lits: IntArray,
+        weights: Array<BigInt>,
         op: LinearOp,
-        rhs: BigFraction,
-        strict: Boolean,
-        activator: Int = LinearRow.ALWAYS,
+        rhs: BigInt,
+        activator: Int,
     ): Linear = Linear.exact(
-        refs, coeffs, op, rhs, strict,
-        reification = if (activator == LinearRow.ALWAYS) Linear.Reification.NONE else Linear.Reification.EQUIVALENT,
-        activatorLit = if (activator == LinearRow.ALWAYS) Lit.NONE else Lit.make(activator, true),
+        refs = IntArray(lits.size) { Term.ofLit(lits[it]) },
+        coefficients = List(weights.size) { BigFraction.of(weights[it], BIG_ONE) },
+        op = op,
+        rhs = BigFraction.of(rhs, BIG_ONE),
+        reification = reificationOf(activator),
+        activatorLit = activatorLitOf(activator),
     )
-
-    private fun emptyExactRow(op: LinearOp, rhs: BigFraction, strict: Boolean, activator: Int): Factor =
-        exactRow(emptyIntArray(), emptyList(), op, rhs, strict, activator)
-
-    private fun materializeEmptyRow(row: MatrixRow): List<Factor> = when (row) {
-        is MatrixRow.LongRow -> {
-            val act = row.activator
-            if (row.excluded) {
-                listOf(emptyExactRow(LinearOp.NE, BigFraction.ofLong(row.lower), false, act))
-            } else if (row.hasLower && row.hasUpper && row.lower == row.upper) {
-                listOf(emptyExactRow(LinearOp.EQ, BigFraction.ofLong(row.lower), false, act))
-            } else {
-                buildList {
-                    if (row.hasLower) {
-                        add(emptyExactRow(LinearOp.GE, BigFraction.ofLong(row.lower), row.lowerStrict, act))
-                    }
-                    if (row.hasUpper) {
-                        add(emptyExactRow(LinearOp.LE, BigFraction.ofLong(row.upper), row.upperStrict, act))
-                    }
-                }
-            }
-        }
-        is MatrixRow.WideRow -> {
-            val act = row.activator
-            if (row.excluded) {
-                listOf(emptyExactRow(LinearOp.NE, BigFraction.of(checkNotNull(row.lower), BIG_ONE), false, act))
-            } else if (row.hasLower && row.hasUpper && row.lower == row.upper) {
-                listOf(emptyExactRow(LinearOp.EQ, BigFraction.of(checkNotNull(row.lower), BIG_ONE), false, act))
-            } else {
-                buildList {
-                    row.lower?.let {
-                        add(emptyExactRow(LinearOp.GE, BigFraction.of(it, BIG_ONE), row.lowerStrict, act))
-                    }
-                    row.upper?.let {
-                        add(emptyExactRow(LinearOp.LE, BigFraction.of(it, BIG_ONE), row.upperStrict, act))
-                    }
-                }
-            }
-        }
-        is MatrixRow.DoubleRow -> {
-            val act = row.activator
-            buildList {
-                if (row.excluded) {
-                    add(emptyExactRow(LinearOp.NE, checkNotNull(BigFraction.ofDouble(row.lower)), false, act))
-                } else if (row.hasLower && row.hasUpper && row.lower == row.upper &&
-                    !row.lowerStrict && !row.upperStrict
-                ) {
-                    add(emptyExactRow(LinearOp.EQ, checkNotNull(BigFraction.ofDouble(row.lower)), false, act))
-                } else {
-                    if (row.hasLower) {
-                        val rhs = checkNotNull(BigFraction.ofDouble(row.lower))
-                        add(emptyExactRow(LinearOp.GE, rhs, row.lowerStrict, act))
-                    }
-                    if (row.hasUpper) {
-                        val rhs = checkNotNull(BigFraction.ofDouble(row.upper))
-                        add(emptyExactRow(LinearOp.LE, rhs, row.upperStrict, act))
-                    }
-                }
-            }
-        }
-    }
 
     // Converts negative Boolean weights back to complemented literals with positive weights so
     // Cardinality, ReifiedCardinality, PseudoBoolean and ReifiedPseudoBoolean receive non-negative weights.
@@ -618,10 +595,8 @@ internal object PresolveMatrixCodec {
         activator: Int,
     ): List<Factor> {
         if (excluded) {
-            val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
-            val coeffs = List(weights.size) { BigFraction.ofLong(weights[it]) }
-            val rhs = BigFraction.ofLong(lower)
-            return listOf(exactRow(refs, coeffs, LinearOp.NE, rhs, strict = false, activator = activator))
+            val wideWeights = Array(weights.size) { bigIntOf(weights[it]) }
+            return listOf(exactBoolRow(lits, wideWeights, LinearOp.NE, bigIntOf(lower), activator))
         }
         val n = lits.size
         if (allUnit && activator == LinearRow.ALWAYS && (hasLower || hasUpper)) {
@@ -682,9 +657,7 @@ internal object PresolveMatrixCodec {
         if (lits.none { Lit.variable(it) == activator }) {
             return ReifiedPseudoBoolean(activator, weights, lits, op.toPbOp(), rhs)
         }
-        val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
-        val coeffs = List(weights.size) { BigFraction.of(weights[it], BIG_ONE) }
-        return exactRow(refs, coeffs, op, BigFraction.of(rhs, BIG_ONE), strict = false, activator = activator)
+        return exactBoolRow(lits, weights, op, rhs, activator)
     }
 
     private fun emitBoolWideFactors(
@@ -696,10 +669,7 @@ internal object PresolveMatrixCodec {
         activator: Int,
     ): List<Factor> {
         if (excluded) {
-            val refs = IntArray(lits.size) { Term.ofLit(lits[it]) }
-            val coeffs = List(weights.size) { BigFraction.of(weights[it], BIG_ONE) }
-            val rhs = BigFraction.of(checkNotNull(lower), BIG_ONE)
-            return listOf(exactRow(refs, coeffs, LinearOp.NE, rhs, strict = false, activator = activator))
+            return listOf(exactBoolRow(lits, weights, LinearOp.NE, checkNotNull(lower), activator))
         }
         if (activator != LinearRow.ALWAYS) {
             return emitReifiedBoolInterval(activator, lits, weights, allUnit = false, lower, upper)
@@ -762,277 +732,30 @@ internal object PresolveMatrixCodec {
         error("cannot materialize reified two-sided Boolean interval with weight sum exceeding Int.MAX_VALUE")
     }
 
-    private fun materializeIntRow(row: MatrixRow): List<Factor> = when (row) {
-        is MatrixRow.LongRow -> {
-            val vars = IntArray(row.size) { Term.intVar(row.refs[it]) }
-            val coeffs = row.coeffs
-            if (row.activator != LinearRow.ALWAYS) {
-                val (op, bound) = singleOpLong(row)
-                listOf(Linear.reified(Lit.make(row.activator, true), coeffs, vars, op, bound))
-            } else if (row.excluded) {
-                listOf(Linear(coeffs, vars, LinearOp.NE, row.lower))
-            } else if ((row.hasLower && row.hasUpper && row.lower != row.upper) ||
-                row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE
-            ) {
-                listOf(
-                    Linear.exactInterval(
-                        row.refs,
-                        List(row.size) { BigFraction.ofLong(coeffs[it]) },
-                        if (row.hasLower) BigFraction.ofLong(row.lower) else null,
-                        if (row.hasUpper) BigFraction.ofLong(row.upper) else null,
-                        sourceDivisors = row.lowerDivisor to row.upperDivisor,
-                    ),
-                )
-            } else if (row.hasLower && row.hasUpper) {
-                listOf(Linear(coeffs, vars, LinearOp.EQ, row.lower))
-            } else if (row.hasUpper) {
-                listOf(Linear(coeffs, vars, LinearOp.LE, row.upper))
-            } else {
-                listOf(Linear(coeffs, vars, LinearOp.GE, row.lower))
-            }
-        }
-
-        is MatrixRow.WideRow -> {
-            val vars = IntArray(row.size) { Term.intVar(row.refs[it]) }
-            val coeffs = row.coeffs
-            if (row.activator != LinearRow.ALWAYS) {
-                val (op, bound) = singleOpWide(row)
-                listOf(Linear.reified(Lit.make(row.activator, true), vars, coeffs, op, bound))
-            } else if (row.excluded) {
-                listOf(Linear(vars, coeffs, LinearOp.NE, checkNotNull(row.lower)))
-            } else if ((row.hasLower && row.hasUpper && row.lower != row.upper) ||
-                row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE
-            ) {
-                listOf(
-                    Linear.exactInterval(
-                        row.refs,
-                        List(row.size) { BigFraction.of(coeffs[it], BIG_ONE) },
-                        row.lower?.let { BigFraction.of(it, BIG_ONE) },
-                        row.upper?.let { BigFraction.of(it, BIG_ONE) },
-                        sourceDivisors = row.lowerDivisor to row.upperDivisor,
-                    ),
-                )
-            } else if (row.hasLower && row.hasUpper) {
-                listOf(Linear(vars, coeffs, LinearOp.EQ, checkNotNull(row.lower)))
-            } else if (row.hasUpper) {
-                listOf(Linear(vars, coeffs, LinearOp.LE, checkNotNull(row.upper)))
-            } else {
-                listOf(Linear(vars, coeffs, LinearOp.GE, checkNotNull(row.lower)))
-            }
-        }
-
-        is MatrixRow.DoubleRow -> {
-            // Integer-only double rows materialize through exact rational Linear rows.
-            val coeffs = List(row.size) { checkNotNull(BigFraction.ofDouble(row.coeffs[it])) }
-            if (row.excluded) {
-                listOf(
-                    Linear.exact(
-                        row.refs, coeffs, LinearOp.NE,
-                        checkNotNull(BigFraction.ofDouble(row.lower)), false,
-                    ),
-                )
-            } else if (row.hasLower && row.hasUpper && row.lower == row.upper && !row.lowerStrict &&
-                !row.upperStrict
-            ) {
-                listOf(
-                    Linear.exact(
-                        row.refs, coeffs, LinearOp.EQ,
-                        checkNotNull(BigFraction.ofDouble(row.lower)), false,
-                    ),
-                )
-            } else if (row.hasLower && row.hasUpper && !row.lowerStrict && !row.upperStrict) {
-                listOf(
-                    Linear.exactInterval(
-                        row.refs, coeffs,
-                        checkNotNull(BigFraction.ofDouble(row.lower)),
-                        checkNotNull(BigFraction.ofDouble(row.upper)),
-                    ),
-                )
-            } else {
-                buildList {
-                    if (row.hasLower) {
-                        add(
-                            Linear.exact(
-                                row.refs, coeffs, LinearOp.GE,
-                                checkNotNull(BigFraction.ofDouble(row.lower)), row.lowerStrict,
-                            ),
-                        )
-                    }
-                    if (row.hasUpper) {
-                        add(
-                            Linear.exact(
-                                row.refs, coeffs, LinearOp.LE,
-                                checkNotNull(BigFraction.ofDouble(row.upper)), row.upperStrict,
-                            ),
-                        )
-                    }
+    private fun materializeIntRow(row: MatrixRow): List<Linear> {
+        if (row.isUnconditional && needsInterval(row)) return materializeExactRow(row)
+        val op = row.relation ?: error("reified integer row requires a single comparison")
+        val vars = IntArray(row.size) { Term.intVar(row.refs[it]) }
+        val activatorLit = activatorLitOf(row.activator)
+        val factor = when (row) {
+            is MatrixRow.LongRow -> {
+                val bound = if (op == LinearOp.LE) row.upper else row.lower
+                if (row.isUnconditional) {
+                    Linear(row.coeffs, vars, op, bound)
+                } else {
+                    Linear.reified(activatorLit, row.coeffs, vars, op, bound)
                 }
             }
-        }
-    }
-
-    private fun materializeGeneralRow(row: MatrixRow): List<Factor> = when (row) {
-        is MatrixRow.LongRow -> {
-            val coeffs = List(row.size) { BigFraction.ofLong(row.coeffs[it]) }
-            emitExactLinearFactors(
-                refs = row.refs,
-                coeffs = coeffs,
-                lower = if (row.hasLower || row.excluded) BigFraction.ofLong(row.lower) else null,
-                upper = if (row.hasUpper) BigFraction.ofLong(row.upper) else null,
-                lowerStrict = row.lowerStrict,
-                upperStrict = row.upperStrict,
-                excluded = row.excluded,
-                activator = row.activator,
-                lowerDivisor = row.lowerDivisor,
-                upperDivisor = row.upperDivisor,
-            )
-        }
-
-        is MatrixRow.WideRow -> {
-            val coeffs = List(row.size) { BigFraction.of(row.coeffs[it], BIG_ONE) }
-            emitExactLinearFactors(
-                refs = row.refs,
-                coeffs = coeffs,
-                lower = row.lower?.let { BigFraction.of(it, BIG_ONE) },
-                upper = row.upper?.let { BigFraction.of(it, BIG_ONE) },
-                lowerStrict = row.lowerStrict,
-                upperStrict = row.upperStrict,
-                excluded = row.excluded,
-                activator = row.activator,
-                lowerDivisor = row.lowerDivisor,
-                upperDivisor = row.upperDivisor,
-            )
-        }
-
-        is MatrixRow.DoubleRow -> {
-            if (!row.hasReals) {
-                val coeffs = List(row.size) { checkNotNull(BigFraction.ofDouble(row.coeffs[it])) }
-                emitExactLinearFactors(
-                    refs = row.refs,
-                    coeffs = coeffs,
-                    lower = if (row.hasLower || row.excluded) checkNotNull(BigFraction.ofDouble(row.lower)) else null,
-                    upper = if (row.hasUpper) checkNotNull(BigFraction.ofDouble(row.upper)) else null,
-                    lowerStrict = row.lowerStrict,
-                    upperStrict = row.upperStrict,
-                    excluded = row.excluded,
-                    activator = row.activator,
-                    lowerDivisor = BIG_ONE,
-                    upperDivisor = BIG_ONE,
-                )
-            } else {
-                materializeDoubleRealRow(row)
-            }
-        }
-    }
-
-    private fun materializeDoubleRealRow(row: MatrixRow.DoubleRow): List<Factor> {
-        val boolCount = row.boolCount
-        val intCount = row.intCount
-        val realCount = row.realCount
-        val intStart = boolCount
-        val realStart = intStart + intCount
-        val boolLits = if (boolCount == 0) emptyIntArray() else IntArray(boolCount) { Term.lit(row.refs[it]) }
-        val boolCoeffs = if (boolCount == 0) emptyDoubleArray() else row.coeffs.copyOfRange(0, intStart)
-        val intVars = if (intCount == 0) {
-            emptyIntArray()
-        } else {
-            IntArray(intCount) { Term.intVar(row.refs[intStart + it]) }
-        }
-        val intCoeffs = if (intCount == 0) emptyDoubleArray() else row.coeffs.copyOfRange(intStart, realStart)
-        val realVars = IntArray(realCount) { Term.realVar(row.refs[realStart + it]) }
-        val realCoeffs = row.coeffs.copyOfRange(realStart, row.size)
-        return if (boolCount == 0 && intCount == 0 && row.hasLower && row.hasUpper && row.lower < row.upper &&
-            !row.lowerStrict && !row.upperStrict
-        ) {
-            listOf(
-                Linear.realInterval(
-                    emptyIntArray(), emptyDoubleArray(), realVars, realCoeffs, row.lower, row.upper,
-                ),
-            )
-        } else if (row.excluded) {
-            listOf(
-                Linear.real(
-                    intVars, intCoeffs, realVars, realCoeffs, LinearOp.NE, row.lower,
-                    strict = false, boolLits = boolLits, boolCoeffs = boolCoeffs,
-                ),
-            )
-        } else if (row.hasLower && row.hasUpper && row.lower == row.upper && !row.lowerStrict && !row.upperStrict) {
-            listOf(
-                Linear.real(
-                    intVars, intCoeffs, realVars, realCoeffs, LinearOp.EQ, row.lower,
-                    strict = false, boolLits = boolLits, boolCoeffs = boolCoeffs,
-                ),
-            )
-        } else {
-            buildList {
-                if (row.hasLower) {
-                    add(
-                        Linear.real(
-                            intVars, intCoeffs, realVars, realCoeffs, LinearOp.GE, row.lower, row.lowerStrict,
-                            boolLits = boolLits, boolCoeffs = boolCoeffs,
-                        ),
-                    )
-                }
-                if (row.hasUpper) {
-                    add(
-                        Linear.real(
-                            intVars, intCoeffs, realVars, realCoeffs, LinearOp.LE, row.upper, row.upperStrict,
-                            boolLits = boolLits, boolCoeffs = boolCoeffs,
-                        ),
-                    )
+            is MatrixRow.WideRow -> {
+                val bound = checkNotNull(if (op == LinearOp.LE) row.upper else row.lower)
+                if (row.isUnconditional) {
+                    Linear(vars, row.coeffs, op, bound)
+                } else {
+                    Linear.reified(activatorLit, vars, row.coeffs, op, bound)
                 }
             }
+            is MatrixRow.DoubleRow -> return materializeExactRow(row)
         }
-    }
-
-    private fun emitExactLinearFactors(
-        refs: IntArray,
-        coeffs: List<BigFraction>,
-        lower: BigFraction?,
-        upper: BigFraction?,
-        lowerStrict: Boolean,
-        upperStrict: Boolean,
-        excluded: Boolean,
-        activator: Int,
-        lowerDivisor: BigInt,
-        upperDivisor: BigInt,
-    ): List<Factor> {
-        if (excluded) {
-            return listOf(exactRow(refs, coeffs, LinearOp.NE, checkNotNull(lower), false, activator))
-        }
-        if (activator == LinearRow.ALWAYS && !lowerStrict && !upperStrict &&
-            ((lower != null && upper != null && lower != upper) ||
-                lowerDivisor != BIG_ONE || upperDivisor != BIG_ONE)
-        ) {
-            return listOf(
-                Linear.exactInterval(refs, coeffs, lower, upper, sourceDivisors = lowerDivisor to upperDivisor),
-            )
-        }
-        if (lower != null && upper != null && lower == upper && !lowerStrict && !upperStrict) {
-            return listOf(exactRow(refs, coeffs, LinearOp.EQ, lower, false, activator))
-        }
-        require(activator == LinearRow.ALWAYS || lower == null || upper == null) {
-            "cannot materialize activated two-sided linear interval into equivalent comparisons"
-        }
-        return buildList {
-            if (lower != null) add(exactRow(refs, coeffs, LinearOp.GE, lower, lowerStrict, activator))
-            if (upper != null) add(exactRow(refs, coeffs, LinearOp.LE, upper, upperStrict, activator))
-        }
-    }
-
-    private fun singleOpLong(row: MatrixRow.LongRow): Pair<LinearOp, Long> = when {
-        row.excluded -> LinearOp.NE to row.lower
-        row.hasLower && row.hasUpper && row.lower == row.upper -> LinearOp.EQ to row.lower
-        row.hasUpper && !row.hasLower -> LinearOp.LE to row.upper
-        row.hasLower && !row.hasUpper -> LinearOp.GE to row.lower
-        else -> error("reified integer row requires a single comparison")
-    }
-
-    private fun singleOpWide(row: MatrixRow.WideRow): Pair<LinearOp, BigInt> = when {
-        row.excluded -> LinearOp.NE to checkNotNull(row.lower)
-        row.hasLower && row.hasUpper && row.lower == row.upper -> LinearOp.EQ to checkNotNull(row.lower)
-        row.hasUpper && !row.hasLower -> LinearOp.LE to checkNotNull(row.upper)
-        row.hasLower && !row.hasUpper -> LinearOp.GE to checkNotNull(row.lower)
-        else -> error("reified integer row requires a single comparison")
+        return listOf(factor)
     }
 }

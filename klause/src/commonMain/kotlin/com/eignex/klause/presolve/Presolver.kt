@@ -73,15 +73,8 @@ private fun isPureClausalNoOpPass(pass: PresolvePass): Boolean = when (pass) {
     else -> false
 }
 
-private fun isUnconditionalExactIntegralEquality(row: MatrixRow): Boolean {
-    if (!row.isUnconditional || row.excluded || row.hasReals || row.hasBools) return false
-    if (row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) return false
-    return when (row) {
-        is MatrixRow.LongRow -> row.hasLower && row.hasUpper && row.lower == row.upper
-        is MatrixRow.WideRow -> row.lower != null && row.lower == row.upper
-        is MatrixRow.DoubleRow -> false
-    }
-}
+private fun isUnconditionalExactIntegralEquality(row: MatrixRow): Boolean =
+    isUnconditionalIntegralRow(row) && row.isPoint
 
 private fun isUnconditionalIntegralRow(row: MatrixRow): Boolean =
     row.isUnconditional && !row.excluded && !row.hasReals && !row.hasBools &&
