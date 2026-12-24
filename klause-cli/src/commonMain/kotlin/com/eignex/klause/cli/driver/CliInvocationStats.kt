@@ -3,6 +3,7 @@ package com.eignex.klause.cli.driver
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.stats.CliRoutingStats
 import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceProblemRoute
@@ -31,8 +32,11 @@ internal data class CliInvocationStats(
 
 internal fun cliInvocationStats(context: RunContext, rendering: SourceRendering): CliInvocationStats {
     val invocation = (rendering as? SourceRendering.ExactSource)?.invocation
+    val route = invocation?.route
+    val preparationDeclined = route is SourceProblemRoute.Declined ||
+        (route is SourceProblemRoute.UnsupportedOpen && route.preparedPlan.decline == PreparedPlanDecline.RESOURCE)
     val kind = invocation?.executionKind
-    val numericalPolynomial = invocation != null && invocation.route is SourceProblemRoute.Polynomial &&
+    val numericalPolynomial = invocation != null && route is SourceProblemRoute.Polynomial &&
         invocation.arithmetic == SourceArithmetic.NUMERICAL
     return CliInvocationStats(
         context.loadElapsedMs,
@@ -40,13 +44,18 @@ internal fun cliInvocationStats(context: RunContext, rendering: SourceRendering)
         when (rendering) {
             is SourceRendering.LinearSource -> "linear-source"
 
-            is SourceRendering.ExactSource ->
-                if (numericalPolynomial) "numerical-polynomial" else rendering.nativePipelineName(requireNotNull(kind))
+            is SourceRendering.ExactSource -> when {
+                preparationDeclined -> "declined"
+                numericalPolynomial -> "numerical-polynomial"
+                else -> rendering.nativePipelineName(requireNotNull(kind))
+            }
 
             SourceRendering.FiniteCp -> "finite-cp"
         },
         when (rendering) {
             is SourceRendering.ExactSource -> when {
+                preparationDeclined -> null
+
                 kind == SourceExecutionKind.LINEAR ->
                     (rendering.invocation.route as SourceProblemRoute.OpenTheory)
                         .request.route.name.lowercase()

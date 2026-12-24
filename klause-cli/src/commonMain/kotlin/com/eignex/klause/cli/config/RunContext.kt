@@ -11,7 +11,9 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.source.PolynomialRouteForm
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.util.Cancellation
@@ -160,17 +162,35 @@ internal class RunContext(
                 PolynomialRouteForm.FACTOR_MODEL -> "polynomial"
                 PolynomialRouteForm.EXACT_OBJECTIVE, PolynomialRouteForm.ATTACHED_FORMULA -> "native-formula"
             }
-            is SourceProblemRoute.IntegerPolynomial, is SourceProblemRoute.Functions,
-            is SourceProblemRoute.Declined -> "native-formula"
+            is SourceProblemRoute.IntegerPolynomial, is SourceProblemRoute.Functions -> "native-formula"
+            is SourceProblemRoute.Declined -> declinedRoutingOutcome(route.reason)
             is SourceProblemRoute.Finite -> "finite"
             is SourceProblemRoute.OpenTheory -> "open"
-            is SourceProblemRoute.UnsupportedOpen -> "unsupported"
+            is SourceProblemRoute.UnsupportedOpen -> if (route.preparedPlan.decline == PreparedPlanDecline.RESOURCE) {
+                resourceDeclineOutcome()
+            } else {
+                "unsupported"
+            }
             SourceProblemRoute.Refuted -> "refuted"
         }
         frontendRouting = CliRoutingStats(lane, elapsedMs)
         cliLogger(options.verbose, diagnostic, commentPrefix).v {
             "route: $lane in ${elapsedMs}ms" + presolveBudget?.let { ", routing work ${it.spent()}" }.orEmpty()
         }
+    }
+
+    private fun declinedRoutingOutcome(reason: TerminationReason): String = when (reason) {
+        TerminationReason.Timeout -> "timeout"
+        TerminationReason.Cancelled -> "cancelled"
+        TerminationReason.BudgetExhausted -> "budget-exhausted"
+        TerminationReason.Unsupported -> "unsupported"
+        else -> "declined"
+    }
+
+    private fun resourceDeclineOutcome(): String = when {
+        invocationStop.deadline()?.hasPassedNow() == true -> "timeout"
+        invocationStop() -> "cancelled"
+        else -> "budget-exhausted"
     }
 
     fun <T> withDiagnostic(emit: (String) -> Unit, block: () -> T): T {

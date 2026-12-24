@@ -13,6 +13,7 @@ import com.eignex.klause.solver.execution.SourceWitnessPublication
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.linear.prepareSourceExecution
 import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceExecutionKind
@@ -30,7 +31,9 @@ fun SourceSetup.execute(
     callbacks: SourceExecutionCallbacks = SourceExecutionCallbacks(),
 ): SourceExecutionResult {
     val invocation = request.invocation
-    val declinedPreparation = invocation.engineRoute is SourceProblemRoute.Declined &&
+    val route = invocation.engineRoute
+    val declinedPreparation = (route is SourceProblemRoute.Declined ||
+        (route is SourceProblemRoute.UnsupportedOpen && route.preparedPlan.decline == PreparedPlanDecline.RESOURCE)) &&
         invocation.linearSource?.independentChecks == null
     if (!declinedPreparation && invocation.operation == ExecutionOperation.ENUMERATE &&
         invocation.executionKind !in setOf(SourceExecutionKind.FINITE, SourceExecutionKind.REFUTED)
