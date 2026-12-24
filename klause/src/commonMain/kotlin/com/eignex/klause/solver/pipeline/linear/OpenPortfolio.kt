@@ -30,6 +30,7 @@ import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.completeShares
 import com.eignex.klause.portfolio.kind
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.propagation.PropagationProblem
@@ -173,7 +174,7 @@ internal class OpenPortfolio(
             } else intArrayOf()
             PortfolioInvocationPolicy(
                 problemProfileOf(model, optimizing = false),
-                reservedShares(workers, if (request != null) OPEN_THEORY_SHARE else 0.0),
+                completeShares(workers, if (request != null) OPEN_THEORY_SHARE else 0.0),
                 probeWeights = probeWeights,
             )
         }
@@ -306,8 +307,7 @@ internal class OpenPortfolio(
             reseedStaleThreshold = 0,
         )
         val portfolio = PortfolioInvocation(preparedPlan, boundFactories, controls, evidence) { arms ->
-            val shares = reservedShares(arms, share)
-            PortfolioInvocationPolicy(profile, shares)
+            PortfolioInvocationPolicy(profile, completeShares(arms, share))
         }
         val accepted: (AcceptedPortfolioIncumbent<OpenIncumbentValue>) -> Unit = { point ->
             val value = SourceValue.Rational(point.objective.source)
@@ -467,11 +467,6 @@ internal class OpenPortfolio(
         }
 
         override fun close() = descent.close()
-    }
-
-    private fun reservedShares(workers: List<PortfolioWorker>, share: Double): DoubleArray {
-        val complete = workers.indices.filter { workers[it].family == ArmFamily.Backtrack }
-        return DoubleArray(workers.size) { if (it in complete) share / complete.size else 0.0 }
     }
 
     private fun localSearchFactories(

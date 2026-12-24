@@ -1,12 +1,12 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
-import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.completeShares
 import com.eignex.klause.portfolio.family
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -102,14 +102,7 @@ internal class TranscendentalPortfolioInvocation(
             ),
             PortfolioEvidence(identity, polynomialWitnessVerifier(binding, scope.cancellation))
                 .bindInvocation(binding, scope.cancellation),
-        ) { materialized ->
-            val complete = materialized.indices.filter { materialized[it].family == ArmFamily.Backtrack }
-            PortfolioInvocationPolicy(
-                shares = DoubleArray(materialized.size) {
-                    if (it in complete) 0.75 / complete.size else 0.0
-                }
-            )
-        }
+        ) { PortfolioInvocationPolicy(shares = completeShares(it, 0.75)) }
         val result = invocation.use { it.solve(scope.cancellation) }
         val published = when (result) {
             is SolveResult.Sat -> OpenTheoryResult.Sat(TranscendentalAssignment(result.assignment), result.stats)
