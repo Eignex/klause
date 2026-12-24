@@ -74,14 +74,10 @@ class DominatedVariablesTest {
 
     @Test
     fun `a variable that is neither up- nor down-safe should be left free`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 4) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 4),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 2),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 4),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 2),
         )
         val out = fixed(problem, emptyMap())
         assertEquals(minObjective(problem, emptyMap()), minObjective(out, emptyMap()))

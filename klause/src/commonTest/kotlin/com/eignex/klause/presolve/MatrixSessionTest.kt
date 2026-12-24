@@ -2,10 +2,12 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.Xor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -44,23 +46,14 @@ class MatrixSessionTest {
 
     @Test
     fun `productive multi round finite presolve bakes once after rounds`() {
-        val problem = Problem(
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 2),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 9),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 4), LinearOp.LE, 9),
+            Linear(intArrayOf(2, 2), intArrayOf(2, 3), LinearOp.LE, 15),
             numBoolVars = 1,
-            numIntVars = 5,
-            intDomains = arrayOf(
-                IntDomain(0, 1),
-                IntDomain(0, 10),
-                IntDomain(0, 10),
-                IntDomain(0, 10),
-                IntDomain(0, 10),
-            ),
-            factors = listOf(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 2),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 9),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 4), LinearOp.LE, 9),
-                Linear(intArrayOf(2, 2), intArrayOf(2, 3), LinearOp.LE, 15),
-            ),
         )
         val baked = problem.bake()
         val budget = PresolveBudget(Long.MAX_VALUE)
@@ -134,15 +127,12 @@ class MatrixSessionTest {
         assertEquals(0.5, srcPresolved.problem.realLower[0])
         assertEquals(2.5, srcPresolved.problem.realUpper[0])
 
-        val finiteSource = Problem(
+        val finiteSource = intProblem(
+            arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
+            PseudoBoolean(longArrayOf(2L), intArrayOf(Lit.make(0, true)), PbOp.GE, 2L),
+            Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 9),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 12),
             numBoolVars = 2,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
-            factors = listOf(
-                PseudoBoolean(longArrayOf(2L), intArrayOf(Lit.make(0, true)), PbOp.GE, 2L),
-                Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 9),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 12),
-            ),
         )
         val finitePresolved = Presolver.run(finiteSource.bake(), PresolveConfig(PresolveEmphasis.DEFAULT))
 
@@ -216,16 +206,13 @@ class MatrixSessionTest {
 
     @Test
     fun `finite presolve skips untouched root deduction unit clauses and enforces folded bool pins`() {
-        val problem = Problem(
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            PseudoBoolean(longArrayOf(2L), intArrayOf(Lit.make(2, true)), PbOp.GE, 2L),
+            Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.LE, 15),
             numBoolVars = 3,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
-            factors = listOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                PseudoBoolean(longArrayOf(2L), intArrayOf(Lit.make(2, true)), PbOp.GE, 2L),
-                Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.LE, 15),
-            ),
         )
         val baked = problem.bake()
         val presolved = Presolver.run(baked, PresolveConfig.parse("off,+strengthen"))
@@ -272,14 +259,10 @@ class MatrixSessionTest {
 
     @Test
     fun `source bve does not resurrect eliminated initial unit clause`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = listOf(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            ),
+        val problem = boolProblem(
+            2,
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
         )
         val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+bve"))
 
@@ -294,15 +277,12 @@ class MatrixSessionTest {
 
     @Test
     fun `matrix row sweep cascades unit propagation across matrix row clause and matrix row`() {
-        val problem = Problem(
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 10)),
+            PseudoBoolean(longArrayOf(2L), intArrayOf(Lit.make(0, true)), PbOp.GE, 2L),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
             numBoolVars = 2,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 10)),
-            factors = listOf(
-                PseudoBoolean(longArrayOf(2L), intArrayOf(Lit.make(0, true)), PbOp.GE, 2L),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
-            ),
         )
         val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+strengthen"))
 

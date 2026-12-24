@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
@@ -284,25 +285,17 @@ class LinearSubSumAggregationTest {
 
     @Test
     fun `partially overlapping set-partitioning equalities should reject fill-in while contained ones contract`() {
-        val overlapping = Problem(
-            0,
-            5,
+        val overlapping = intProblem(
             Array(5) { IntDomain(0, 1) },
-            listOf(
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 1),
-                Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 3, 4), LinearOp.EQ, 1),
-            ),
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 1),
+            Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 3, 4), LinearOp.EQ, 1),
         )
         assertTrue(sparsify(overlapping).isEmpty)
 
-        val contained = Problem(
-            0,
-            4,
+        val contained = intProblem(
             Array(4) { IntDomain(0, 1) },
-            listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 1),
-                Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 1),
-            ),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 1),
+            Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 1),
         )
         val run = sparsify(contained)
         assertEquals(listOf(1), run.dropped)
@@ -436,11 +429,9 @@ class LinearSubSumAggregationTest {
     @Test
     fun `sparsification input visits should stop within one allowance poll interval`() {
         val width = 128
-        val problem = Problem(
-            0,
-            width,
+        val problem = intProblem(
             Array(width) { IntDomain(0, 2) },
-            listOf(Linear(IntArray(width) { 2 }, IntArray(width) { it }, LinearOp.EQ, 0)),
+            Linear(IntArray(width) { 2 }, IntArray(width) { it }, LinearOp.EQ, 0),
         )
         val budget = PresolveBudget(16)
 
@@ -502,22 +493,18 @@ class LinearSubSumAggregationTest {
 
     @Test
     fun `a partial sub-sum should be left untouched`() {
-        val p = Problem(
-            0,
-            4,
+        val p = intProblem(
             Array(4) { IntDomain(0, 8) },
-            listOf(sumDef(), Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 5)),
+            sumDef(), Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 5),
         )
         assertTrue(aggregate(p).isEmpty)
     }
 
     @Test
     fun `an unevenly scaled sub-sum should be left untouched`() {
-        val p = Problem(
-            0,
-            4,
+        val p = intProblem(
             Array(4) { IntDomain(0, 8) },
-            listOf(sumDef(), Linear(intArrayOf(2, 1, 1), intArrayOf(1, 2, 3), LinearOp.LE, 9)),
+            sumDef(), Linear(intArrayOf(2, 1, 1), intArrayOf(1, 2, 3), LinearOp.LE, 9),
         )
         assertTrue(aggregate(p).isEmpty)
     }
@@ -525,14 +512,10 @@ class LinearSubSumAggregationTest {
     @Test
     fun `a zero-coefficient partner should not count as a sub-sum partner`() {
         // Multiplier matching must not take `c % 0` on the zero term.
-        val p = Problem(
-            0,
-            4,
+        val p = intProblem(
             Array(4) { IntDomain(0, 8) },
-            listOf(
-                Linear(intArrayOf(1, 0, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 5),
-            ),
+            Linear(intArrayOf(1, 0, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 5),
         )
         assertTrue(aggregate(p).isEmpty)
     }

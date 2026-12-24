@@ -1,10 +1,12 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.internals.maximalAmoCliques
 import com.eignex.klause.factor.bool.internals.mergeCliques
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -136,14 +138,10 @@ class PresolveSharedTest {
 
     @Test
     fun `rebuilding with an expired deadline should skip SAC tightening`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            factors = listOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
         ).bake(ExecutionControl.after(Duration.ZERO))
 
         val rebuilt = PresolveShared.rebuildProblem(
@@ -171,26 +169,20 @@ class PresolveSharedTest {
 
     @Test
     fun `a knapsack should yield a clique only over literal pairs exceeding the bound`() {
-        val problem = Problem(
+        val problem = boolProblem(
             3,
-            0,
-            emptyArray(),
-            listOf(PseudoBoolean(longArrayOf(5, 4, 1), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 6L)),
+            PseudoBoolean(longArrayOf(5, 4, 1), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 6L),
         )
         assertEquals(listOf(setOf(pos(0), pos(1))), maximalAmoCliques(problem.factors.asList()))
     }
 
     @Test
     fun `overlapping binary cliques should merge into one maximal clique`() {
-        val problem = Problem(
+        val problem = boolProblem(
             3,
-            0,
-            emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
         )
         assertEquals(listOf(setOf(pos(0), pos(1), pos(2))), maximalAmoCliques(problem.factors.asList()))
     }

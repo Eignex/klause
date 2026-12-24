@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
@@ -260,18 +261,14 @@ class BoundedVariableEliminationTest {
 
     @Test
     fun `a rejected later pivot should retain a completed elimination`() {
-        val problem = Problem(
+        val problem = boolProblem(
             12,
-            0,
-            emptyArray(),
-            listOf(
-                clause(pos(0), pos(2)),
-                clause(neg(0), pos(3)),
-                clause(pos(1), pos(4), pos(5)),
-                clause(pos(1), pos(6), pos(7)),
-                clause(neg(1), pos(8), pos(9)),
-                clause(neg(1), pos(10), pos(11)),
-            ),
+            clause(pos(0), pos(2)),
+            clause(neg(0), pos(3)),
+            clause(pos(1), pos(4), pos(5)),
+            clause(pos(1), pos(6), pos(7)),
+            clause(neg(1), pos(8), pos(9)),
+            clause(neg(1), pos(10), pos(11)),
         )
         val matrix = unseededMatrix(problem)
 

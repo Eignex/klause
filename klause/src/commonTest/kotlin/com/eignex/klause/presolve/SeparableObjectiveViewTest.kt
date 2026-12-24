@@ -2,6 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -56,13 +57,11 @@ class SeparableObjectiveViewTest {
 
     @Test
     fun `nested signed definitions should combine costs and offsets on every source point`() {
-        val problem = Problem(
-            0, 4, arrayOf(IntDomain(-1, 1), IntDomain(-1, 3), IntDomain(-1, 5), IntDomain(-2, 8)),
-            listOf(
-                Linear(longArrayOf(1, -1, -1), intArrayOf(3, 1, 2), LinearOp.EQ, 0),
-                Linear(longArrayOf(1, -2), intArrayOf(1, 0), LinearOp.EQ, 1),
-                Linear(longArrayOf(-1, 3), intArrayOf(2, 0), LinearOp.EQ, -2),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(-1, 1), IntDomain(-1, 3), IntDomain(-1, 5), IntDomain(-2, 8)),
+            Linear(longArrayOf(1, -1, -1), intArrayOf(3, 1, 2), LinearOp.EQ, 0),
+            Linear(longArrayOf(1, -2), intArrayOf(1, 0), LinearOp.EQ, 1),
+            Linear(longArrayOf(-1, 3), intArrayOf(2, 0), LinearOp.EQ, -2),
         ).bake()
         for (scale in listOf(-3L, 2L)) {
             val source = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, scale), constant = 7)
@@ -199,13 +198,11 @@ class SeparableObjectiveViewTest {
 
     @Test
     fun `cyclic definitions should decline the complete view`() {
-        val problem = Problem(
-            0, 3, Array(3) { IntDomain(0, 1) },
-            listOf(
-                Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                Linear(longArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 0),
-                Linear(longArrayOf(1, -1), intArrayOf(2, 0), LinearOp.EQ, 0),
-            ),
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 1) },
+            Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Linear(longArrayOf(1, -1), intArrayOf(1, 2), LinearOp.EQ, 0),
+            Linear(longArrayOf(1, -1), intArrayOf(2, 0), LinearOp.EQ, 0),
         ).bake()
 
         assertNull(SeparableObjectiveView.create(problem, LinearObjective(intCoefficients = longArrayOf(1))))

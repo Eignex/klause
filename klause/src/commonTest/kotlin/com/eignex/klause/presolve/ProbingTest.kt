@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -63,27 +64,24 @@ class ProbingTest {
 
     @Test
     fun `a bound implied under both polarities should be tightened`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 10)),
-            factors = listOf(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(0),
-                    op = LinearOp.GE,
-                    bound = 2,
-                ),
-                Linear.reified(
-                    activatorLit = Lit.make(1, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(0),
-                    op = LinearOp.GE,
-                    bound = 7,
-                ),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 10)),
+            Linear.reified(
+                activatorLit = Lit.make(0, true),
+                coeffs = intArrayOf(1),
+                vars = intArrayOf(0),
+                op = LinearOp.GE,
+                bound = 2,
             ),
+            Linear.reified(
+                activatorLit = Lit.make(1, true),
+                coeffs = intArrayOf(1),
+                vars = intArrayOf(0),
+                op = LinearOp.GE,
+                bound = 7,
+            ),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            numBoolVars = 2,
         )
         val out = probed(problem)
         assertEquals(2L, out.finiteIntDomain(0).min)
@@ -107,19 +105,16 @@ class ProbingTest {
     @Test
     fun `a consequence holding under only one polarity should not be applied`() {
         // b0 <-> (x >= 6) bounds x only under b0 = true.
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 10)),
-            factors = listOf(
-                Linear.reified(
-                    activatorLit = Lit.make(0, true),
-                    coeffs = intArrayOf(1),
-                    vars = intArrayOf(0),
-                    op = LinearOp.GE,
-                    bound = 6,
-                ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 10)),
+            Linear.reified(
+                activatorLit = Lit.make(0, true),
+                coeffs = intArrayOf(1),
+                vars = intArrayOf(0),
+                op = LinearOp.GE,
+                bound = 6,
             ),
+            numBoolVars = 1,
         )
         val out = probed(problem)
         assertEquals(0L, out.finiteIntDomain(0).min)
@@ -265,12 +260,10 @@ class ProbingTest {
 
     @Test
     fun `source root interruption should retain a proved bound`() {
-        val problem = Problem(
-            0, 2, Array(2) { IntDomain(0, 10) },
-            listOf(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 5),
-            ),
+        val problem = intProblem(
+            Array(2) { IntDomain(0, 10) },
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 5),
         )
         val budget = PresolveBudget(170L)
 

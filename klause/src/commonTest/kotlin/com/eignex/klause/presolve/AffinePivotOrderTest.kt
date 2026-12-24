@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.xcsp3.Xcsp3
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -268,13 +269,12 @@ class AffinePivotOrderTest {
     fun `rewrite cost should retain the larger table and reconstruct either affine direction through every host`() {
         for (lane in listOf("source", "incremental", "rebuilt")) {
             val table = Table(intArrayOf(0, 2), longArrayOf(1, 0, 1, 1, 1, 2, 2, 0, 2, 1, 2, 2, 3, 0, 3, 1, 3, 2))
-            val source = Problem(0, 4,
+            val source = intProblem(
                 arrayOf(IntDomain(1, 3), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
-                listOf(
-                    Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
-                    table,
-                    Table(intArrayOf(1, 3), longArrayOf(0, 0, 1, 1, 2, 2)),
-                ))
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
+                table,
+                Table(intArrayOf(1, 3), longArrayOf(0, 0, 1, 1, 2, 2)),
+            )
             val config = PresolveConfig.parse(if (lane == "rebuilt") "off,+affine,+bce" else "off,+affine")
                 .withAffinePivotOrder(AffinePivotOrder.REWRITE_COST)
             val reduced: Problem
