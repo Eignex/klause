@@ -123,22 +123,26 @@ internal object ImplicationGraph {
         return adj
     }
 
+    private fun mergeTargets(numBoolVars: Int, merges: List<BoolMerge>, work: GraphWork): IntArray? {
+        val targets = IntArray(numBoolVars)
+        for (v in 0 until numBoolVars) {
+            if (!work.visit()) return null
+            targets[v] = v
+        }
+        for (merge in merges) {
+            if (!work.visit()) return null
+            targets[merge.from] = merge.into
+        }
+        return targets
+    }
+
     private fun compatibleMatrixMerges(
         matrix: PresolveMatrix,
         candidates: List<BoolMerge>,
         work: GraphWork,
     ): List<BoolMerge>? {
         if (candidates.isEmpty()) return candidates
-        val nb = matrix.numBoolVars
-        val boolMap = IntArray(nb)
-        for (v in 0 until nb) {
-            if (!work.visit()) return null
-            boolMap[v] = v
-        }
-        for (merge in candidates) {
-            if (!work.visit()) return null
-            boolMap[merge.from] = merge.into
-        }
+        val boolMap = mergeTargets(matrix.numBoolVars, candidates, work) ?: return null
         for (slot in 0 until matrix.slotCount) {
             if (!work.visit()) return null
             if (!matrix.isLive(slot)) continue
@@ -176,16 +180,7 @@ internal object ImplicationGraph {
         work: GraphWork,
         control: ExecutionControl,
     ): Boolean? {
-        val nb = matrix.numBoolVars
-        val boolMap = IntArray(nb)
-        for (v in 0 until nb) {
-            if (!work.visit()) return null
-            boolMap[v] = v
-        }
-        for (m in merges) {
-            if (!work.visit()) return null
-            boolMap[m.from] = m.into
-        }
+        val boolMap = mergeTargets(matrix.numBoolVars, merges, work) ?: return null
         val intMap = IntArray(matrix.numIntVars)
         for (v in intMap.indices) {
             if (!work.visit()) return null

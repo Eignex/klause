@@ -207,6 +207,16 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
     }
 }
 
+internal inline fun <T> LpEngine.observedRootSolve(simplex: TableauCutSolver, solve: () -> T): T = try {
+    solve()
+} finally {
+    try {
+        observeRootSolve(simplex)
+    } finally {
+        simplex.close()
+    }
+}
+
 private fun LpEngine.solveStandaloneRoot(relaxation: LpRelaxation, cancellation: ExecutionControl): Double {
     noteRootOverhead(relaxation.model.m.toLong())
     val workLimit = nodeWorkBudget()
@@ -223,15 +233,7 @@ private fun LpEngine.solveStandaloneRoot(relaxation: LpRelaxation, cancellation:
         return resumableStandaloneRootBound(relaxation, workLimit, cancellation)
     }
     val simplex = dualSimplex(relaxation.model, cancellation, workLimit)
-    val result = try {
-        simplex.solve()
-    } finally {
-        try {
-            observeRootSolve(simplex)
-        } finally {
-            simplex.close()
-        }
-    }
+    val result = observedRootSolve(simplex) { simplex.solve() }
     val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
     retainRootPrimalGuidance(relaxation, result, cancellation)
     return bound
@@ -258,15 +260,7 @@ private fun LpEngine.resumableStandaloneRootBound(
     val simplex = dualSimplex(relaxation.model, invocation, workLimit = if (quantum > 0L) quantum else workLimit)
     val resumable = simplex as? ResumableLpSolver
     if (resumable == null) {
-        val result = try {
-            simplex.solve()
-        } finally {
-            try {
-                observeRootSolve(simplex)
-            } finally {
-                simplex.close()
-            }
-        }
+        val result = observedRootSolve(simplex) { simplex.solve() }
         val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
         if (result?.optimal == true) {
             retainRootPrimalGuidance(relaxation, result, cancellation)

@@ -245,30 +245,7 @@ internal object ComparisonClauseFold {
 
     private fun singleVarImpliedComparison(factor: Linear, columns: MatrixColumns): Triple<Int, LinearOp, Long>? {
         val c = factor.integerConstants ?: return null
-        var bound = c.bound
-        var freeVar = -1
-        var freeCoeff = 0L
-        try {
-            for (i in factor.vars.indices) {
-                val v = factor.vars[i]
-                if (columns.isIntFixed(v)) {
-                    bound = subExact(bound, mulExact(c.coeff(i), columns.intFixedValue(v)))
-                } else if (freeVar < 0) {
-                    freeVar = v
-                    freeCoeff = c.coeff(i)
-                } else {
-                    return null
-                }
-            }
-        } catch (_: CheckedLongOverflowException) {
-            return null
-        }
-        return when {
-            freeVar < 0 -> null
-            freeCoeff == 1L -> Triple(freeVar, factor.op, bound)
-            freeCoeff == -1L && bound != Long.MIN_VALUE -> Triple(freeVar, factor.op.mirrored(), -bound)
-            else -> null
-        }
+        return freeVarComparison(factor.vars.size, factor.op, c.bound, columns, { factor.vars[it] }, { c.coeff(it) })
     }
 
     private fun singleVarMatrixComparison(row: MatrixRow, columns: MatrixColumns): Triple<Int, LinearOp, Long>? {
@@ -277,7 +254,7 @@ internal object ComparisonClauseFold {
             return null
         }
         val op: LinearOp
-        var bound: Long
+        val bound: Long
         when {
             row.excluded -> {
                 op = LinearOp.NE
@@ -297,16 +274,28 @@ internal object ComparisonClauseFold {
             }
             else -> return null
         }
+        return freeVarComparison(row.size, op, bound, columns, { Term.intVar(row.refs[it]) }, { row.coeffs[it] })
+    }
+
+    private inline fun freeVarComparison(
+        size: Int,
+        op: LinearOp,
+        rowBound: Long,
+        columns: MatrixColumns,
+        varAt: (Int) -> Int,
+        coeffAt: (Int) -> Long,
+    ): Triple<Int, LinearOp, Long>? {
+        var bound = rowBound
         var freeVar = -1
         var freeCoeff = 0L
         try {
-            for (i in 0 until row.size) {
-                val v = Term.intVar(row.refs[i])
+            for (i in 0 until size) {
+                val v = varAt(i)
                 if (columns.isIntFixed(v)) {
-                    bound = subExact(bound, mulExact(row.coeffs[i], columns.intFixedValue(v)))
+                    bound = subExact(bound, mulExact(coeffAt(i), columns.intFixedValue(v)))
                 } else if (freeVar < 0) {
                     freeVar = v
-                    freeCoeff = row.coeffs[i]
+                    freeCoeff = coeffAt(i)
                 } else {
                     return null
                 }

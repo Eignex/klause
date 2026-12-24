@@ -213,18 +213,13 @@ internal fun LpEngine.impliedEqualities(token: ExecutionControl): List<Linear> {
 // Uses the primal pass: the dual simplex cannot optimise an arbitrary objective from its dual-feasible start.
 private fun LpEngine.certifiedMinimum(relaxation: LpRelaxation, token: ExecutionControl): Double? {
     val simplex = dualSimplex(relaxation.model, token)
-    val result = try {
-        simplex.solvePrimal()
-    } catch (_: CheckedLongOverflowException) {
-        null
-    } finally {
+    val result = observedRootSolve(simplex) {
         try {
-            observeRootSolve(simplex)
-        } finally {
-            simplex.close()
+            simplex.solvePrimal()
+        } catch (_: CheckedLongOverflowException) {
+            null
         }
-    }
-    result ?: return null
+    } ?: return null
     val lower = objectiveLowerBound(relaxation.model, result.duals, rootCertificationObserver()) ?: return null
     return lower + relaxation.objectiveConstant.toDouble()
 }
