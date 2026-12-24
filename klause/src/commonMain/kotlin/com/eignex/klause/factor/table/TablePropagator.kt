@@ -28,8 +28,6 @@ import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
 
 internal class TablePropagator(
-    val boolVars: IntArray,
-    val intVars: IntArray,
     private val xs: IntArray,
     private val tuples: LongArray,
     private val arity: Int,

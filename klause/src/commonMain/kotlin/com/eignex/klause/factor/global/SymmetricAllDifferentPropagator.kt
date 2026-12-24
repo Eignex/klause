@@ -6,7 +6,6 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 
 internal class SymmetricAllDifferentPropagator(
-    val boolVars: IntArray,
     val intVars: IntArray,
     private val xs: IntArray,
     private val indexOffset: Int,

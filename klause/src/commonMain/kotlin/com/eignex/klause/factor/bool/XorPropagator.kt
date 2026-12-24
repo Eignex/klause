@@ -9,7 +9,6 @@ import com.eignex.klause.propagation.checkFiniteWork
 
 internal class XorPropagator(
     val boolVars: IntArray,
-    val intVars: IntArray,
     literals: IntArray,
     private val targetParity: Int,
 ) : InterruptiblePropagator {

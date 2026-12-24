@@ -11,8 +11,6 @@ import com.eignex.klause.propagation.lazyReason
 import com.eignex.util.collections.IntArrayList
 
 internal class ValuePrecedePropagator(
-    val boolVars: IntArray,
-    val intVars: IntArray,
     private val s: Long,
     private val t: Long,
     private val xs: IntArray,

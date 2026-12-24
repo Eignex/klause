@@ -12,7 +12,6 @@ import com.eignex.klause.propagation.PropagationState
 
 @Suppress("LongParameterList")
 internal class MddPropagator(
-    val boolVars: IntArray,
     val intVars: IntArray,
     private val seq: IntArray,
     private val numStatesPerLayer: IntArray,

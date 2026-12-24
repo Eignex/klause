@@ -16,7 +16,6 @@ import com.eignex.klause.util.siftHeapUp
 // its SCC's `ys` span. Working state lives in `state.refPayload` because the propagator instance is shared
 // across concurrently running propagation states.
 internal class SortPropagator(
-    val boolVars: IntArray,
     val intVars: IntArray,
     private val xs: IntArray,
     private val ys: IntArray,

@@ -24,7 +24,6 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
 
 internal class ElementPropagator(
-    val boolVars: IntArray,
     val intVars: IntArray,
     val idx: Int,
     val result: Int,

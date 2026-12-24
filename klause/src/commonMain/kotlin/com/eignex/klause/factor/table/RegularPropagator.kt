@@ -9,8 +9,6 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.util.arrays.emptyIntArray
 
 internal class RegularPropagator(
-    val boolVars: IntArray,
-    val intVars: IntArray,
     private val seq: IntArray,
     private val numStates: Int,
     private val alphabetSize: Int,

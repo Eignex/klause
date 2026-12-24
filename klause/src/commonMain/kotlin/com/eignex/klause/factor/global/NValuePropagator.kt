@@ -18,7 +18,6 @@ import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
 
 internal class NValuePropagator(
-    val boolVars: IntArray,
     val intVars: IntArray,
     private val n: Int,
     private val xs: IntArray,

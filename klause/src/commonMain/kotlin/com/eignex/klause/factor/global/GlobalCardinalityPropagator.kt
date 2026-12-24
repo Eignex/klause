@@ -25,7 +25,6 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
 
 internal class GlobalCardinalityPropagator(
-    val boolVars: IntArray,
     val intVars: IntArray,
     private val xs: IntArray,
     private val coverGroups: GccCover,

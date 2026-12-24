@@ -31,8 +31,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
     is AllDifferent -> if (isAffine) {
         propagationView()
     } else AllDifferentPropagator(
-        boolVars,
-        intVars,
         vars,
         presents,
         exceptSet,
@@ -43,7 +41,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is Abs -> if (isAffine) AffineAbsPropagator(this) else AbsPropagator(operand, result)
 
-    is ArrayMinMax -> ArrayMinMaxPropagator(result, xs, max, boolVars, intVars)
+    is ArrayMinMax -> ArrayMinMaxPropagator(result, xs, max, intVars)
 
     is Cardinality -> CardinalityPropagator(boolVars, intVars, literals, min, max)
 
@@ -59,7 +57,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         intVars, xs, ys, widths, heights, widthVars, heightVars, nonStrict, n, varSize, preparation?.diffnEnds(this),
     )
 
-    is Element -> ElementPropagator(boolVars, intVars, idx, result, arr, arrIsVars, indexOffset)
+    is Element -> ElementPropagator(intVars, idx, result, arr, arrIsVars, indexOffset)
 
     is GaussianXor -> affineSeed?.let { AffineXorPropagator(it) } ?: GaussianXorPropagator(constraints, boolVars)
 
@@ -67,7 +65,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         SingleValueCountPropagator(this)
     } else {
         GlobalCardinalityPropagator(
-            boolVars,
             intVars,
             xs,
             coverGroups,
@@ -81,14 +78,13 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is Increasing -> IncreasingPropagator(xs, gap)
 
-    is Inverse -> InversePropagator(boolVars, intVars, f, g, fOffset, gOffset, fIndexOf, gIndexOf)
+    is Inverse -> InversePropagator(intVars, f, g, fOffset, gOffset, fIndexOf, gIndexOf)
 
-    is LexLess -> LexLessPropagator(boolVars, intVars, xs, ys, strict)
+    is LexLess -> LexLessPropagator(intVars, xs, ys, strict)
 
     is Linear -> propagationView()
 
     is Mdd -> MddPropagator(
-        boolVars,
         intVars,
         seq,
         numStatesPerLayer,
@@ -104,19 +100,17 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is NValue -> nValuePropagator()
 
-    is Reified -> ReifiedPropagator(auxBoolVar, body, boolVars, intVars)
+    is Reified -> ReifiedPropagator(auxBoolVar, body, boolVars)
 
-    is BinPacking -> BinPackingPropagator(boolVars, intVars, bins, sizes, capacity)
+    is BinPacking -> BinPackingPropagator(bins, sizes, capacity)
 
-    is ConflictTable -> ConflictTablePropagator(boolVars, intVars, xs, tuples, arity, numTuples, hi)
+    is ConflictTable -> ConflictTablePropagator(xs, tuples, arity, numTuples, hi)
 
-    is SparseRegular -> SparseRegularPropagator(
-        boolVars, intVars, seq, numStates, srcStates, symbols, dstStates, q0, accepting,
-    )
+    is SparseRegular -> SparseRegularPropagator(seq, numStates, srcStates, symbols, dstStates, q0, accepting)
 
     is DivMod -> if (isWide) WideDivModPropagator(this) else DivModPropagator(this)
 
-    is Product -> ProductPropagator(a, b, result, boolVars, intVars)
+    is Product -> ProductPropagator(a, b, result, intVars)
 
     is Power -> PowerPropagator((base as Power.Coordinate.Integer).id.index, exponent,
         (result as Power.Coordinate.Integer).id.index)
@@ -147,19 +141,19 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         }
     }
 
-    is Regular -> RegularPropagator(boolVars, intVars, seq, numStates, alphabetSize, transitions, q0, accepting)
+    is Regular -> RegularPropagator(seq, numStates, alphabetSize, transitions, q0, accepting)
 
-    is Sort -> SortPropagator(boolVars, intVars, xs, ys)
+    is Sort -> SortPropagator(intVars, xs, ys)
 
-    is SymmetricAllDifferent -> SymmetricAllDifferentPropagator(boolVars, intVars, xs, indexOffset)
+    is SymmetricAllDifferent -> SymmetricAllDifferentPropagator(intVars, xs, indexOffset)
 
     is SymmetryHandling -> symmetryPropagator()
 
-    is Table -> TablePropagator(boolVars, intVars, xs, tuples, arity, numTuples, hi, preparation?.tableCache(this))
+    is Table -> TablePropagator(xs, tuples, arity, numTuples, hi, preparation?.tableCache(this))
 
-    is ValuePrecede -> ValuePrecedePropagator(boolVars, intVars, s, t, xs)
+    is ValuePrecede -> ValuePrecedePropagator(s, t, xs)
 
-    is Xor -> XorPropagator(boolVars, intVars, literals, targetParity)
+    is Xor -> XorPropagator(boolVars, literals, targetParity)
 
     else -> error("no propagation projection for ${this::class.simpleName}")
 }
@@ -198,7 +192,6 @@ private fun NValue.nValuePropagator(): Propagator {
         }
     }
     return NValuePropagator(
-        boolVars,
         intVars,
         n,
         xs,
