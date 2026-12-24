@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisRepairControl
+import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
@@ -261,6 +262,84 @@ class RevisedSimplexNumericsTest {
             val thrown = assertFailsWith<RuntimeException> { simplex.solve() }
 
             assertSame(failure, thrown)
+        }
+    }
+
+    @Test
+    fun `refactorUpdateLimit above fifty should carry default basis updates without early backend rebuilds`() {
+        val links = 56
+        val builder = LpBuilder()
+        val vars = IntArray(links + 1) { index ->
+            builder.addVar(if (index == 0) 1L else 0L, 10L, cost = 1L)
+        }
+        for (row in 0 until links) {
+            builder.addRow(intArrayOf(vars[row], vars[row + 1]), longArrayOf(-1L, 1L), Relation.GE, 0L)
+        }
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(
+            model,
+            refactorUpdateLimit = 64,
+            scalingOptions = LpScalingOptions(enabled = false),
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            assertTrue(result.optimal)
+            assertTrue(result.pivots >= 55, "expected at least 55 pivots, got ${result.pivots}")
+            assertEquals(0, solver.lastMetrics.backendRequestedRefactorizations)
+            assertEquals(0, solver.lastMetrics.updateLimitRefactorizations)
+            assertEquals((links + 1).toDouble(), result.objective, 1e-9)
+        }
+    }
+
+    @Test
+    fun `bad solve quality on a fresh basis should not trigger numerical recovery`() {
+        val builder = LpBuilder()
+        repeat(10) {
+            val x = builder.addVar(0L, 10L, cost = 1L)
+            builder.addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
+        }
+        val model = builder.build(Sense.MINIMIZE)
+        var distortions = 0
+        var freshQualityChecks = 0
+
+        RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(enabled = false),
+            basisSolverFactory = { matrix ->
+                val delegate = KotlinBasisSolver(matrix)
+                object : BasisSolver by delegate {
+                    override fun btran(x: IndexedVector, expectedDensity: Double) {
+                        delegate.btran(x, expectedDensity)
+                        if (delegate.updateCount == 0 && distortions < 8) {
+                            val scaled = x.toDoubleArray()
+                            for (i in scaled.indices) scaled[i] *= 10.0
+                            x.scatter(scaled)
+                            distortions++
+                        }
+                    }
+
+                    override fun solveQuality(
+                        rhs: DoubleArray,
+                        solution: IndexedVector,
+                        transpose: Boolean,
+                    ): BasisSolveQuality {
+                        if (delegate.updateCount == 0) {
+                            freshQualityChecks++
+                            return BasisSolveQuality(1e-4, 1e-4)
+                        }
+                        return delegate.solveQuality(rhs, solution, transpose)
+                    }
+                }
+            },
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            assertTrue(result.optimal)
+            assertEquals(8, distortions)
+            assertEquals(0, freshQualityChecks)
+            assertEquals(0, solver.lastMetrics.numericalRecoveryRefactorizations)
+            assertEquals(10.0, result.objective, 1e-9)
         }
     }
 

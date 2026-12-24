@@ -600,8 +600,14 @@ internal class RevisedSimplex(
         return out
     }
 
-    private fun solver(): BasisSolver = basisLifecycle.solver(columns, basisSolverFactory,
-        pricing.basisEntryLimit, pricing.basisWorkLimit, initialOrder) { cancellation() }
+    private fun solver(): BasisSolver = basisLifecycle.solver(
+        columns,
+        basisSolverFactory,
+        refactorUpdateLimit,
+        pricing.basisEntryLimit,
+        pricing.basisWorkLimit,
+        initialOrder,
+    ) { cancellation() }
 
     internal val hasInitialOrder: Boolean get() = initialOrder != null
 
@@ -879,7 +885,9 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun shouldSampleQuality(): Boolean = refactorPolicy.shouldSample(cancelled = false) && !cancellation()
+    private fun shouldSampleQuality(): Boolean =
+        refactorPolicy.shouldSample(cancelled = false, updateCount = basisLifecycle.current?.updateCount ?: 0) &&
+            !cancellation()
 
     private fun denseColumn(column: Int): DoubleArray = qualityRhs.also { dense ->
         dense.fill(0.0)

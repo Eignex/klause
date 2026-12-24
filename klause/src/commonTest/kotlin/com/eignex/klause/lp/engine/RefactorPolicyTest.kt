@@ -54,19 +54,40 @@ class RefactorPolicyTest {
         val policy = RefactorPolicy()
         policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
         repeat(8) { policy.recordBasisSolve(10L) }
-        assertTrue(policy.shouldSample(cancelled = false))
-        assertFalse(policy.shouldSample(cancelled = true))
         val bad = BasisSolveQuality(1e-4, 1e-4)
 
-        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(0, 20, quality = bad))
-        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        assertFalse(policy.shouldSample(cancelled = false, updateCount = 0))
         assertNull(policy.chooseAtSafePoint(0, 20, quality = bad))
-        policy.recordAcceptedUpdate(10L)
-        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(1, 20, quality = bad))
 
-        assertEquals(3L, policy.metrics.qualitySamples)
+        policy.recordAcceptedUpdate(10L)
+        assertTrue(policy.shouldSample(cancelled = false, updateCount = 1))
+        assertFalse(policy.shouldSample(cancelled = true, updateCount = 1))
+        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(1, 20, quality = bad))
+        assertNull(policy.chooseAtSafePoint(1, 20, quality = bad))
+
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(2, 20, quality = bad))
+
+        assertEquals(4L, policy.metrics.qualitySamples)
         assertEquals(2L, policy.metrics.residualTriggers)
         assertEquals(1L, policy.metrics.cooldownDeclines)
+    }
+
+    @Test
+    fun `hard update cap should classify matching backend request as hard cap and keep early backend advice`() {
+        val policy = RefactorPolicy()
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        repeat(63) { policy.recordAcceptedUpdate(1L) }
+
+        assertEquals(
+            EngineRefactorTrigger.BACKEND_REQUESTED,
+            policy.chooseAtSafePoint(63, 20, backendRequested = true),
+        )
+        policy.recordAcceptedUpdate(1L)
+        assertEquals(
+            EngineRefactorTrigger.HARD_UPDATE_CAP,
+            policy.chooseAtSafePoint(64, 20, backendRequested = true),
+        )
     }
 
     @Test

@@ -119,8 +119,9 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         consumedGeneration = -1L
     }
 
-    fun shouldSample(cancelled: Boolean): Boolean = !cancelled && basisSolvesSinceFactorization > 0L &&
-        basisSolvesSinceFactorization % config.residualSampleInterval == 0L
+    fun shouldSample(cancelled: Boolean, updateCount: Int = updatesSinceFactorization): Boolean =
+        !cancelled && updateCount > 0 && basisSolvesSinceFactorization > 0L &&
+            basisSolvesSinceFactorization % config.residualSampleInterval == 0L
 
     fun chooseAtSafePoint(
         updateCount: Int,
@@ -136,11 +137,11 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         val trigger = when {
             backendSingular -> EngineRefactorTrigger.BACKEND_SINGULAR
 
-            backendRequested -> EngineRefactorTrigger.BACKEND_REQUESTED
-
             updateCount >= config.hardUpdateCap -> EngineRefactorTrigger.HARD_UPDATE_CAP
 
-            residualBad -> EngineRefactorTrigger.RESIDUAL
+            backendRequested -> EngineRefactorTrigger.BACKEND_REQUESTED
+
+            updateCount > 0 && residualBad -> EngineRefactorTrigger.RESIDUAL
 
             updatesSinceFactorization >= config.minimumUpdatesForAdaptiveTrigger && fillExceeded(factorNnz) ->
                 EngineRefactorTrigger.FILL_GROWTH
