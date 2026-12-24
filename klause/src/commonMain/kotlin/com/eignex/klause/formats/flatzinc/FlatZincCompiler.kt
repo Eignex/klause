@@ -27,8 +27,6 @@ import com.eignex.util.io.StringCharSource
 
 internal class FlatZincCompiler(
     internal val model: FznModel,
-    // Compatibility hint; source retention is independent of the requested search.
-    internal val forLocalSearch: Boolean = false,
     // Default domain for unbounded `var int` declarations.
     unboundedIntLo: Long? = null,
     unboundedIntHi: Long? = null,
@@ -644,11 +642,9 @@ internal class FlatZincCompiler(
     }
 }
 
-/** Parse and compile FlatZinc from an in-memory [String].
- *  The [forLocalSearch] compatibility hint retains source constraints for either value. */
+/** Parse and compile FlatZinc from an in-memory [String]. */
 fun parseFlatZinc(
     source: String,
-    forLocalSearch: Boolean = false,
     unboundedIntLo: Long? = null,
     unboundedIntHi: Long? = null,
     exactFloats: Boolean = false,
@@ -656,7 +652,6 @@ fun parseFlatZinc(
     semanticOverrides: SemanticOverrides = SemanticOverrides(),
 ): FlatZincProgram = parseFlatZinc(
     StringCharSource(source),
-    forLocalSearch = forLocalSearch,
     unboundedIntLo = unboundedIntLo,
     unboundedIntHi = unboundedIntHi,
     exactFloats = exactFloats,
@@ -664,11 +659,9 @@ fun parseFlatZinc(
     semanticOverrides = semanticOverrides,
 )
 
-/** Parse and compile FlatZinc from a streamed [source] without holding the whole file or its token list.
- *  The [forLocalSearch] compatibility hint retains source constraints for either value. */
+/** Parse and compile FlatZinc from a streamed [source] without holding the whole file or its token list. */
 fun parseFlatZinc(
     source: CharSource,
-    forLocalSearch: Boolean = false,
     unboundedIntLo: Long? = null,
     unboundedIntHi: Long? = null,
     exactFloats: Boolean = false,
@@ -678,7 +671,6 @@ fun parseFlatZinc(
     val model = FlatZincParser(FlatZincLexer(CharReader(source))).parse()
     return FlatZincCompiler(
         model,
-        forLocalSearch = forLocalSearch,
         unboundedIntLo = unboundedIntLo,
         unboundedIntHi = unboundedIntHi,
         exactFloats = exactFloats,
