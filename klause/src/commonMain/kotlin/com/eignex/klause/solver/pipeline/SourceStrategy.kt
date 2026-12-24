@@ -448,7 +448,9 @@ class SourceStrategy internal constructor(
                 SourceExecutionRequest(invocation, polynomial = scope.polynomial)
             }
 
-            is SourceProblemRoute.Functions, is SourceProblemRoute.Declined -> if (optimizing) {
+            is SourceProblemRoute.Declined -> declined(route.reason)
+
+            is SourceProblemRoute.Functions -> if (optimizing) {
                 SourceExecutionRequest(invocation, theory = scope.theory, polynomial = scope.polynomial)
             } else {
                 if (!scope.supportsPolynomial(engine)) declined(TerminationReason.Unsupported)
