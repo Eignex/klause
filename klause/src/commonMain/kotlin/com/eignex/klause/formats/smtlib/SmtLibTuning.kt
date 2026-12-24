@@ -21,3 +21,8 @@ internal const val ITE_CHAIN_SPAN_PER_ARM: Long = 8L
 // Node share of one recursive interpretation: its first size and its growth factor.
 internal const val RECURSION_INITIAL_NODES: Long = 256L
 internal const val RECURSION_NODE_GROWTH: Long = 4L
+
+// Quoted-symbol pre-scan before rewriting an expression: shallow inline depth before falling back to an
+// explicit work stack, and the visited-node batch size for checkpointing cancellation.
+internal const val QUOTED_SYMBOL_SHALLOW_SCAN_DEPTH: Int = 8
+internal const val QUOTED_SYMBOL_SCAN_POLL_CADENCE: Long = 64L

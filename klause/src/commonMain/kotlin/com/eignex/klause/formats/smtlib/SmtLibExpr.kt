@@ -155,10 +155,22 @@ private fun Compiler.Builder.assertBoolEquality(left: SExpr, right: SExpr) {
     }
     if (trueLitCache >= 0) {
         when {
-            a == trueLitCache -> { forceTrue(b); return }
-            b == trueLitCache -> { forceTrue(a); return }
-            a == Lit.negate(trueLitCache) -> { forceTrue(Lit.negate(b)); return }
-            b == Lit.negate(trueLitCache) -> { forceTrue(Lit.negate(a)); return }
+            a == trueLitCache -> {
+                forceTrue(b)
+                return
+            }
+            b == trueLitCache -> {
+                forceTrue(a)
+                return
+            }
+            a == Lit.negate(trueLitCache) -> {
+                forceTrue(Lit.negate(b))
+                return
+            }
+            b == Lit.negate(trueLitCache) -> {
+                forceTrue(Lit.negate(a))
+                return
+            }
         }
     }
     factors.add(Clause(intArrayOf(Lit.negate(a), b)))

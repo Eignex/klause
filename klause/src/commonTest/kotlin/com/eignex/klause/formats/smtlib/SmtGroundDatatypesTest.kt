@@ -6,6 +6,7 @@ import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -617,7 +618,9 @@ class SmtGroundDatatypesTest {
             appendLine(")")
         }
 
-        val parsed = admitSmt(script)
+        var work = 0L
+        val cancellation = ExecutionControl(Cancellation { work >= 100_000L }, WorkMeter { work += it })
+        val parsed = admitSmt(script, cancellation = cancellation)
 
         assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
     }

@@ -470,7 +470,9 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
             appendLine(")")
         }
 
-        val parsed = admitSmt(script)
+        var work = 0L
+        val cancellation = ExecutionControl(Cancellation { work >= 50_000L }, WorkMeter { work += it })
+        val parsed = admitSmt(script, cancellation = cancellation)
 
         val sat = assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
         val model = parsed.reconstructModel(sat.assignment)
