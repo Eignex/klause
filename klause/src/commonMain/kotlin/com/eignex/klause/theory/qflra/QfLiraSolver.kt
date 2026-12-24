@@ -98,6 +98,8 @@ import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
+import kotlin.math.abs
+import kotlin.math.round
 
 /** An exact integer/rational witness for an open QF_LIRA or QF_LIA model. */
 class ExactLiraAssignment(
@@ -2379,7 +2381,7 @@ class ExactLiraSearchComponent internal constructor(
             if (candidate != null) {
                 capturePointHints(candidate!!, context)
             } else if (partialConflictOnly) {
-                retainPartialFloatPoint(result.float)?.let { point ->
+                retainPartialFloatPoint(result.float, context)?.let { point ->
                     captureFloatPointHints(point, context)
                 }
             }
@@ -2582,7 +2584,7 @@ class ExactLiraSearchComponent internal constructor(
         return changed
     }
 
-    private fun retainPartialFloatPoint(floatRes: FloatLpResult?): DoubleArray? {
+    private fun retainPartialFloatPoint(floatRes: FloatLpResult?, context: SearchContext): DoubleArray? {
         if (floatRes == null || !floatRes.optimal) return null
         val coordinates = model.numRealVars + model.numIntVars
         if (floatRes.primal.size < coordinates) return null
@@ -2591,7 +2593,9 @@ class ExactLiraSearchComponent internal constructor(
             if (marginCol !in floatRes.primal.indices || floatRes.primal[marginCol] <= 1e-6) return null
         }
         val point = DoubleArray(coordinates) { floatRes.primal[it] }
-        for (value in point) if (!value.isFinite()) return null
+        if (!point.all { it.isFinite() } ||
+            (!system.usesStrictMargin && !validatesPartialFloatPoint(point, context))
+        ) return null
         retainedFloatPoint = point
         retainedLpPoint = null
         sourceCheckedPoint = null
@@ -2606,25 +2610,54 @@ class ExactLiraSearchComponent internal constructor(
         return point
     }
 
+    private fun validatesPartialFloatPoint(point: DoubleArray, context: SearchContext): Boolean =
+        floatPointMatchesIntegers(point, context) && floatPointSatisfiesSourceRows(point)
+
+    private fun floatPointMatchesIntegers(point: DoubleArray, context: SearchContext): Boolean {
+        for (v in 0 until model.numIntVars) {
+            val value = point[model.numRealVars + v]
+            val withinBounds =
+                (context.intLowerBound(v)?.let { value >= it.toDouble() - FLOAT_HINT_INTEGER_TOLERANCE } ?: true) &&
+                    (context.intUpperBound(v)?.let { value <= it.toDouble() + FLOAT_HINT_INTEGER_TOLERANCE } ?: true)
+            if (abs(value - round(value)) > FLOAT_HINT_INTEGER_TOLERANCE || !withinBounds) return false
+        }
+        return indexGuardedDisjunctions.all { guarded ->
+            if (context.intLowerBound(guarded.intVar) != guarded.value ||
+                context.intUpperBound(guarded.intVar) != guarded.value
+            ) {
+                true
+            } else {
+                preparedRows[guarded.preparedIndex].form.floatAccepts(true, point, { bools[it] == LIRA_TRUE })
+            }
+        }
+    }
+
+    private fun floatPointSatisfiesSourceRows(point: DoubleArray): Boolean {
+        var accepted = true
+        for (index in preparedRows.indices) {
+            val prepared = preparedRows[index]
+            operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
+            if (lpStop.poll()) {
+                accepted = false
+                break
+            }
+            if (prepared.disjunction && prepared.address !in node.rowAssertions) continue
+            val truth = node.rowTruth(prepared, bools) ?: continue
+            val direction = node.disequalityDirections[prepared.address]
+            if (!prepared.form.floatAccepts(truth, point, { bools[it] == LIRA_TRUE }, direction)) {
+                accepted = false
+                break
+            }
+        }
+        return accepted && !operationStop()
+    }
+
     // Partial-node fast path only: skips optional simplex queries when the last float primal still
     // satisfies every asserted row within tolerance; complete leaves always certify exactly.
     private fun acceptsRetainedFloatPoint(context: SearchContext): Boolean {
         val point = retainedFloatPoint ?: return false
         if (node.sourceBranches.isNotEmpty() || node.rowAssertions.isNotEmpty()) return false
-        if (model.numIntVars > 0) {
-            for (v in 0 until model.numIntVars) {
-                val value = point[model.numRealVars + v]
-                context.intLowerBound(v)?.let { if (value < it.toDouble() - 1e-9) return false }
-                context.intUpperBound(v)?.let { if (value > it.toDouble() + 1e-9) return false }
-            }
-            for (guarded in indexGuardedDisjunctions) {
-                if (context.intLowerBound(guarded.intVar) != guarded.value ||
-                    context.intUpperBound(guarded.intVar) != guarded.value
-                ) continue
-                val prepared = preparedRows[guarded.preparedIndex]
-                if (!prepared.form.floatAccepts(true, point, { bools[it] == LIRA_TRUE })) return false
-            }
-        }
+        if (model.numIntVars > 0 && !floatPointMatchesIntegers(point, context)) return false
         val prior = floatSourceCheckedBooleans
         val starts = sourceRowBoolStarts
         val selected = if (floatSourceCheckedPoint === point && prior != null && starts != null) {
