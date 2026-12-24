@@ -222,8 +222,8 @@ class NativeObjectiveCutoffTest {
 
     @Test
     fun `a dense unit-weight cutoff conflict without weight merging should collapse to a compact clause`() {
-        // Cutoff over 78 unit-weight terms tightened from 3 to 2 after three terms are already true (one at level 3).
-        // With no weight merging and no slack-limit tightening, weakening collapses the 78-term row to a 3-literal clause.
+        // Cutoff over 78 unit-weight terms tightened from 3 to 2 after three terms are true (one at level 3).
+        // Without weight merging or slack-limit tightening, weakening collapses the 78-term row to 3 literals.
         val totalVars = 80
         val session = nativeSession(
             totalVars,
