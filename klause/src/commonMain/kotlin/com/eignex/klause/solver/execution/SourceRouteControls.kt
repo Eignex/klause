@@ -57,3 +57,9 @@ internal fun PreparedSourceInvocation.sourceUnits(working: BigFraction): BigFrac
 // A minimized working value, as engines hold it, in the source's direction and units.
 internal fun PreparedSourceInvocation.sourceValue(minimized: BigFraction): SourceValue =
     SourceValue.Rational(sourceUnits(if (maximizeSourceObjective) minimized.negated() else minimized))
+
+// The inverse of `sourceValue`, for a result that states its values as the engines hold them.
+internal fun PreparedSourceInvocation.minimizedValue(source: BigFraction): BigFraction {
+    val working = linearSource?.view?.objectiveScale?.let { source * it } ?: source
+    return if (maximizeSourceObjective) working.negated() else working
+}
