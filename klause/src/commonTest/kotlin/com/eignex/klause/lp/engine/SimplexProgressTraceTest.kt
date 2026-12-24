@@ -106,10 +106,7 @@ class SimplexProgressTraceTest {
                     2, 4 -> assertTrue(owner.pop(0))
                     3 -> {
                         assertTrue(owner.push())
-                        assertTrue(owner.append(LpScopedRow(1L,
-                            listOf(0 to ExactLpNumber.of(-1L), 1 to ExactLpNumber.of(-1L)),
-                            ExactLpNumber.of(-6L),
-                            exactColumn(0L)), true))
+                        assertTrue(owner.append(scopedRow(1L, 0 to -1L, 1 to -1L, rhs = -6L), true))
                     }
                 }
 

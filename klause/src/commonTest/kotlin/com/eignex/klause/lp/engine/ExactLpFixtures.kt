@@ -31,6 +31,23 @@ internal fun exactModel(
     objective: ExactLpObjective = ExactLpObjective(costs.map { ExactLpNumber.of(it) }),
 ): ExactLpModel = ExactLpModel(matrix, rhs.map { ExactLpNumber.of(it) }, columns, rows, objective)
 
+internal fun scopedRow(
+    id: Long,
+    vararg coefficients: Pair<Int, Long>,
+    rhs: Long,
+    logical: ExactLpColumn = exactColumn(0L),
+    metadata: ExactLpRow = ExactLpRow(),
+): LpScopedRow = LpScopedRow(
+    id,
+    coefficients.map { (column, value) -> column to ExactLpNumber.of(value) },
+    ExactLpNumber.of(rhs),
+    logical,
+    metadata,
+)
+
+internal fun guardedRow(literal: Int): ExactLpRow =
+    ExactLpRow(global = false, premises = ExactLpPremises(emptyList(), listOf(literal)))
+
 // One refinement of `state` for the solver that owns it, charged to that solver's own cache.
 internal fun LpScopedSolver.refine(
     state: LpExactState,

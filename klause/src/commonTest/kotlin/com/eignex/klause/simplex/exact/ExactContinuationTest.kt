@@ -46,11 +46,7 @@ class ExactContinuationTest {
 
     @Test
     fun `bounded polling should preserve exact continuation costs and values`() {
-        val input = ExactContinuationInput(
-            listOf(listOf(0 to BigFraction.ONE)), listOf(BigFraction.ONE),
-            listOf(BigFraction.ZERO, BigFraction.ZERO), listOf(null, BigFraction.ZERO),
-            listOf(1), listOf(ContinuationStatus.LOWER, ContinuationStatus.BASIC),
-        )
+        val input = singleColumn(ContinuationStatus.LOWER, ContinuationStatus.BASIC)
         var immediateChecks = 0
         val immediate = ExactContinuation(input).resume(cancellation = ExecutionControl {
             immediateChecks++
@@ -73,11 +69,7 @@ class ExactContinuationTest {
 
     @Test
     fun `bounded cancellation should withhold completed points and retain resumable costs`() {
-        val input = ExactContinuationInput(
-            listOf(listOf(0 to BigFraction.ONE)), listOf(BigFraction.ONE),
-            listOf(BigFraction.ZERO, BigFraction.ZERO), listOf(null, BigFraction.ZERO),
-            listOf(1), listOf(ContinuationStatus.LOWER, ContinuationStatus.BASIC),
-        )
+        val input = singleColumn(ContinuationStatus.LOWER, ContinuationStatus.BASIC)
         var checks = 0
         val reference = ExactContinuation(input).resume(cancellation = ExecutionControl {
             checks++
@@ -122,11 +114,7 @@ class ExactContinuationTest {
 
     @Test
     fun `caller work extensions should retain earlier spent work`() {
-        val input = ExactContinuationInput(
-            listOf(listOf(0 to BigFraction.ONE)), listOf(BigFraction.ONE),
-            listOf(BigFraction.ZERO, BigFraction.ZERO), listOf(null, BigFraction.ZERO),
-            listOf(1), listOf(ContinuationStatus.LOWER, ContinuationStatus.BASIC),
-        )
+        val input = singleColumn(ContinuationStatus.LOWER, ContinuationStatus.BASIC)
         val reference = ExactContinuation(input).resume()
         val continuation = ExactContinuation(input)
         val allowance = reference.metrics.work - 1
@@ -179,10 +167,7 @@ class ExactContinuationTest {
 
     @Test
     fun `a rebound wide endpoint should restart from current exact bounds`() {
-        val initial = ExactContinuationInput(
-            listOf(emptyList()), emptyList(), listOf(BigFraction.ZERO), listOf(null),
-            emptyList(), listOf(ContinuationStatus.LOWER),
-        )
+        val initial = emptyColumn(ContinuationStatus.LOWER, upper = null)
         val session = ExactContinuation(initial)
         assertNotNull(session.resume().values)
         val huge = BigFraction.of(BIG_ONE shl 140, BIG_ONE)
@@ -199,15 +184,14 @@ class ExactContinuationTest {
 
     @Test
     fun `rebound open sides should reseat nonbasic coordinates`() {
-        val initial = ExactContinuationInput(
-            listOf(emptyList()), emptyList(), listOf(BigFraction.ZERO), listOf(null),
-            emptyList(), listOf(ContinuationStatus.LOWER),
-        )
+        val initial = emptyColumn(ContinuationStatus.LOWER, upper = null)
         val session = ExactContinuation(initial)
         assertNotNull(session.resume().values)
-        val upperOnly = ExactContinuationInput(
-            listOf(emptyList()), emptyList(), listOf(null), listOf(BigFraction.MINUS_ONE),
-            emptyList(), listOf(ContinuationStatus.UPPER), upperStrict = listOf(true),
+        val upperOnly = emptyColumn(
+            ContinuationStatus.UPPER,
+            lower = null,
+            upper = BigFraction.MINUS_ONE,
+            upperStrict = listOf(true),
         )
 
         val result = session.resume(replacement = upperOnly)
@@ -218,11 +202,7 @@ class ExactContinuationTest {
 
     @Test
     fun `a changed exact matrix should decline retained feasibility`() {
-        val initial = ExactContinuationInput(
-            listOf(listOf(0 to BigFraction.ONE)), listOf(BigFraction.ONE),
-            listOf(null, BigFraction.ZERO), listOf(null, BigFraction.ZERO),
-            listOf(0), listOf(ContinuationStatus.BASIC, ContinuationStatus.FIXED),
-        )
+        val initial = singleColumn(ContinuationStatus.BASIC, ContinuationStatus.FIXED, lower = null)
         val session = ExactContinuation(initial)
         assertNotNull(session.resume().values)
         val changed = ExactContinuationInput(
@@ -240,13 +220,8 @@ class ExactContinuationTest {
     @Test
     fun `strict endpoints should materialize interior coordinates in either direction`() {
         for (upper in listOf(false, true)) {
-            val input = ExactContinuationInput(
-                listOf(emptyList()),
-                emptyList(),
-                listOf(BigFraction.ZERO),
-                listOf(BigFraction.ONE),
-                emptyList(),
-                listOf(if (upper) ContinuationStatus.UPPER else ContinuationStatus.LOWER),
+            val input = emptyColumn(
+                if (upper) ContinuationStatus.UPPER else ContinuationStatus.LOWER,
                 lowerStrict = listOf(!upper),
                 upperStrict = listOf(upper),
             )
@@ -290,15 +265,7 @@ class ExactContinuationTest {
 
     @Test
     fun `strict fixed endpoints should decline without a source refutation`() {
-        val input = ExactContinuationInput(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(BigFraction.ZERO),
-            listOf(BigFraction.ZERO),
-            emptyList(),
-            listOf(ContinuationStatus.FIXED),
-            lowerStrict = listOf(true),
-        )
+        val input = emptyColumn(ContinuationStatus.FIXED, upper = BigFraction.ZERO, lowerStrict = listOf(true))
 
         val result = ExactContinuation(input).resume()
 
@@ -309,15 +276,7 @@ class ExactContinuationTest {
 
     @Test
     fun `strict materialization should not replenish an exhausted allowance`() {
-        val input = ExactContinuationInput(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(BigFraction.ZERO),
-            listOf(BigFraction.ONE),
-            emptyList(),
-            listOf(ContinuationStatus.LOWER),
-            lowerStrict = listOf(true),
-        )
+        val input = emptyColumn(ContinuationStatus.LOWER, lowerStrict = listOf(true))
         val completed = ExactContinuation(input).resume()
         val limits = ExactContinuationLimits(maxWork = completed.metrics.work - 1L)
         val session = ExactContinuation(input)
@@ -335,15 +294,7 @@ class ExactContinuationTest {
 
     @Test
     fun `cancelled strict continuation should not publish an interior point`() {
-        val input = ExactContinuationInput(
-            listOf(emptyList()),
-            emptyList(),
-            listOf(BigFraction.ZERO),
-            listOf(BigFraction.ONE),
-            emptyList(),
-            listOf(ContinuationStatus.LOWER),
-            lowerStrict = listOf(true),
-        )
+        val input = emptyColumn(ContinuationStatus.LOWER, lowerStrict = listOf(true))
 
         val result = ExactContinuation(input).resume(cancellation = ExecutionControl { true })
 
@@ -355,20 +306,7 @@ class ExactContinuationTest {
     @Test
     fun `strict feasibility should retain exact equations across a precision restart`() {
         val huge = BigFraction.of(BIG_ONE shl 100, BIG_ONE)
-        val input = ExactContinuationInput(
-            listOf(listOf(0 to huge, 1 to BigFraction.ONE), listOf(0 to BigFraction.ONE, 1 to huge)),
-            List(2) { BigFraction.ONE },
-            List(4) { BigFraction.ZERO },
-            listOf(null, null, BigFraction.ZERO, BigFraction.ZERO),
-            listOf(0, 1),
-            listOf(
-                ContinuationStatus.BASIC,
-                ContinuationStatus.BASIC,
-                ContinuationStatus.FIXED,
-                ContinuationStatus.FIXED,
-            ),
-            lowerStrict = listOf(true, true, false, false),
-        )
+        val input = coupledColumns(huge, lowerStrict = listOf(true, true, false, false))
 
         val result = ExactContinuation(input).resume()
 
@@ -451,14 +389,7 @@ class ExactContinuationTest {
     @Test
     fun `oversized rational import should use exact source values`() {
         val large = BigFraction.of(BIG_ONE shl 180, BIG_ONE)
-        val input = ExactContinuationInput(
-            listOf(listOf(0 to large)),
-            listOf(BigFraction.ONE),
-            listOf(null, BigFraction.ZERO),
-            listOf(null, BigFraction.ZERO),
-            listOf(0),
-            listOf(ContinuationStatus.BASIC, ContinuationStatus.FIXED),
-        )
+        val input = singleColumn(ContinuationStatus.BASIC, ContinuationStatus.FIXED, coefficient = large, lower = null)
 
         val result = ExactContinuation(input).resume()
 
@@ -469,14 +400,7 @@ class ExactContinuationTest {
 
     @Test
     fun `cancelled import should keep its completed checkpoint`() {
-        val input = ExactContinuationInput(
-            listOf(listOf(0 to BigFraction.ONE)),
-            listOf(BigFraction.ONE),
-            List(2) { BigFraction.ZERO },
-            List(2) { null },
-            listOf(0),
-            listOf(ContinuationStatus.BASIC, ContinuationStatus.LOWER),
-        )
+        val input = singleColumn(ContinuationStatus.BASIC, ContinuationStatus.LOWER, logicalUpper = null)
         val session = ExactContinuation(input)
 
         val cancelled = session.resume(cancellation = ExecutionControl { true })
@@ -489,14 +413,7 @@ class ExactContinuationTest {
 
     @Test
     fun `resource ceilings should decline without certifying a candidate`() {
-        val input = ExactContinuationInput(
-            listOf(listOf(0 to BigFraction.ONE)),
-            listOf(BigFraction.ONE),
-            List(2) { BigFraction.ZERO },
-            List(2) { null },
-            listOf(0),
-            listOf(ContinuationStatus.BASIC, ContinuationStatus.LOWER),
-        )
+        val input = singleColumn(ContinuationStatus.BASIC, ContinuationStatus.LOWER, logicalUpper = null)
         val cases = listOf(
             ExactContinuationLimits(maxRows = 0) to ContinuationDecline.DIMENSION,
             ExactContinuationLimits(maxWork = 0) to ContinuationDecline.WORK,
@@ -514,14 +431,7 @@ class ExactContinuationTest {
 
     @Test
     fun `fixed nonbasics should not repair an impossible row`() {
-        val input = ExactContinuationInput(
-            listOf(listOf(0 to BigFraction.ONE)),
-            listOf(BigFraction.ONE),
-            List(2) { BigFraction.ZERO },
-            List(2) { BigFraction.ZERO },
-            listOf(1),
-            listOf(ContinuationStatus.FIXED, ContinuationStatus.BASIC),
-        )
+        val input = singleColumn(ContinuationStatus.FIXED, ContinuationStatus.BASIC, upper = BigFraction.ZERO)
 
         val result = ExactContinuation(input).resume()
 
@@ -533,14 +443,7 @@ class ExactContinuationTest {
     @Test
     fun `free nonbasics should move in either direction during feasibility`() {
         for (rhs in listOf(BigFraction.ONE, BigFraction.MINUS_ONE)) {
-            val input = ExactContinuationInput(
-                listOf(listOf(0 to BigFraction.ONE)),
-                listOf(rhs),
-                listOf(null, BigFraction.ZERO),
-                listOf(null, BigFraction.ZERO),
-                listOf(1),
-                listOf(ContinuationStatus.FREE, ContinuationStatus.BASIC),
-            )
+            val input = singleColumn(ContinuationStatus.FREE, ContinuationStatus.BASIC, rhs = rhs, lower = null)
 
             val result = ExactContinuation(input).resume()
 
@@ -552,19 +455,7 @@ class ExactContinuationTest {
     @Test
     fun `fixed width intermediate scalars should respect the configured bit limit`() {
         val h = BigFraction.ofLong(1L shl 20)
-        val input = ExactContinuationInput(
-            listOf(listOf(0 to h, 1 to BigFraction.ONE), listOf(0 to BigFraction.ONE, 1 to h)),
-            List(2) { BigFraction.ONE },
-            List(4) { BigFraction.ZERO },
-            listOf(null, null, BigFraction.ZERO, BigFraction.ZERO),
-            listOf(0, 1),
-            listOf(
-                ContinuationStatus.BASIC,
-                ContinuationStatus.BASIC,
-                ContinuationStatus.FIXED,
-                ContinuationStatus.FIXED,
-            ),
-        )
+        val input = coupledColumns(h)
 
         for (resumed in listOf(false, true)) {
             val session = ExactContinuation(input)
@@ -578,4 +469,51 @@ class ExactContinuationTest {
             assertNull(result.ray)
         }
     }
+
+    private fun singleColumn(
+        column: ContinuationStatus,
+        logical: ContinuationStatus,
+        coefficient: BigFraction = BigFraction.ONE,
+        rhs: BigFraction = BigFraction.ONE,
+        lower: BigFraction? = BigFraction.ZERO,
+        upper: BigFraction? = null,
+        logicalUpper: BigFraction? = BigFraction.ZERO,
+    ) = ExactContinuationInput(
+        listOf(listOf(0 to coefficient)),
+        listOf(rhs),
+        listOf(lower, BigFraction.ZERO),
+        listOf(upper, logicalUpper),
+        listOf(if (column == ContinuationStatus.BASIC) 0 else 1),
+        listOf(column, logical),
+    )
+
+    private fun emptyColumn(
+        status: ContinuationStatus,
+        lower: BigFraction? = BigFraction.ZERO,
+        upper: BigFraction? = BigFraction.ONE,
+        lowerStrict: List<Boolean> = emptyList(),
+        upperStrict: List<Boolean> = emptyList(),
+    ) = ExactContinuationInput(
+        listOf(emptyList()),
+        emptyList(),
+        listOf(lower),
+        listOf(upper),
+        emptyList(),
+        listOf(status),
+        lowerStrict,
+        upperStrict,
+    )
+
+    private fun coupledColumns(
+        diagonal: BigFraction,
+        lowerStrict: List<Boolean> = emptyList(),
+    ) = ExactContinuationInput(
+        listOf(listOf(0 to diagonal, 1 to BigFraction.ONE), listOf(0 to BigFraction.ONE, 1 to diagonal)),
+        List(2) { BigFraction.ONE },
+        List(4) { BigFraction.ZERO },
+        listOf(null, null, BigFraction.ZERO, BigFraction.ZERO),
+        listOf(0, 1),
+        List(2) { ContinuationStatus.BASIC } + List(2) { ContinuationStatus.FIXED },
+        lowerStrict,
+    )
 }

@@ -19,7 +19,7 @@ class LpBoundCertificationTest {
                 addRow(intArrayOf(row, (row + 1) % n), longArrayOf(2L, 1L), Relation.EQ, 1L)
             }
         }.build(Sense.MINIMIZE)
-        val basis = Basis(IntArray(n) { it }, Array(2 * n) { if (it < n) VarStatus.BASIC else VarStatus.FIXED })
+        val basis = structuralBasis(n, VarStatus.FIXED)
         var pollsLeft = Int.MAX_VALUE
         val meter = ReconstructionMeter(cancellation = ExecutionControl { --pollsLeft <= 0 })
         val authority = ReconstructionAuthority(model, meter)
@@ -42,15 +42,11 @@ class LpBoundCertificationTest {
         val zero = ExactLpNumber.of(0L)
         val source = assertNotNull(LpExactState(exactModel(
             List(3) { exactColumn() } + List(3) { exactColumn(0L) },
-            matrix = List(3) { column ->
-                listOf(column to 2L, (column + 1) % 3 to 1L).sortedBy { it.first }
-                    .map { (row, value) -> ExactLpEntry(row, ExactLpNumber.of(value)) }
-            },
+            matrix = List(3) { cyclicColumn(it, 3) },
             rhs = LongArray(3),
             objective = ExactLpObjective(List(3) { ExactLpNumber.of(-1L) } + List(3) { zero }),
         )).toWorkingModel())
-        val basis = Basis(intArrayOf(0, 1, 2),
-            Array(6) { if (it < 3) VarStatus.BASIC else VarStatus.AT_LOWER })
+        val basis = structuralBasis(3)
         val cases = listOf(
             ReconstructionLimits(maxBasisDimension = 2) to false,
             ReconstructionLimits(maxBasisDimension = 3, maxBasisFill = 0) to false,
@@ -73,11 +69,7 @@ class LpBoundCertificationTest {
             val bounds = if (upper) ExactLpBounds(upper = ExactLpSide(zero)) else
                 ExactLpBounds(ExactLpSide(zero))
             val source = assertNotNull(LpExactState(ExactLpModel(
-                List(size) { column ->
-                    listOf(column to 2L, (column + 1) % size to if (column == size - 1) -1L else 1L)
-                        .sortedBy { it.first }
-                        .map { (row, coefficient) -> ExactLpEntry(row, ExactLpNumber.of(coefficient)) }
-                },
+                List(size) { cyclicColumn(it, size, next = if (it == size - 1) -1L else 1L) },
                 List(size) { zero },
                 List(size * 2) { ExactLpColumn(bounds) },
                 List(size) { ExactLpRow() },
@@ -90,12 +82,9 @@ class LpBoundCertificationTest {
                     }
                 } + List(size) { zero }),
             )).toWorkingModel())
-            val basis = Basis(IntArray(size) { it }, Array(size * 2) {
-                if (it < size) VarStatus.BASIC else if (upper) VarStatus.AT_UPPER else VarStatus.AT_LOWER
-            })
+            val basis = structuralBasis(size, if (upper) VarStatus.AT_UPPER else VarStatus.AT_LOWER)
 
-            val result = certifyLpBoundOnly(source, DoubleArray(size) { sign * 0.99 },
-                ReconstructionLimits(maxAttempts = 1), basis = basis)
+            val result = certifyInBasis(source, DoubleArray(size) { sign * 0.99 }, basis)
 
             assertEquals(BigFraction.ZERO, assertNotNull(result.bound).value)
         }
@@ -114,21 +103,15 @@ class LpBoundCertificationTest {
             val source = assertNotNull(LpExactState(exactModel(
                 List(size) { ExactLpColumn(if (it < openColumns) bounds else boxed) } +
                     List(size) { ExactLpColumn(bounds) },
-                matrix = List(size) { column ->
-                    listOf(column to 2L, (column + 1) % size to 1L).sortedBy { it.first }
-                        .map { (row, coefficient) -> ExactLpEntry(row, ExactLpNumber.of(coefficient)) }
-                },
+                matrix = List(size) { cyclicColumn(it, size) },
                 rhs = LongArray(size),
                 objective = ExactLpObjective(
                     List(size) { ExactLpNumber.of(sign * if (it == 0) 3L else 2L) } + List(size) { zero },
                 ),
             )).toWorkingModel())
-            val basis = Basis(IntArray(size) { it }, Array(size * 2) {
-                if (it < size) VarStatus.BASIC else if (upper) VarStatus.AT_UPPER else VarStatus.AT_LOWER
-            })
+            val basis = structuralBasis(size, if (upper) VarStatus.AT_UPPER else VarStatus.AT_LOWER)
 
-            val result = certifyLpBoundOnly(source, DoubleArray(size) { sign * 0.99 },
-                ReconstructionLimits(maxAttempts = 1), basis = basis)
+            val result = certifyInBasis(source, DoubleArray(size) { sign * 0.99 }, basis)
 
             assertEquals(BigFraction.ZERO, assertNotNull(result.bound).value)
         }
@@ -140,12 +123,7 @@ class LpBoundCertificationTest {
         val zero = ExactLpNumber.of(0L)
         val eighth = BigFraction.ofLong(8L).reciprocal()
         val source = assertNotNull(LpExactState(ExactLpModel(
-            List(size) { column ->
-                listOf(column to if (column == 0) 2L else -2L,
-                    (column + 1) % size to if (column == size - 1) -1L else 1L)
-                    .sortedBy { it.first }
-                    .map { (row, coefficient) -> ExactLpEntry(row, ExactLpNumber.of(coefficient)) }
-            },
+            List(size) { cyclicColumn(it, size, if (it == 0) 2L else -2L, if (it == size - 1) -1L else 1L) },
             List(size) { zero },
             List(size * 2) { exactColumn(0L) },
             List(size) { ExactLpRow() },
@@ -157,11 +135,9 @@ class LpBoundCertificationTest {
                 }
             } + List(size) { zero }),
         )).toWorkingModel())
-        val basis = Basis(IntArray(size) { it },
-            Array(size * 2) { if (it < size) VarStatus.BASIC else VarStatus.AT_LOWER })
+        val basis = structuralBasis(size)
 
-        val result = certifyLpBoundOnly(source, DoubleArray(size) { if (it == 0) -0.125 else 0.0 },
-            ReconstructionLimits(maxAttempts = 1), basis = basis)
+        val result = certifyInBasis(source, DoubleArray(size) { if (it == 0) -0.125 else 0.0 }, basis)
 
         assertNull(result.bound)
     }
@@ -170,22 +146,17 @@ class LpBoundCertificationTest {
     fun `large basis repair should certify only admitted open directions`() {
         val size = 129
         val zero = ExactLpNumber.of(0L)
-        val basis = Basis(IntArray(size) { it },
-            Array(size * 2) { if (it < size) VarStatus.BASIC else VarStatus.AT_LOWER })
+        val basis = structuralBasis(size)
         for (boxed in listOf(true, false)) {
             val source = assertNotNull(LpExactState(exactModel(
                 List(size) { column -> exactColumn(0L, 1L.takeIf { boxed && column > 0 }) } +
                     List(size) { exactColumn(0L) },
-                matrix = List(size) { column ->
-                    listOf(column to 2L, (column + 1) % size to 1L).sortedBy { it.first }
-                        .map { (row, coefficient) -> ExactLpEntry(row, ExactLpNumber.of(coefficient)) }
-                },
+                matrix = List(size) { cyclicColumn(it, size) },
                 rhs = LongArray(size),
                 objective = ExactLpObjective(List(size) { ExactLpNumber.of(-3L) } + List(size) { zero }),
             )).toWorkingModel())
 
-            val result = certifyLpBoundOnly(source, DoubleArray(size) { -0.99 },
-                ReconstructionLimits(maxAttempts = 1), basis = basis)
+            val result = certifyInBasis(source, DoubleArray(size) { -0.99 }, basis)
 
             assertEquals(0, result.metrics.pointChecks)
             if (boxed) {
@@ -224,11 +195,9 @@ class LpBoundCertificationTest {
             ExactLpObjective(List(size) { ExactLpNumber.of(if (it == 1) -4L else -3L) } +
                 List(size) { zero }),
         )).toWorkingModel())
-        val basis = Basis(IntArray(size) { it },
-            Array(size * 2) { if (it < size) VarStatus.BASIC else VarStatus.AT_LOWER })
+        val basis = structuralBasis(size)
 
-        val result = certifyLpBoundOnly(source, DoubleArray(size) { -0.99 },
-            ReconstructionLimits(maxAttempts = 1), basis = basis)
+        val result = certifyInBasis(source, DoubleArray(size) { -0.99 }, basis)
 
         assertTrue(assertNotNull(result.bound).value < BigFraction.ZERO)
         assertEquals(2, assertNotNull(result.metrics.basisRepair).restrictedColumns)
@@ -243,11 +212,9 @@ class LpBoundCertificationTest {
             rhs = longArrayOf(5L, 5L),
             costs = longArrayOf(-1L, -1L, 0L, 0L),
         )).toWorkingModel())
-        val basis = Basis(intArrayOf(0, 1), arrayOf(VarStatus.BASIC, VarStatus.BASIC,
-            VarStatus.AT_LOWER, VarStatus.AT_LOWER))
+        val basis = structuralBasis(2)
 
-        val result = certifyLpBoundOnly(source, doubleArrayOf(-0.3 + 1e-10, -0.1 - 1e-10),
-            ReconstructionLimits(maxAttempts = 1), basis = basis)
+        val result = certifyInBasis(source, doubleArrayOf(-0.3 + 1e-10, -0.1 - 1e-10), basis)
 
         assertEquals(BigFraction.ofLong(-2L), assertNotNull(result.bound).value)
         val repair = assertNotNull(result.metrics.basisRepair)
@@ -260,10 +227,9 @@ class LpBoundCertificationTest {
 
     @Test
     fun `singleton basis equations should recover fractional multipliers`() {
-        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER))
+        val basis = structuralBasis(1)
 
-        val result = certifyLpBoundOnly(model(upper = null, coefficient = 3L, rhs = 1L),
-            doubleArrayOf(-1.0 / 3.0), ReconstructionLimits(maxAttempts = 1), basis = basis)
+        val result = certifyInBasis(model(upper = null, coefficient = 3L, rhs = 1L), doubleArrayOf(-1.0 / 3.0), basis)
 
         assertEquals(BigFraction.ofLong(-3L).reciprocal(), assertNotNull(result.bound).value)
         assertEquals(1, assertNotNull(result.metrics.basisRepair).peeledRows)
@@ -300,10 +266,9 @@ class LpBoundCertificationTest {
             rhs = longArrayOf(3L, 4L, 4L),
             objective = ExactLpObjective(List(3) { ExactLpNumber.of(-1L) } + List(3) { zero }),
         )).toWorkingModel())
-        val basis = Basis(intArrayOf(0, 1, 2), Array(6) { if (it < 3) VarStatus.BASIC else VarStatus.AT_LOWER })
+        val basis = structuralBasis(3)
 
-        val result = certifyLpBoundOnly(source, doubleArrayOf(-0.2 + 1e-10, -0.4 - 1e-10, -0.2 + 1e-10),
-            ReconstructionLimits(maxAttempts = 1), basis = basis)
+        val result = certifyInBasis(source, doubleArrayOf(-0.2 + 1e-10, -0.4 - 1e-10, -0.2 + 1e-10), basis)
 
         assertEquals(BigFraction.ofLong(-3L), assertNotNull(result.bound).value)
         val repair = assertNotNull(result.metrics.basisRepair)
@@ -322,8 +287,7 @@ class LpBoundCertificationTest {
         )).toWorkingModel())
         val basis = Basis(intArrayOf(1, 0), arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.AT_LOWER))
 
-        val result = certifyLpBoundOnly(source, doubleArrayOf(2.0, -1.0 + 1e-10),
-            ReconstructionLimits(maxAttempts = 1), basis = basis)
+        val result = certifyInBasis(source, doubleArrayOf(2.0, -1.0 + 1e-10), basis)
 
         val bound = assertNotNull(result.bound)
         assertEquals(BigFraction.ofLong(7L), bound.value)
@@ -333,10 +297,9 @@ class LpBoundCertificationTest {
 
     @Test
     fun `singular retained basis should supply no bound on an open objective`() {
-        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER))
+        val basis = structuralBasis(1)
 
-        val result = certifyLpBoundOnly(model(upper = null, coefficient = 0L), doubleArrayOf(-1.0),
-            ReconstructionLimits(maxAttempts = 1), basis = basis)
+        val result = certifyInBasis(model(upper = null, coefficient = 0L), doubleArrayOf(-1.0), basis)
 
         assertNull(result.bound)
         assertEquals("SINGULAR", assertNotNull(result.metrics.basisRepair).decline)
@@ -344,7 +307,7 @@ class LpBoundCertificationTest {
 
     @Test
     fun `basis derived bounds should require both acceptance gates`() {
-        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER))
+        val basis = structuralBasis(1)
         for (denied in listOf(LpCertifier.RATIONAL, LpCertifier.EXACT_BASIS)) {
             val result = certifyLpBoundOnly(model(upper = null, coefficient = 3L, rhs = 1L),
                 doubleArrayOf(-1.0 / 3.0), ReconstructionLimits(maxAttempts = 1),
@@ -359,7 +322,7 @@ class LpBoundCertificationTest {
 
     @Test
     fun `basis repair observers should charge certificate work once`() {
-        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER))
+        val basis = structuralBasis(1)
         val certifiers = ArrayList<LpCertifier>()
         var work = 0L
         val observer = object : SilentCertificationObserver() {
@@ -606,6 +569,16 @@ class LpBoundCertificationTest {
         assertEquals(ReconstructionDecline.CANCELLED, result.metrics.decline)
         assertTrue(result.metrics.work > 0L)
     }
+
+    private fun cyclicColumn(column: Int, size: Int, own: Long = 2L, next: Long = 1L): List<ExactLpEntry> =
+        listOf(column to own, (column + 1) % size to next).sortedBy { it.first }
+            .map { (row, coefficient) -> ExactLpEntry(row, ExactLpNumber.of(coefficient)) }
+
+    private fun structuralBasis(size: Int, logicals: VarStatus = VarStatus.AT_LOWER): Basis =
+        Basis(IntArray(size) { it }, Array(size * 2) { if (it < size) VarStatus.BASIC else logicals })
+
+    private fun certifyInBasis(source: LpModel, duals: DoubleArray, basis: Basis): ReconstructedCertificate =
+        certifyLpBoundOnly(source, duals, ReconstructionLimits(maxAttempts = 1), basis = basis)
 
     private fun model(upper: Long? = 10L, coefficient: Long = 1L, rhs: Long = 5L): LpModel {
         val zero = ExactLpNumber.of(0L)

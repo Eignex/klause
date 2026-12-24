@@ -15,22 +15,8 @@ import kotlin.test.assertTrue
 class LpExactContinuationTest {
     @Test
     fun `target admission should spend caller funding beyond fixed work and allocation envelopes`() {
-        val rows = 128
-        val premises = ExactLpPremises(emptyList(), List(8192) { it })
-        val source = exactModel(
-            List(rows + 1) { exactColumn() },
-            rhs = LongArray(rows),
-            rows = List(rows) { ExactLpRow(premises = premises) },
-        )
-        val model = assertNotNull(LpExactState(source).toWorkingModel())
-        var exports = 0
-        val solver = object : UnsolvedLp() {
-            override fun continuationBasis(model: LpModel): Basis {
-                exports++
-                return Basis(IntArray(rows) { it + 1 },
-                    Array(rows + 1) { if (it == 0) VarStatus.FREE else VarStatus.BASIC })
-            }
-        }
+        val model = premisedModel(rows = 128)
+        val solver = ExportingLp { logicalBasis(rows = 128) }
         val limits = ExactContinuationLimits(maxWork = 4_000_000L, maxAllocation = 16L * 1024L * 1024L)
         val cases = listOf(
             limits.copy(maxWork = 1_000_000L) to ContinuationDecline.WORK,
@@ -41,7 +27,7 @@ class LpExactContinuationTest {
             assertEquals(reason, refused.metrics.decline)
             assertNull(refused.basis)
         }
-        assertEquals(0, exports)
+        assertEquals(0, solver.exports)
 
         val target = captureContinuationTarget(model, solver, null, limits, ExecutionControl.Never)
 
@@ -49,7 +35,7 @@ class LpExactContinuationTest {
         assertNull(target.metrics.decline)
         assertTrue(target.metrics.work > 1_000_000L)
         assertTrue(target.metrics.allocation > 4L * 1024L * 1024L)
-        assertEquals(1, exports)
+        assertEquals(1, solver.exports)
     }
 
     @Test
@@ -77,16 +63,8 @@ class LpExactContinuationTest {
 
     @Test
     fun `funded identity admission should stop before unaffordable source capture`() {
-        val rows = 128
-        val premises = ExactLpPremises(emptyList(), List(8192) { it })
-        val source = exactModel(
-            List(rows + 1) { exactColumn() },
-            rhs = LongArray(rows),
-            rows = List(rows) { ExactLpRow(premises = premises) },
-        )
-        val model = assertNotNull(LpExactState(source).toWorkingModel())
-        val basis = Basis(IntArray(rows) { it + 1 },
-            Array(rows + 1) { if (it == 0) VarStatus.FREE else VarStatus.BASIC })
+        val model = premisedModel(rows = 128)
+        val basis = logicalBasis(rows = 128)
         val cache = LpExactContinuationCache()
         val limits = ExactContinuationLimits(maxWork = 4_000_000L, maxAllocation = 16L * 1024L * 1024L)
 
@@ -105,9 +83,7 @@ class LpExactContinuationTest {
 
     @Test
     fun `failed admission should retain spending when the caller extends its grant`() {
-        val source = assertNotNull(LpBuilder().apply { addVar(0L, 1L) }
-            .build(Sense.MINIMIZE).authoritativeModel())
-        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE).authorityWorkingModel()
         val basis = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
         val cache = LpExactContinuationCache()
         val limited = continueExactLp(model, basis, cache, limits = ExactContinuationLimits(maxWork = 2L))
@@ -122,19 +98,9 @@ class LpExactContinuationTest {
 
     @Test
     fun `caller funded admission beyond four mebibytes should reach a verified witness`() {
-        val rows = 64
-        val premises = ExactLpPremises(emptyList(), List(8192) { it })
-        val source = exactModel(
-            List(rows + 1) { exactColumn() },
-            rhs = LongArray(rows),
-            rows = List(rows) { ExactLpRow(premises = premises) },
-        )
-        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        val model = premisedModel(rows = 64)
         val cache = LpExactContinuationCache()
-        val solver = object : UnsolvedLp() {
-            override fun continuationBasis(model: LpModel) = Basis(IntArray(rows) { it + 1 },
-                Array(rows + 1) { if (it == 0) VarStatus.FREE else VarStatus.BASIC })
-        }
+        val solver = ExportingLp { logicalBasis(rows = 64) }
 
         val result = certifyLpResult(model, solver, null, continuationCache = cache,
             claim = LpClaim.FEASIBLE_COMPLETION)
@@ -148,23 +114,15 @@ class LpExactContinuationTest {
 
     @Test
     fun `retained certification should fund target export from the remaining grant`() {
-        val source = assertNotNull(LpBuilder().apply { addVar(0L, 1L) }
-            .build(Sense.MINIMIZE).authoritativeModel())
-        val model = assertNotNull(LpExactState(source).toWorkingModel())
-        var exports = 0
-        val solver = object : UnsolvedLp() {
-            override fun continuationBasis(model: LpModel): Basis {
-                exports++
-                return Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
-            }
-        }
+        val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE).authorityWorkingModel()
+        val solver = ExportingLp { Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER)) }
         val cache = LpExactContinuationCache()
         cache.accountInput(100L, 0L, 0L)
 
         val result = certifyLpResult(model, solver, null, continuationCache = cache,
             continuationLimits = ExactContinuationLimits(maxWork = 100L), claim = LpClaim.FEASIBLE_COMPLETION)
 
-        assertEquals(0, exports)
+        assertEquals(0, solver.exports)
         assertNull(result.witness)
         assertEquals(ContinuationDecline.WORK, assertNotNull(result.continuation).decline)
         assertEquals(100L, cache.usedWork)
@@ -175,11 +133,9 @@ class LpExactContinuationTest {
         val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE)
         val cache = LpExactContinuationCache()
         var cancelled = false
-        val solver = object : UnsolvedLp() {
-            override fun continuationBasis(model: LpModel): Basis {
-                cancelled = true
-                return Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
-            }
+        val solver = ExportingLp {
+            cancelled = true
+            Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
         }
 
         val target = captureContinuationTarget(model, solver, null, ExactContinuationLimits(),
@@ -265,13 +221,7 @@ class LpExactContinuationTest {
     @Test
     fun `structural target declines should skip basis export and admit a retry under current limits`() {
         val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 1L) }
-        var exports = 0
-        val solver = object : UnsolvedLp() {
-            override fun continuationBasis(model: LpModel): Basis {
-                exports++
-                return Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
-            }
-        }
+        val solver = ExportingLp { Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED)) }
         val limits = listOf(
             ExactContinuationLimits(maxRows = 0),
             ExactContinuationLimits(maxColumns = 1),
@@ -286,22 +236,19 @@ class LpExactContinuationTest {
                 assertNull(declined.basis)
             }
         }
-        assertEquals(0, exports)
+        assertEquals(0, solver.exports)
 
         val admitted = captureContinuationTarget(model, solver, null, ExactContinuationLimits(), ExecutionControl.Never)
 
         assertNotNull(admitted.basis)
         assertNull(admitted.metrics.decline)
-        assertEquals(1, exports)
+        assertEquals(1, solver.exports)
     }
 
     @Test
     fun `cancelled and exhausted structural target attempts should not survive a fresh invocation`() {
         val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 1L) }
-        val solver = object : UnsolvedLp() {
-            override fun continuationBasis(model: LpModel) =
-                Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
-        }
+        val solver = ExportingLp { Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED)) }
         val cases = listOf(
             Triple(ExactContinuationLimits(maxRows = 0, maxWork = 0L), ExecutionControl.Never,
                 ContinuationDecline.WORK),
@@ -325,15 +272,7 @@ class LpExactContinuationTest {
 
     @Test
     fun `repeated continuation should not replenish exhausted feasibility pivots`() {
-        val source = assertNotNull(
-            LpBuilder().apply {
-                repeat(4) { j ->
-                    addVar(0L, 10L)
-                    addRow(intArrayOf(j), longArrayOf(3L), Relation.GE, 1L)
-                }
-            }.build(Sense.MINIMIZE).authoritativeModel(),
-        )
-        val state = LpExactState(source)
+        val state = thirdsModel(4, Relation.GE).authorityState()
         val basis = Basis(IntArray(4) { 4 + it }, Array(8) { if (it < 4) VarStatus.AT_LOWER else VarStatus.BASIC })
         val cache = LpExactContinuationCache()
         val limited = continueExactLp(
@@ -361,12 +300,7 @@ class LpExactContinuationTest {
 
     @Test
     fun `unchanged partial imports should retain the exhausted import allowance`() {
-        val model = LpBuilder().apply {
-            repeat(2) { j ->
-                addVar(0L, 10L)
-                addRow(intArrayOf(j), longArrayOf(3L), Relation.EQ, 1L)
-            }
-        }.build(Sense.MINIMIZE)
+        val model = thirdsModel(2, Relation.EQ)
         val basis = Basis(
             intArrayOf(0, 1), arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.FIXED, VarStatus.FIXED),
         )
@@ -392,12 +326,7 @@ class LpExactContinuationTest {
 
     @Test
     fun `a changed ordered target should invalidate an unfinished import`() {
-        val model = LpBuilder().apply {
-            repeat(2) { j ->
-                addVar(0L, 10L)
-                addRow(intArrayOf(j), longArrayOf(3L), Relation.EQ, 1L)
-            }
-        }.build(Sense.MINIMIZE)
+        val model = thirdsModel(2, Relation.EQ)
         val statuses = arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.FIXED, VarStatus.FIXED)
         val cache = LpExactContinuationCache()
         val limits = ExactContinuationLimits(maxImportPivots = 1)
@@ -417,12 +346,7 @@ class LpExactContinuationTest {
 
     @Test
     fun `source verification should resume a limited import`() {
-        val model = LpBuilder().apply {
-            repeat(4) { j ->
-                addVar(0L, 10L)
-                addRow(intArrayOf(j), longArrayOf(3L), Relation.GE, 1L)
-            }
-        }.build(Sense.MINIMIZE)
+        val model = thirdsModel(4, Relation.GE)
         val basis = Basis(IntArray(4) { 4 + it }, Array(8) { if (it < 4) VarStatus.AT_LOWER else VarStatus.BASIC })
         val cache = LpExactContinuationCache()
 
@@ -548,16 +472,9 @@ class LpExactContinuationTest {
 
     @Test
     fun `retracting conflicting bounds should restore a coupled source witness`() {
-        val source = assertNotNull(singleRowLp(longArrayOf(1L, 1L), Relation.EQ, 1L) {
-            addVar(0L, 10L)
-            addVar(0L, 10L)
-        }.authoritativeModel())
-        val trail = LpBoundTrail(source)
         val basis = Basis(intArrayOf(2), arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER, VarStatus.BASIC))
         val cache = LpExactContinuationCache()
-        assertNotNull(continueExactLp(assertNotNull(trail.state.toWorkingModel()), basis, cache).witness)
-        assertTrue(trail.push())
-        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 11L))
+        val trail = continuedConflict(basis, cache)
         val conflict = continueExactLp(assertNotNull(trail.state.toWorkingModel()), basis, cache)
         assertNotNull(conflict.conflict)
         assertTrue(trail.pop(0))
@@ -572,9 +489,7 @@ class LpExactContinuationTest {
 
     @Test
     fun `bound edits should retain the exhausted continuation allowance`() {
-        val source = assertNotNull(LpBuilder().apply { addVar(0L, 10L) }
-            .build(Sense.MINIMIZE).authoritativeModel())
-        val trail = LpBoundTrail(source)
+        val trail = LpBoundTrail(LpBuilder().apply { addVar(0L, 10L) }.build(Sense.MINIMIZE).authorityState())
         val basis = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
         val cache = LpExactContinuationCache()
         assertNotNull(continueExactLp(assertNotNull(trail.state.toWorkingModel()), basis, cache).witness)
@@ -593,16 +508,9 @@ class LpExactContinuationTest {
 
     @Test
     fun `a retained tableau should explain an incompatible new bound from the current scope`() {
-        val source = assertNotNull(singleRowLp(longArrayOf(1L, 1L), Relation.EQ, 1L) {
-            addVar(0L, 10L)
-            addVar(0L, 10L)
-        }.authoritativeModel())
-        val trail = LpBoundTrail(source)
         val basis = Basis(intArrayOf(2), arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER, VarStatus.BASIC))
         val cache = LpExactContinuationCache()
-        assertNotNull(continueExactLp(assertNotNull(trail.state.toWorkingModel()), basis, cache).witness)
-        assertTrue(trail.push())
-        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 11L))
+        val trail = continuedConflict(basis, cache)
 
         val proof = assertNotNull(continueRetainedExactLp(
             trail.state, cache, ExecutionControl.Never, ExactContinuationLimits(), fullEffort = false,
@@ -615,9 +523,7 @@ class LpExactContinuationTest {
 
     @Test
     fun `a cancelled bound update should allow a current source retry`() {
-        val source = assertNotNull(LpBuilder().apply { addVar(0L, 10L) }
-            .build(Sense.MINIMIZE).authoritativeModel())
-        val trail = LpBoundTrail(source)
+        val trail = LpBoundTrail(LpBuilder().apply { addVar(0L, 10L) }.build(Sense.MINIMIZE).authorityState())
         val basis = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
         val cache = LpExactContinuationCache()
         val initial = assertNotNull(trail.state.toWorkingModel())
@@ -669,5 +575,43 @@ class LpExactContinuationTest {
         assertEquals(ContinuationDecline.CANCELLED, cancelled.metrics.decline)
         assertNull(missing.witness)
         assertNull(cancelled.witness)
+    }
+
+    private class ExportingLp(private val basis: () -> Basis) : UnsolvedLp() {
+        var exports = 0
+            private set
+
+        override fun continuationBasis(model: LpModel): Basis {
+            exports++
+            return basis()
+        }
+    }
+
+    // The premises make the source expensive to admit.
+    private fun premisedModel(rows: Int): LpModel {
+        val premises = ExactLpPremises(emptyList(), List(8192) { it })
+        val source = exactModel(
+            List(rows + 1) { exactColumn() },
+            rhs = LongArray(rows),
+            rows = List(rows) { ExactLpRow(premises = premises) },
+        )
+        return assertNotNull(LpExactState(source).toWorkingModel())
+    }
+
+    private fun logicalBasis(rows: Int): Basis = Basis(IntArray(rows) { it + 1 },
+        Array(rows + 1) { if (it == 0) VarStatus.FREE else VarStatus.BASIC })
+
+    private fun thirdsModel(count: Int, relation: Relation): LpModel =
+        separateRows(count, 3L, relation, 1L) { addVar(0L, 10L) }
+
+    private fun continuedConflict(basis: Basis, cache: LpExactContinuationCache): LpBoundTrail {
+        val trail = LpBoundTrail(singleRowLp(longArrayOf(1L, 1L), Relation.EQ, 1L) {
+            addVar(0L, 10L)
+            addVar(0L, 10L)
+        }.authorityState())
+        assertNotNull(continueExactLp(assertNotNull(trail.state.toWorkingModel()), basis, cache).witness)
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 11L))
+        return trail
     }
 }

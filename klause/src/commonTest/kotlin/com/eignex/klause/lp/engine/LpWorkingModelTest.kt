@@ -102,7 +102,6 @@ class LpWorkingModelTest {
 
     @Test
     fun `an auxiliary row should not become source infeasibility or spoil the original factors`() {
-        val one = ExactLpNumber.of(1L)
         val source = LpExactState(
             exactModel(
                 List(2) { exactColumn(0L, 1L) },
@@ -120,13 +119,7 @@ class LpWorkingModelTest {
             val auxiliary = LpWorkingModel(
                 source,
                 source.model.appendScopedRow(
-                    LpScopedRow(
-                        1L,
-                        listOf(0 to one),
-                        ExactLpNumber.of(2L),
-                        exactColumn(0L, 0L),
-                        ExactLpRow(global = false, premises = ExactLpPremises(emptyList(), listOf(7))),
-                    ),
+                    scopedRow(1L, 0 to 1L, rhs = 2L, logical = exactColumn(0L, 0L), metadata = guardedRow(7)),
                 ),
             )
             owner.withWorkingModel(auxiliary) { scope ->
@@ -185,19 +178,16 @@ class LpWorkingModelTest {
 
     @Test
     fun `permanent replacement should drop root deductions and rows from the old objective`() {
-        val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val source = LpExactState(
             exactModel(listOf(exactColumn(0L, 3L)), costs = longArrayOf(1L)),
         )
-        val slack = exactColumn(0L)
-        fun localRow(id: Long, rhs: ExactLpNumber) =
-            LpScopedRow(id, listOf(0 to one), rhs, slack, ExactLpRow(global = false))
+        val local = ExactLpRow(global = false)
         LpScopedSolver(source).use { owner ->
             assertTrue(owner.assertBound(0, true, ExactLpSide(one), 0L))
-            assertTrue(owner.append(localRow(0L, one), false))
+            assertTrue(owner.append(scopedRow(0L, 0 to 1L, rhs = 1L, metadata = local), false))
             assertTrue(owner.push())
-            assertTrue(owner.append(localRow(1L, zero), true))
+            assertTrue(owner.append(scopedRow(1L, 0 to 1L, rhs = 0L, metadata = local), true))
             assertNotNull(owner.solve())
 
             assertTrue(owner.replaceObjective(ExactLpObjective(listOf(ExactLpNumber.of(-1L))), source))
