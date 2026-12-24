@@ -15,8 +15,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 
 internal class AllDifferentPropagator(
-    val boolVars: IntArray,
-    val intVars: IntArray,
     private val vars: IntArray,
     private val presents: IntArray,
     private val exceptSet: LongArray,

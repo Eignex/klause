@@ -7,7 +7,6 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.util.collections.IntArrayList
 
 internal class LexLessPropagator(
-    val boolVars: IntArray,
     val intVars: IntArray,
     private val xs: IntArray,
     private val ys: IntArray,

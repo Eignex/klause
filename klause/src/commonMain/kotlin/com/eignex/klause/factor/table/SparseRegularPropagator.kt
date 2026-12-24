@@ -75,8 +75,6 @@ internal class SparseRegularCsr(
 }
 
 internal class SparseRegularPropagator(
-    val boolVars: IntArray,
-    val intVars: IntArray,
     private val seq: IntArray,
     private val numStates: Int,
     srcStates: IntArray,

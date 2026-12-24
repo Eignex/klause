@@ -67,7 +67,7 @@ class XorPropagatorTest {
             assertNull(state.runToFixpoint(allFactors = true))
             assertTrue(state.pinBool(0, false))
             assertTrue(state.pinBool(1, false))
-            val propagator = XorPropagator(intArrayOf(0, 1, 2), intArrayOf(), literals, 1)
+            val propagator = XorPropagator(intArrayOf(0, 1, 2), literals, 1)
             state.workLimit = state.work + stopAfter - 1
 
             assertFailsWith<FinitePropagationInterrupted> { propagator.propagate(state, 0) }
@@ -91,7 +91,7 @@ class XorPropagatorTest {
             assertTrue(first.pinBool(column, false))
             assertTrue(second.pinBool(column, column == 2))
         }
-        val propagator = XorPropagator(intArrayOf(0, 1, 2), intArrayOf(), literals, 1)
+        val propagator = XorPropagator(intArrayOf(0, 1, 2), literals, 1)
 
         assertFalse(propagator.propagate(first, 0))
         assertTrue(propagator.propagate(second, 0))
@@ -107,7 +107,7 @@ class XorPropagatorTest {
         val state = PropagationState(problem, Assumptions.None)
         assertNull(state.runToFixpoint(allFactors = true))
         for (column in 0..60) assertTrue(state.pinBool(column, false))
-        val propagator = XorPropagator(IntArray(64) { it }, intArrayOf(), literals, 1)
+        val propagator = XorPropagator(IntArray(64) { it }, literals, 1)
         assertTrue(propagator.propagate(state, 0))
         val before = state.work
 
@@ -125,7 +125,7 @@ class XorPropagatorTest {
         assertNull(state.runToFixpoint(allFactors = true))
         state.undoLogging = true
         val root = state.mark()
-        val propagator = XorPropagator(intArrayOf(0, 1, 2, 3), intArrayOf(), literals, 1)
+        val propagator = XorPropagator(intArrayOf(0, 1, 2, 3), literals, 1)
         assertTrue(state.pinBool(0, false))
         assertTrue(state.pinBool(1, false))
         assertTrue(propagator.propagate(state, 0))

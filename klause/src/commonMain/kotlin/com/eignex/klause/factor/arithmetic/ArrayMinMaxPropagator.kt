@@ -11,7 +11,6 @@ internal class ArrayMinMaxPropagator(
     private val result: Int,
     private val xs: IntArray,
     private val max: Boolean,
-    val boolVars: IntArray,
     val intVars: IntArray,
 ) : Propagator {
 

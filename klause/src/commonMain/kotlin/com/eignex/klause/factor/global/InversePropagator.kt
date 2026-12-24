@@ -16,7 +16,6 @@ import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.LongHashSet
 
 internal class InversePropagator(
-    val boolVars: IntArray,
     val intVars: IntArray,
     private val f: IntArray,
     private val g: IntArray,

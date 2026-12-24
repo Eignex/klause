@@ -12,7 +12,6 @@ internal class ProductPropagator(
     private val a: Int,
     private val b: Int,
     private val result: Int,
-    val boolVars: IntArray,
     val intVars: IntArray,
 ) : Propagator {
 

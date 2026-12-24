@@ -9,8 +9,6 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
 
 internal class BinPackingPropagator(
-    val boolVars: IntArray,
-    val intVars: IntArray,
     private val bins: IntArray,
     private val sizes: LongArray,
     private val capacity: Long,
