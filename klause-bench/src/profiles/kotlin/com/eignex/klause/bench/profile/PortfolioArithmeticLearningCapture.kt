@@ -20,10 +20,8 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
-import com.eignex.klause.solver.execution.SourceExecutionKind
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.executionKind
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
@@ -31,8 +29,10 @@ import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
+import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.sun.management.OperatingSystemMXBean

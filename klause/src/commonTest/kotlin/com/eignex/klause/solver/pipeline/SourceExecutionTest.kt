@@ -48,10 +48,8 @@ import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
-import com.eignex.klause.solver.execution.SourceExecutionKind
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.executionKind
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -73,8 +71,10 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
+import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.freeIntegerSource
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.sourceObjective

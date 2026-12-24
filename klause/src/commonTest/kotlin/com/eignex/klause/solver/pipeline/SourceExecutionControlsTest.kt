@@ -17,10 +17,8 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
-import com.eignex.klause.solver.execution.SourceExecutionKind
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.executionKind
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
@@ -30,8 +28,10 @@ import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.buildPortfolioScenario
+import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.freeIntegerSource
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions

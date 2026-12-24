@@ -6,10 +6,8 @@ import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
-import com.eignex.klause.solver.execution.SourceExecutionKind
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceWitnessPublication
-import com.eignex.klause.solver.execution.executionKind
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.TheoryParams
@@ -23,9 +21,11 @@ import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.linearWorkingPlan
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceArithmetic
+import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.containingDeadline
+import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
 import com.eignex.klause.solver.source.requestsNumericalJointRepair

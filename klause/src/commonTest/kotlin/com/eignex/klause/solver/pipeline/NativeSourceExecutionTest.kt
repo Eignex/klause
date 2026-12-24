@@ -35,9 +35,7 @@ import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
-import com.eignex.klause.solver.execution.SourceExecutionKind
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.executionKind
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -55,8 +53,10 @@ import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
+import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.sourceQuadraticObjective

@@ -8,8 +8,8 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.execution.SourceExecutionKind
-import com.eignex.klause.solver.execution.executionKind
+import com.eignex.klause.solver.source.SourceExecutionKind
+import com.eignex.klause.solver.source.executionKind
 import org.junit.BeforeClass
 import java.io.File
 import kotlin.test.Test

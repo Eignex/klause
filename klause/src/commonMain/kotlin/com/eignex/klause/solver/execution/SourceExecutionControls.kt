@@ -20,6 +20,8 @@ import com.eignex.klause.solver.source.ExecutionOptionScope
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceExecutionKind
+import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.presolve
 import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
 import com.eignex.klause.solver.source.requestsNumericalJointRepair
