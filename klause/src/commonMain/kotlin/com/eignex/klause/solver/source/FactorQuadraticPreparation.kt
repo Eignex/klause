@@ -53,11 +53,7 @@ internal fun prepareFactorQuadratic(
             projections = projections.forEngineView(bounded),
             cancellation = token,
         ).also { if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted() }
-    }.let { prepared ->
-        quadratic?.let {
-            prepared.withObjective(it, if (request.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE)
-        } ?: prepared.withObjective(requireNotNull(request.objective), request.maximize)
-    }
+    }.bindObjective(request)
     if (stop()) return SourceRouteSelection(request, request.declined(), stop)
     val route = when (val execution = plan.execution) {
         is PreparedExecution.Polynomial -> SourceProblemRoute.Polynomial(

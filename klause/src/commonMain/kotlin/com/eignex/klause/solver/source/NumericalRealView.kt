@@ -12,7 +12,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.lowering.lowerRealExtremum
 import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.presolve.SourceMapping
@@ -54,15 +53,7 @@ internal fun Problem.withNumericalRealSemantics(
     val margin = semantics.effective.feasibilityTolerance.strictMargin()
     if (margin.isZero || control()) return null
     val tolerance = semantics.effective.feasibilityTolerance
-    var rowScaleLoaded = false
-    var rowScale: ToleranceRowScale? = null
-    fun strictScale(): ToleranceRowScale? {
-        if (!rowScaleLoaded) {
-            rowScale = sourceForRowScale.toleranceRowScale(control)
-            rowScaleLoaded = true
-        }
-        return rowScale
-    }
+    val strictScale by lazy(LazyThreadSafetyMode.NONE) { sourceForRowScale.toleranceRowScale(control) }
     val elementByReal = if (lowerChoices) {
         HashMap<Int, Element>().also { map ->
             for (factor in factors) {
@@ -85,7 +76,7 @@ internal fun Problem.withNumericalRealSemantics(
             when {
                 factor.statesStrictMargin(margin) -> {
                     val row = factor as Linear
-                    val scale = strictScale() ?: return null
+                    val scale = strictScale ?: return null
                     if (!scan.visit(row.size.toLong())) return null
                     rewritten += row.marginRow(strictRowMargin(margin, scale, index))
                     changed = true
