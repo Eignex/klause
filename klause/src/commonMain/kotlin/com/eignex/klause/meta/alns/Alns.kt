@@ -20,6 +20,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
+import com.eignex.klause.result.withStats
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.IncumbentExchange
@@ -801,7 +802,7 @@ internal class Alns(
         }
 
         private fun finish(result: MinimizeResult): MinimizeResult {
-            val completed = withStats(result, stats).withSourceSemantics(problem.semantics)
+            val completed = result.withStats(stats).withSourceSemantics(problem.semantics)
             verdict = completed
             close()
             return completed
@@ -844,15 +845,7 @@ internal class Alns(
 
     private fun withTelemetry(result: MinimizeResult, telemetry: AlnsStats): MinimizeResult {
         val stats = result.stats.copy(alns = result.stats.alns.mergedWith(telemetry))
-        return withStats(result, stats)
-    }
-
-    private fun withStats(result: MinimizeResult, stats: SolveStats): MinimizeResult = when (result) {
-        is MinimizeResult.Optimal -> result.copy(stats = stats)
-        is MinimizeResult.BestFound -> result.copy(stats = stats)
-        is MinimizeResult.Unbounded -> result.copy(stats = stats)
-        is MinimizeResult.Infeasible -> result.copy(stats = stats)
-        is MinimizeResult.Unknown -> result.copy(stats = stats)
+        return result.withStats(stats)
     }
 
     private class AlnsStatsSink {

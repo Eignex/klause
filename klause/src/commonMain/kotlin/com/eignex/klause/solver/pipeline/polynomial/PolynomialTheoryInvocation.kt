@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.polynomial
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.withStats
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap

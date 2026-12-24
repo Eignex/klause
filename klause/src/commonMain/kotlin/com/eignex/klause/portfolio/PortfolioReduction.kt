@@ -3,6 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.withStats
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.OptimalityGap
@@ -31,8 +32,7 @@ internal object PortfolioReduction {
             val winner = results.firstOrNull { it is SolveResult.Sat }
                 ?: results.firstOrNull { it is SolveResult.Unsat }
         ) {
-            is SolveResult.Sat -> winner.copy(stats = stats)
-            is SolveResult.Unsat -> winner.copy(stats = stats)
+            is SolveResult.Sat, is SolveResult.Unsat -> winner.withStats(stats)
             else -> SolveResult.Unknown(unsettledReason(results.filterIsInstance<SolveResult.Unknown>()
                 .map { it.reason }), stats)
         }

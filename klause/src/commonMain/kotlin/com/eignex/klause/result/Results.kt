@@ -197,3 +197,11 @@ sealed interface MinimizeResult {
         override val objectiveValue: Double? = null
     }
 }
+
+internal fun MinimizeResult.withStats(stats: SolveStats): MinimizeResult = when (this) {
+    is MinimizeResult.Optimal -> copy(stats = stats)
+    is MinimizeResult.BestFound -> copy(stats = stats)
+    is MinimizeResult.Unbounded -> copy(stats = stats)
+    is MinimizeResult.Infeasible -> copy(stats = stats)
+    is MinimizeResult.Unknown -> copy(stats = stats)
+}

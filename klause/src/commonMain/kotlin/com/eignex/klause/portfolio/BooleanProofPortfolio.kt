@@ -15,6 +15,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.withStats
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.search.BooleanProofContext
@@ -205,11 +206,7 @@ internal class BooleanProofPortfolio private constructor(
         private fun finish(result: SolveResult): SolveResult {
             if (result is SolveResult.Sat || result is SolveResult.Unsat) terminal = true
             close()
-            return when (result) {
-                is SolveResult.Sat -> result.copy(stats = stats)
-                is SolveResult.Unsat -> result.copy(stats = stats)
-                is SolveResult.Unknown -> result.copy(stats = stats)
-            }.also { done = it }
+            return result.withStats(stats).also { done = it }
         }
 
         override fun close() {
