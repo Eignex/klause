@@ -15,6 +15,8 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
+import com.eignex.klause.solver.neighborhood.pinned
+import com.eignex.klause.solver.neighborhood.unrestricted
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.ComponentResponsibility
 import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
@@ -44,19 +46,37 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class RetainedLinearQueriesTest {
+    private fun plannedQueries(
+        model: Problem,
+        params: TheoryParams = TheoryParams(),
+        maxChecks: Long = Long.MAX_VALUE,
+    ): RetainedLinearQueries {
+        val plan = model.componentPlan()
+        return RetainedLinearQueries(model, params, null) { stop, _ ->
+            plan.search(model, plan.cpSourceDomains(model), maxChecks, stop)
+        }
+    }
+
+    private fun Problem.registered(name: String, components: () -> List<SearchComponent>): PreparedSearchRegistrations {
+        val descriptor = ExecutionComponentDescriptor(
+            name, ComponentResponsibility.BOOLEAN, emptyList(), emptyList(), emptyList(),
+        )
+        return PreparedSearchRegistrations(this, listOf(PreparedSearchRegistration(this, descriptor) { components() }))
+    }
+
+    private fun PreparedSearchRegistrations.openWithin(stop: ExecutionControl): PlannedSearch =
+        open(Long.MAX_VALUE, stop, SearchLearnedDbParams(), null, null)
+
     @Test
     fun `point checking should debit and retain its containing work allowance`() {
         val model = Problem(0, 0, emptyArray(), arrayOf(
             Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(2)),
                 LinearOp.EQ, BigFraction.ONE)),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
-        val plan = model.componentPlan()
         var charged = 0L
         var limit = Long.MAX_VALUE
         val stop = ExecutionControl(Cancellation { charged >= limit }, WorkMeter { charged += it })
-        val queries = RetainedLinearQueries(model, TheoryParams(), null) { token, _ ->
-            plan.search(model, emptyMap(), cancellation = token)
-        }
+        val queries = plannedQueries(model)
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.5),
             exactReals = listOf(BigFraction.ofLong(2).reciprocal()))
 
@@ -76,10 +96,7 @@ class RetainedLinearQueriesTest {
             Linear.exact(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                 listOf(BigFraction.ONE, BigFraction.ofLong(-3)), LinearOp.EQ, BigFraction.ZERO)),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
-        val plan = model.componentPlan()
-        val queries = RetainedLinearQueries(model, TheoryParams(), null) { stop, _ ->
-            plan.search(model, plan.cpSourceDomains(model), cancellation = stop)
-        }
+        val queries = plannedQueries(model)
         val point = Sample(booleanArrayOf(true), longArrayOf(1), doubleArrayOf(third.toDouble()),
             exactReals = listOf(third))
 
@@ -94,10 +111,7 @@ class RetainedLinearQueriesTest {
             Linear.exact(intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
                 listOf(BigFraction.ONE, BigFraction.MINUS_ONE), LinearOp.EQ, BigFraction.ZERO)),
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
-        val plan = model.componentPlan()
-        val queries = RetainedLinearQueries(model, TheoryParams(), null) { stop, _ ->
-            plan.search(model, plan.cpSourceDomains(model), cancellation = stop)
-        }
+        val queries = plannedQueries(model)
         val point = Sample(booleanArrayOf(), longArrayOf(1), doubleArrayOf(0.0), exactReals = listOf(BigFraction.ZERO))
 
         val checked = queries.use { it.checkPoint(point, ExecutionControl.Never) }
@@ -108,10 +122,7 @@ class RetainedLinearQueriesTest {
     @Test
     fun `a refuted point should not constrain a sibling source point`() {
         val model = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(0))))
-        val plan = model.componentPlan()
-        val queries = RetainedLinearQueries(model, TheoryParams(), null) { stop, _ ->
-            plan.search(model, emptyMap(), cancellation = stop)
-        }
+        val queries = plannedQueries(model)
 
         queries.use {
             assertIs<Verification.Rejected>(it.checkPoint(Sample(booleanArrayOf(false), longArrayOf()),
@@ -124,10 +135,7 @@ class RetainedLinearQueriesTest {
     @Test
     fun `point checking should not renew its native check allowance`() {
         val model = Problem(0, 0, emptyArray(), emptyArray())
-        val plan = model.componentPlan()
-        val queries = RetainedLinearQueries(model, TheoryParams(maxLeaves = 1), null) { stop, _ ->
-            plan.search(model, emptyMap(), maxChecks = 1, cancellation = stop)
-        }
+        val queries = plannedQueries(model, TheoryParams(maxLeaves = 1), maxChecks = 1)
         val point = Sample(booleanArrayOf(), longArrayOf())
 
         queries.use {
@@ -139,10 +147,7 @@ class RetainedLinearQueriesTest {
     @Test
     fun `cancelled point checking should withhold acceptance`() {
         val model = Problem(1, 0, emptyArray(), emptyArray())
-        val plan = model.componentPlan()
-        val queries = RetainedLinearQueries(model, TheoryParams(), null) { stop, _ ->
-            plan.search(model, emptyMap(), cancellation = stop)
-        }
+        val queries = plannedQueries(model)
 
         val checked = queries.use {
             it.checkPoint(Sample(booleanArrayOf(false), longArrayOf()), ExecutionControl { true })
@@ -166,8 +171,7 @@ class RetainedLinearQueriesTest {
         }
 
         queries.use {
-            val result = it.check(ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()),
-                ExecutionControl.Never)
+            val result = it.check(unrestricted, ExecutionControl.Never)
 
             assertEquals(true, assertIs<ExactNeighborhoodResult.Witness>(result).sample.boolValue(0))
             assertEquals(1L, it.stats.openHints.componentSelections)
@@ -191,8 +195,7 @@ class RetainedLinearQueriesTest {
         }
 
         queries.use {
-            val result = it.check(ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()),
-                ExecutionControl.Never)
+            val result = it.check(unrestricted, ExecutionControl.Never)
 
             assertEquals(false, assertIs<ExactNeighborhoodResult.Witness>(result).sample.boolValue(0))
             assertEquals(listOf(true, false), checked)
@@ -238,12 +241,11 @@ class RetainedLinearQueriesTest {
             PlannedSearch(SearchSession(listOf(component)), null, null, resources,
                 SearchCandidateHints { true.takeIf { live && !stop() } }).also { search = it }
         }
-        val condition = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
-        assertIs<ExactNeighborhoodResult.Witness>(queries.check(condition, ExecutionControl.Never))
+        assertIs<ExactNeighborhoodResult.Witness>(queries.check(unrestricted, ExecutionControl.Never))
 
         assertNull(search.candidateHints.preferredBool(0))
-        assertIs<ExactNeighborhoodResult.Undecided>(queries.check(condition, ExecutionControl { true }))
-        assertIs<ExactNeighborhoodResult.Witness>(queries.check(condition, ExecutionControl.Never))
+        assertIs<ExactNeighborhoodResult.Undecided>(queries.check(unrestricted, ExecutionControl { true }))
+        assertIs<ExactNeighborhoodResult.Witness>(queries.check(unrestricted, ExecutionControl.Never))
         queries.close()
 
         assertNull(search.candidateHints.preferredBool(0))
@@ -253,16 +255,12 @@ class RetainedLinearQueriesTest {
     @Test
     fun `retained queries should not renew their containing node allowance`() {
         val model = Problem(1, 0, emptyArray(), emptyArray())
-        val plan = model.componentPlan()
         val budget = NodeBudget(1)
-        val queries = RetainedLinearQueries(model, TheoryParams(nodeBudget = budget), null) { stop, _ ->
-            plan.search(model, emptyMap(), cancellation = stop)
-        }
-        val condition = ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
+        val queries = plannedQueries(model, TheoryParams(nodeBudget = budget))
 
         queries.use {
-            assertIs<ExactNeighborhoodResult.Witness>(it.check(condition, ExecutionControl.Never))
-            assertIs<ExactNeighborhoodResult.Undecided>(it.check(condition, ExecutionControl.Never))
+            assertIs<ExactNeighborhoodResult.Witness>(it.check(unrestricted, ExecutionControl.Never))
+            assertIs<ExactNeighborhoodResult.Undecided>(it.check(unrestricted, ExecutionControl.Never))
 
             assertEquals(1L, budget.spent)
         }
@@ -272,24 +270,14 @@ class RetainedLinearQueriesTest {
     fun `generated center preparation should preserve cancellation and one root opening`() {
         val source = Problem(1, 0, emptyArray(), emptyArray())
         var openings = 0
-        val registration = PreparedSearchRegistration(
-            source,
-            ExecutionComponentDescriptor(
-                "root",
-                ComponentResponsibility.BOOLEAN,
-                emptyList(),
-                emptyList(),
-                emptyList(),
-            ),
-        ) {
+        val prepared = source.registered("root") {
             openings++
             listOf(object : SearchComponent {
                 override fun initialize(context: SearchContext): ComponentResult = context.publish(Lit.make(0, true))
             })
         }
-        val prepared = PreparedSearchRegistrations(source, listOf(registration))
         val queries = RetainedLinearQueries(source, TheoryParams(), null) { stop, _ ->
-            prepared.open(Long.MAX_VALUE, stop, SearchLearnedDbParams(), null, null)
+            prepared.openWithin(stop)
         }
 
         queries.use {
@@ -307,23 +295,13 @@ class RetainedLinearQueriesTest {
     @Test
     fun `a source decline should exhaust retained queries without reopening the source`() {
         val source = Problem(1, 0, emptyArray(), emptyArray())
-        val registration = PreparedSearchRegistration(
-            source,
-            ExecutionComponentDescriptor(
-                "root",
-                ComponentResponsibility.BOOLEAN,
-                emptyList(),
-                emptyList(),
-                emptyList(),
-            ),
-        ) {
+        val prepared = source.registered("root") {
             listOf(object : SearchComponent {
                 override fun initialize(context: SearchContext): ComponentResult = ComponentResult.Indeterminate
             })
         }
-        val prepared = PreparedSearchRegistrations(source, listOf(registration))
         val declines = listOf<(ExecutionControl) -> PlannedSearch?>(
-            { stop -> prepared.open(Long.MAX_VALUE, stop, SearchLearnedDbParams(), null, null) },
+            { stop -> prepared.openWithin(stop) },
             { null },
         )
         for (decline in declines) {
@@ -335,9 +313,7 @@ class RetainedLinearQueriesTest {
 
             queries.use {
                 assertFalse(it.prepareBooleanCenter(ExecutionControl.Never))
-                val result = it.check(
-                    ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()), ExecutionControl.Never,
-                )
+                val result = it.check(unrestricted, ExecutionControl.Never)
 
                 assertEquals(ExactNeighborhoodResult.Undecided, result)
                 assertTrue(it.declined)
@@ -370,16 +346,7 @@ class RetainedLinearQueriesTest {
         val primary = IllegalArgumentException("initialization")
         val cleanup = IllegalStateException("cleanup")
         val closed = ArrayList<Int>()
-        val registration = PreparedSearchRegistration(
-            source,
-            ExecutionComponentDescriptor(
-                "peers",
-                ComponentResponsibility.BOOLEAN,
-                emptyList(),
-                emptyList(),
-                emptyList(),
-            ),
-        ) {
+        val prepared = source.registered("peers") {
             List(2) { index ->
                 object : SearchComponent, AutoCloseable {
                     override fun initialize(context: SearchContext): ComponentResult = throw primary
@@ -390,13 +357,12 @@ class RetainedLinearQueriesTest {
                 }
             }
         }
-        val prepared = PreparedSearchRegistrations(source, listOf(registration))
         val queries = RetainedLinearQueries(source, TheoryParams(), null) { stop, _ ->
-            prepared.open(Long.MAX_VALUE, stop, SearchLearnedDbParams(), null, null)
+            prepared.openWithin(stop)
         }
 
         val failure = assertFailsWith<IllegalArgumentException> {
-            queries.check(ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()), ExecutionControl.Never)
+            queries.check(unrestricted, ExecutionControl.Never)
         }
         queries.close()
 
@@ -408,20 +374,12 @@ class RetainedLinearQueriesTest {
     @Test
     fun `refuted bound should leave a sibling exact source witness available`() {
         val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
-        val plan = model.componentPlan()
-        val queries = RetainedLinearQueries(model, TheoryParams(), null) { stop, _ ->
-            plan.search(model, emptyMap(), cancellation = stop)
-        }
+        val queries = plannedQueries(model)
 
         queries.use {
-            assertIs<ExactNeighborhoodResult.Refuted>(
-                it.check(
-                    ExactNeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to BigFraction.ZERO)),
-                    ExecutionControl.Never,
-                ),
-            )
-            val result = it.check(ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()),
-                ExecutionControl.Never)
+            val atMostZero = ExactNeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to BigFraction.ZERO))
+            assertIs<ExactNeighborhoodResult.Refuted>(it.check(atMostZero, ExecutionControl.Never))
+            val result = it.check(unrestricted, ExecutionControl.Never)
 
             val sample = assertIs<ExactNeighborhoodResult.Witness>(result).sample
             assertEquals("1/3", sample.exactReals?.single().toString())
@@ -431,10 +389,7 @@ class RetainedLinearQueriesTest {
     @Test
     fun `incomplete query should leave no sibling bounds`() {
         val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
-        val plan = model.componentPlan()
-        val queries = RetainedLinearQueries(model, TheoryParams(), null) { stop, _ ->
-            plan.search(model, emptyMap(), cancellation = stop)
-        }
+        val queries = plannedQueries(model)
         val huge = BigFraction.of(parseBigInt("1" + "0".repeat(1300)), BIG_ONE)
 
         queries.use {
@@ -444,8 +399,7 @@ class RetainedLinearQueriesTest {
                     ExecutionControl { true },
             )) {
                 assertIs<ExactNeighborhoodResult.Undecided>(it.check(condition, stop))
-                val zero = mapOf(0 to BigFraction.ZERO)
-                val result = it.check(ExactNeighborhoodCondition(emptyMap(), zero, zero), ExecutionControl.Never)
+                val result = it.check(pinned(0 to BigFraction.ZERO), ExecutionControl.Never)
 
                 val sample = assertIs<ExactNeighborhoodResult.Witness>(result).sample
                 assertEquals(BigFraction.ZERO, sample.exactReals?.single())

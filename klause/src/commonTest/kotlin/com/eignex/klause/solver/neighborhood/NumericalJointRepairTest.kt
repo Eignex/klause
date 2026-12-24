@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.neighborhood
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -14,12 +13,10 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.validation.LeafToleranceModel
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -31,11 +28,7 @@ import kotlin.test.assertNotNull
 class NumericalJointRepairTest {
     @Test
     fun `repair changes coupled integers and completes the continuous residual`() {
-        val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(1, 1), null, null),
-            factors = arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
-                Linear(intArrayOf(1), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.EQ, 0.0),
-            ), numRealVars = 1, realLower = doubleArrayOf(0.5), realUpper = doubleArrayOf(1.0))
+        val model = coupledBinaries(reals = 1)
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val repair = NumericalJointRepair(model, objective, TheoryParams(maxFlips = 2), accept = { sample, _ ->
             sample.intValue(0) == 1L && sample.intValue(1) == 1L && sample.approximateRealValue(0) == 1.0
@@ -48,10 +41,7 @@ class NumericalJointRepairTest {
     }
 
     private fun bestFound(repair: NumericalJointRepair): Sample {
-        val result = repair.neighborhood(adaptive = false).use { search ->
-            while (!search.advance(ExecutionControl.Never, 50_000)) Unit
-            search.minimizeResult(TerminationReason.BudgetExhausted)
-        }
+        val result = repair.neighborhood(adaptive = false).minimizeToEnd(50_000)
         return assertNotNull(assertIs<MinimizeResult.BestFound>(result).assignment)
     }
 
@@ -127,17 +117,11 @@ class NumericalJointRepairTest {
 
     @Test
     fun `source rejection leaves the result unknown`() {
-        val model = Problem(0, intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
-            factors = arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.GE, 0.0),
-            ), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val model = joinedColumns(LinearOp.GE, integerUpper = 1, realLower = 0.0, realUpper = 1.0)
         val repair = NumericalJointRepair(model, LinearObjective(realCoefficients = doubleArrayOf(1.0)),
             TheoryParams(maxFlips = 2), accept = { _, _ -> false }, external = { null })
 
-        val result = repair.neighborhood(adaptive = false).use { search ->
-            while (!search.advance(ExecutionControl.Never, 50_000)) Unit
-            search.minimizeResult(TerminationReason.BudgetExhausted)
-        }
+        val result = repair.neighborhood(adaptive = false).minimizeToEnd(50_000)
 
         assertIs<MinimizeResult.Unknown>(result)
     }
@@ -165,18 +149,7 @@ class NumericalJointRepairTest {
     @Test
     fun `first witness dive finds witness when naive root rounding is infeasible across disjoint rows`() {
         val count = 6
-        val bounds = IntBounds.fromModelBounds(LongArray(count) { 0L }, LongArray(count) { 1L }, null, null)
-        val factors = Array<Factor>(count) { id ->
-            Linear(intArrayOf(id), doubleArrayOf(1.0), intArrayOf(id), doubleArrayOf(-1.0), LinearOp.GE, 0.0)
-        }
-        val model = Problem(
-            0,
-            intBounds = bounds,
-            factors = factors,
-            numRealVars = count,
-            realLower = DoubleArray(count) { 0.3 },
-            realUpper = DoubleArray(count) { 1.0 },
-        )
+        val model = disjointPairs(count, LinearOp.GE, realLower = 0.3)
         val objective = LinearObjective(intCoefficients = LongArray(count) { 1L })
         val repair = NumericalJointRepair(
             model,
@@ -229,18 +202,7 @@ class NumericalJointRepairTest {
     @Test
     fun `first witness dive still rejects candidates refused by original source validation`() {
         val count = 6
-        val bounds = IntBounds.fromModelBounds(LongArray(count) { 0L }, LongArray(count) { 1L }, null, null)
-        val factors = Array<Factor>(count) { id ->
-            Linear(intArrayOf(id), doubleArrayOf(1.0), intArrayOf(id), doubleArrayOf(-1.0), LinearOp.GE, 0.0)
-        }
-        val model = Problem(
-            0,
-            intBounds = bounds,
-            factors = factors,
-            numRealVars = count,
-            realLower = DoubleArray(count) { 0.3 },
-            realUpper = DoubleArray(count) { 1.0 },
-        )
+        val model = disjointPairs(count, LinearOp.GE, realLower = 0.3)
         val repair = NumericalJointRepair(
             model,
             LinearObjective(intCoefficients = LongArray(count) { 1L }),
@@ -249,10 +211,7 @@ class NumericalJointRepairTest {
             external = { null },
         )
 
-        val result = repair.neighborhood(adaptive = false).use { search ->
-            while (!search.advance(ExecutionControl.Never, 50_000)) Unit
-            search.minimizeResult(TerminationReason.BudgetExhausted)
-        }
+        val result = repair.neighborhood(adaptive = false).minimizeToEnd(50_000)
 
         assertIs<MinimizeResult.Unknown>(result)
     }
