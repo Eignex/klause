@@ -90,10 +90,8 @@ class PolynomialFormulaReductionTest {
                 "(declare-const b Bool) (declare-const c Bool) " +
                 "(assert (and b (= b (= x (* y y))) (or c (> x 0))))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val reduction = formula.reduced(source.realCount, arithmetic)
+        val reduction = source.reduced()
 
         assertFalse(reduction.inconsistent)
         assertEquals(1, reduction.eliminatedCount)
@@ -123,10 +121,8 @@ class PolynomialFormulaReductionTest {
             "(declare-const x Real) (declare-const y Real) (declare-const b Bool) " +
                 "(assert (and (not (distinct x (* y y))) (or b (> x 0))))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val reduction = formula.reduced(source.realCount, arithmetic)
+        val reduction = source.reduced()
 
         assertFalse(reduction.inconsistent)
         assertEquals(1, reduction.eliminatedCount)
@@ -142,10 +138,8 @@ class PolynomialFormulaReductionTest {
                     "(declare-const z Real) (declare-const b Bool) " +
                     "(assert (and $fixed (= x (+ (* y y) (* z z))) (or b (> (^ x 20) 0))))",
             )
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-            val reduction = formula.reduced(source.realCount, arithmetic)
+            val reduction = source.reduced()
 
             assertFalse(reduction.inconsistent)
             assertEquals(if (prefix) 2 else 1, reduction.eliminatedCount)
@@ -159,10 +153,8 @@ class PolynomialFormulaReductionTest {
             "(declare-const x Real) (declare-const b Bool) " +
                 "(assert (and (= x (/ 1234567891 1234567)) (or b (> (^ x 20) 0))))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val reduction = formula.reduced(source.realCount, arithmetic)
+        val reduction = source.reduced()
 
         assertFalse(reduction.inconsistent)
         assertEquals(1, reduction.eliminatedCount)

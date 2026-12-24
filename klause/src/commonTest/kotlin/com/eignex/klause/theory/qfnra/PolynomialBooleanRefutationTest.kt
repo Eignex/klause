@@ -18,10 +18,8 @@ class PolynomialBooleanRefutationTest {
     @Test
     fun `a feasible later branch survives rollback of gate implications`() {
         val source = polynomialSource("(and (or a b) (or a (not b)) (or (not a) b))", bools = "a b")
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        assertFalse(formula.refuteBooleans(arithmetic, 128, 2048, 4096))
+        assertFalse(source.refutesBooleans())
         val point = assertIs<QfNraResult.Satisfiable>(solveQfNra(source.formula, 2, 0)).assignment
         assertTrue(point.boolValue(0))
         assertTrue(point.boolValue(1))
@@ -36,20 +34,16 @@ class PolynomialBooleanRefutationTest {
             "(and (not (not a)) (not a))",
         )) {
             val source = polynomialSource(assertion, bools = "a b")
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-            assertTrue(formula.refuteBooleans(arithmetic, 128, 2048, 4096), assertion)
+            assertTrue(source.refutesBooleans(), assertion)
         }
     }
 
     @Test
     fun `guarded numeric alternatives remain separate obligations`() {
         val source = polynomialSource("(and (=> a (= (* x x) 4)) (=> (not a) (= (* x x) 9)))", reals = "x", bools = "a")
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        assertFalse(formula.refuteBooleans(arithmetic, 128, 2048, 4096))
+        assertFalse(source.refutesBooleans())
         assertIs<QfNraResult.Satisfiable>(solveQfNra(source.formula, 1, 1))
     }
 
@@ -57,10 +51,8 @@ class PolynomialBooleanRefutationTest {
     fun `numeric predicates supply no truth to the Boolean relaxation`() {
         for (relation in listOf("<", "=", ">")) {
             val source = polynomialSource("(and a ($relation (* x x) 0))", reals = "x", bools = "a")
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-            assertFalse(formula.refuteBooleans(arithmetic, 128, 2048, 4096), relation)
+            assertFalse(source.refutesBooleans(), relation)
         }
     }
 
@@ -71,10 +63,8 @@ class PolynomialBooleanRefutationTest {
                 "(or (not a) (not (= (* x x) 2))))",
             reals = "x", bools = "a",
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        assertTrue(formula.refuteBooleans(arithmetic, 128, 2048, 4096))
+        assertTrue(source.refutesBooleans())
     }
 
     @Test

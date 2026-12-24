@@ -18,11 +18,11 @@ class DatatypeTheoryComponentTest {
     private val dtSortA = 2
     private val dtSortB = 3
     private val arrSort = 4
+    private val cc = CongruenceClosureComponent()
+    private val dt = DatatypeTheoryComponent(cc)
 
     @Test
     fun `distinct constructors in the same equivalence class are unsat`() {
-        val cc = CongruenceClosureComponent()
-        val dt = DatatypeTheoryComponent(cc)
         dt.registerSort(constructor("none"), constructor("some", "val" to intSort))
         val x = cc.addConstant(intSort)
         val none = dt.addConstructor(dtSortA, 0, IntArray(0))
@@ -37,8 +37,6 @@ class DatatypeTheoryComponentTest {
 
     @Test
     fun `constructor injectivity propagates field equalities`() {
-        val cc = CongruenceClosureComponent()
-        val dt = DatatypeTheoryComponent(cc)
         dt.registerSort(constructor("pair", "fst" to intSort, "snd" to intSort))
         val a = cc.addConstant(intSort)
         val b = cc.addConstant(intSort)
@@ -56,8 +54,6 @@ class DatatypeTheoryComponentTest {
 
     @Test
     fun `recursive self containment cycle is refuted by occurs check`() {
-        val cc = CongruenceClosureComponent()
-        val dt = DatatypeTheoryComponent(cc)
         dt.registerSort(constructor("zero"), constructor("succ", "pred" to dtSortA))
         val x = cc.addConstant(dtSortA)
         val sx = dt.addConstructor(dtSortA, 1, intArrayOf(x))
@@ -72,8 +68,6 @@ class DatatypeTheoryComponentTest {
 
     @Test
     fun `mutually recursive cycle is refuted by occurs check`() {
-        val cc = CongruenceClosureComponent()
-        val dt = DatatypeTheoryComponent(cc)
         dt.registerDatatypeGroup(
             listOf(
                 dtSortA to listOf(
@@ -101,8 +95,6 @@ class DatatypeTheoryComponentTest {
 
     @Test
     fun `finite enumeration cardinality refutes three distinct values in two constructor sort`() {
-        val cc = CongruenceClosureComponent()
-        val dt = DatatypeTheoryComponent(cc)
         dt.registerSort(constructor("red"), constructor("green"))
         val a = cc.addConstant(dtSortA)
         val b = cc.addConstant(dtSortA)
@@ -122,7 +114,6 @@ class DatatypeTheoryComponentTest {
 
     @Test
     fun `selector projection and collapse combine with arithmetic sharing`() {
-        val cc = CongruenceClosureComponent()
         val lira = IncrementalLiraComponent()
         val sharer = EqualitySharingComponent(cc, lira)
         lateinit var dt: DatatypeTheoryComponent
@@ -158,8 +149,6 @@ class DatatypeTheoryComponentTest {
 
     @Test
     fun `wrong constructor selectors remain total and congruent`() {
-        val cc = CongruenceClosureComponent()
-        val dt = DatatypeTheoryComponent(cc)
         dt.registerSort(constructor("none"), constructor("some", "value" to intSort))
         val x = cc.addConstant(dtSortA)
         val none = dt.addConstructor(dtSortA, 0, IntArray(0))
@@ -177,7 +166,6 @@ class DatatypeTheoryComponentTest {
 
     @Test
     fun `extensional arrays over finite datatype index sort detect equality`() {
-        val cc = CongruenceClosureComponent()
         lateinit var dt: DatatypeTheoryComponent
         dt = DatatypeTheoryComponent(cc = cc, isFiniteNonDatatypeSort = { it == boolSort })
         val arrays = ArrayTheoryComponent(
@@ -207,9 +195,6 @@ class DatatypeTheoryComponentTest {
 
     @Test
     fun `non well founded datatype group is rejected`() {
-        val cc = CongruenceClosureComponent()
-        val dt = DatatypeTheoryComponent(cc)
-
         assertFailsWith<IllegalArgumentException> {
             dt.registerSort(constructor("loop", "next" to dtSortA))
         }
@@ -217,8 +202,6 @@ class DatatypeTheoryComponentTest {
 
     @Test
     fun `unconstrained recursive datatype constants remain satisfiable without infinite expansion`() {
-        val cc = CongruenceClosureComponent()
-        val dt = DatatypeTheoryComponent(cc)
         dt.registerSort(constructor("zero"), constructor("succ", "pred" to dtSortA))
         val zero = dt.addConstructor(dtSortA, 0, IntArray(0))
         val x = cc.addConstant(dtSortA)

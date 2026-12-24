@@ -46,10 +46,8 @@ class PolynomialBooleanSignsTest {
             "(declare-const x Real) (declare-const y Real) (declare-const b Bool) " +
                 "(assert (and (not (>= x 0)) (= y (- x)) (= b (> y 0))))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val regions = formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
+        val regions = source.booleanRegions()
 
         assertEquals(mapOf(0 to true), regions.single().bools)
     }
@@ -60,10 +58,8 @@ class PolynomialBooleanSignsTest {
             "(declare-const x Real) (declare-const y Real) (declare-const b Bool) " +
                 "(assert (and (>= x 0) (= y (* x x)) (= b (> y 0))))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val regions = formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
+        val regions = source.booleanRegions()
 
         assertEquals(setOf(false, true), regions.map { it.bools.getValue(0) }.toSet())
     }
@@ -76,10 +72,8 @@ class PolynomialBooleanSignsTest {
                 "(assert (and (> x 0) (= y (* x x)) (= a (> y 0)) " +
                 "(=> a (= z (* y y))) (= b (> z 0))))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val regions = formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
+        val regions = source.booleanRegions()
 
         assertEquals(mapOf(0 to true, 1 to true), regions.single().bools)
     }
@@ -89,17 +83,10 @@ class PolynomialBooleanSignsTest {
         val source = unprobedSource(
             "(declare-const b Bool) (assert (or (and b (> x0 0) (= x1 (* x0 x0))) (and (not b) (= x0 0) (= x1 0))))",
         )
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
 
-        service.invocation().use { invocation ->
-            for (pin in listOf(true, false, true)) {
-                val result = invocation.check(PolynomialCondition(bools = mapOf(0 to pin)))
-
-                val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
-                val sign = AlgebraicArithmetic().sign(witness.realValue(1))
-                assertEquals(pin, witness.boolValue(0))
-                if (pin) assertTrue(sign > 0) else assertEquals(0, sign)
-            }
+        source.verifyWitnesses(listOf(true, false, true)) { pin, witness ->
+            val sign = AlgebraicArithmetic().sign(witness.realValue(1))
+            if (pin) assertTrue(sign > 0) else assertEquals(0, sign)
         }
     }
 

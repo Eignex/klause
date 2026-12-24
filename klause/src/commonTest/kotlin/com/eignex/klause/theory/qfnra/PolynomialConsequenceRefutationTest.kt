@@ -12,7 +12,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -43,10 +42,8 @@ class PolynomialConsequenceRefutationTest {
                 "(= (+ a (* x x) (* (- 2) x) 1 u) 0)))",
         )
         val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, Int.MAX_VALUE))
 
-        val refuted = preparePolynomialConsequenceRefutation(atoms, arithmetic)
+        val refuted = preparePolynomialConsequenceRefutation(source.conjunctiveAtoms(arithmetic), arithmetic)
             .asSequence().filterNotNull().single()
 
         assertFalse(refuted)
@@ -69,10 +66,8 @@ class PolynomialConsequenceRefutationTest {
                 "(assert (= x (+ y 1))) (assert (= (* x x) (- y)))",
         )
         val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(arithmetic, Int.MAX_VALUE))
 
-        val refuted = preparePolynomialConsequenceRefutation(atoms, arithmetic)
+        val refuted = preparePolynomialConsequenceRefutation(source.conjunctiveAtoms(arithmetic), arithmetic)
             .asSequence().filterNotNull().single()
 
         assertFalse(refuted)
@@ -83,9 +78,7 @@ class PolynomialConsequenceRefutationTest {
         val source = SmtLibPolynomial.parse(
             "(declare-const x Real) (declare-const y Real) (assert (and (= x (+ y 1)) (= y (+ x 1))))",
         )
-        val normalization = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, normalization)
-        val atoms = assertNotNull(formula.conjunctiveAtoms(normalization, Int.MAX_VALUE))
+        val atoms = source.conjunctiveAtoms()
         var stopped = false
         val pending = preparePolynomialConsequenceRefutation(atoms, PolynomialArithmetic(ExecutionControl { stopped }))
         assertNull(pending.next())

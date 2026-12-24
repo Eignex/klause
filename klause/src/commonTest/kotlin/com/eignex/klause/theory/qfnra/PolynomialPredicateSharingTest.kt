@@ -114,9 +114,8 @@ class PolynomialPredicateSharingTest {
     @Test
     fun `graph substitution removes exposed complements and reconstructs the source fibre`() {
         val source = polynomialSource("(and (= x (+ y 1)) (or (< x 1) (>= y 0)))", reals = "x y")
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val reduction = formula.reduced(source.realCount, arithmetic)
+
+        val reduction = source.reduced()
 
         assertEquals(1, reduction.eliminatedCount)
         assertTrue(reduction.formula.atoms.all { it.polynomial.mainVariable == null })

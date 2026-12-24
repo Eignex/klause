@@ -6,6 +6,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.ExecutionControl
@@ -22,21 +23,11 @@ class PolynomialBooleanRegionsTest {
     @Test
     fun `disjoint pairs retain their ordered regions through repeated backtracking`() {
         for (length in listOf(1, 2, 3)) {
-            val declarations = (0 until 2 * length).joinToString(" ") { "(declare-const b$it Bool)" }
-            val pairs = (0 until length).joinToString(" ") { "(or b${2 * it} b${2 * it + 1})" }
-            val source = SmtLibPolynomial.parse("$declarations (assert (and $pairs))")
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
+            val source = disjointPairs(length)
 
-            val regions = formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
+            val regions = source.booleanRegions()
 
-            val expected = (0 until (1 shl length)).map { mask ->
-                (0 until length).associate { pair ->
-                    val first = mask and (1 shl (length - pair - 1)) != 0
-                    (2 * pair + if (first) 0 else 1) to true
-                }
-            }
-            assertEquals(expected, regions.map { it.bools })
+            assertEquals(orderedPairRegions(length), regions.map { it.bools })
             assertTrue(regions.all { it.atoms.isEmpty() })
         }
     }
@@ -47,18 +38,10 @@ class PolynomialBooleanRegionsTest {
             val declarations = (0 until 2 * length).joinToString(" ") { "(declare-const x$it Real)" }
             val pairs = (0 until length).joinToString(" ") { "(or (> x${2 * it} 0) (> x${2 * it + 1} 0))" }
             val source = SmtLibPolynomial.parse("$declarations (assert (and $pairs))")
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-            val regions = formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
+            val regions = source.booleanRegions()
 
-            val expected = (0 until (1 shl length)).map { mask ->
-                (0 until length).associate { pair ->
-                    val first = mask and (1 shl (length - pair - 1)) != 0
-                    (2 * pair + if (first) 0 else 1) to true
-                }
-            }
-            assertEquals(expected, regions.map { it.atoms })
+            assertEquals(orderedPairRegions(length), regions.map { it.atoms })
             assertTrue(regions.all { it.bools.isEmpty() })
         }
     }
@@ -66,9 +49,7 @@ class PolynomialBooleanRegionsTest {
     @Test
     fun `charged first region work grows linearly across disjoint pair families`() {
         val work = listOf(8, 16, 32, 64).map { length ->
-            val declarations = (0 until 2 * length).joinToString(" ") { "(declare-const b$it Bool)" }
-            val pairs = (0 until length).joinToString(" ") { "(or b${2 * it} b${2 * it + 1})" }
-            val source = SmtLibPolynomial.parse("$declarations (assert (and $pairs))")
+            val source = disjointPairs(length)
             val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
             var spent = 0L
             val meter = WorkMeter { spent += it }
@@ -90,9 +71,7 @@ class PolynomialBooleanRegionsTest {
     @Test
     fun `enumerating many disjoint pair regions stays within bounded exclusion work`() {
         val length = 8
-        val declarations = (0 until 2 * length).joinToString(" ") { "(declare-const b$it Bool)" }
-        val pairs = (0 until length).joinToString(" ") { "(or b${2 * it} b${2 * it + 1})" }
-        val source = SmtLibPolynomial.parse("$declarations (assert (and $pairs))")
+        val source = disjointPairs(length)
         val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
         var spent = 0L
         val meter = WorkMeter { spent += it }
@@ -111,10 +90,8 @@ class PolynomialBooleanRegionsTest {
             "(declare-const a Bool) (declare-const b Bool) (declare-const c Bool) (declare-const d Bool) " +
                 "(assert (or (and (or a b) c) (and (or a b) d)))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val regions = formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
+        val regions = source.booleanRegions()
 
         assertEquals(listOf(mapOf(1 to true, 3 to true), mapOf(1 to true, 2 to true),
             mapOf(0 to true, 3 to true), mapOf(0 to true, 2 to true)), regions.map { it.bools })
@@ -125,10 +102,8 @@ class PolynomialBooleanRegionsTest {
         val source = SmtLibPolynomial.parse(
             "(declare-const a Bool) (declare-const b Bool) (assert (not (and a b)))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val regions = formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
+        val regions = source.booleanRegions()
 
         assertEquals(listOf(mapOf(0 to false), mapOf(1 to false)), regions.map { it.bools })
     }
@@ -140,10 +115,8 @@ class PolynomialBooleanRegionsTest {
             "(not (and (= 1 0) (< 2 0)))" to false,
         )) {
             val source = SmtLibPolynomial.parse("(assert $assertion)")
-            val arithmetic = PolynomialArithmetic()
-            val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-            val regions = formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
+            val regions = source.booleanRegions()
 
             assertEquals(listOf(PolynomialBooleanRegion(mapOf(0 to truth), emptyMap())), regions)
         }
@@ -154,10 +127,8 @@ class PolynomialBooleanRegionsTest {
         val source = SmtLibPolynomial.parse(
             "(declare-const x Real) (declare-const b Bool) (assert (or (> x 0) b))",
         )
-        val arithmetic = PolynomialArithmetic()
-        val formula = PolynomialFormula.normalize(source.formula, arithmetic)
 
-        val regions = formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
+        val regions = source.booleanRegions()
 
         assertEquals(listOf(PolynomialBooleanRegion(mapOf(0 to true), emptyMap()),
             PolynomialBooleanRegion(emptyMap(), mapOf(0 to true))), regions)
@@ -694,5 +665,21 @@ class PolynomialBooleanRegionsTest {
 
         assertEquals((1..branchCount).associateWith { true }, first.bools)
         assertEquals(chainLength, first.atoms.size)
+    }
+
+    // A conjunction of `length` choices, the one at i between the Booleans 2i and 2i + 1.
+    private fun disjointPairs(length: Int): SmtLibPolynomialProblem {
+        val declarations = (0 until 2 * length).joinToString(" ") { "(declare-const b$it Bool)" }
+        val pairs = (0 until length).joinToString(" ") { "(or b${2 * it} b${2 * it + 1})" }
+        return SmtLibPolynomial.parse("$declarations (assert (and $pairs))")
+    }
+
+    // The premises of every region of `length` pairs, in which the last pair alternates fastest and its second child
+    // comes first.
+    private fun orderedPairRegions(length: Int): List<Map<Int, Boolean>> = (0 until (1 shl length)).map { mask ->
+        (0 until length).associate { pair ->
+            val first = mask and (1 shl (length - pair - 1)) != 0
+            (2 * pair + if (first) 0 else 1) to true
+        }
     }
 }

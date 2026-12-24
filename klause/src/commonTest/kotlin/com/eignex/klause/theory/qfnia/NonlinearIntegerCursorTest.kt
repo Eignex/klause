@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.qfnia
 
 import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.util.ExecutionControl
@@ -243,15 +244,7 @@ class NonlinearIntegerCursorTest {
             NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.LOCAL_SEARCH, maximumCandidates = 1),
             PolynomialCondition(),
         ).use { cursor ->
-            var slices = 0
-            var completed: NonlinearIntegerExecution? = null
-            while (completed == null && slices < 1000) {
-                var polls = 0
-                slices++
-                completed = cursor.runSlice(ExecutionControl { ++polls >= 3 })
-            }
-            assertTrue(slices in 3..999)
-            val witness = assertIs<QfNraResult.Satisfiable>(requireNotNull(completed).result).assignment
+            val witness = cursor.witnessAfterShortSlices(minimumSlices = 3)
             assertEquals(BigFraction.ZERO, witness.realValue(0).rational)
         }
     }
@@ -268,17 +261,22 @@ class NonlinearIntegerCursorTest {
             NonlinearIntegerParams(strategy = NonlinearIntegerStrategy.SEARCH),
             PolynomialCondition(),
         ).use { cursor ->
-            var slices = 0
-            var completed: NonlinearIntegerExecution? = null
-            while (completed == null && slices < 1000) {
-                var polls = 0
-                slices++
-                completed = cursor.runSlice(ExecutionControl { ++polls >= 3 })
-            }
-            assertTrue(slices in 2..999)
-            val witness = assertIs<QfNraResult.Satisfiable>(requireNotNull(completed).result).assignment
+            val witness = cursor.witnessAfterShortSlices(minimumSlices = 2)
             assertEquals(BigFraction.ONE, witness.realValue(0).rational)
             assertEquals(BigFraction.ofLong(2), witness.realValue(1).rational)
         }
+    }
+
+    // Runs slices that stop at their third poll until the query completes.
+    private fun NonlinearIntegerCursor.witnessAfterShortSlices(minimumSlices: Int): QfNraAssignment {
+        var slices = 0
+        var completed: NonlinearIntegerExecution? = null
+        while (completed == null && slices < 1000) {
+            var polls = 0
+            slices++
+            completed = runSlice(ExecutionControl { ++polls >= 3 })
+        }
+        assertTrue(slices in minimumSlices..999)
+        return assertIs<QfNraResult.Satisfiable>(requireNotNull(completed).result).assignment
     }
 }

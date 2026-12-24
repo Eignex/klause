@@ -11,6 +11,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MixedRealCompletionTest {
+    private val pairRows = listOf(intArrayOf(0, 1), intArrayOf(2, 3)).map { columns ->
+        ExactRationalInequality(columns, listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)
+    }
+
     @Test
     fun `sparse source declarations should recover beyond two hundred fifty six real columns`() {
         val rows = listOf(
@@ -25,40 +29,14 @@ class MixedRealCompletionTest {
 
     @Test
     fun `independent real components should retain exact source row agreement`() {
-        val rows = listOf(
-            ExactRationalInequality(
-                intArrayOf(0, 1),
-                listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE),
-                BigFraction.MINUS_ONE,
-            ),
-            ExactRationalInequality(
-                intArrayOf(2, 3),
-                listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE),
-                BigFraction.MINUS_ONE,
-            ),
-        )
+        val point = assertNotNull(completeMixedRealComponents(4, pairRows, SourceLpBudget(), ExecutionControl.Never))
 
-        val point = assertNotNull(completeMixedRealComponents(4, rows, SourceLpBudget(), ExecutionControl.Never))
-
-        assertTrue(point.satisfiesSourceRows(rows))
+        assertTrue(point.satisfiesSourceRows(pairRows))
     }
 
     @Test
     fun `independent components should share one source operation allowance`() {
-        val rows = listOf(
-            ExactRationalInequality(
-                intArrayOf(0, 1),
-                listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE),
-                BigFraction.MINUS_ONE,
-            ),
-            ExactRationalInequality(
-                intArrayOf(2, 3),
-                listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE),
-                BigFraction.MINUS_ONE,
-            ),
-        )
-
-        val point = completeMixedRealComponents(4, rows, SourceLpBudget(maxOperations = 1), ExecutionControl.Never)
+        val point = completeMixedRealComponents(4, pairRows, SourceLpBudget(maxOperations = 1), ExecutionControl.Never)
 
         assertNull(point)
     }

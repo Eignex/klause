@@ -97,6 +97,18 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class EncoderRoutingTest {
+    // States that the first integer is 1.
+    private val unitEncoder = Encoder(EncoderSupport.EQUIVALENT) { _, encoding ->
+        encoding.polynomial(
+            PolynomialRealFormula.Atom(
+                encoding.integer(SourceIntId(0)),
+                PolynomialRelation.EQ,
+                PolynomialExpression.Constant.of(bigIntOf(1)),
+            ),
+        )
+        null
+    }
+
     @Test
     fun `finite encoder only relations should participate in polynomial completion`() {
         val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)
@@ -140,16 +152,7 @@ class EncoderRoutingTest {
                 if (target != EncodingTarget.POLYNOMIAL) {
                     Encoder(EncoderSupport.UNSUPPORTED)
                 } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { _, encoding ->
-                        encoding.polynomial(
-                            PolynomialRealFormula.Atom(
-                                encoding.integer(SourceIntId(0)),
-                                PolynomialRelation.EQ,
-                                PolynomialExpression.Constant.of(bigIntOf(1)),
-                            ),
-                        )
-                        null
-                    }
+                    unitEncoder
                 }
             },
         )
@@ -195,16 +198,7 @@ class EncoderRoutingTest {
                 if (factor !== relation || target != EncodingTarget.POLYNOMIAL) {
                     BuiltInEncoderProvider.select(factor, target)
                 } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { _, encoding ->
-                        encoding.polynomial(
-                            PolynomialRealFormula.Atom(
-                                encoding.integer(SourceIntId(0)),
-                                PolynomialRelation.EQ,
-                                PolynomialExpression.Constant.of(bigIntOf(1)),
-                            ),
-                        )
-                        null
-                    }
+                    unitEncoder
                 }
             },
         )
