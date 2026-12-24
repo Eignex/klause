@@ -60,15 +60,7 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `late child images should reject multiple values within one shared allowance`() {
-        val parsed = admitLimited(
-            workLimit = 6,
-            """
-            (declare-const b Bool) (declare-const s Int) (assert (<= 0 s 1))
-            (declare-const r10 Bool) (declare-const r11 Bool) (declare-const r12 Bool)
-            (assert (let ((v (ite b (ite (= s 0) 1 2) 3)))
-                (and (= r10 (= v 10)) (= r11 (= v 11)) (= r12 (= v 12)))))
-            """.trimIndent(),
-        )
+        val parsed = admitLimited(workLimit = 6, comparedImages)
         val session = searchSession(parsed)
 
         val result = session.initialize()
@@ -81,15 +73,7 @@ class SmtLibConditionalEqualityTest {
 
     @Test
     fun `an incomplete late image should retain exact numeric comparisons`() {
-        val parsed = admitLimited(
-            workLimit = 3,
-            """
-            (declare-const b Bool) (declare-const s Int) (assert (<= 0 s 1))
-            (declare-const r10 Bool) (declare-const r11 Bool) (declare-const r12 Bool)
-            (assert (let ((v (ite b (ite (= s 0) 1 2) 3)))
-                (and (= r10 (= v 10)) (= r11 (= v 11)) (= r12 (= v 12)))))
-            """.trimIndent(),
-        )
+        val parsed = admitLimited(workLimit = 3, comparedImages)
 
         val result = BacktrackSolver.source(parsed.model)
             .solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
@@ -605,4 +589,12 @@ class SmtLibConditionalEqualityTest {
         assertEquals(true, session.boolValue(parsed.boolVarNames.getValue("b")))
         assertEquals(false, session.boolValue(parsed.boolVarNames.getValue("c")))
     }
+
+    // Three comparisons of one conditional value with constants that it never takes.
+    private val comparedImages = """
+        (declare-const b Bool) (declare-const s Int) (assert (<= 0 s 1))
+        (declare-const r10 Bool) (declare-const r11 Bool) (declare-const r12 Bool)
+        (assert (let ((v (ite b (ite (= s 0) 1 2) 3)))
+            (and (= r10 (= v 10)) (= r11 (= v 11)) (= r12 (= v 12)))))
+    """.trimIndent()
 }

@@ -109,13 +109,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `fixed negative powers should preserve unit signs and zero nonunit values`() {
-        val powers = listOf(
-            "(** (- 2) (- 3))" to "0", "(** (- 2) (- 2))" to "0",
-            "(** (- 1) (- 3))" to "(- 1)", "(** (- 1) (- 2))" to "1",
-            "(** 0 (- 3))" to "0", "(** 0 (- 2))" to "0",
-            "(** 1 (- 3))" to "1", "(** 1 (- 2))" to "1",
-            "(** 2 (- 3))" to "0", "(** 2 (- 2))" to "0")
-        val input = admitSmt("(assert (and " + powers.joinToString(" ") { (power, expected) ->
+        val input = admitSmt("(assert (and " + negativePowers.joinToString(" ") { (power, expected) ->
             "(= $power $expected)"
         } + "))")
 
@@ -126,13 +120,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `fixed negative powers should refute incorrect unit and nonunit values`() {
-        val powers = listOf(
-            "(** (- 2) (- 3))" to "0", "(** (- 2) (- 2))" to "0",
-            "(** (- 1) (- 3))" to "(- 1)", "(** (- 1) (- 2))" to "1",
-            "(** 0 (- 3))" to "0", "(** 0 (- 2))" to "0",
-            "(** 1 (- 3))" to "1", "(** 1 (- 2))" to "1",
-            "(** 2 (- 3))" to "0", "(** 2 (- 2))" to "0")
-        val input = admitSmt("(assert (or " + powers.joinToString(" ") { (power, expected) ->
+        val input = admitSmt("(assert (or " + negativePowers.joinToString(" ") { (power, expected) ->
             "(distinct $power $expected)"
         } + "))")
 
@@ -369,4 +357,12 @@ class SmtArithmeticReductionTest {
             is OpenTheoryResult.Unknown -> FiniteSolveVerdict.UNKNOWN
         }
     }
+
+    private val negativePowers = listOf(
+        "(** (- 2) (- 3))" to "0", "(** (- 2) (- 2))" to "0",
+        "(** (- 1) (- 3))" to "(- 1)", "(** (- 1) (- 2))" to "1",
+        "(** 0 (- 3))" to "0", "(** 0 (- 2))" to "0",
+        "(** 1 (- 3))" to "1", "(** 1 (- 2))" to "1",
+        "(** 2 (- 3))" to "0", "(** 2 (- 2))" to "0",
+    )
 }

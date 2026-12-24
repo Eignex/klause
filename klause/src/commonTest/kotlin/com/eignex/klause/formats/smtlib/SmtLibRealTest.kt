@@ -18,15 +18,7 @@ import kotlin.test.assertIs
 class SmtLibRealTest {
     @Test
     fun `identical folded real comparisons should share one predicate literal`() {
-        val source = admitSmt(
-            """
-                (declare-const x Real)
-                (declare-const a Bool)
-                (declare-const b Bool)
-                (assert (= a (<= x 1.0)))
-                (assert (= b (<= (+ x 0.0) 1.0)))
-            """.trimIndent(),
-        )
+        val source = admitPredicates("(= a (<= x 1.0))", "(= b (<= (+ x 0.0) 1.0))")
 
         val predicates = source.model.factors.filterIsInstance<Linear>()
             .filter { it.activator != LinearRow.ALWAYS }
@@ -37,17 +29,7 @@ class SmtLibRealTest {
     @Test
     fun `repeated real predicates should agree in either Boolean polarity`() {
         for (truth in listOf(false, true)) {
-            val source = admitSmt(
-                """
-                    (declare-const x Real)
-                    (declare-const a Bool)
-                    (declare-const b Bool)
-                    (assert (= a (> x 0.0)))
-                    (assert (= b (> x 0.0)))
-                    (assert (= a $truth))
-                    (assert (= b ${!truth}))
-                """.trimIndent(),
-            )
+            val source = admitPredicates("(= a (> x 0.0))", "(= b (> x 0.0))", "(= a $truth)", "(= b ${!truth})")
 
             assertIs<OpenTheoryResult.Unsat>(source.solveSource())
         }
@@ -56,18 +38,7 @@ class SmtLibRealTest {
     @Test
     fun `strict and closed real predicates should retain different boundary truth`() {
         for ((closed, strict) in listOf("<=" to "<", ">=" to ">")) {
-            val source = admitSmt(
-                """
-                    (declare-const x Real)
-                    (declare-const a Bool)
-                    (declare-const b Bool)
-                    (assert (= x 0.0))
-                    (assert (= a ($closed x 0.0)))
-                    (assert (= b ($strict x 0.0)))
-                    (assert a)
-                    (assert (not b))
-                """.trimIndent(),
-            )
+            val source = admitPredicates("(= x 0.0)", "(= a ($closed x 0.0))", "(= b ($strict x 0.0))", "a", "(not b)")
 
             assertIs<OpenTheoryResult.Sat>(source.solveSource())
         }
@@ -75,18 +46,7 @@ class SmtLibRealTest {
 
     @Test
     fun `opposite real comparison directions should retain different truth`() {
-        val source = admitSmt(
-            """
-                (declare-const x Real)
-                (declare-const a Bool)
-                (declare-const b Bool)
-                (assert (= x 1.0))
-                (assert (= a (< x 0.0)))
-                (assert (= b (> x 0.0)))
-                (assert (not a))
-                (assert b)
-            """.trimIndent(),
-        )
+        val source = admitPredicates("(= x 1.0)", "(= a (< x 0.0))", "(= b (> x 0.0))", "(not a)", "b")
 
         assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
@@ -113,17 +73,9 @@ class SmtLibRealTest {
 
     @Test
     fun `nearby wide rational predicates should retain exact truth`() {
-        val source = admitSmt(
-            """
-                (declare-const x Real)
-                (declare-const a Bool)
-                (declare-const b Bool)
-                (assert (= x 1.0))
-                (assert (= a (< x (/ 1152921504606846977.0 1152921504606846976.0))))
-                (assert (= b (< x 1.0)))
-                (assert a)
-                (assert (not b))
-            """.trimIndent(),
+        val source = admitPredicates(
+            "(= x 1.0)", "(= a (< x (/ 1152921504606846977.0 1152921504606846976.0)))", "(= b (< x 1.0))", "a",
+            "(not b)",
         )
 
         assertIs<OpenTheoryResult.Sat>(source.solveSource())
@@ -247,4 +199,9 @@ class SmtLibRealTest {
 
         assertEquals(0, definitions)
     }
+
+    private fun admitPredicates(vararg assertions: String): SmtLibProblem = admitSmt(
+        "(declare-const x Real) (declare-const a Bool) (declare-const b Bool)" +
+            assertions.joinToString("") { " (assert $it)" },
+    )
 }
