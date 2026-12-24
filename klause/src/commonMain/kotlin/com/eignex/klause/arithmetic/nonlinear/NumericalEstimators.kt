@@ -254,22 +254,15 @@ internal fun mvtStripNumericalEstimators(
     return cuts
 }
 
+private fun scaledOperand(operand: Int, factor: Double): List<NumericalLinearCut> = listOf(
+    NumericalLinearCut(intArrayOf(operand), doubleArrayOf(-factor), 1.0, 0.0),
+    NumericalLinearCut(intArrayOf(operand), doubleArrayOf(factor), -1.0, 0.0),
+)
+
 internal fun productNumericalEstimators(left: RealBox, right: RealBox): List<NumericalLinearCut> {
     if (left.isEmpty || right.isEmpty) return emptyList()
-    if (left.isPoint) {
-        val c = left.lower
-        return listOf(
-            NumericalLinearCut(intArrayOf(1), doubleArrayOf(-c), 1.0, 0.0),
-            NumericalLinearCut(intArrayOf(1), doubleArrayOf(c), -1.0, 0.0),
-        )
-    }
-    if (right.isPoint) {
-        val c = right.lower
-        return listOf(
-            NumericalLinearCut(intArrayOf(0), doubleArrayOf(-c), 1.0, 0.0),
-            NumericalLinearCut(intArrayOf(0), doubleArrayOf(c), -1.0, 0.0),
-        )
-    }
+    if (left.isPoint) return scaledOperand(1, left.lower)
+    if (right.isPoint) return scaledOperand(0, right.lower)
     val cuts = ArrayList<NumericalLinearCut>(4)
     forEachMcCormickPlane(left.lower, left.upper, right.lower, right.upper) { a, b, upper ->
         if (!a.isFinite() || !b.isFinite()) return@forEachMcCormickPlane

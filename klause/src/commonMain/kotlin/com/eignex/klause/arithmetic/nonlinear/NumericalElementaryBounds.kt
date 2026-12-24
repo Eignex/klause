@@ -369,10 +369,7 @@ internal fun numericalPositiveNthRoot(value: Double, n: Int, upper: Boolean, ste
 internal fun numericalRationalPowerBox(box: RealBox, exponent: BigFraction, step: () -> Unit): RealBox {
     if (box.isEmpty) return RealBox.EMPTY
     if (exponent.isZero) return RealBox.ONE
-    val intExp = exponent.toLongExactOrNull()
-    if (intExp != null && intExp in Int.MIN_VALUE..Int.MAX_VALUE) {
-        return numericalIntPowerBox(box, intExp.toInt(), step)
-    }
+    exponent.toIntExactOrNull()?.let { return numericalIntPowerBox(box, it, step) }
     if (exponent.numeratorLongOrNull() == 1L && exponent.denominatorLongOrNull() == 2L) {
         return box.sqrtOutward()
     }
