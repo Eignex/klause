@@ -3,6 +3,7 @@ package com.eignex.klause.formats.xcsp3
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -10,6 +11,18 @@ import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.newIntSelection
 import com.eignex.klause.lowering.trueLit
+import com.eignex.util.collections.LongArrayList
+
+internal data class ElementSelectionKey(
+    val idx: Int,
+    val arrIsVars: Boolean,
+    val indexOffset: Int,
+    val arr: List<Long>,
+)
+
+// Covers 2D matrices up to 64x64 with STR2 GAC propagation (and up to MAX_TABLE_TUPLES = 1024 with exact LP hull)
+// while larger matrices fall back to the linear flat-index Element decomposition without refusing the model.
+private const val CONSTANT_MATRIX_TABLE_LIMIT: Long = 4096L
 
 internal fun Compiler.Builder.selectionTerm(condition: Int, whenTrue: Int, whenFalse: Int): IntComb {
     val index = litTo01(condition)
@@ -62,6 +75,33 @@ internal fun Compiler.Builder.elementConstantMatrix(
     require(cells <= Int.MAX_VALUE) { "element: matrix is too large" }
     if (cells == 0L) {
         factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        return
+    }
+    if (cells <= CONSTANT_MATRIX_TABLE_LIMIT && row != column && row != result && column != result) {
+        val rowDom = domains[row]
+        val colDom = domains[column]
+        val resDom = domains[result]
+        val tuples = LongArrayList()
+        for (r in rows.indices) {
+            val rowVal = rowOffset.toLong() + r
+            if (rowVal !in rowDom) continue
+            val entries = rows[r]
+            for (c in entries.indices) {
+                val colVal = columnOffset.toLong() + c
+                if (colVal !in colDom) continue
+                val resVal = entries[c].toLong()
+                if (resVal !in resDom) continue
+                tuples.add(rowVal)
+                tuples.add(colVal)
+                tuples.add(resVal)
+            }
+        }
+        definedVars.add(result)
+        if (tuples.isEmpty()) {
+            factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        } else {
+            factors.add(Table(intArrayOf(row, column, result), tuples.toLongArray()))
+        }
         return
     }
     var offset = 0L

@@ -157,6 +157,3 @@ internal class LearnedClauseDb(
 }
 
 internal const val OWN_ORIGIN = -1
-
-// Channeling clauses are structural and rebuilt by every session that allocates the atoms, so never shared.
-internal const val CHANNELING_ORIGIN = -2

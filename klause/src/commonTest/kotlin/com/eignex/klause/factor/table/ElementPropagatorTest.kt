@@ -320,15 +320,18 @@ class ElementPropagatorTest {
         state.currentFactor = 0
 
         check(state.factorAt(0).propagate(state, 0))
-        val lazyReason = state.holeReasonFor(1, 2L)
+        val minLazy = state.intMinAntecedents[1]!!
+        val maxLazy = state.intMaxAntecedents[1]!!
+        val holeLazy = state.holeReasonFor(1, 2L)
 
-        // Mutate idx and live cells after the deduction boundary before materializing the lazy reason.
+        // Mutate idx and live cells after the deduction boundary before materializing the lazy reasons.
         state.currentLevel = 2
         check(state.excludeIntValue(0, 1L))
         check(state.tightenIntMin(3, 3L) && state.tightenIntMax(5, 1L))
 
-        val reason = state.reasonOf(lazyReason)!!
-        assertHistoricalReasonSound(problem, state, element, atDeduction, reason, longArrayOf(0L, 2L, 4L))
+        assertHistoricalReasonSound(problem, state, element, atDeduction, state.reasonOf(minLazy)!!, longArrayOf(0L))
+        assertHistoricalReasonSound(problem, state, element, atDeduction, state.reasonOf(maxLazy)!!, longArrayOf(4L))
+        assertHistoricalReasonSound(problem, state, element, atDeduction, state.reasonOf(holeLazy)!!, longArrayOf(2L))
     }
 
     @Test
@@ -350,14 +353,49 @@ class ElementPropagatorTest {
         state.currentFactor = 0
 
         check(state.factorAt(0).propagate(state, 0))
-        val lazyReason = state.holeReasonFor(1, 3L)
+        val minLazy = state.intMinAntecedents[1]!!
+        val holeLazy = state.holeReasonFor(1, 3L)
 
         // Narrow index further after the deduction boundary before explaining.
         state.currentLevel = 2
         check(state.tightenIntMax(0, 0L))
 
-        val reason = state.reasonOf(lazyReason)!!
-        assertHistoricalReasonSound(problem, state, element, atDeduction, reason, longArrayOf(0L, 2L, 3L))
+        assertHistoricalReasonSound(problem, state, element, atDeduction, state.reasonOf(minLazy)!!, longArrayOf(0L))
+        assertHistoricalReasonSound(
+            problem,
+            state,
+            element,
+            atDeduction,
+            state.reasonOf(holeLazy)!!,
+            longArrayOf(2L, 3L),
+        )
+    }
+
+    @Test
+    fun `variable-array fixed index should tighten selected cell bounds lazily without eager equality atoms`() {
+        val element = Element(idx = 0, result = 1, arr = longArrayOf(2, 3), arrIsVars = true, indexOffset = 0)
+        val problem = intProblem(
+            element,
+            IntDomain(0, 1),
+            IntDomain(0, 100),
+            IntDomain(0, 100),
+            IntDomain(0, 100),
+        )
+        val state = recordingState(problem, level = 1)
+        check(state.tightenIntMax(0, 0L))
+        check(state.tightenIntMin(1, 40L) && state.tightenIntMax(1, 45L))
+        val atomsBefore = state.atoms.intVar.size
+        state.currentFactor = 0
+
+        check(state.factorAt(0).propagate(state, 0))
+
+        assertEquals(40L, state.intDomains[2].min)
+        assertEquals(45L, state.intDomains[2].max)
+        assertEquals(atomsBefore, state.atoms.intVar.size)
+        val minReason = state.reasonOf(state.intMinAntecedents[2]!!)!!
+        val maxReason = state.reasonOf(state.intMaxAntecedents[2]!!)!!
+        assertEquals(2, minReason.size)
+        assertEquals(2, maxReason.size)
     }
 
     private fun assertHistoricalReasonSound(

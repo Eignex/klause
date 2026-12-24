@@ -64,30 +64,42 @@ internal fun Compiler.Builder.element(e: XmlElement) {
     val arrIsVars = constArr == null
     // The selected element arr[idx] is constrained either directly to a <value> (the eq form)
     // or by a <condition> `(op, operand)` on a fresh var bound to it.
+    val selectionKey = ElementSelectionKey(idx, arrIsVars, offset, arr.toList())
     val condEl = e.child("condition")
     if (condEl != null) {
-        val lo: Long
-        val hi: Long
-        if (constArr != null) {
-            lo = constArr.min()
-            hi = constArr.max()
-        } else {
-            val v = requireNotNull(vars)
-            lo = domainMin(v)
-            hi = domainMin(v) + domainSpan(v) - 1
+        val selected = elementSelections.getOrPut(selectionKey) {
+            val lo: Long
+            val hi: Long
+            if (constArr != null) {
+                lo = constArr.min()
+                hi = constArr.max()
+            } else {
+                val v = requireNotNull(vars)
+                lo = domainMin(v)
+                hi = domainMin(v) + domainSpan(v) - 1
+            }
+            val fresh = newAuxVar(lo, hi)
+            definedVars.add(fresh)
+            factors.add(
+                Element(idx = idx, result = fresh, arr = arr, arrIsVars = arrIsVars, indexOffset = offset),
+            )
+            fresh
         }
-        val selected = newAuxVar(lo, hi)
-        definedVars.add(selected)
-        factors.add(
-            Element(idx = idx, result = selected, arr = arr, arrIsVars = arrIsVars, indexOffset = offset),
-        )
         postCondition(intArrayOf(1), intArrayOf(selected), condEl.textContent.trim())
         return
     }
     val value = e.child("value")?.textContent?.trim()
         ?: throw UnsupportedXcsp3Exception("element: missing <value> or <condition>")
     val result = singleTermVar(value)
+    val existing = elementSelections[selectionKey]
+    if (existing != null) {
+        if (existing != result) {
+            factors.add(Linear(intArrayOf(1, -1), intArrayOf(result, existing), LinearOp.EQ, 0))
+        }
+        return
+    }
     definedVars.add(result)
+    elementSelections[selectionKey] = result
     factors.add(
         Element(idx = idx, result = result, arr = arr, arrIsVars = arrIsVars, indexOffset = offset),
     )

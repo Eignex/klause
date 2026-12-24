@@ -602,9 +602,6 @@ class PropagationState private constructor(
 
     internal val atoms: AtomStore = prepared?.atoms ?: (AtomStore(problem.numIntVars))
 
-    // Registered by `flushPendingChanneling` at a safe boundary, never mid-analysis where allocAtom also fires.
-    internal val pendingChanneling: ArrayList<IntArray> = ArrayList()
-
     /** Allocate or look up the atom `[intVar ≥ threshold]` and return its virtual variable id, for [Lit.make]. */
     fun atomVarGe(intVar: Int, threshold: Long): Int = allocAtom(intVar, kind = AtomKind.GE, threshold = threshold)
 
@@ -1090,7 +1087,6 @@ class PropagationState private constructor(
         rootPreparationStarted = true
         if (!seeded) return@sequence
         conflictSeedFactors.clear()
-        flushPendingChanneling()
         val queue = factorQueue
         queue.begin(totalFactorCount)
         for (fid in 0 until totalFactorCount) {
@@ -1106,7 +1102,6 @@ class PropagationState private constructor(
         check(nativeEngine == null)
         if (resetQueue) {
             conflictSeedFactors.clear()
-            flushPendingChanneling()
             factorQueue.begin(totalFactorCount)
         }
         var visits = 0
@@ -1190,9 +1185,6 @@ class PropagationState private constructor(
         nativeEngine?.let { return fireNative(it, allFactors, cancellation) }
         // Old seeds would otherwise leak into a new conflict's core.
         conflictSeedFactors.clear()
-        // Register channeling clauses queued since the last fixpoint, including during conflict analysis, at
-        // this safe boundary before snapshotting the factor count.
-        flushPendingChanneling()
         val factorCount = totalFactorCount
         factorQueue.begin(factorCount)
         val pollable = cancellation !== ExecutionControl.Never

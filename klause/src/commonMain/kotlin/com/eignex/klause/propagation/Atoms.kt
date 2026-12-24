@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.util.collections.IntArrayList
@@ -84,82 +83,7 @@ internal fun PropagationState.allocAtom(intVar: Int, kind: AtomKind, threshold: 
     atoms.blockersByLit.add(null)
     atoms.blockersByLit.add(null)
     (byVar ?: VarAtomIndex().also { atoms.byIntVar[intVar] = it }).insert(kind, threshold, id)
-    registerChannelingFor(id)
     return problem.numBoolVars + id
-}
-
-// Lazy clause generation channeling (O. Ohrimenko, P. J. Stuckey, M. Codish, "Propagation via lazy clause
-// generation", Constraints 14(3), 2009, https://doi.org/10.1007/s10601-008-9064-x). Only immediate same-var
-// neighbours are linked; transitivity covers the rest, and each atom is materialized once, so no dedup is
-// needed. Clauses are queued, not registered, because `allocAtom` also runs inside conflict analysis where
-// the clause store must not be mutated.
-internal fun PropagationState.registerChannelingFor(newAtomId: Int) {
-    val v = atoms.intVar[newAtomId]
-    val k = atoms.threshold[newAtomId]
-    val idx = atoms.byIntVar[v] ?: return
-    val nb = problem.numBoolVars
-    val newVar = nb + newAtomId
-    when (atoms.kind[newAtomId]) {
-        AtomKind.GE -> {
-            val run = idx.runOf(AtomKind.GE)
-            val up = run.above(k)
-            if (up >= 0) enqueueChannel(nb + up, newVar) // [x≥kt] → [x≥k]
-            val down = run.below(k)
-            if (down >= 0) enqueueChannel(newVar, nb + down) // [x≥k] → [x≥kl]
-            val eq = idx.find(AtomKind.EQ, k)
-            if (eq >= 0) enqueueChannel(nb + eq, newVar) // [x=k] → [x≥k]
-            val dual = if (k == Long.MIN_VALUE) -1 else idx.find(AtomKind.LE, k - 1)
-            if (dual >= 0) enqueueDuality(newVar, nb + dual) // [x≥k] ⟺ ¬[x≤k-1]
-            val le = idx.find(AtomKind.LE, k)
-            if (eq >= 0 && le >= 0) enqueueBoundsEq(newVar, nb + le, nb + eq) // [x≥k]∧[x≤k] → [x=k]
-        }
-
-        AtomKind.LE -> {
-            val run = idx.runOf(AtomKind.LE)
-            val down = run.below(k)
-            if (down >= 0) enqueueChannel(nb + down, newVar) // [x≤kl] → [x≤k]
-            val up = run.above(k)
-            if (up >= 0) enqueueChannel(newVar, nb + up) // [x≤k] → [x≤kt]
-            val eq = idx.find(AtomKind.EQ, k)
-            if (eq >= 0) enqueueChannel(nb + eq, newVar) // [x=k] → [x≤k]
-            val dual = if (k == Long.MAX_VALUE) -1 else idx.find(AtomKind.GE, k + 1)
-            if (dual >= 0) enqueueDuality(nb + dual, newVar) // [x≥k+1] ⟺ ¬[x≤k]
-            val ge = idx.find(AtomKind.GE, k)
-            if (eq >= 0 && ge >= 0) enqueueBoundsEq(nb + ge, newVar, nb + eq) // [x≥k]∧[x≤k] → [x=k]
-        }
-
-        AtomKind.EQ -> {
-            val ge = idx.find(AtomKind.GE, k)
-            if (ge >= 0) enqueueChannel(newVar, nb + ge) // [x=k] → [x≥k]
-            val le = idx.find(AtomKind.LE, k)
-            if (le >= 0) enqueueChannel(newVar, nb + le) // [x=k] → [x≤k]
-            if (ge >= 0 && le >= 0) enqueueBoundsEq(nb + ge, nb + le, newVar) // [x≥k]∧[x≤k] → [x=k]
-        }
-    }
-}
-
-private fun PropagationState.enqueueChannel(negVar: Int, posVar: Int) {
-    pendingChanneling.add(intArrayOf(Lit.make(negVar, false), Lit.make(posVar, true)))
-}
-
-// `[x≥m] ⟺ ¬[x≤m-1]` as two clauses, so a bound move cascades across the GE/LE split.
-private fun PropagationState.enqueueDuality(geVar: Int, leVar: Int) {
-    pendingChanneling.add(intArrayOf(Lit.make(geVar, false), Lit.make(leVar, false)))
-    pendingChanneling.add(intArrayOf(Lit.make(geVar, true), Lit.make(leVar, true)))
-}
-
-// With the eq→bound clauses this realizes `[x=k] ⟺ [x≥k] ∧ [x≤k]`.
-private fun PropagationState.enqueueBoundsEq(geVar: Int, leVar: Int, eqVar: Int) {
-    pendingChanneling.add(intArrayOf(Lit.make(geVar, false), Lit.make(leVar, false), Lit.make(eqVar, true)))
-}
-
-// Runs at the top of runToFixpoint so the store is never mutated mid-analysis. The clauses are tautologies of
-// the integer semantics, so they stay permanent across every backtrack and forgetting pass.
-internal fun PropagationState.flushPendingChanneling() {
-    if (pendingChanneling.isEmpty()) return
-    val batch = pendingChanneling.toTypedArray()
-    pendingChanneling.clear()
-    for (lits in batch) addLearnedClause(Clause(lits), lbd = lits.size, permanent = true, origin = CHANNELING_ORIGIN)
 }
 
 // A bound atom cites the move that first took its bound to the threshold, never a later one that overshot it:
