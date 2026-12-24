@@ -615,7 +615,6 @@ class ExecutionOption<T> private constructor(
         /** The `lp-branching` execution setting. */
         val lpBranching: ExecutionOption<Boolean> = bool(
             "lp-branching", CAT_LP, "Use LP fractional values to guide integer branching.", "true",
-            BACKTRACK,
         )
 
         /** The `lp-directional-advice` execution setting. */
