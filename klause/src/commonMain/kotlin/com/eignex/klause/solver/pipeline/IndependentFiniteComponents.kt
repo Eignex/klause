@@ -897,7 +897,12 @@ private fun FiniteExecutionRequest.child(
         projectionProviders = block.selection.providers, projectionSelection = block.selection::forEngineView,
         semantics = model.semantics,
     )
-    if (childCancellation()) return null
+    val blockRemap = if (sourceInvocation != null && sourceMapping != null) {
+        block.varRemap(childCancellation)?.let { local ->
+            if (sourceBlockRemap == null) local else sourceBlockRemap.followedBy(local, childCancellation)
+        }
+    } else null
+    if (childCancellation() || (sourceInvocation != null && sourceMapping != null && blockRemap == null)) return null
     val cost = if (childOptimize) objective?.let(block::objective) else null
     val plan = baked.prepareExecutionPlan(cost, preferFinite = true, cancellation = childCancellation)
     if (plan.decline == PreparedPlanDecline.RESOURCE || childCancellation()) return null
@@ -907,6 +912,9 @@ private fun FiniteExecutionRequest.child(
         childBudget, solveBudgetMillis, false, null, deadlineExceeded,
         onEvent, onPortfolioEvent, onPortfolioFault, lpSolveContext,
         toleranceCheck = capturedRealAcceptance(baked, cancellation),
+        sourceInvocation = sourceInvocation.takeIf { blockRemap != null },
+        sourceMapping = sourceMapping.takeIf { blockRemap != null },
+        sourceBlockRemap = blockRemap,
         numericalCompanionParams = companions?.copy(nodeBudget = childBudget),
         onPortfolioLpQuery = onPortfolioLpQuery, onPortfolioGuidance = onPortfolioGuidance,
     )

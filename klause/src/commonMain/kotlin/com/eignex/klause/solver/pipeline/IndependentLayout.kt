@@ -287,6 +287,19 @@ internal fun IndependentSourceProjection.objective(source: LinearObjective): Lin
     realCoefficients = DoubleArray(reals.size) { source.realCoefficientValues.getOrElse(reals[it]) { 0.0 } },
 )
 
+internal fun IndependentSourceProjection.varRemap(cancellation: ExecutionControl): VarRemap? {
+    val boolMap = IntArray(source.numBoolVars) { -1 }
+    val intMap = IntArray(source.numIntVars) { -1 }
+    val realMap = IntArray(source.numRealVars) { -1 }
+    ScanMeter(cancellation).use { scan ->
+        if (!scan.visit(boolMap.size.toLong() + intMap.size + realMap.size)) return null
+        for (local in bools.indices) boolMap[bools[local]] = local
+        for (local in ints.indices) intMap[ints[local]] = local
+        for (local in reals.indices) realMap[reals[local]] = local
+        return if (scan.check()) VarRemap(boolMap, intMap, realMap) else null
+    }
+}
+
 private fun PreparedFactorProjections.componentCoordinates(
     indices: IntArray,
     stop: ExecutionControl,

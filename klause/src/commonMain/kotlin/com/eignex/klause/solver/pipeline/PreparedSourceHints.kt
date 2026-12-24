@@ -5,6 +5,7 @@ import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.unhintedDefinitionSweep
 import com.eignex.klause.presolve.SourceMapping
@@ -27,6 +28,7 @@ internal fun PreparedSourceInvocation.heuristicHints(
     strategies: Set<ExecutionStrategy>,
     capabilities: ExecutionCapabilities,
     clausesOnly: Boolean = false,
+    blockRemap: VarRemap? = null,
 ): PreparedSourceHints? {
     val plan = requireNotNull(enginePlan)
     val route = engineRoute as? SourceProblemRoute.Finite ?: return null
@@ -36,7 +38,7 @@ internal fun PreparedSourceInvocation.heuristicHints(
     require(workingReferences != null || projection.source === hintSource) {
         "hint projection belongs to a different source model"
     }
-    require(
+    val matchingModel = if (blockRemap == null) {
         problem === projection.target || (
             problem is BakedProblem &&
                 problem.numBoolVars == projection.target.numBoolVars &&
@@ -44,11 +46,16 @@ internal fun PreparedSourceInvocation.heuristicHints(
                 problem.numRealVars == projection.target.numRealVars &&
                 problem.numFactors == projection.target.numFactors &&
                 problem.factors.indices.all { problem.factors[it] === projection.target.factors[it] }
-            ),
-    ) {
+            )
+    } else {
+        blockRemap.boolCount == projection.target.numBoolVars &&
+            blockRemap.intCount == projection.target.numIntVars
+    }
+    require(matchingModel) {
         "hint projection belongs to a different execution model"
     }
-    if (strategies.none { it != ExecutionStrategy.COMPLETE && capabilities.admission(it, operation).runnable }) {
+    val targetOperation = if (objective == null && blockRemap != null) ExecutionOperation.SATISFY else operation
+    if (strategies.none { it != ExecutionStrategy.COMPLETE && capabilities.admission(it, targetOperation).runnable }) {
         return null
     }
     val definitions = source.definitionHints
@@ -60,10 +67,11 @@ internal fun PreparedSourceInvocation.heuristicHints(
         return if (stop()) null else PreparedSourceHints(sweep, functional)
     }
     val mapped = if (workingReferences == null) {
-        projectDefinitionHints(plan, projection, definitions, stop) ?: return null
+        projectDefinitionHints(plan, projection, definitions, stop, blockRemap) ?: return null
     } else {
         // The priced folds belong to the guarded model, whose source lift drops their outputs.
-        val retained = projection.retainedCoordinates(stop, fromSource = route.problem) ?: return null
+        val retained = projection.retainedCoordinates(stop, fromSource = route.problem)
+            ?.let { if (blockRemap == null) it else it.followedBy(blockRemap, stop) } ?: return null
         ProjectedDefinitionHints(emptyList(), workingReferences.remapped(retained, stop) ?: return null)
     }
     val hints = mapped.hints
@@ -102,17 +110,22 @@ private fun PreparedSourceInvocation.projectDefinitionHints(
     projection: SourceMapping,
     definitions: List<DefinitionHint>,
     stop: ExecutionControl,
+    blockRemap: VarRemap? = null,
 ): ProjectedDefinitionHints? {
-    val projected = projection.retainedCoordinates(stop) ?: return null
+    val retained = projection.retainedCoordinates(stop) ?: return null
+    val projected = if (blockRemap == null) retained else retained.followedBy(blockRemap, stop) ?: return null
     val planned = plan.sourceCoordinates(stop) ?: return null
     val coordinates = planned.followedBy(projected, stop) ?: return null
     // Affine elimination keeps a reconstructed column's partner in its place, so a hint over that column
     // still holds on the reduced model once the reconstruction is substituted into it.
-    val reconstructions = projection.affineReconstructions(projected, stop) ?: return null
+    val reconstructions = projection.affineReconstructions(retained, stop) ?: return null
     val aliased = if (reconstructions.isEmpty()) {
         coordinates
     } else {
-        planned.followedBy(projected.withAliases(reconstructions), stop) ?: return null
+        val withAliases = retained.withAliases(reconstructions)
+        val aliasedTarget = if (blockRemap == null) withAliases
+        else withAliases.followedBy(blockRemap, stop) ?: return null
+        planned.followedBy(aliasedTarget, stop) ?: return null
     }
     val hints = ArrayList<DefinitionHint>()
     for (hint in definitions) {
