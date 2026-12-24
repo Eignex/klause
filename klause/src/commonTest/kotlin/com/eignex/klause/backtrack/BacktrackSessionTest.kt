@@ -469,6 +469,25 @@ class BacktrackSessionTest {
     }
 
     @Test
+    fun `inprocessing work of a later query should count in the statistics of that query`() {
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
+        ).bake()
+        val params = BacktrackParams(randomSeed = 0L, maxDecisions = 100L)
+
+        BacktrackSolver(problem).session().use { session ->
+            // Parity recovery scans the source clauses at the first root of every query.
+            val first = assertIs<SolveResult.Sat>(session.solve(params))
+            val second = assertIs<SolveResult.Sat>(session.solve(params))
+
+            assertTrue(first.stats.search.inprocessVisits.sum > 0.0)
+            assertTrue(second.stats.search.inprocessVisits.sum > 0.0)
+        }
+    }
+
+    @Test
     fun `structural param changes and ownership guards should behave cleanly`() {
         val problem = boolProblem(3, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake()
 
