@@ -198,8 +198,17 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
             row.inPendingCheck = false
             if (row.retired) continue
             if (!checkRowImmediate(rowId, row, cancellation)) {
-                // Keep remaining pending checks for after undo, though undo clears or re-queues as needed.
-                pendingChecks.clear()
+                if (state.runCancelled) {
+                    // Re-queue this row and all remaining rows so the next pass completes them.
+                    row.inPendingCheck = true
+                    var write = 0
+                    pendingChecks[write++] = rowId
+                    while (i < pendingChecks.size) pendingChecks[write++] = pendingChecks[i++]
+                    pendingChecks.truncateTo(write)
+                } else {
+                    for (j in i until pendingChecks.size) rows[pendingChecks[j]].inPendingCheck = false
+                    pendingChecks.clear()
+                }
                 return false
             }
         }
