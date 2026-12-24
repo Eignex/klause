@@ -23,13 +23,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.util.numbers.BigFraction
 
-internal fun checkProjectedPolynomialWitness(
-    source: PolynomialRealProblem,
-    point: Sample,
-    cancellation: ExecutionControl,
-    limits: PolynomialLimits = PolynomialLimits(),
-): SourceEvidenceCheck = prepareProjectedPolynomialWitness(source, point, cancellation, limits).finish()
-
 internal fun prepareProjectedPolynomialWitness(
     source: PolynomialRealProblem,
     point: Sample,

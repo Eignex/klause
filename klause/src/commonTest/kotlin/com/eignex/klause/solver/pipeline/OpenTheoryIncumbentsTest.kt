@@ -1,18 +1,14 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.theory.qflra.ExactLiraAssignment
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 
 class OpenTheoryIncumbentsTest {
     @Test
@@ -36,29 +32,6 @@ class OpenTheoryIncumbentsTest {
         OpenTheoryAssignment.Difference(Sample(BooleanArray(0), longArrayOf(x)))
 
     private fun value(text: String): BigInt = parseBigInt(text)
-
-    @Test
-    fun `an external integer bound should preserve precision beyond Double and Long`() {
-        for (text in listOf("9007199254740993", "-9007199254740993", "9223372036854775808")) {
-            val exchange = IncumbentExchange<OpenTheoryAssignment, BigFraction>(
-                improves = { candidate, standing -> candidate < standing },
-            )
-            val bound = value(text)
-            exchange.offer(witness(0), BigFraction.of(bound, BIG_ONE))
-
-            assertEquals(bound, exchange.integerBound(), text)
-        }
-    }
-
-    @Test
-    fun `a fractional incumbent should supply no integer cutoff`() {
-        val exchange = IncumbentExchange<OpenTheoryAssignment, BigFraction>(
-            improves = { candidate, standing -> candidate < standing },
-        )
-        exchange.offer(witness(0), BigFraction.of(value("3"), value("2")))
-
-        assertNull(exchange.integerBound())
-    }
 
     @Test
     fun `a strictly lower value should replace the standing incumbent`() {

@@ -12452,10 +12452,6 @@ public final class com/eignex/klause/solver/pipeline/EngineParamsKt {
 	public static final fun resolveLocalSearchRecipes (Lcom/eignex/klause/solver/pipeline/EngineParams;)Lcom/eignex/klause/solver/pipeline/LsResolution;
 }
 
-public abstract interface class com/eignex/klause/solver/pipeline/ExactTheorySatisfactionRequest {
-	public abstract fun execute (Lcom/eignex/klause/solver/pipeline/PolynomialTheoryParams;Lcom/eignex/klause/solver/pipeline/FiniteEngine;I)Lcom/eignex/klause/solver/pipeline/PolynomialTheoryExecution;
-}
-
 public final class com/eignex/klause/solver/pipeline/ExecutionCapabilities {
 	public final fun admission (Lcom/eignex/klause/solver/pipeline/ExecutionStrategy;Lcom/eignex/klause/solver/pipeline/ExecutionOperation;)Lcom/eignex/klause/solver/pipeline/StrategyAdmission;
 	public static synthetic fun admission$default (Lcom/eignex/klause/solver/pipeline/ExecutionCapabilities;Lcom/eignex/klause/solver/pipeline/ExecutionStrategy;Lcom/eignex/klause/solver/pipeline/ExecutionOperation;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/StrategyAdmission;
@@ -14049,6 +14045,13 @@ public final class com/eignex/klause/solver/pipeline/TranscendentalTheoryExecuti
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/eignex/klause/solver/pipeline/TranscendentalTheoryInvocationKt {
+	public static final fun execute (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryRequest;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryParams;Lcom/eignex/klause/solver/pipeline/FiniteEngine;)Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryExecution;
+	public static final fun execute (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryRequest;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryParams;Lcom/eignex/klause/solver/pipeline/FiniteEngine;I)Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryExecution;
+	public static synthetic fun execute$default (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryRequest;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryParams;Lcom/eignex/klause/solver/pipeline/FiniteEngine;IILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryExecution;
+	public static synthetic fun execute$default (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryRequest;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryParams;Lcom/eignex/klause/solver/pipeline/FiniteEngine;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryExecution;
+}
+
 public final class com/eignex/klause/solver/pipeline/TranscendentalTheoryParams {
 	public fun <init> ()V
 	public fun <init> (Ljava/lang/Long;ILjava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Long;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solver/pipeline/PolynomialStrategyParams;Lcom/eignex/klause/backtrack/NodeBudget;Ljava/util/Map;Ljava/util/Map;Ljava/util/Set;Ljava/util/Set;)V
@@ -14086,17 +14089,12 @@ public final class com/eignex/klause/solver/pipeline/TranscendentalTheoryParams 
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/eignex/klause/solver/pipeline/TranscendentalTheoryRequest : com/eignex/klause/solver/pipeline/ExactTheorySatisfactionRequest {
-	public fun execute (Lcom/eignex/klause/solver/pipeline/PolynomialTheoryParams;Lcom/eignex/klause/solver/pipeline/FiniteEngine;I)Lcom/eignex/klause/solver/pipeline/PolynomialTheoryExecution;
+public final class com/eignex/klause/solver/pipeline/TranscendentalTheoryRequest {
 	public final fun getPreparedPlan ()Lcom/eignex/klause/solver/pipeline/PreparedSourcePlan;
 	public final fun getProblem ()Lcom/eignex/klause/ir/TranscendentalProblem;
 }
 
 public final class com/eignex/klause/solver/pipeline/TranscendentalTheoryRequestKt {
-	public static final fun execute (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryRequest;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryParams;Lcom/eignex/klause/solver/pipeline/FiniteEngine;)Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryExecution;
-	public static final fun execute (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryRequest;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryParams;Lcom/eignex/klause/solver/pipeline/FiniteEngine;I)Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryExecution;
-	public static synthetic fun execute$default (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryRequest;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryParams;Lcom/eignex/klause/solver/pipeline/FiniteEngine;IILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryExecution;
-	public static synthetic fun execute$default (Lcom/eignex/klause/solver/pipeline/OpenTheoryPipeline;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryRequest;Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryParams;Lcom/eignex/klause/solver/pipeline/FiniteEngine;ILjava/lang/Object;)Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryExecution;
 	public static final fun pipelineRequest (Lcom/eignex/klause/ir/TranscendentalProblem;)Lcom/eignex/klause/solver/pipeline/TranscendentalTheoryRequest;
 }
 

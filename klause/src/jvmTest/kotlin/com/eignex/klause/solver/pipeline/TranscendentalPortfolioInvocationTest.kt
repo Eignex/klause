@@ -30,7 +30,7 @@ class TranscendentalPortfolioInvocationTest(private val engine: FiniteEngine) {
             (check-sat)
                 """.trimIndent(),
             )).source.originalSource)
-        val params = PolynomialTheoryParams(
+        val params = TranscendentalTheoryParams(
             maximumWork = 100000,
             strategy = PolynomialStrategyParams(
                 localSearch = LocalSearchParams(maxFlips = 16, maxInstructions = 100000, randomSeed = 17),
@@ -38,12 +38,11 @@ class TranscendentalPortfolioInvocationTest(private val engine: FiniteEngine) {
             ),
         )
 
-        val execution = source.pipelineRequest().execute(params, engine, 4)
+        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, engine, 4)
 
         val result = assertIs<OpenTheoryResult.Sat>(execution.result)
         assertEquals("log(2)", result.assignment.realValue(0))
         assertEquals(if (engine == FiniteEngine.FIXED) 0 else 4, result.stats.portfolio.arms.size)
-        assertEquals("transcendental", execution.nativeWorkScope)
     }
 
     @Test

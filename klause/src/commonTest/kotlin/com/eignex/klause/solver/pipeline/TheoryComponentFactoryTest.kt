@@ -7,10 +7,14 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.solver.search.SearchComponent
+import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 
 class TheoryComponentFactoryTest {
     @Test
@@ -25,7 +29,7 @@ class TheoryComponentFactoryTest {
             ),
         )
 
-        val component = model.componentPlan().theoryComponent(model)
+        val component = model.openedTheoryComponent()
 
         assertIs<ExactLiraSearchComponent>(component)
     }
@@ -40,8 +44,16 @@ class TheoryComponentFactoryTest {
             realUpper = doubleArrayOf(3.0),
         )
 
-        val plan = model.componentPlan()
+        val component = model.openedTheoryComponent()
 
-        assertIs<ExactLiraSearchComponent>(plan.theoryComponent(model))
+        assertIs<ExactLiraSearchComponent>(component)
+    }
+
+    private fun Problem.openedTheoryComponent(): SearchComponent {
+        val plan = componentPlan()
+        val factory = assertNotNull(plan.theoryComponentFactory(plan.composedTheoryFragment(this)) { null })
+        return SearchInvocationResources().use { resources ->
+            factory(SearchComponentOpening(ExecutionControl.Never, null, null, resources)).single()
+        }
     }
 }

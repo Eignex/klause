@@ -50,7 +50,7 @@ class TranscendentalAssignmentTest {
     }
 
     @Test
-    fun `shared source callback should preserve its exact witness after later cancellation`() {
+    fun `shared source request should preserve its exact witness after later cancellation`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
         val two = BigFraction.ofLong(2)
         val source = TranscendentalProblem(
@@ -63,8 +63,8 @@ class TranscendentalAssignmentTest {
             mapOf("x" to 0),
             emptyMap(),
         )
-        val request: ExactTheorySatisfactionRequest = source.pipelineRequest()
-        val params = PolynomialTheoryParams(
+        val request = source.pipelineRequest()
+        val params = TranscendentalTheoryParams(
             maximumWork = 50000,
             strategy = PolynomialStrategyParams(
                 localSearch = LocalSearchParams(randomSeed = 0L, maxFlips = 16, maxInstructions = 30000),
@@ -72,12 +72,15 @@ class TranscendentalAssignmentTest {
             ),
         )
 
-        val first = request.execute(params, FiniteEngine.MIXED, 1)
-        val later = request.execute(params.copy(cancellation = ExecutionControl { true }), FiniteEngine.MIXED, 1)
+        val first = OpenTheoryPipeline.execute(request, params, FiniteEngine.MIXED)
+        val later = OpenTheoryPipeline.execute(
+            request,
+            params.copy(cancellation = ExecutionControl { true }),
+            FiniteEngine.MIXED,
+        )
 
         val witness = assertIs<OpenTheoryResult.Sat>(first.result).assignment
         assertEquals("log(2)", witness.realValue(0))
-        assertEquals("transcendental", first.nativeWorkScope)
         assertIs<OpenTheoryResult.Unknown>(later.result)
         assertEquals("log(2)", witness.realValue(0))
     }

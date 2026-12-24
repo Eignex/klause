@@ -19,14 +19,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 
-internal object ExactRealSource
-
-internal sealed interface ExactRealCertificationOutcome {
-    class Certified(val problem: Problem) : ExactRealCertificationOutcome
-    data object InvalidDomain : ExactRealCertificationOutcome
-    class Declined(val reason: TerminationReason, val detail: String? = null) : ExactRealCertificationOutcome
-}
-
 internal fun certifyExactRealEqualities(
     problem: Problem,
     stop: ExecutionControl,

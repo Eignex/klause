@@ -1256,10 +1256,6 @@ abstract fun interface com.eignex.klause.solver.objective/Objective { // com.eig
     open fun evaluate(com.eignex.klause.solution/Assignment): kotlin/Double // com.eignex.klause.solver.objective/Objective.evaluate|evaluate(com.eignex.klause.solution.Assignment){}[0]
 }
 
-abstract fun interface com.eignex.klause.solver.pipeline/ExactTheorySatisfactionRequest { // com.eignex.klause.solver.pipeline/ExactTheorySatisfactionRequest|null[0]
-    abstract fun execute(com.eignex.klause.solver.pipeline/PolynomialTheoryParams, com.eignex.klause.solver.pipeline/FiniteEngine, kotlin/Int): com.eignex.klause.solver.pipeline/PolynomialTheoryExecution // com.eignex.klause.solver.pipeline/ExactTheorySatisfactionRequest.execute|execute(com.eignex.klause.solver.pipeline.PolynomialTheoryParams;com.eignex.klause.solver.pipeline.FiniteEngine;kotlin.Int){}[0]
-}
-
 abstract fun interface com.eignex.klause.solver.pipeline/SourceWitnessValidator { // com.eignex.klause.solver.pipeline/SourceWitnessValidator|null[0]
     abstract fun validate(com.eignex.klause.solver.pipeline/OpenTheoryAssignment, com.eignex.klause.util/ExecutionControl): com.eignex.klause.evidence/SourceEvidenceCheck // com.eignex.klause.solver.pipeline/SourceWitnessValidator.validate|validate(com.eignex.klause.solver.pipeline.OpenTheoryAssignment;com.eignex.klause.util.ExecutionControl){}[0]
 }
@@ -15963,13 +15959,11 @@ final class com.eignex.klause.solver.pipeline/TranscendentalTheoryParams { // co
     final fun toString(): kotlin/String // com.eignex.klause.solver.pipeline/TranscendentalTheoryParams.toString|toString(){}[0]
 }
 
-final class com.eignex.klause.solver.pipeline/TranscendentalTheoryRequest : com.eignex.klause.solver.pipeline/ExactTheorySatisfactionRequest { // com.eignex.klause.solver.pipeline/TranscendentalTheoryRequest|null[0]
+final class com.eignex.klause.solver.pipeline/TranscendentalTheoryRequest { // com.eignex.klause.solver.pipeline/TranscendentalTheoryRequest|null[0]
     final val preparedPlan // com.eignex.klause.solver.pipeline/TranscendentalTheoryRequest.preparedPlan|{}preparedPlan[0]
         final fun <get-preparedPlan>(): com.eignex.klause.solver.pipeline/PreparedSourcePlan // com.eignex.klause.solver.pipeline/TranscendentalTheoryRequest.preparedPlan.<get-preparedPlan>|<get-preparedPlan>(){}[0]
     final val problem // com.eignex.klause.solver.pipeline/TranscendentalTheoryRequest.problem|{}problem[0]
         final fun <get-problem>(): com.eignex.klause.ir/TranscendentalProblem // com.eignex.klause.solver.pipeline/TranscendentalTheoryRequest.problem.<get-problem>|<get-problem>(){}[0]
-
-    final fun execute(com.eignex.klause.solver.pipeline/PolynomialTheoryParams, com.eignex.klause.solver.pipeline/FiniteEngine, kotlin/Int): com.eignex.klause.solver.pipeline/PolynomialTheoryExecution // com.eignex.klause.solver.pipeline/TranscendentalTheoryRequest.execute|execute(com.eignex.klause.solver.pipeline.PolynomialTheoryParams;com.eignex.klause.solver.pipeline.FiniteEngine;kotlin.Int){}[0]
 }
 
 final class com.eignex.klause.solver.pipeline/UnplaceableColumn { // com.eignex.klause.solver.pipeline/UnplaceableColumn|null[0]

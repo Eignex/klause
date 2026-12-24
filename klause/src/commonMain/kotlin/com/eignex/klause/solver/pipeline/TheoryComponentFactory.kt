@@ -9,37 +9,10 @@ import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealValue
-import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.search.SearchModel
-import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
-import com.eignex.klause.util.ExecutionControl
-
-internal fun ComponentPlan.theoryComponent(
-    spec: Problem,
-    smtStats: SmtStatsSink? = null,
-    theorySolveStop: ExecutionControl? = null,
-): SearchComponent? =
-    openTheoryComponent(encodedTheoryFragment(spec) ?: theoryFragment(spec), smtStats, theorySolveStop)
-
-@Suppress("TooGenericExceptionCaught") // Invocation cleanup preserves an arbitrary primary failure.
-internal fun ComponentPlan.openTheoryComponent(
-    fragment: Problem,
-    smtStats: SmtStatsSink? = null,
-    theorySolveStop: ExecutionControl? = null,
-    preparedSource: PreparedExactLiraComponentFactory? = null,
-): SearchComponent? {
-    val resources = SearchInvocationResources()
-    val opening = SearchComponentOpening(ExecutionControl.Never, smtStats, theorySolveStop, resources)
-    return try {
-        theoryComponentFactory(fragment) { preparedSource }?.invoke(opening)?.single()
-    } catch (failure: Throwable) {
-        resources.closeAfter(failure)
-        throw failure
-    }
-}
 
 internal fun ComponentPlan.theoryComponentFactory(
     fragment: Problem,

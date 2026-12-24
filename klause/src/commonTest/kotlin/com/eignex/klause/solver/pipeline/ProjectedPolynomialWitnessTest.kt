@@ -32,7 +32,7 @@ class ProjectedPolynomialWitnessTest {
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.5), algebraicReals = listOf(root))
         val limits = PolynomialLimits(maxDenseCoefficients = 1, maxMatrixCells = 0)
 
-        val checked = checkProjectedPolynomialWitness(source, point, ExecutionControl.Never, limits)
+        val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, limits).finish()
 
         assertIs<SourceEvidenceCheck.Checked>(checked)
     }
@@ -53,7 +53,8 @@ class ProjectedPolynomialWitnessTest {
         val pending = prepareProjectedPolynomialWitness(source, point, resumedBudget, PolynomialLimits())
         assertNull(pending.next())
         val resumed = pending.finish()
-        val uninterrupted = checkProjectedPolynomialWitness(source, point, uninterruptedBudget)
+        val uninterrupted = prepareProjectedPolynomialWitness(source, point, uninterruptedBudget, PolynomialLimits())
+            .finish()
 
         assertEquals(uninterruptedBudget.spent, resumedBudget.spent)
         assertEquals(SourceEvidenceCheck.Checked, resumed)
@@ -103,7 +104,8 @@ class ProjectedPolynomialWitnessTest {
         ).last()
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.5), algebraicReals = listOf(root))
 
-        val checked = checkProjectedPolynomialWitness(source, point, ExecutionControl.Never)
+        val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, PolynomialLimits())
+            .finish()
 
         assertIs<SourceEvidenceCheck.Checked>(checked)
     }
@@ -128,7 +130,8 @@ class ProjectedPolynomialWitnessTest {
         ).first()
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(-1.5), algebraicReals = listOf(root))
 
-        val checked = checkProjectedPolynomialWitness(source, point, ExecutionControl.Never)
+        val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, PolynomialLimits())
+            .finish()
 
         assertIs<SourceEvidenceCheck.Rejected>(checked)
     }
@@ -157,7 +160,8 @@ class ProjectedPolynomialWitnessTest {
             exactReals = listOf(BigFraction.MINUS_ONE),
         )
 
-        val checked = checkProjectedPolynomialWitness(source, point, ExecutionControl.Never)
+        val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, PolynomialLimits())
+            .finish()
 
         assertIs<SourceEvidenceCheck.Rejected>(checked)
     }
@@ -168,7 +172,8 @@ class ProjectedPolynomialWitnessTest {
         val source = PolynomialRealProblem(auxiliary, 0, 1, 0, 0, emptyMap(), emptyMap())
         val point = Sample(booleanArrayOf(), longArrayOf())
 
-        val checked = checkProjectedPolynomialWitness(source, point, ExecutionControl.Never)
+        val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, PolynomialLimits())
+            .finish()
 
         assertIs<SourceEvidenceCheck.Checked>(checked)
     }
@@ -179,7 +184,8 @@ class ProjectedPolynomialWitnessTest {
         val source = PolynomialRealProblem(variable, 0, 1, 0, 1, emptyMap(), mapOf("b" to 0))
         val point = Sample(booleanArrayOf(false), longArrayOf())
 
-        val checked = checkProjectedPolynomialWitness(source, point, ExecutionControl.Never)
+        val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, PolynomialLimits())
+            .finish()
 
         assertIs<SourceEvidenceCheck.Rejected>(checked)
     }
@@ -197,7 +203,8 @@ class ProjectedPolynomialWitnessTest {
         )
         val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
 
-        val checked = checkProjectedPolynomialWitness(source, point, ExecutionControl.Never)
+        val checked = prepareProjectedPolynomialWitness(source, point, ExecutionControl.Never, PolynomialLimits())
+            .finish()
 
         assertIs<SourceEvidenceCheck.Unavailable>(checked)
     }
@@ -233,7 +240,7 @@ class ProjectedPolynomialWitnessTest {
             exactReals = listOf(BigFraction.ofLong(2)),
         )
 
-        val checked = checkProjectedPolynomialWitness(source, point, cancellation)
+        val checked = prepareProjectedPolynomialWitness(source, point, cancellation, PolynomialLimits()).finish()
 
         assertIs<SourceEvidenceCheck.Unavailable>(checked)
         assertTrue(spent >= 4L)
