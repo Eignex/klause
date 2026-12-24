@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.source
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.localsearch.strategy.AxisEdits
@@ -8,7 +9,6 @@ import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.presolve.AffinePivotOrder
 import com.eignex.klause.solver.open.OpenBranching
 import com.eignex.klause.solver.source.ExecutionOptionScope.ARM_COUNTS
-import com.eignex.klause.solver.source.ExecutionOptionScope.BACKTRACK
 import com.eignex.klause.solver.source.ExecutionOptionScope.BACKTRACK_POOL
 import com.eignex.klause.solver.source.ExecutionOptionScope.BACKTRACK_SELECTORS
 import com.eignex.klause.solver.source.ExecutionOptionScope.COMPANION_STRATEGY
@@ -35,10 +35,11 @@ class ExecutionOption<T> private constructor(
     val description: String,
     /** Human-readable default value shown in CLI parameter listings. */
     val defaultValue: String,
-    scope: ExecutionOptionScope,
-    vararg more: ExecutionOptionScope,
+    use: ExecutionOptionUse<T>,
+    vararg more: ExecutionOptionUse<T>,
 ) {
-    internal val scopes: Set<ExecutionOptionScope> = setOf(scope, *more)
+    private val uses: List<ExecutionOptionUse<T>> = listOf(use, *more)
+    internal val scopes: Set<ExecutionOptionScope> = uses.mapTo(linkedSetOf()) { it.scope }
 
     init {
         check(declared.put(id, this) == null) { "duplicate execution option ID `$id`" }
@@ -145,10 +146,17 @@ class ExecutionOption<T> private constructor(
 
     internal val allowance: Boolean get() = kind == ValueKind.ALLOWANCE
 
+    // `sets` ties an edit to the value type of its option, so finding the target fixes both type arguments.
+    @Suppress("UNCHECKED_CAST")
+    internal fun <P> editOf(target: ExecutionOptionTarget<P>): ExecutionOptionEdit<P, T>? =
+        uses.firstOrNull { it is ExecutionOptionEdit<*, *> && it.target === target } as ExecutionOptionEdit<P, T>?
+
     /** Tuning and resource settings, separate from source declarations. */
     companion object {
         // Every option registers here as it is constructed, so this initializes before the first declaration.
         private val declared = linkedMapOf<String, ExecutionOption<*>>()
+
+        internal val backtrack = ExecutionOptionTarget<BacktrackParams>(ExecutionOptionScope.BACKTRACK)
 
         private const val CAT_GENERAL = "general"
         private const val CAT_PRESOLVE = "presolve"
@@ -160,51 +168,51 @@ class ExecutionOption<T> private constructor(
 
         private fun bool(
             id: String, category: String, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
+            use: ExecutionOptionUse<Boolean>, vararg more: ExecutionOptionUse<Boolean>,
         ) =
-            ExecutionOption<Boolean>(id, ValueKind.BOOLEAN, category, description, default, scope, *more)
+            ExecutionOption<Boolean>(id, ValueKind.BOOLEAN, category, description, default, use, *more)
 
         private fun int(
             id: String, category: String, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
+            use: ExecutionOptionUse<Int>, vararg more: ExecutionOptionUse<Int>,
         ) =
-            ExecutionOption<Int>(id, ValueKind.INT, category, description, default, scope, *more)
+            ExecutionOption<Int>(id, ValueKind.INT, category, description, default, use, *more)
 
         private fun long(
             id: String, category: String, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
+            use: ExecutionOptionUse<Long>, vararg more: ExecutionOptionUse<Long>,
         ) =
-            ExecutionOption<Long>(id, ValueKind.LONG, category, description, default, scope, *more)
+            ExecutionOption<Long>(id, ValueKind.LONG, category, description, default, use, *more)
 
         private fun positive(
             id: String, category: String, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
+            use: ExecutionOptionUse<Long>, vararg more: ExecutionOptionUse<Long>,
         ) =
-            ExecutionOption<Long>(id, ValueKind.POSITIVE_LONG, category, description, default, scope, *more)
+            ExecutionOption<Long>(id, ValueKind.POSITIVE_LONG, category, description, default, use, *more)
 
         private fun double(
             id: String, category: String, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
+            use: ExecutionOptionUse<Double>, vararg more: ExecutionOptionUse<Double>,
         ) =
-            ExecutionOption<Double>(id, ValueKind.DOUBLE, category, description, default, scope, *more)
+            ExecutionOption<Double>(id, ValueKind.DOUBLE, category, description, default, use, *more)
 
         private fun string(
             id: String, category: String, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
+            use: ExecutionOptionUse<String>, vararg more: ExecutionOptionUse<String>,
         ) =
-            ExecutionOption<String>(id, ValueKind.STRING, category, description, default, scope, *more)
+            ExecutionOption<String>(id, ValueKind.STRING, category, description, default, use, *more)
 
         private fun allowance(
             id: String, category: String, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
+            use: ExecutionOptionUse<Long?>, vararg more: ExecutionOptionUse<Long?>,
         ) =
-            ExecutionOption<Long?>(id, ValueKind.ALLOWANCE, category, description, default, scope, *more)
+            ExecutionOption<Long?>(id, ValueKind.ALLOWANCE, category, description, default, use, *more)
 
         private fun axis(
             id: String, category: String, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
+            use: ExecutionOptionUse<List<AxisToken>>, vararg more: ExecutionOptionUse<List<AxisToken>>,
         ) =
-            ExecutionOption<List<AxisToken>>(id, ValueKind.SCALAR_AXIS, category, description, default, scope, *more)
+            ExecutionOption<List<AxisToken>>(id, ValueKind.SCALAR_AXIS, category, description, default, use, *more)
 
         /** Stop after supported source or finite preparation without constructing search workers. */
         val dryRunPresolve: ExecutionOption<Boolean> = bool(
@@ -360,340 +368,340 @@ class ExecutionOption<T> private constructor(
         /** The `max-decisions` execution setting. */
         val maxDecisions: ExecutionOption<Long> = long(
             "max-decisions", CAT_BACKTRACK, "Maximum branching decisions per backtrack worker.", "unlimited",
-            OPEN_STRATEGY, BACKTRACK,
+            OPEN_STRATEGY, backtrack.sets { copy(maxDecisions = it) },
         )
 
         /** Strictly positive Luby restart unit. */
         val luby: ExecutionOption<Long> = positive(
             "luby", CAT_BACKTRACK, "Luby restart sequence base unit in conflicts (must be > 0).", "per-arm",
-            BACKTRACK,
+            backtrack.sets { copy(lubyRestartBase = it) },
         )
 
         /** The `adaptive-restart` execution setting. */
         val adaptiveRestart: ExecutionOption<Boolean> = bool(
             "adaptive-restart", CAT_BACKTRACK, "Enable Glucose-style LBD adaptive restarts.", "per-arm",
-            BACKTRACK,
+            backtrack.sets { copy(adaptiveRestart = it) },
         )
 
         /** The `ema-restart` execution setting. */
         val emaRestart: ExecutionOption<Boolean> = bool(
             "ema-restart", CAT_BACKTRACK, "Enable exponential moving average (EMA) restart schedule.", "per-arm",
-            BACKTRACK,
+            backtrack.sets { copy(emaRestart = it) },
         )
 
         /** The `phase-saving` execution setting. */
         val phaseSaving: ExecutionOption<Boolean> = bool(
             "phase-saving", CAT_BACKTRACK,
             "Reuse each variable's previous assigned polarity/value on branch.", "per-arm",
-            BACKTRACK,
+            backtrack.sets { copy(phaseSaving = it) },
         )
 
         /** The `target-phasing` execution setting. */
         val targetPhasing: ExecutionOption<Boolean> = bool(
             "target-phasing", CAT_BACKTRACK,
             "Guide polarity toward the deepest trail assignment reached so far.", "per-arm",
-            BACKTRACK,
+            backtrack.sets { copy(targetPhasing = it) },
         )
 
         /** The `solution-phasing` execution setting. */
         val solutionPhasing: ExecutionOption<Boolean> = bool(
             "solution-phasing", CAT_BACKTRACK, "Bias branching values toward the best incumbent solution.", "per-arm",
-            BACKTRACK,
+            backtrack.sets { copy(solutionPhasing = it) },
         )
 
         /** The `rephase-interval` execution setting. */
         val rephaseInterval: ExecutionOption<Long> = long(
             "rephase-interval", CAT_BACKTRACK, "Conflict interval between periodic polarity rephasing passes.", "1000",
-            BACKTRACK,
+            backtrack.sets { copy(rephaseInterval = it) },
         )
 
         /** The `max-learned` execution setting. */
         val maxLearned: ExecutionOption<Int> = int(
             "max-learned", CAT_BACKTRACK,
             "Maximum retained learned clauses before clause-database reduction.", "per-arm",
-            OPEN_LINEAR, BACKTRACK,
+            OPEN_LINEAR, backtrack.sets { copy(maxLearnedClauses = it) },
         )
 
         /** The `learned-memory-work` execution setting. */
         val learnedMemoryWork: ExecutionOption<Long> = long(
             "learned-memory-work", CAT_BACKTRACK,
             "Visit allowance per learned-store cleanup attempt.", "65536",
-            BACKTRACK,
+            backtrack.sets { copy(learnedMemoryWork = it) },
         )
 
         /** The `learned-memory-scratch-bytes` execution setting. */
         val learnedMemoryScratchBytes: ExecutionOption<Long> = long(
             "learned-memory-scratch-bytes", CAT_BACKTRACK,
             "Scratch byte budget per learned-store cleanup attempt.", "1048576",
-            BACKTRACK,
+            backtrack.sets { copy(learnedMemoryScratchBytes = it) },
         )
 
         /** The `lbd-glue` execution setting. */
         val lbdGlue: ExecutionOption<Int> = int(
             "lbd-glue", CAT_BACKTRACK, "Maximum LBD for learned clauses protected permanently as glue.", "2",
-            OPEN_LINEAR, BACKTRACK,
+            OPEN_LINEAR, backtrack.sets { copy(lbdGlueThreshold = it) },
         )
 
         /** The `tiered-db` execution setting. */
         val tieredDb: ExecutionOption<Boolean> = bool(
             "tiered-db", CAT_BACKTRACK, "Use three-tier (core/mid/local) learned-clause management.", "per-arm",
-            BACKTRACK,
+            backtrack.sets { copy(tieredLearnedDb = it) },
         )
 
         /** The `mid-lbd` execution setting. */
         val midLbd: ExecutionOption<Int> = int(
             "mid-lbd", CAT_BACKTRACK, "Maximum LBD for mid-tier learned clauses.", "6",
-            BACKTRACK,
+            backtrack.sets { copy(midLbdThreshold = it) },
         )
 
         /** The `vivification` execution setting. */
         val vivification: ExecutionOption<Boolean> = bool(
             "vivification", CAT_BACKTRACK, "Enable learned-clause vivification during inprocessing.", "per-arm",
-            BACKTRACK,
+            backtrack.sets { copy(vivification = it) },
         )
 
         /** The `vivify-batch` execution setting. */
         val vivifyBatch: ExecutionOption<Int> = int(
             "vivify-batch", CAT_BACKTRACK, "Maximum clauses checked per vivification slice.", "256",
-            BACKTRACK,
+            backtrack.sets { copy(vivifyBatch = it) },
         )
 
         /** The `subsumption` execution setting. */
         val subsumption: ExecutionOption<Boolean> = bool(
             "subsumption", CAT_BACKTRACK, "Enable learned-clause subsumption and self-subsuming resolution.", "per-arm",
-            BACKTRACK,
+            backtrack.sets { copy(subsumption = it) },
         )
 
         /** The `subsume-batch` execution setting. */
         val subsumeBatch: ExecutionOption<Int> = int(
             "subsume-batch", CAT_BACKTRACK, "Maximum clauses checked per subsumption slice.", "1024",
-            BACKTRACK,
+            backtrack.sets { copy(subsumeBatch = it) },
         )
 
         /** The `inprocessing-cadence` execution setting. */
         val inprocessingCadence: ExecutionOption<Int> = int(
             "inprocessing-cadence", CAT_BACKTRACK, "Restart cadence between inprocessing simplification slices.", "1",
-            BACKTRACK,
+            backtrack.sets { copy(inprocessingCadence = it) },
         )
 
         /** Enable stable-ID permanent-root clause simplification. */
         val rootSimplification: ExecutionOption<Boolean> = bool(
             "root-simplification", CAT_BACKTRACK, "Enable permanent-root clause simplification at level 0.", "per-arm",
-            BACKTRACK,
+            backtrack.sets { copy(rootSimplification = it) },
         )
 
         /** Maximum clauses examined per root simplification slice. */
         val rootSimplifyBatch: ExecutionOption<Int> = int(
             "root-simplify-batch", CAT_BACKTRACK, "Maximum clauses examined per root simplification slice.", "256",
-            BACKTRACK,
+            backtrack.sets { copy(rootSimplifyBatch = it) },
         )
 
         /** Failed-literal probes per scheduled restart; zero disables probing. */
         val rootProbeBatch: ExecutionOption<Int> = int(
             "root-probe-batch", CAT_BACKTRACK, "Failed-literal probes per scheduled restart; 0 disables probing.", "0",
-            BACKTRACK,
+            backtrack.sets { copy(rootProbeBatch = it) },
         )
 
         /** Capture conditional binaries from consistent probes without changing failed-literal probing. */
         val rootProbeImplications: ExecutionOption<Boolean> = bool(
             "root-probe-implications", CAT_BACKTRACK,
             "Record conditional binary implications from consistent root probes.", "true",
-            BACKTRACK,
+            backtrack.sets { copy(rootProbeImplications = it) },
         )
 
         /** Skip global Native probes without a root fact or known binary propagation opportunity. */
         val rootProbeBinaryGate: ExecutionOption<Boolean> = bool(
             "root-probe-binary-gate", CAT_BACKTRACK,
             "Skip native root probes without known binary propagation opportunities.", "false",
-            BACKTRACK,
+            backtrack.sets { copy(rootProbeBinaryGate = it) },
         )
 
         /** Prefer learned Boolean General neighborhoods without root facts or known binaries. */
         val rootProbeGeneralGate: ExecutionOption<Boolean> = bool(
             "root-probe-general-gate", CAT_BACKTRACK,
             "Prefer learned Boolean neighborhoods during root probing.", "false",
-            BACKTRACK,
+            backtrack.sets { copy(rootProbeGeneralGate = it) },
         )
 
         /** Maximum propagation work per root probe. */
         val rootProbeWork: ExecutionOption<Long> = positive(
             "root-probe-work", CAT_BACKTRACK, "Maximum propagation work charged to a single root probe.", "8192",
-            BACKTRACK,
+            backtrack.sets { copy(rootProbeWork = it) },
         )
 
         /** Containing work ceiling for one scheduled simplification slice. */
         val inprocessingWork: ExecutionOption<Long> = long(
             "inprocessing-work", CAT_BACKTRACK, "Total work cap for one scheduled inprocessing slice.", "unlimited",
-            BACKTRACK,
+            backtrack.sets { copy(inprocessingWork = it) },
         )
 
         /** Cheap root scan work ceiling. */
         val inprocessingRootWork: ExecutionOption<Long> = long(
             "inprocessing-root-work", CAT_BACKTRACK, "Work cap for root-level scan during inprocessing.", "unlimited",
-            BACKTRACK,
+            backtrack.sets { copy(inprocessingRootWork = it) },
         )
 
         /** Failed-literal probe work ceiling. */
         val inprocessingProbeWork: ExecutionOption<Long> = long(
             "inprocessing-probe-work", CAT_BACKTRACK,
             "Work cap for failed-literal probing inside inprocessing.", "unlimited",
-            BACKTRACK,
+            backtrack.sets { copy(inprocessingProbeWork = it) },
         )
 
         /** Non-inprocessing work between optional probing slices; zero follows the shared root trigger. */
         val inprocessingProbeInterval: ExecutionOption<Long> = long(
             "inprocessing-probe-interval", CAT_BACKTRACK,
             "Non-inprocessing work between probing slices (0 follows shared root trigger).", "0",
-            BACKTRACK,
+            backtrack.sets { copy(inprocessingProbeInterval = it) },
         )
 
         /** Subsumption preparation and matching work ceiling. */
         val inprocessingSubsumeWork: ExecutionOption<Long> = long(
             "inprocessing-subsume-work", CAT_BACKTRACK, "Work cap for subsumption inside inprocessing.", "unlimited",
-            BACKTRACK,
+            backtrack.sets { copy(inprocessingSubsumeWork = it) },
         )
 
         /** Vivification work ceiling. */
         val inprocessingVivifyWork: ExecutionOption<Long> = long(
             "inprocessing-vivify-work", CAT_BACKTRACK, "Work cap for vivification inside inprocessing.", "unlimited",
-            BACKTRACK,
+            backtrack.sets { copy(inprocessingVivifyWork = it) },
         )
 
         /** Non-inprocessing work between safe-root opportunities; zero disables the trigger. */
         val inprocessingInterval: ExecutionOption<Long> = long(
             "inprocessing-interval", CAT_BACKTRACK,
             "Non-inprocessing work between safe-root opportunities (0 disables).", "0",
-            BACKTRACK,
+            backtrack.sets { copy(inprocessingInterval = it) },
         )
 
         /** Learned-clause growth between safe-root opportunities; zero disables the trigger. */
         val inprocessingGrowth: ExecutionOption<Int> = int(
             "inprocessing-growth", CAT_BACKTRACK,
             "Learned-clause count growth triggering inprocessing (0 disables).", "0",
-            BACKTRACK,
+            backtrack.sets { copy(inprocessingGrowth = it) },
         )
 
         /** Non-inprocessing work required after a simplification attempt. */
         val inprocessingCooldown: ExecutionOption<Long> = long(
             "inprocessing-cooldown", CAT_BACKTRACK,
             "Minimum non-inprocessing work required after an inprocessing attempt.", "0",
-            BACKTRACK,
+            backtrack.sets { copy(inprocessingCooldown = it) },
         )
 
         /** Non-inprocessing work after the first complete root before optional slices. */
         val inprocessingWarmupWork: ExecutionOption<Long> = long(
             "inprocessing-warmup-work", CAT_BACKTRACK,
             "Non-inprocessing warmup work before optional inprocessing runs (0 disables).", "0",
-            BACKTRACK,
+            backtrack.sets { copy(inprocessingWarmupWork = it) },
         )
 
         /** The `lp-auto-off-reprobe` execution setting. */
         val lpAutoOffReprobe: ExecutionOption<Boolean> = bool(
             "lp-auto-off-reprobe", CAT_LP, "Re-probe LP relaxation periodically after auto-shutoff.", "true",
-            BACKTRACK,
+            backtrack.sets { copy(lpPlan = lpPlan.copy(autoOffReprobe = it)) },
         )
 
         /** The `lp-component-split` execution setting. */
         val lpComponentSplit: ExecutionOption<Boolean> = bool(
             "lp-component-split", CAT_LP, "Decompose the LP relaxation into disconnected variable components.", "true",
-            BACKTRACK,
+            backtrack.sets { copy(lpPlan = lpPlan.copy(componentSplit = it)) },
         )
 
         /** The `lp-component-reuse` execution setting. */
         val lpComponentReuse: ExecutionOption<Boolean> = bool(
             "lp-component-reuse", CAT_LP, "Reuse cached basis solutions for unchanged LP components.", "true",
-            BACKTRACK,
+            backtrack.sets { copy(lpPlan = lpPlan.copy(componentReuse = it)) },
         )
 
         /** The `lp-adaptive-work` execution setting. */
         val lpAdaptiveWork: ExecutionOption<Boolean> = bool(
             "lp-adaptive-work", CAT_LP,
             "Scale LP relaxation work adaptively from recent bound-tightening yield.", "true",
-            BACKTRACK,
+            backtrack.sets { copy(lpPlan = lpPlan.copy(boundAdaptiveWork = it)) },
         )
 
         /** The `lp-branching` execution setting. */
         val lpBranching: ExecutionOption<Boolean> = bool(
             "lp-branching", CAT_LP, "Use LP fractional values to guide integer branching.", "true",
-            BACKTRACK,
+            backtrack.sets { copy(lpPlan = lpPlan.copy(branching = it)) },
         )
 
         /** The `lp-directional-advice` execution setting. */
         val lpDirectionalAdvice: ExecutionOption<Boolean> = bool(
             "lp-directional-advice", CAT_LP, "Use LP directional probes to choose branch polarity.", "true",
-            BACKTRACK,
+            backtrack.sets { copy(lpDirectionalAdvice = it) },
         )
 
         /** The `lp-root-cuts` execution setting. */
         val lpRootCuts: ExecutionOption<Boolean> = bool(
             "lp-root-cuts", CAT_LP, "Generate cutting planes at the root LP relaxation.", "true",
-            BACKTRACK,
+            backtrack.sets { copy(lpPlan = lpPlan.copy(rootCutHarvest = it)) },
         )
 
         /** The `pb-learning` execution setting. */
         val pbLearning: ExecutionOption<Boolean> = bool(
             "pb-learning", CAT_BACKTRACK, "Enable pseudo-Boolean cutting-planes conflict learning.", "auto",
-            BACKTRACK,
+            backtrack.sets { copy(pbLearning = it) },
         )
 
         /** The `integer-row-learning` execution setting. */
         val integerRowLearning: ExecutionOption<Boolean> = bool(
             "integer-row-learning", CAT_BACKTRACK, "Enable integer linear-row conflict learning.", "auto",
-            BACKTRACK,
+            backtrack.sets { copy(integerRowLearning = it) },
         )
 
         /** Admit optional derived integer rows independently of integer decision naming and derivation. */
         val integerRowAdmission: ExecutionOption<Boolean> = bool(
             "integer-row-admission", CAT_BACKTRACK,
             "Attach derived integer rows (false keeps first-UIP clauses only).", "true",
-            BACKTRACK,
+            backtrack.sets { copy(integerRowAdmission = it) },
         )
 
         /** Allow retained integer rows to supply arithmetic reasons and conflict seeds. */
         val integerRowReuse: ExecutionOption<Boolean> = bool(
             "integer-row-reuse", CAT_BACKTRACK,
             "Allow retained integer rows to participate as sources for later cuts.", "true",
-            BACKTRACK,
+            backtrack.sets { copy(integerRowReuse = it) },
         )
 
         /** Per-conflict work allowance for integer row learning. */
         val arithmeticLearningWork: ExecutionOption<Long> = long(
             "arithmetic-learning-work", CAT_BACKTRACK,
             "Per-conflict word-priced work cap for cutting-planes conflict analysis.", "262144",
-            BACKTRACK,
+            backtrack.sets(::requireLearningAllowance) { copy(arithmeticLearningWork = it) },
         )
 
         /** Per-conflict cumulative modeled allocation allowance for integer row learning. */
         val arithmeticLearningAllocationBytes: ExecutionOption<Long> = long(
             "arithmetic-learning-allocation-bytes", CAT_BACKTRACK,
             "Per-conflict modeled allocation byte cap for cutting-planes learning.", "8388608",
-            BACKTRACK,
+            backtrack.sets(::requireLearningAllowance) { copy(arithmeticLearningAllocationBytes = it) },
         )
 
         /** Prefer lower measured propagation-family work with bounded queue bypasses. */
         val costAwarePropagation: ExecutionOption<Boolean> = bool(
             "cost-aware-propagation", CAT_BACKTRACK,
             "Order propagation worklist by measured propagator family cost.", "false",
-            BACKTRACK,
+            backtrack.sets { copy(costAwarePropagation = it) },
         )
 
         /** The `objective-guided-values` execution setting. */
         val objectiveGuidedValues: ExecutionOption<Boolean> = bool(
             "objective-guided-values", CAT_BACKTRACK, "Bias value selection toward improving the objective.", "per-arm",
-            BACKTRACK,
+            backtrack.sets { copy(objectiveGuidedValues = it) },
         )
 
         /** The `var-selector` execution setting. */
         val variableSelector: ExecutionOption<VarSelectorKind> = ExecutionOption(
             "var-selector", ValueKind.VARIABLE_SELECTOR, CAT_BACKTRACK,
             "Branching variable selection heuristic.", "per-arm",
-            BACKTRACK, BACKTRACK_SELECTORS,
+            backtrack.sets { copy(variableSelector = it.selector(randomSeed)) }, BACKTRACK_SELECTORS,
         )
 
         /** The `val-selector` execution setting. */
         val valueSelector: ExecutionOption<ValSelectorKind> = ExecutionOption(
             "val-selector", ValueKind.VALUE_SELECTOR, CAT_BACKTRACK, "Branching value selection heuristic.", "per-arm",
-            BACKTRACK, BACKTRACK_SELECTORS,
+            backtrack.sets { copy(valueSelector = it.selector()) }, BACKTRACK_SELECTORS,
         )
 
         /** The `seed` execution setting. */
@@ -961,6 +969,12 @@ class ExecutionOption<T> private constructor(
 
         internal val byId: Map<String, ExecutionOption<*>> get() = declared
     }
+}
+
+// Checked when a plan reads the option, not when it is decoded: `validateKnown` rejects every value that fails to
+// decode, also on a route that never reads it.
+private fun requireLearningAllowance(value: Long) {
+    if (value < 0) pipelineConfigError("arithmetic learning allowances must be non-negative")
 }
 
 /** One immutable typed execution setting, created by invoking an [ExecutionOption]. */

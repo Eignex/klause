@@ -83,148 +83,21 @@ internal class EngineParams(private val key: String, val value: String) {
         pipelineConfigError("engine param `$key` expects $type, got `$value`")
 }
 
-/** The backtrack override keys an arm edit consumes; `seed` is owned by the caller. */
-val BACKTRACK_OVERRIDE_KEYS: List<String> get() = ExecutionOptionScope.BACKTRACK.keys.toList()
+// The keys a backtrack edit consumes; `seed` is owned by the caller.
+internal val BACKTRACK_OVERRIDE_KEYS: List<String> get() = ExecutionOptionScope.BACKTRACK.keys.toList()
 
 private val BACKTRACK_SELECTOR_KEYS get() = ExecutionOptionScope.BACKTRACK_SELECTORS.keys
 
 // Reads the overrides once into an edit applied to each arm of a pool; arms keep their own seed and diversity.
 // Selectors are rebuilt per worker, so parallel arms never share mutable heuristic state. `allowSelectors` is false
 // only while a source annotation selects the heuristic. Null when no override key is present.
-internal fun backtrackOverride(p: ExecutionOptionReader, allowSelectors: Boolean): ((BacktrackParams) -> BacktrackParams)? {
-    val maxDecisions = p[ExecutionOption.maxDecisions]
-    val luby = p[ExecutionOption.luby]
-    val adaptiveRestart = p[ExecutionOption.adaptiveRestart]
-    val emaRestart = p[ExecutionOption.emaRestart]
-    val phaseSaving = p[ExecutionOption.phaseSaving]
-    val targetPhasing = p[ExecutionOption.targetPhasing]
-    val solutionPhasing = p[ExecutionOption.solutionPhasing]
-    val rephaseInterval = p[ExecutionOption.rephaseInterval]
-    val maxLearned = p[ExecutionOption.maxLearned]
-    val learnedMemoryWork = p[ExecutionOption.learnedMemoryWork]
-    val learnedMemoryScratchBytes = p[ExecutionOption.learnedMemoryScratchBytes]
-    val lbdGlue = p[ExecutionOption.lbdGlue]
-    val tieredDb = p[ExecutionOption.tieredDb]
-    val midLbd = p[ExecutionOption.midLbd]
-    val vivification = p[ExecutionOption.vivification]
-    val vivifyBatch = p[ExecutionOption.vivifyBatch]
-    val subsumption = p[ExecutionOption.subsumption]
-    val subsumeBatch = p[ExecutionOption.subsumeBatch]
-    val inprocessingCadence = p[ExecutionOption.inprocessingCadence]
-    val rootSimplification = p[ExecutionOption.rootSimplification]
-    val rootSimplifyBatch = p[ExecutionOption.rootSimplifyBatch]
-    val rootProbeBatch = p[ExecutionOption.rootProbeBatch]
-    val rootProbeWork = p[ExecutionOption.rootProbeWork]
-    val rootProbeImplications = p[ExecutionOption.rootProbeImplications]
-    val rootProbeBinaryGate = p[ExecutionOption.rootProbeBinaryGate]
-    val rootProbeGeneralGate = p[ExecutionOption.rootProbeGeneralGate]
-    val inprocessingWork = p[ExecutionOption.inprocessingWork]
-    val inprocessingRootWork = p[ExecutionOption.inprocessingRootWork]
-    val inprocessingProbeWork = p[ExecutionOption.inprocessingProbeWork]
-    val inprocessingProbeInterval = p[ExecutionOption.inprocessingProbeInterval]
-    val inprocessingSubsumeWork = p[ExecutionOption.inprocessingSubsumeWork]
-    val inprocessingVivifyWork = p[ExecutionOption.inprocessingVivifyWork]
-    val inprocessingInterval = p[ExecutionOption.inprocessingInterval]
-    val inprocessingGrowth = p[ExecutionOption.inprocessingGrowth]
-    val inprocessingCooldown = p[ExecutionOption.inprocessingCooldown]
-    val inprocessingWarmupWork = p[ExecutionOption.inprocessingWarmupWork]
-    val lpAutoOff = p[ExecutionOption.lpAutoOffReprobe]
-    val lpComponentSplit = p[ExecutionOption.lpComponentSplit]
-    val lpComponentReuse = p[ExecutionOption.lpComponentReuse]
-    val lpAdaptiveWork = p[ExecutionOption.lpAdaptiveWork]
-    val lpBranching = p[ExecutionOption.lpBranching]
-    val lpDirectionalAdvice = p[ExecutionOption.lpDirectionalAdvice]
-    val lpRootCuts = p[ExecutionOption.lpRootCuts]
-    val pbLearning = p[ExecutionOption.pbLearning]
-    val integerRowLearning = p[ExecutionOption.integerRowLearning]
-    val integerRowAdmission = p[ExecutionOption.integerRowAdmission]
-    val integerRowReuse = p[ExecutionOption.integerRowReuse]
-    val arithmeticLearningWork = p[ExecutionOption.arithmeticLearningWork]?.also {
-        if (it < 0) pipelineConfigError("arithmetic learning allowances must be non-negative")
-    }
-    val arithmeticLearningAllocationBytes = p[ExecutionOption.arithmeticLearningAllocationBytes]?.also {
-        if (it < 0) pipelineConfigError("arithmetic learning allowances must be non-negative")
-    }
-    val costAwarePropagation = p[ExecutionOption.costAwarePropagation]
-    val objectiveGuidedValues = p[ExecutionOption.objectiveGuidedValues]
-    val varKind = if (allowSelectors) p[ExecutionOption.variableSelector] else null
-    val valKind = if (allowSelectors) p[ExecutionOption.valueSelector] else null
-    val scalars = listOf(
-        maxDecisions, luby, adaptiveRestart, emaRestart, phaseSaving, targetPhasing,
-        solutionPhasing, rephaseInterval, maxLearned, lbdGlue, tieredDb, midLbd, vivification, vivifyBatch,
-        learnedMemoryWork, learnedMemoryScratchBytes,
-        subsumption, subsumeBatch, inprocessingCadence, rootSimplification, rootSimplifyBatch, rootProbeBatch, rootProbeWork,
-        rootProbeImplications, rootProbeBinaryGate, rootProbeGeneralGate,
-        inprocessingWork, inprocessingRootWork, inprocessingProbeWork, inprocessingSubsumeWork,
-        inprocessingVivifyWork, inprocessingInterval, inprocessingGrowth, inprocessingCooldown,
-        inprocessingWarmupWork, inprocessingProbeInterval,
-        lpAutoOff, lpComponentSplit, lpComponentReuse,
-        lpAdaptiveWork,
-        lpBranching, lpRootCuts, pbLearning,
-        integerRowLearning, integerRowAdmission, integerRowReuse,
-        arithmeticLearningWork, arithmeticLearningAllocationBytes,
-        costAwarePropagation,
-        objectiveGuidedValues, lpDirectionalAdvice,
-    )
-    if (scalars.all { it == null } && varKind == null && valKind == null) return null
-    return { base ->
-        var out = base
-        maxDecisions?.let { out = out.copy(maxDecisions = it) }
-        luby?.let { out = out.copy(lubyRestartBase = it) }
-        adaptiveRestart?.let { out = out.copy(adaptiveRestart = it) }
-        emaRestart?.let { out = out.copy(emaRestart = it) }
-        phaseSaving?.let { out = out.copy(phaseSaving = it) }
-        targetPhasing?.let { out = out.copy(targetPhasing = it) }
-        solutionPhasing?.let { out = out.copy(solutionPhasing = it) }
-        rephaseInterval?.let { out = out.copy(rephaseInterval = it) }
-        maxLearned?.let { out = out.copy(maxLearnedClauses = it) }
-        learnedMemoryWork?.let { out = out.copy(learnedMemoryWork = it) }
-        learnedMemoryScratchBytes?.let { out = out.copy(learnedMemoryScratchBytes = it) }
-        lbdGlue?.let { out = out.copy(lbdGlueThreshold = it) }
-        tieredDb?.let { out = out.copy(tieredLearnedDb = it) }
-        midLbd?.let { out = out.copy(midLbdThreshold = it) }
-        vivification?.let { out = out.copy(vivification = it) }
-        vivifyBatch?.let { out = out.copy(vivifyBatch = it) }
-        subsumption?.let { out = out.copy(subsumption = it) }
-        subsumeBatch?.let { out = out.copy(subsumeBatch = it) }
-        inprocessingCadence?.let { out = out.copy(inprocessingCadence = it) }
-        rootSimplification?.let { out = out.copy(rootSimplification = it) }
-        rootSimplifyBatch?.let { out = out.copy(rootSimplifyBatch = it) }
-        rootProbeBatch?.let { out = out.copy(rootProbeBatch = it) }
-        rootProbeWork?.let { out = out.copy(rootProbeWork = it) }
-        rootProbeImplications?.let { out = out.copy(rootProbeImplications = it) }
-        rootProbeBinaryGate?.let { out = out.copy(rootProbeBinaryGate = it) }
-        rootProbeGeneralGate?.let { out = out.copy(rootProbeGeneralGate = it) }
-        inprocessingWork?.let { out = out.copy(inprocessingWork = it) }
-        inprocessingRootWork?.let { out = out.copy(inprocessingRootWork = it) }
-        inprocessingProbeWork?.let { out = out.copy(inprocessingProbeWork = it) }
-        inprocessingProbeInterval?.let { out = out.copy(inprocessingProbeInterval = it) }
-        inprocessingSubsumeWork?.let { out = out.copy(inprocessingSubsumeWork = it) }
-        inprocessingVivifyWork?.let { out = out.copy(inprocessingVivifyWork = it) }
-        inprocessingInterval?.let { out = out.copy(inprocessingInterval = it) }
-        inprocessingGrowth?.let { out = out.copy(inprocessingGrowth = it) }
-        inprocessingCooldown?.let { out = out.copy(inprocessingCooldown = it) }
-        inprocessingWarmupWork?.let { out = out.copy(inprocessingWarmupWork = it) }
-        lpAutoOff?.let { out = out.copy(lpPlan = out.lpPlan.copy(autoOffReprobe = it)) }
-        lpComponentSplit?.let { out = out.copy(lpPlan = out.lpPlan.copy(componentSplit = it)) }
-        lpComponentReuse?.let { out = out.copy(lpPlan = out.lpPlan.copy(componentReuse = it)) }
-        lpAdaptiveWork?.let { out = out.copy(lpPlan = out.lpPlan.copy(boundAdaptiveWork = it)) }
-        lpBranching?.let { out = out.copy(lpPlan = out.lpPlan.copy(branching = it)) }
-        lpDirectionalAdvice?.let { out = out.copy(lpDirectionalAdvice = it) }
-        lpRootCuts?.let { out = out.copy(lpPlan = out.lpPlan.copy(rootCutHarvest = it)) }
-        pbLearning?.let { out = out.copy(pbLearning = it) }
-        integerRowLearning?.let { out = out.copy(integerRowLearning = it) }
-        integerRowAdmission?.let { out = out.copy(integerRowAdmission = it) }
-        integerRowReuse?.let { out = out.copy(integerRowReuse = it) }
-        arithmeticLearningWork?.let { out = out.copy(arithmeticLearningWork = it) }
-        arithmeticLearningAllocationBytes?.let { out = out.copy(arithmeticLearningAllocationBytes = it) }
-        costAwarePropagation?.let { out = out.copy(costAwarePropagation = it) }
-        objectiveGuidedValues?.let { out = out.copy(objectiveGuidedValues = it) }
-        varKind?.let { out = out.copy(variableSelector = it.selector(out.randomSeed)) }
-        valKind?.let { out = out.copy(valueSelector = it.selector()) }
-        out
-    }
-}
+internal fun backtrackOverride(
+    p: ExecutionOptionReader,
+    allowSelectors: Boolean,
+): ((BacktrackParams) -> BacktrackParams)? = p.edit(
+    ExecutionOption.backtrack,
+    except = if (allowSelectors) null else ExecutionOptionScope.BACKTRACK_SELECTORS,
+)
 
 // `allowSelectors` is false only when a source annotation selects the heuristic; an unannotated model has
 // none to preserve, so its single fixed run accepts selector overrides.

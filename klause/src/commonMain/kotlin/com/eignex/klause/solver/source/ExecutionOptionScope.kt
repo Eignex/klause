@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.source
 
 // The uses an option declares, which can overlap. `keys` follows option declaration order in key lists and diagnostics.
-internal enum class ExecutionOptionScope {
+internal enum class ExecutionOptionScope : ExecutionOptionUse<Any?> {
     PRESOLVE,
     SOURCE_BOUNDARY,
     SOURCE_LP,
@@ -23,6 +23,8 @@ internal enum class ExecutionOptionScope {
     ARM_COUNTS,
     PORTFOLIO_PROOF,
     ;
+
+    override val scope: ExecutionOptionScope get() = this
 
     // Computed per read: a set kept from a read while the options still initialize would miss the later ones.
     val keys: Set<String>
