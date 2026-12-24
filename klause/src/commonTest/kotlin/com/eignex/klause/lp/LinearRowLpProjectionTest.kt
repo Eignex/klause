@@ -22,12 +22,53 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LinearRowLpProjectionTest {
+    // Fails on every column and row request; a recording builder overrides the ones its rows may reach.
+    private open class UnusedBuilder : RelaxationBuilder {
+        override fun linearRow(
+            op: LinearOp,
+            intVars: IntArray,
+            coeffs: LongArray,
+            bound: Long,
+            contribution: Contribution,
+        ): Unit = error("unused")
+
+        override fun boolRow(
+            literals: IntArray,
+            weights: LongArray?,
+            op: LinearOp,
+            bound: Long,
+            contribution: Contribution,
+        ): Unit = error("unused")
+
+        override fun bigMRow(
+            columns: IntArray,
+            coeffs: LongArray,
+            op: LinearOp,
+            rhs: Long,
+            global: Boolean,
+            maxSide: Boolean,
+        ): Unit = error("unused")
+
+        override fun row(columns: IntArray, coeffs: LongArray, op: LinearOp, rhs: Long, contribution: Contribution) =
+            error("unused")
+
+        override fun auxColumn(lo: Long, hi: Long, presence: LongArray?, definition: LpAuxiliaryColumn?): Int =
+            error("unused")
+
+        override fun intColumn(intVar: Int): Int = error("unused")
+        override fun boolColumn(boolVar: Int): Int = error("unused")
+        override fun liveDomain(intVar: Int): IntDomain = error("unused")
+        override fun rootDomain(intVar: Int): IntDomain = error("unused")
+        override fun statesLowerBound(intVar: Int): Boolean = true
+        override fun statesUpperBound(intVar: Int): Boolean = true
+        override fun hullEnabled(): Boolean = true
+    }
 
     private class RecordingBuilder(
         private val pin: Boolean? = null,
         private val openLo: Boolean = false,
         private val openHi: Boolean = false,
-    ) : RelaxationBuilder {
+    ) : UnusedBuilder() {
         data class IntegerRow(val coefficients: List<Long>, val bound: Long)
         data class RealRow(val strict: Boolean)
         data class BigMRow(
@@ -99,7 +140,6 @@ class LinearRowLpProjectionTest {
         override fun statesLowerBound(intVar: Int): Boolean = !openLo
         override fun statesUpperBound(intVar: Int): Boolean = !openHi
         override fun auxColumn(lo: Long, hi: Long, presence: LongArray?, definition: LpAuxiliaryColumn?): Int = 300
-        override fun hullEnabled(): Boolean = true
         override fun boolRow(
             literals: IntArray,
             weights: LongArray?,
@@ -109,8 +149,6 @@ class LinearRowLpProjectionTest {
         ) {
             booleanWeights += weights
         }
-        override fun row(columns: IntArray, coeffs: LongArray, op: LinearOp, rhs: Long, contribution: Contribution) =
-            error("unused")
     }
 
     @Test
@@ -231,7 +269,7 @@ class LinearRowLpProjectionTest {
         assertTrue(unsupportedBuilder.realRows.isEmpty())
     }
 
-    private class CoreRowRecordingBuilder : RelaxationBuilder {
+    private class CoreRowRecordingBuilder : UnusedBuilder() {
         data class Row(
             val op: LinearOp,
             val vars: List<Int>,
@@ -251,41 +289,6 @@ class LinearRowLpProjectionTest {
         ) {
             rows += Row(op, intVars.toList(), coeffs.toList(), bound, contribution)
         }
-
-        override fun boolRow(
-            literals: IntArray,
-            weights: LongArray?,
-            op: LinearOp,
-            bound: Long,
-            contribution: Contribution,
-        ) = error("unused")
-
-        override fun hullEnabled(): Boolean = true
-        override fun intColumn(intVar: Int): Int = error("unused")
-        override fun boolColumn(boolVar: Int): Int = error("unused")
-        override fun auxColumn(
-            lo: Long,
-            hi: Long,
-            presence: LongArray?,
-            definition: com.eignex.klause.lp.LpAuxiliaryColumn?,
-        ): Int = error(
-            "unused",
-        )
-        override fun liveDomain(intVar: Int): IntDomain = error("unused")
-        override fun rootDomain(intVar: Int): IntDomain = error("unused")
-        override fun statesLowerBound(intVar: Int): Boolean = true
-        override fun statesUpperBound(intVar: Int): Boolean = true
-        override fun row(columns: IntArray, coeffs: LongArray, op: LinearOp, rhs: Long, contribution: Contribution) =
-            error("unused")
-
-        override fun bigMRow(
-            columns: IntArray,
-            coeffs: LongArray,
-            op: LinearOp,
-            rhs: Long,
-            global: Boolean,
-            maxSide: Boolean,
-        ) = error("unused")
     }
 
     @Test
@@ -309,7 +312,7 @@ class LinearRowLpProjectionTest {
         private val boxes: Map<Int, IntDomain>,
         private val openLo: Set<Int> = emptySet(),
         private val openHi: Set<Int> = emptySet(),
-    ) : RelaxationBuilder {
+    ) : UnusedBuilder() {
         val realRows = mutableListOf<WideRow>()
 
         private var nextAux = 1000
@@ -319,12 +322,7 @@ class LinearRowLpProjectionTest {
         override fun rootDomain(intVar: Int): IntDomain = boxes.getValue(intVar)
         override fun statesLowerBound(intVar: Int): Boolean = intVar !in openLo
         override fun statesUpperBound(intVar: Int): Boolean = intVar !in openHi
-        override fun auxColumn(
-            lo: Long,
-            hi: Long,
-            presence: LongArray?,
-            definition: com.eignex.klause.lp.LpAuxiliaryColumn?,
-        ): Int {
+        override fun auxColumn(lo: Long, hi: Long, presence: LongArray?, definition: LpAuxiliaryColumn?): Int {
             val c = nextAux++
             auxBounds[c] = lo to hi
             return c
@@ -340,34 +338,6 @@ class LinearRowLpProjectionTest {
         ) {
             realRows += WideRow(columns.toList(), coeffs.toList(), op, rhs)
         }
-
-        override fun linearRow(
-            op: LinearOp,
-            intVars: IntArray,
-            coeffs: LongArray,
-            bound: Long,
-            contribution: Contribution,
-        ) = error("unused")
-        override fun boolRow(
-            literals: IntArray,
-            weights: LongArray?,
-            op: LinearOp,
-            bound: Long,
-            contribution: Contribution,
-        ) = error("unused")
-        override fun hullEnabled(): Boolean = true
-        override fun boolColumn(boolVar: Int): Int = error("unused")
-        override fun liveDomain(intVar: Int): IntDomain = error("unused")
-        override fun row(columns: IntArray, coeffs: LongArray, op: LinearOp, rhs: Long, contribution: Contribution) =
-            error("unused")
-        override fun bigMRow(
-            columns: IntArray,
-            coeffs: LongArray,
-            op: LinearOp,
-            rhs: Long,
-            global: Boolean,
-            maxSide: Boolean,
-        ) = error("unused")
     }
 
     // 2^64 + 1 is not exactly representable as a Double, so rounding direction matters.

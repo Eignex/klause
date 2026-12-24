@@ -157,14 +157,7 @@ class LpPrimalHeuristicsTest {
     @Test
     fun `directed rounding should reuse its LP solve after a declined mixed proposal`() {
         val problem = realProblem(
-            Linear(
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                intArrayOf(0),
-                doubleArrayOf(-1.0),
-                LinearOp.GE,
-                0.0,
-            ),
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.GE, 0.0),
             realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.4),
             intDomains = arrayOf(IntDomain(0, 5)),
             realLower = doubleArrayOf(0.0),

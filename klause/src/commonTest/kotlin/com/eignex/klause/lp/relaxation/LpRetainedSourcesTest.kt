@@ -3,6 +3,7 @@ package com.eignex.klause.lp.relaxation
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.intPlusRealProblem
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -536,20 +537,7 @@ class LpRetainedSourcesTest {
 
     @Test
     fun `mixed emitters should share integer coordinates and preserve IEEE row authority`() {
-        val problem = realProblem(
-            Linear(
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                LinearOp.GE,
-                2.5,
-                strict = true,
-            ),
-            intDomains = arrayOf(IntDomain(0, 5)),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        )
+        val problem = intPlusRealProblem(LinearOp.GE, 2.5, IntDomain(0, 5), realUpper = 1.0, strict = true)
         val domains = RootDomains(problem)
         val sources = LpRetainedSources(
             problem,

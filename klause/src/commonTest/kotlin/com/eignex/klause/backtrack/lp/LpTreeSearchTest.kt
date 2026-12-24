@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack.lp
 import com.eignex.klause.backtrack.UnresolvedRealLeafFixture
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.intPlusRealProblem
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -122,19 +123,7 @@ class LpTreeSearchTest {
 
     @Test
     fun `the shared primal search should certify real values in source units`() {
-        val problem = realProblem(
-            Linear(
-                intVars = intArrayOf(0),
-                intCoeffs = doubleArrayOf(1.0),
-                realVars = intArrayOf(0),
-                realCoeffs = doubleArrayOf(1.0),
-                op = LinearOp.GE,
-                bound = 1.5,
-            ),
-            intDomains = arrayOf(IntDomain(0, 1)),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0),
-        )
+        val problem = intPlusRealProblem(LinearOp.GE, 1.5, IntDomain(0, 1), realUpper = 2.0)
         val objective = LinearObjective(intCoefficients = longArrayOf(1), realCoefficients = doubleArrayOf(2.0))
 
         val sample = engine(problem, objective).use {
