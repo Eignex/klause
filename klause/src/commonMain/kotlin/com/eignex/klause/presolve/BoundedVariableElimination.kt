@@ -33,12 +33,7 @@ internal object BoundedVariableElimination {
         control: ExecutionControl = ExecutionControl.Never,
     ): BveResult {
         if (matrix.infeasible) return BveResult(changed = false, infeasible = true, interrupted = false)
-        val nb = matrix.numBoolVars
-        if (nb == 0) {
-            matrix.syncCursor(cursor)
-            return BveResult(changed = false, infeasible = false, interrupted = false)
-        }
-        if (matrix.changeLog.unchangedSince(cursor, bools = true)) {
+        if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)) {
             return BveResult(changed = false, infeasible = false, interrupted = false)
         }
         if (control()) return BveResult(changed = false, infeasible = false, interrupted = true)

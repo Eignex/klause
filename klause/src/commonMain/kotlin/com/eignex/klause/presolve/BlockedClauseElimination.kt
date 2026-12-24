@@ -29,12 +29,7 @@ internal object BlockedClauseElimination {
         control: ExecutionControl = ExecutionControl.Never,
     ): BceResult {
         if (matrix.infeasible) return BceResult(changed = false, interrupted = false)
-        val nb = matrix.numBoolVars
-        if (nb == 0) {
-            matrix.syncCursor(cursor)
-            return BceResult(changed = false, interrupted = false)
-        }
-        if (matrix.changeLog.unchangedSince(cursor, bools = true)) {
+        if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)) {
             return BceResult(changed = false, interrupted = false)
         }
         if (control()) return BceResult(changed = false, interrupted = true)

@@ -29,11 +29,7 @@ internal object OriginalClauseSubsumption {
         if (matrix.infeasible) {
             return ClauseSubsumptionResult(changed = false, infeasible = true, interrupted = false)
         }
-        if (matrix.numBoolVars == 0) {
-            matrix.syncCursor(cursor)
-            return ClauseSubsumptionResult(changed = false, infeasible = false, interrupted = false)
-        }
-        if (matrix.changeLog.unchangedSince(cursor, bools = true)) {
+        if (matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)) {
             return ClauseSubsumptionResult(changed = false, infeasible = false, interrupted = false)
         }
         if (control() || !control.fitsPresolveEntry(matrix.slotCount.toLong())) {

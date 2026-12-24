@@ -205,11 +205,7 @@ internal object LinearSubSumAggregation {
         matrix: PresolveMatrix, cursor: MatrixChangeCursor, minimumIntVars: Int, control: ExecutionControl,
     ): SubSumMatrixResult? {
         if (matrix.infeasible) return SubSumMatrixResult(infeasible = true)
-        if (matrix.numIntVars < minimumIntVars) {
-            matrix.syncCursor(cursor)
-            return SubSumMatrixResult()
-        }
-        if (matrix.changeLog.unchangedSince(cursor)) return SubSumMatrixResult()
+        if (matrix.idleSince(cursor, empty = matrix.numIntVars < minimumIntVars)) return SubSumMatrixResult()
         return if (control()) SubSumMatrixResult(interrupted = true) else null
     }
 
