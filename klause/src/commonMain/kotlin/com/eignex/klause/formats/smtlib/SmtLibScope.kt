@@ -477,14 +477,10 @@ internal class SmtLibScope(
         return values.single()
     }
 
-    private fun aliasParameter(): SmtSort.Uninterpreted {
-        var name: String
-        do {
-            cancellation.polynomialSourceCheckpoint(1)
-            name = ".klause.alias.parameter.${sortParameterIdentity++}"
-        } while (name in freeSorts || name in sortAliases || name in globalSortParameters)
-        return SmtSort.Uninterpreted(name)
-    }
+    private fun aliasParameter() = SmtSort.Uninterpreted(generateSequence {
+        cancellation.polynomialSourceCheckpoint(1)
+        ".klause.alias.parameter.${sortParameterIdentity++}"
+    }.first { it !in freeSorts && it !in sortAliases && it !in globalSortParameters })
 
     private fun theorySort(name: String): Boolean = name in setOf("Bool", "Int", "Real", "Array", "BitVec")
 

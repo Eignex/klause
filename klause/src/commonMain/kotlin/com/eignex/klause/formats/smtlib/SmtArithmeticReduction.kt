@@ -423,14 +423,10 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
         return result
     }
 
-    private fun freshName(): String {
-        var name: String
-        do {
-            step()
-            name = "klause!arithmetic${identity++}"
-        } while (!used.add(name))
-        return name
-    }
+    private fun freshName(): String = generateSequence {
+        step()
+        "klause!arithmetic${identity++}"
+    }.first(used::add)
 
     private fun analyticFunction(function: String): String {
         val existing = if (function == "exp") exponentialName else logarithmName

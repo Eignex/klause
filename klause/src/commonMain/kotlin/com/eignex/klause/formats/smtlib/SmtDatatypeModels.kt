@@ -91,11 +91,7 @@ internal fun finishSmtGroundDatatypes(input: SmtReduction, cancellation: Executi
     val recipes = LinkedHashMap<String, SmtReconstruction>()
     var nextTable = 0
     for (group in coordinates.groupBy { groups.getValue(it.sort) }.values) {
-        var name: String
-        do {
-            name = "@klause.adt.model.${nextTable++}"
-        } while (!usedNames.add(name))
-        val tableName = name
+        val tableName = generateSequence { "@klause.adt.model.${nextTable++}" }.first(usedNames::add)
         recipes[tableName] = SmtReconstruction { values ->
             val model = context.reconstruct(group.first().sort, values)
             val entries = group.mapIndexed { index, coordinate ->

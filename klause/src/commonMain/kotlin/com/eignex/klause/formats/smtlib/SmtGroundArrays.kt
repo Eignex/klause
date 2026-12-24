@@ -932,10 +932,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     }
 
     private fun fresh(sort: SmtSort): Term {
-        var name: String
-        do {
-            name = "@klause.array.${nextName++}"
-        } while (!usedNames.add(name))
+        val name = generateSequence { "@klause.array.${nextName++}" }.first(usedNames::add)
         val term = atom(name, sort)
         if (sort !is SmtSort.Array) {
             output.add(queryPosition ?: output.size, form2(ATOM_DECLARE_CONST, term.expression, sortSyntax(sort)))

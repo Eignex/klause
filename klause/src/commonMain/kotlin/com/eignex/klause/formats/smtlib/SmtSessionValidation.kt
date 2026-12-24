@@ -25,13 +25,8 @@ private fun prepareRecursiveCommand(
     val fields = recursiveFields(command)
     val used = sessionSymbols(listOf(command))
     var next = 0
-    fun fresh(): SExpr.Atom {
-        var name: String
-        do {
-            name = "klause-session-recursive-${next++}"
-        } while (scope.hasGlobal(name) || !used.add(name))
-        return SExpr.Atom(name)
-    }
+    fun fresh() = SExpr.Atom(generateSequence { "klause-session-recursive-${next++}" }
+        .first { !scope.hasGlobal(it) && used.add(it) })
     val labels = ArrayList<SExpr.SList>()
     val mark = scope.mark()
     val bodies = try {
@@ -105,11 +100,8 @@ internal fun smtSessionScope(
     var next = 0
     fun fresh(): SExpr.Atom {
         val names = used ?: sessionSymbols(commands).also { used = it }
-        var name: String
-        do {
-            name = "klause-session-check-${next++}"
-        } while (scope.hasGlobal(name) || !names.add(name))
-        return SExpr.Atom(name)
+        return SExpr.Atom(generateSequence { "klause-session-check-${next++}" }
+            .first { !scope.hasGlobal(it) && names.add(it) })
     }
     for (expression in commands) {
         control.charge(1)
@@ -166,10 +158,8 @@ internal fun prepareSmtSessionQueries(
     val definitions = ArrayList<SExpr.SList>()
     var next = 0
     for (query in queries) {
-        var name: String
-        do {
-            name = "klause-session-query-${next++}"
-        } while (scope.hasGlobal(name) || !used.add(name))
+        val name = generateSequence { "klause-session-query-${next++}" }
+            .first { !scope.hasGlobal(it) && used.add(it) }
         val binding = SExpr.SList(listOf(SExpr.Atom(name), query))
         val wrapper = SExpr.SList(listOf(SExpr.Atom("assert"), SExpr.SList(listOf(SExpr.Atom("let"),
             SExpr.SList(listOf(binding)), SExpr.Atom("true")))))

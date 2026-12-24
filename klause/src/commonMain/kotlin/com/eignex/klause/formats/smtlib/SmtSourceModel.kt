@@ -516,24 +516,11 @@ fun SmtSourceModel.toSmtLib(): String = buildString {
                 for (argument in arguments) pending.addLast(argument)
             }
         } else {
-            val expressions = ArrayDeque<SExpr>()
-            for (expression in SExprReader(value.toSmtLib()).readAll()) expressions.addLast(expression)
-            while (expressions.isNotEmpty()) {
-                when (val expression = expressions.removeLast()) {
-                    is SExpr.Atom -> usedNames += polynomialSymbol(expression.text)
-                    is SExpr.SList -> for (item in expression.items) expressions.addLast(item)
-                }
-            }
+            SExprReader(value.toSmtLib()).readAll().forEachAtom({}) { usedNames += polynomialSymbol(it.text) }
         }
     }
     var nextFormal = 0
-    fun formal(): String {
-        var name: String
-        do {
-            name = ".klause.argument.${nextFormal++}"
-        } while (!usedNames.add(name))
-        return name
-    }
+    fun formal() = generateSequence { ".klause.argument.${nextFormal++}" }.first(usedNames::add)
     append("(\n")
     for ((declaration, value) in values) {
         val formals = declaration.parameters.map { formal() }

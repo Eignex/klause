@@ -415,13 +415,7 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
         }
     }
 
-    private fun freshName(): String {
-        var name: String
-        do {
-            name = "@klause.adt.${nextName++}"
-        } while (!usedNames.add(name))
-        return name
-    }
+    private fun freshName(): String = generateSequence { "@klause.adt.${nextName++}" }.first(usedNames::add)
 
     private fun literal(expression: SExpr.Atom): Term {
         val text = expression.text
