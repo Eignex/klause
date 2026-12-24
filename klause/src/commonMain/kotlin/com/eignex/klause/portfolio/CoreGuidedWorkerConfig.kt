@@ -15,7 +15,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.stats.SharingChannel
 
-internal class CoreGuidedWorkerConfig(
+internal data class CoreGuidedWorkerConfig(
     private val nodeBudget: NodeBudget? = null,
     private val maximumWork: Long? = null,
     private val maximumMillis: Long? = null,
@@ -25,22 +25,16 @@ internal class CoreGuidedWorkerConfig(
     private val edit: ((BacktrackParams) -> BacktrackParams)? = null,
 ) : WorkerConfig {
     override val label: String get() = "core-guided"
-    override fun withNodeBudget(budget: NodeBudget): WorkerConfig =
-        CoreGuidedWorkerConfig(
-            budget, maximumWork, maximumMillis, coreRefinement, continueProductive, numericalLp, edit,
-        )
+    override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(nodeBudget = budget)
 
-    override fun withCoreRefinement(mode: CoreRefinementMode): CoreGuidedWorkerConfig =
-        CoreGuidedWorkerConfig(nodeBudget, maximumWork, maximumMillis, mode, continueProductive, numericalLp, edit)
+    override fun withCoreRefinement(mode: CoreRefinementMode): CoreGuidedWorkerConfig = copy(coreRefinement = mode)
 
-    override fun withNumericalLp(): CoreGuidedWorkerConfig =
-        CoreGuidedWorkerConfig(nodeBudget, maximumWork, maximumMillis, coreRefinement, continueProductive, true, edit)
+    override fun withNumericalLp(): CoreGuidedWorkerConfig = copy(numericalLp = true)
 
-    internal fun withActiveTimeLimit(): CoreGuidedWorkerConfig =
-        CoreGuidedWorkerConfig(nodeBudget, maximumWork, 2_000L, coreRefinement, true, numericalLp, edit)
+    internal fun withActiveTimeLimit(): CoreGuidedWorkerConfig = copy(maximumMillis = 2_000L, continueProductive = true)
 
     internal fun withWorkLimit(limit: Long): CoreGuidedWorkerConfig =
-        CoreGuidedWorkerConfig(nodeBudget, limit, null, coreRefinement, false, numericalLp, edit)
+        copy(maximumWork = limit, maximumMillis = null, continueProductive = false)
 
     override fun materializeScored(site: WorkerSite, scorer: ObjectiveScorer): PortfolioWorker = rejectScore()
 
