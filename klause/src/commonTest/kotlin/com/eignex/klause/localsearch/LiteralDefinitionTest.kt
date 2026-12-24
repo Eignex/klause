@@ -48,9 +48,7 @@ class LiteralDefinitionTest {
 
             assertEquals(if (bound == 1) 1L else 0L, state.assignment.intValue(0))
             assertEquals(0L, predicted)
-            assertEquals(0L, state.cost)
-            state.recompute()
-            assertEquals(0L, state.cost)
+            state.assertCostSurvivesRecompute(0L)
         }
     }
 
@@ -156,12 +154,7 @@ class LiteralDefinitionTest {
             )
             val sweep = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(0)))
             val objective = assertNotNull(sweep.functionalObjective(intArrayOf(2), longArrayOf(1), 0, true))
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.invariants = sweep.network(3, 1)
-            state.assignment.setBool(0, false)
-            state.assignment.setInt(1, 3)
-            sweep.sweep(state.assignment, state.rootDomains)
-            state.recompute()
+            val state = sweep.maintainedState(problem, 0, 3)
             val before = objective.evaluate(state.assignment)
             val move = Move.BoolFlip(0)
 
@@ -200,12 +193,7 @@ class LiteralDefinitionTest {
                             longArrayOf(5),
                         ),
                     )
-                    val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-                    state.invariants = sweep.network(4, 1)
-                    state.assignment.setInt(0, -2)
-                    state.assignment.setInt(2, 3)
-                    sweep.sweep(state.assignment, state.rootDomains)
-                    state.recompute()
+                    val state = sweep.maintainedState(problem, -2, 0, 3)
                     for (value in -2L..2L) {
                         val activity = coefficient * value
                         val holds = when (op) {

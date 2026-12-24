@@ -315,29 +315,31 @@ class LocalSearchStateCompoundProbeTest {
         }
     }
 
-    @Test
-    fun `defined wide objective deltas should reflect final coordinate values and restore state`() {
-        val half = 1L shl 62
+    private val half = 1L shl 62
+
+    // Defines integer 1 as a copy of integer 0.
+    private val copyDefinition =
+        FunctionalObjective.Lin(1, 1, longArrayOf(-1), arrayOf(FunctionalObjective.Operand.v(0)), 0)
+
+    // A state at `value` over two integers within `half` of zero, the second maintained as a copy of the first.
+    private fun wideCopyState(value: Long): LocalSearchState {
         val problem = intProblem(
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
             *Array(2) { IntDomain(-half, half) },
         )
-        val definition = FunctionalObjective.Lin(
-            1,
-            1,
-            longArrayOf(-1),
-            arrayOf(FunctionalObjective.Operand.v(0)),
-            0,
-        )
         val state = LocalSearchState(problem.bake(), Random(0))
         state.invariants = InvariantNetwork(
-            listOf(DefinitionalSweep.SweepNode.IntDef(definition, intArrayOf(0))),
+            listOf(DefinitionalSweep.SweepNode.IntDef(copyDefinition, intArrayOf(0))),
             2,
             0,
         )
-        state.assignment.setInt(0, -half)
-        state.assignment.setInt(1, -half)
-        state.recompute()
+        state.assignAndRecompute(value, value)
+        return state
+    }
+
+    @Test
+    fun `defined wide objective deltas should reflect final coordinate values and restore state`() {
+        val state = wideCopyState(-half)
         val before = state.assignment.snapshot()
         val objective = LinearObjective(intCoefficients = longArrayOf(0, 1))
         val moves = listOf(
@@ -359,11 +361,7 @@ class LocalSearchStateCompoundProbeTest {
         val problem = intProblem(Product(0, 1, 2), IntDomain(0, 2), IntDomain(3, 3), IntDomain(0, 5))
         val sweep = assertNotNull(DefinitionalSweep.infer(problem))
         val objective = assertNotNull(sweep.functionalObjective(intArrayOf(2), longArrayOf(1), 0, true))
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.invariants = sweep.network(3, 0)
-        state.assignment.setInt(1, 3)
-        sweep.sweep(state.assignment, state.rootDomains)
-        state.recompute()
+        val state = sweep.maintainedState(problem, 0, 3)
         val before = state.assignment.intValue(2)
         val move = Move.IntSet(0, 2)
 
@@ -380,11 +378,7 @@ class LocalSearchStateCompoundProbeTest {
             assertNotNull(DefinitionalSweep.infer(problem)).functionalObjective(intArrayOf(2), longArrayOf(1), 0, true),
         )
         val sweep = assertNotNull(DefinitionalSweep.infer(problem))
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.invariants = sweep.network(3, 0)
-        state.assignment.setInt(1, 3)
-        sweep.sweep(state.assignment, state.rootDomains)
-        state.recompute()
+        val state = sweep.maintainedState(problem, 0, 3)
         val probe = Move.IntSet(0, 1)
         val first = state.objectiveDelta(objective, probe)
 
@@ -396,29 +390,9 @@ class LocalSearchStateCompoundProbeTest {
 
     @Test
     fun `defined functional objective probes should retain unit improvements beyond double precision`() {
-        val half = 1L shl 62
-        val problem = intProblem(
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-            *Array(2) { IntDomain(-half, half) },
-        )
-        val state = LocalSearchState(problem.bake(), Random(0))
-        val definition = FunctionalObjective.Lin(
-            1,
-            1,
-            longArrayOf(-1),
-            arrayOf(FunctionalObjective.Operand.v(0)),
-            0,
-        )
-        state.invariants = InvariantNetwork(
-            listOf(DefinitionalSweep.SweepNode.IntDef(definition, intArrayOf(0))),
-            2,
-            0,
-        )
-        state.assignment.setInt(0, half)
-        state.assignment.setInt(1, half)
-        state.recompute()
+        val state = wideCopyState(half)
         val before = state.assignment.snapshot()
-        val objective = FunctionalObjective(1, true, listOf(definition), intArrayOf(0))
+        val objective = FunctionalObjective(1, true, listOf(copyDefinition), intArrayOf(0))
 
         val delta = state.objectiveDelta(objective, Move.IntSet(0, half - 1))
 

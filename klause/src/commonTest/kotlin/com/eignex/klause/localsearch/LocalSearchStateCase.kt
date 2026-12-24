@@ -9,6 +9,7 @@ import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.reifiedIntCompare
 import com.eignex.klause.intProblem
+import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -18,8 +19,11 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.values
 import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import kotlin.random.Random
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 
 internal data class LocalSearchStateCase(val name: String, val problem: Problem)
 
@@ -79,6 +83,33 @@ internal fun LocalSearchState.assignAndRecompute(vararg ints: Long, bools: Boole
     assignInts(*ints)
     for ((id, value) in bools.withIndex()) assignment.setBool(id, value)
     recompute()
+}
+
+// The definitions `folds` state over the Booleans of `problem`.
+internal fun foldSweep(problem: Problem, vararg folds: BoolFoldDefinition): DefinitionalSweep =
+    assertNotNull(DefinitionalSweep.infer(problem, boolFolds = folds.toList()))
+
+// A state over `problem` that starts from `ints` and false Booleans, maintains the definitions of this sweep and
+// holds their outputs, with those of the reified rows of `factors`.
+internal fun DefinitionalSweep.maintainedState(
+    problem: Problem,
+    vararg ints: Long,
+    seed: Int = 3,
+    pins: Assumptions = Assumptions.None,
+    factors: Array<out Factor> = emptyArray(),
+): LocalSearchState {
+    val state = LocalSearchState(LocalSearchModel.open(problem), Random(seed), pins)
+    state.invariants = network(problem.numIntVars, problem.numBoolVars)
+    state.assignInts(*ints)
+    sweep(state.assignment, state.rootDomains, factors)
+    state.recompute()
+    return state
+}
+
+internal fun LocalSearchState.assertCostSurvivesRecompute(expected: Long) {
+    assertEquals(expected, cost)
+    recompute()
+    assertEquals(expected, cost)
 }
 
 internal fun equalityDefinition(out: Int, vars: IntArray, value: Long): DefinitionalSweep.SweepNode =
