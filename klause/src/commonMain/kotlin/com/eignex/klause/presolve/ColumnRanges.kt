@@ -26,10 +26,6 @@ internal interface ColumnRanges {
 
     fun hasHoles(v: Int): Boolean = false
 
-    // A source reduction that eliminates a binary column takes it from binary-column substitution, leaving
-    // a would-be pseudo-Boolean model hybrid, which costs it the lane.
-    fun isBinary(v: Int): Boolean = isClosed(v) && min(v) == 0L && max(v) == 1L
-
     fun allClosed(vars: IntArray): Boolean {
         for (v in vars) if (!isClosed(v)) return false
         return true

@@ -91,7 +91,6 @@ internal sealed class MatrixRow(
     val hasReals: Boolean get() = realCount > 0
     val isBoolOnly: Boolean get() = boolCount == size
     val isIntOnly: Boolean get() = intCount == size
-    val isRealOnly: Boolean get() = realCount == size
 
     abstract val hasLower: Boolean
     abstract val hasUpper: Boolean
