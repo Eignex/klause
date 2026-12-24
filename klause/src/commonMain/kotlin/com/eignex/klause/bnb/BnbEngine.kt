@@ -106,6 +106,7 @@ internal class BnbEngine(
         stop: ExecutionControl,
         sliceMillis: Long = Long.MAX_VALUE,
         sliceNodes: Long = -1L,
+        lpPause: (() -> Boolean)? = null,
         workExpired: (() -> Boolean)? = null,
     ): BnbTerminal? {
         terminal?.let { return it }
@@ -114,6 +115,16 @@ internal class BnbEngine(
             stop
         } else {
             stop.includingStop(ExecutionControl.until(sliceDeadline))
+        }
+        val shouldPauseLp: (() -> Boolean)? = when {
+            !config.preemptOnSliceDeadline -> null
+            sliceDeadline != null && lpPause != null -> {
+                { sliceDeadline.hasPassedNow() || lpPause() }
+            }
+            sliceDeadline != null -> {
+                { sliceDeadline.hasPassedNow() }
+            }
+            else -> lpPause
         }
         var sliceProcessed = 0L
 
@@ -197,7 +208,7 @@ internal class BnbEngine(
             if (node.depth > stats.maxDepth) stats.maxDepth = node.depth
 
             val outcome = try {
-                processNode(node, stop, sliceStop)
+                processNode(node, stop, sliceStop, shouldPauseLp)
             } finally {
                 activeNodeDualBound = Double.POSITIVE_INFINITY
                 activeNodeExactDualBound = null
@@ -238,6 +249,7 @@ internal class BnbEngine(
         node: BnbNode,
         stop: ExecutionControl,
         sliceStop: ExecutionControl,
+        shouldPauseLp: (() -> Boolean)?,
     ): NodeOutcome {
         // 1. Synchronize domain propagator + LP state and run pluggable propagation.
         when (val prop = adapter.syncToNode(node, sliceStop)) {
@@ -285,8 +297,14 @@ internal class BnbEngine(
         }
 
         // 2. Solve node LP warm-started from parent basis (1 LP solve per processed node).
-        var lpResult = adapter.solveNodeLp(node, node.warmBasis, sliceStop)
-        stats.nodeLpSolves++
+        var lpResult = if (shouldPauseLp != null) {
+            adapter.solveNodeLp(node, node.warmBasis, stop, shouldPauseLp)
+        } else {
+            adapter.solveNodeLp(node, node.warmBasis, stop)
+        }
+        if (lpResult !is BnbNodeLpResult.Indeterminate || !lpResult.paused) {
+            stats.nodeLpSolves++
+        }
         stats.totalLpIterations += lpResult.iterations
 
         // 3. Root cut separation through lp/cut under default config.
@@ -344,7 +362,7 @@ internal class BnbEngine(
             }
 
             is BnbNodeLpResult.Indeterminate -> {
-                if (lpResult.paused || (sliceStop() && !stop())) {
+                if (lpResult.paused || ((sliceStop() || shouldPauseLp?.invoke() == true) && !stop())) {
                     tree.push(node)
                     return NodeOutcome.PauseSlice
                 }

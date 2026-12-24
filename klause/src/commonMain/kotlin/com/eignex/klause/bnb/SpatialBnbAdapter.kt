@@ -42,6 +42,7 @@ import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
+import com.eignex.klause.util.includingStop
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -232,6 +233,9 @@ internal class SpatialBnbAdapter(
     @Suppress("ReturnCount")
     override fun syncToNode(node: BnbNode, stop: ExecutionControl): BnbPropagationOutcome {
         if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
+        if (numericalMode && driver.hasPendingFloat(node) && (session == null || cpSyncedPath.lastOrNull() === node)) {
+            return BnbPropagationOutcome.Consistent()
+        }
 
         // 1. Sync optional CP PropagationSession via LCA.
         val cp = session
@@ -335,14 +339,29 @@ internal class SpatialBnbAdapter(
         return BnbPropagationOutcome.Consistent(extraBounds, estimatorRows)
     }
 
-    override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult {
-        sink.lp.observeNodePass()
+    override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult =
+        solveNodeLp(node, warm, stop) { false }
+
+    override fun solveNodeLp(
+        node: BnbNode,
+        warm: Basis?,
+        stop: ExecutionControl,
+        shouldPause: () -> Boolean,
+    ): BnbNodeLpResult {
+        if (!numericalMode || !driver.hasPendingFloat(node)) sink.lp.observeNodePass()
         if (!numericalMode) {
             sink.lp.observeSolve()
-            return solveExactNodeLp(node, warm, stop)
+            return solveExactNodeLp(node, warm, stop.includingStop(ExecutionControl { shouldPause() }))
         }
-        val (term, floatRes, totalIters) = driver.solveNodeFloat(node, warm, stop, sink.lp)
-        return interpretNumericalLpResult(node, term, floatRes, totalIters, stop)
+        val outcome = driver.solveNodeFloat(node, warm, stop, sink.lp, shouldPause)
+        if (outcome.paused) {
+            return BnbNodeLpResult.Indeterminate(
+                reason = TerminationReason.Cancelled,
+                iterations = outcome.pivots,
+                paused = true,
+            )
+        }
+        return interpretNumericalLpResult(node, outcome.termination, outcome.result, outcome.pivots, stop)
     }
 
     private fun interpretNumericalLpResult(

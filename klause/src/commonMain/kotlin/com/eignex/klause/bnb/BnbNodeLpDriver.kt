@@ -22,6 +22,13 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.numbers.saturatedAdd
 
+internal data class NodeLpSolveOutcome(
+    val termination: LpFloatTermination?,
+    val result: FloatLpResult?,
+    val pivots: Int,
+    val paused: Boolean = false,
+)
+
 // Manages LCA-based synchronization of an `LpScopedSolver` with `BnbNode`s (applying Boolean, integer,
 // and real column `[l, u]` box updates alongside scoped local linear rows), parent-warm-started node
 // LP solves, and LP-iteration-budgeted float strong-branching probes.
@@ -32,11 +39,14 @@ internal class BnbNodeLpDriver(
     private var witnessSeq = 1L
     private var nextLocalRowId = 1L
     private var lastSolvedNode: BnbNode? = null
+    private var pendingFloatNode: BnbNode? = null
     private val localRowOrigins = MutableLongObjectMap<Any>()
     private val scopedOriginDepths = IntArrayList()
     private val scopedOriginIds = LongArrayList()
 
     fun localRowOrigin(rowId: Long): Any? = localRowOrigins[rowId]
+
+    fun hasPendingFloat(node: BnbNode): Boolean = solver.floatPaused && pendingFloatNode === node
 
     var lastFloatRecession: FloatLpRecession? = null
         private set
@@ -54,6 +64,8 @@ internal class BnbNodeLpDriver(
         extraRows: List<BnbLocalRow> = emptyList(),
         stop: ExecutionControl = ExecutionControl.Never,
     ): Boolean? {
+        if (hasPendingFloat(target) && extraBounds.isEmpty() && extraRows.isEmpty()) return true
+        pendingFloatNode = null
         val targetPath = target.pathFromRoot()
         var lcaIdx = 0
         val maxCommon = minOf(syncedPath.size, targetPath.size)
@@ -99,6 +111,7 @@ internal class BnbNodeLpDriver(
         localRows: List<BnbLocalRow>,
         stop: ExecutionControl,
     ): Boolean? {
+        if (boundChanges.isNotEmpty() || localRows.isNotEmpty()) pendingFloatNode = null
         if (boundChanges.isNotEmpty()) {
             val model = solver.state.model
             val assertions = ArrayList<LpBoundAssertion>(boundChanges.size)
@@ -165,58 +178,80 @@ internal class BnbNodeLpDriver(
     }
 
     // Solve the currently synced node LP, reusing the live LU factorization on a direct plunge from
-    // `node.parent` and warm-starting from `warm` on a tree jump.
+    // `node.parent` and warm-starting from `warm` on a tree jump. When `pause` is supplied, uses
+    // resumable simplex continuation so slice preemption preserves factorization and pivot progress.
     fun solveCurrentFloat(
         node: BnbNode,
         warm: Basis?,
         stop: ExecutionControl,
         allowance: LpFloatAllowance? = null,
+        pause: (() -> Boolean)? = null,
     ): Pair<LpFloatTermination?, FloatLpResult?> {
-        val directPlunge = node.parent != null && lastSolvedNode === node.parent
-        val effectiveWarm = if (directPlunge) {
+        val resuming = hasPendingFloat(node)
+        if (!resuming) pendingFloatNode = null
+        val directPlunge = !resuming && node.parent != null && lastSolvedNode === node.parent
+        val effectiveWarm = if (resuming || directPlunge) {
             null
         } else {
             warm?.adaptedTo(solver.state.model)
         }
-        val attempt = if (effectiveWarm != null && allowance != null) {
+        val attempt = if (!resuming && effectiveWarm != null && allowance != null) {
             solver.solveRefinementFloat(effectiveWarm, stop, allowance)
+        } else if (resuming || pause != null) {
+            solver.advanceFloat(
+                quantum = 0L,
+                allowance = allowance,
+                token = stop,
+                warm = effectiveWarm,
+                shouldPause = pause ?: { false },
+            )
         } else {
             solver.solveFloat(warm = effectiveWarm, token = stop, allowance = allowance)
         }
+        if (solver.floatPaused) {
+            pendingFloatNode = node
+            return null to null
+        }
+        pendingFloatNode = null
         lastSolvedNode = node
         lastFloatRecession = attempt?.first?.floatRecession
         return solver.lastFloatTermination to attempt?.second
     }
 
     // Solve the currently synced node LP, once more from a cold start when a warm start ends in numerical trouble.
-    // Returns the last attempt with the pivots of both.
+    // Returns the last attempt with the pivots of both, or `paused = true` when preempted mid-LP with state kept.
     fun solveNodeFloat(
         node: BnbNode,
         warm: Basis?,
         stop: ExecutionControl,
         stats: LpStatsSink,
-    ): Triple<LpFloatTermination?, FloatLpResult?, Int> {
+        pause: (() -> Boolean)? = null,
+    ): NodeLpSolveOutcome {
         var pivots = 0
         fun attempt(basis: Basis?): Pair<LpFloatTermination?, FloatLpResult?> {
-            stats.observeSolve()
-            val solved = solveCurrentFloat(node, basis, stop)
+            if (!hasPendingFloat(node)) stats.observeSolve()
+            val solved = solveCurrentFloat(node, basis, stop, pause = pause)
             val metrics = solver.lastMetrics
             stats.observeEngineCost(LpRoute.NODE, metrics)
             pivots += metrics.pivots
             return solved
         }
         var solved = attempt(warm)
-        if (!stop() && warm != null) {
+        if (hasPendingFloat(node)) return NodeLpSolveOutcome(null, null, pivots, paused = true)
+        if (!stop() && (pause == null || !pause()) && warm != null) {
             when (solved.first) {
                 LpFloatTermination.OPTIMAL_CANDIDATE,
                 LpFloatTermination.INFEASIBLE_CANDIDATE,
                 LpFloatTermination.UNBOUNDED_CANDIDATE,
                 LpFloatTermination.CANCELLED,
                 -> Unit
-                else -> solved = attempt(null)
+                else -> {
+                    solved = attempt(null)
+                    if (hasPendingFloat(node)) return NodeLpSolveOutcome(null, null, pivots, paused = true)
+                }
             }
         }
-        return Triple(solved.first, solved.second, pivots)
+        return NodeLpSolveOutcome(solved.first, solved.second, pivots)
     }
 
     // Probe `x[column] <= floorValue` and `x[column] >= floorValue + 1` via warm-started float dual
@@ -232,6 +267,7 @@ internal class BnbNodeLpDriver(
         refutes: ((ExecutionControl) -> Boolean)? = null,
     ): BnbProbeResult? {
         if (iterationLimit <= 0 || stop()) return null
+        pendingFloatNode = null
         return try {
             solver.probeColumn(
                 column,
@@ -266,11 +302,13 @@ internal class BnbNodeLpDriver(
     fun resetSyncTracking() {
         syncedPath.clear()
         lastSolvedNode = null
+        pendingFloatNode = null
     }
 
     override fun close() {
         syncedPath.clear()
         lastSolvedNode = null
+        pendingFloatNode = null
         localRowOrigins.clear()
         scopedOriginDepths.clear()
         scopedOriginIds.clear()

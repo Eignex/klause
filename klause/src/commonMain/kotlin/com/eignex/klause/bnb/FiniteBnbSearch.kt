@@ -1,6 +1,7 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.ResumableSearch
@@ -202,7 +203,19 @@ internal class FiniteBnbSearch(
             } ?: sliceNodes
 
             slice.begin(sliceMillis, sliceNodes)
-            val terminal = eng.runSlice(budgetedStop, sliceMillis, effectiveSliceNodes) {
+            val lpStart = adapter?.totalLpWork ?: 0L
+            val lpAllowance = if (effectiveSliceNodes > 0L) {
+                effectiveSliceNodes.coerceAtMost(Long.MAX_VALUE / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
+            } else 0L
+            val terminal = eng.runSlice(
+                budgetedStop,
+                sliceMillis,
+                effectiveSliceNodes,
+                lpPause = {
+                    pause.isCancelled() ||
+                        (lpAllowance > 0L && ((adapter?.totalLpWork ?: 0L) - lpStart) >= lpAllowance)
+                },
+            ) {
                 flushNodes()
                 slice.charge()
                 slice.workExpired() || pause.isCancelled()

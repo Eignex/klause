@@ -138,7 +138,7 @@ internal class FiniteBnbAdapter(
     var rootCutsAddedCount: Int = 0
         private set
     val totalLpWork: Long
-        get() = saturatedAdd(sink.lp.totalWork, driver.probeLpWork)
+        get() = saturatedAdd(saturatedAdd(sink.lp.totalWork, driver.probeLpWork), driver.solver.pendingFloatWork)
     val propagationWork: Long
         get() = session.work
 
@@ -185,6 +185,9 @@ internal class FiniteBnbAdapter(
 
     override fun syncToNode(node: BnbNode, stop: ExecutionControl): BnbPropagationOutcome {
         if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
+        if (driver.hasPendingFloat(node) && cpSyncedPath.lastOrNull() === node) {
+            return BnbPropagationOutcome.Consistent()
+        }
         if (node.depth > 0) leftRoot = true
 
         // 1. Sync finite-domain PropagationSession via LCA.
@@ -305,10 +308,25 @@ internal class FiniteBnbAdapter(
         return changes
     }
 
-    override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult {
-        sink.lp.observeNodePass()
-        val (term, floatRes, totalIters) = driver.solveNodeFloat(node, warm, stop, sink.lp)
-        return interpretLpResult(node, term, floatRes, totalIters, stop)
+    override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult =
+        solveNodeLp(node, warm, stop) { false }
+
+    override fun solveNodeLp(
+        node: BnbNode,
+        warm: Basis?,
+        stop: ExecutionControl,
+        shouldPause: () -> Boolean,
+    ): BnbNodeLpResult {
+        if (!driver.hasPendingFloat(node)) sink.lp.observeNodePass()
+        val outcome = driver.solveNodeFloat(node, warm, stop, sink.lp, shouldPause)
+        if (outcome.paused) {
+            return BnbNodeLpResult.Indeterminate(
+                reason = TerminationReason.Cancelled,
+                iterations = outcome.pivots,
+                paused = true,
+            )
+        }
+        return interpretLpResult(node, outcome.termination, outcome.result, outcome.pivots, stop)
     }
 
     private fun interpretLpResult(
