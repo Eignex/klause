@@ -1,12 +1,9 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.boolProblem
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationSession
@@ -19,6 +16,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RootProbingGeneralAdmissionTest {
+    private val gated = BacktrackParams(
+        randomSeed = 0L,
+        rootProbeBatch = 1, rootProbeImplications = false, rootProbeGeneralGate = true,
+    )
+
     @Test
     fun `General admission should finish its initial global batch before restricting probes`() {
         for ((native, gate) in listOf(false to true, false to false, true to true)) {
@@ -43,8 +45,7 @@ class RootProbingGeneralAdmissionTest {
     fun `a new General learned neighborhood should prove a root fact after exploratory probing`() {
         val session = generalSession()
         val pass = RootProbingPass()
-        val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
-            rootProbeGeneralGate = true, inprocessingProbeInterval = 10000L)
+        val params = gated.copy(inprocessingProbeInterval = 10000L)
         val stats = SearchStatsSink()
         for (variable in 0..3) assertNull(session.boolValue(variable))
         assertTrue(pass.optionalWorkDue(0L, params))
@@ -95,12 +96,10 @@ class RootProbingGeneralAdmissionTest {
     fun `two empty General polarities should leave a later learned literal reachable`() {
         val session = generalSession()
         val pass = RootProbingPass()
-        val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
-            rootProbeGeneralGate = true)
-        pass.run(session, params, null)
+        pass.run(session, gated, null)
         session.addLearnedClause(Clause(intArrayOf(0, 2, 4, 6)), 4)
 
-        repeat(5) { pass.run(session, params, null) }
+        repeat(5) { pass.run(session, gated, null) }
 
         assertEquals(false, session.boolValue(1))
         assertEquals(0, session.decisionLevel)
@@ -116,8 +115,7 @@ class RootProbingGeneralAdmissionTest {
         val session = PropagationSession(source.bake(), nativeSat = false)
         val stats = SearchStatsSink()
 
-        RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 1,
-            rootProbeImplications = false, rootProbeGeneralGate = true), stats)
+        RootProbingPass().run(session, gated, stats)
 
         assertEquals(1L, stats.inprocessProbes)
         assertEquals(false, session.boolValue(0))
@@ -130,14 +128,10 @@ class RootProbingGeneralAdmissionTest {
         val session = rootSession(false, intArrayOf(0, 2, 4))
         val stats = SearchStatsSink()
         val pass = RootProbingPass()
-        val params = BacktrackParams(
-            randomSeed = 0L,
-            rootProbeBatch = 1, rootProbeImplications = false, rootProbeGeneralGate = true,
-        )
 
-        pass.run(session, params, stats, containingWork = 0L)
+        pass.run(session, gated, stats, containingWork = 0L)
         assertEquals(0L, stats.inprocessProbes)
-        pass.run(session, params, stats)
+        pass.run(session, gated, stats)
 
         assertEquals(1L, stats.inprocessProbes)
         assertEquals(0, session.decisionLevel)
@@ -148,16 +142,12 @@ class RootProbingGeneralAdmissionTest {
         val session = rootSession(false, intArrayOf(0, 2, 4))
         val stats = SearchStatsSink()
         val pass = RootProbingPass()
-        val params = BacktrackParams(
-            randomSeed = 0L,
-            rootProbeBatch = 1, rootProbeImplications = false, rootProbeGeneralGate = true,
-        )
-        pass.run(session, params, stats)
-        pass.run(session, params, stats)
+        pass.run(session, gated, stats)
+        pass.run(session, gated, stats)
         assertEquals(1L, stats.inprocessProbes)
 
         pass.reset()
-        pass.run(session, params, stats)
+        pass.run(session, gated, stats)
 
         assertEquals(2L, stats.inprocessProbes)
         assertEquals(0, session.decisionLevel)
@@ -172,8 +162,7 @@ class RootProbingGeneralAdmissionTest {
             val session = rootSession(false, *clauses)
             val stats = SearchStatsSink()
 
-            RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 1,
-                rootProbeImplications = false, rootProbeGeneralGate = true), stats)
+            RootProbingPass().run(session, gated, stats)
 
             assertEquals(1L, stats.inprocessProbes)
             assertEquals(0, session.decisionLevel)
@@ -183,11 +172,7 @@ class RootProbingGeneralAdmissionTest {
     @Test
     fun `General admission should preserve integer endpoint probing`() {
         for (gate in listOf(false, true)) {
-            val source = Problem(0, 2, arrayOf(IntDomain(0, 2), IntDomain(0, 2)), arrayOf<Factor>(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 0),
-            ))
-            val session = PropagationSession(source.bake())
+            val session = failedLowerBoundSession()
 
             RootProbingPass().run(session, BacktrackParams(
                 randomSeed = 0L,

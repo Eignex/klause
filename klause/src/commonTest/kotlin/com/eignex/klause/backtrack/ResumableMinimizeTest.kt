@@ -280,19 +280,13 @@ class ResumableMinimizeTest {
         val shared = IncumbentSource {
             VerifiedIncumbent(Sample(booleanArrayOf(false, true, true, true), LongArray(0)), 3.0, 1L)
         }
-        var observed: PropagationSession? = null
-        val values = ArrayList<Boolean?>()
-        val attempts = object : SearchBranchAttemptObserver {
-            override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-                values += observed?.boolValue(0)
-            }
-        }
+        val attempts = AttemptValues(0)
 
         weightedCoverMinimize(BacktrackParams(randomSeed = 0L, variableSelector = InputOrder,
             valueSelector = IndomainMax, objectiveBoundSupplier = { 3.0 }, sharedIncumbents = shared,
-            branchObserver = attempts, clauseExchange = onSearchStart { observed = it }))
+            branchObserver = attempts, clauseExchange = attempts.exchange))
 
-        assertTrue(values.isNotEmpty() && values.all { it == false }, "$values")
+        assertTrue(attempts.values.isNotEmpty() && attempts.values.all { it == false }, "${attempts.values}")
     }
 
     @Test
@@ -322,35 +316,23 @@ class ResumableMinimizeTest {
         val shared = IncumbentSource {
             VerifiedIncumbent(Sample(booleanArrayOf(false, true, true, true), LongArray(0)), 3.0, 1L)
         }
-        var observed: PropagationSession? = null
-        val values = ArrayList<Boolean?>()
-        val attempts = object : SearchBranchAttemptObserver {
-            override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-                values += observed?.boolValue(0)
-            }
-        }
+        val attempts = AttemptValues(0)
 
         val result = BacktrackSolver(clausalCover()).minimize(LinearObjective(longArrayOf(5, 1, 1, 1)),
             BacktrackParams(randomSeed = 0L, nativeSat = true, variableSelector = InputOrder,
                 valueSelector = IndomainMax, objectiveBoundSupplier = { 3.0 }, sharedIncumbents = shared,
-                branchObserver = attempts, clauseExchange = onSearchStart { observed = it }))
+                branchObserver = attempts, clauseExchange = attempts.exchange))
 
         assertEquals(2.0, assertIs<MinimizeResult.BestFound>(result).objective)
-        assertTrue(values.isNotEmpty() && values.all { it == false }, "$values")
+        assertTrue(attempts.values.isNotEmpty() && attempts.values.all { it == false }, "${attempts.values}")
     }
 
     @Test
     fun `a rebindable native search should hold a heavy Boolean term at its cheaper value at its root`() {
-        var observed: PropagationSession? = null
-        val values = ArrayList<Boolean?>()
-        val attempts = object : SearchBranchAttemptObserver {
-            override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-                values += observed?.boolValue(0)
-            }
-        }
+        val attempts = AttemptValues(0)
         val params = BacktrackParams(randomSeed = 0L, nativeSat = true, variableSelector = InputOrder,
             valueSelector = IndomainMax, objectiveBoundSupplier = { 3.0 }, branchObserver = attempts,
-            clauseExchange = onSearchStart { observed = it })
+            clauseExchange = attempts.exchange)
 
         val result = ResumableMinimize(BacktrackSolver(clausalCover()), LinearObjective(longArrayOf(5, 1, 1, 1)),
             params, pausable = false, rebindable = true).use {
@@ -358,7 +340,7 @@ class ResumableMinimizeTest {
         }
 
         assertEquals(2.0, assertIs<MinimizeResult.BestFound>(result).objective)
-        assertTrue(values.isNotEmpty() && values.all { it == false }, "$values")
+        assertTrue(attempts.values.isNotEmpty() && attempts.values.all { it == false }, "${attempts.values}")
     }
 
     // Clauses (b0 ∨ b1 ∨ b2) and (b0 ∨ b3): under 5·b0 + b1 + b2 + b3 the optimum 2 leaves b0 false.
@@ -607,9 +589,7 @@ class ResumableMinimizeTest {
             valueSelector = IndomainMin,
             lpPlan = LpPlan(bounding = false),
             objectiveBoundSupplier = { 5.0 },
-            pooledIncumbents = IncumbentExchange.minimizing<Sample>().apply {
-                offer(Sample(BooleanArray(0), longArrayOf(5L)), 5.0)
-            },
+            pooledIncumbents = pooledFive(),
         )
 
         BacktrackSolver(problem).resumable(objective, params).use { search ->
@@ -633,9 +613,7 @@ class ResumableMinimizeTest {
             solutionPhasing = true,
             lpPlan = LpPlan(bounding = false),
             objectiveBoundSupplier = { 5.0 },
-            pooledIncumbents = IncumbentExchange.minimizing<Sample>().apply {
-                offer(Sample(BooleanArray(0), longArrayOf(5L)), 5.0)
-            },
+            pooledIncumbents = pooledFive(),
         )
         val offers = mutableListOf<Double>()
 
@@ -656,9 +634,7 @@ class ResumableMinimizeTest {
             lubyRestartBase = 10L,
             lpPlan = LpPlan(bounding = false),
             objectiveBoundSupplier = { 5.0 },
-            pooledIncumbents = IncumbentExchange.minimizing<Sample>().apply {
-                offer(Sample(BooleanArray(0), longArrayOf(5L)), 5.0)
-            },
+            pooledIncumbents = pooledFive(),
         )
         val offers = mutableListOf<Double>()
 
@@ -1314,6 +1290,20 @@ class ResumableMinimizeTest {
         ).use { search ->
             assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
         }
+    }
+}
+
+private fun pooledFive() = IncumbentExchange.minimizing<Sample>().apply {
+    offer(Sample(BooleanArray(0), longArrayOf(5L)), 5.0)
+}
+
+private class AttemptValues(private val variable: Int) : SearchBranchAttemptObserver {
+    private var session: PropagationSession? = null
+    val exchange = onSearchStart { session = it }
+    val values = ArrayList<Boolean?>()
+
+    override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+        values += session?.boolValue(variable)
     }
 }
 

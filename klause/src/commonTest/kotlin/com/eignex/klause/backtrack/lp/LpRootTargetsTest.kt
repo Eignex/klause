@@ -1,15 +1,11 @@
 package com.eignex.klause.backtrack.lp
 
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.RootRoundingWarmStart
-import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -27,9 +23,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpRootTargetsTest {
-    private fun coveredPair() =
-        intProblem(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1), IntDomain(0, 1), IntDomain(0, 1))
-
     @Test
     fun `clearing root hints discards pending restart coordinates`() {
         val problem = coveredPair()
@@ -37,10 +30,8 @@ class LpRootTargetsTest {
         val session = PropagationSession(problem)
         val relaxation = CpToLpRelaxation(problem, objective).build(session)
         val factory = RecordingLpEngineFactory()
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), SolveStatsSink("discarded-restart-value-order"),
-            LpSolveContext(factory)).use { engine ->
+        probingEngine(problem, objective, "discarded-restart-value-order", LpSolveContext(factory),
+            uncutProbePlan).use { engine ->
             engine.rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation,
                 primal = DoubleArray(relaxation.model.n) { 1.0 },
                 sourceProblem = problem, auxiliaryPoint = true)
@@ -68,10 +59,8 @@ class LpRootTargetsTest {
             val relaxation = CpToLpRelaxation(problem, objective).build(session)
             val factory = RecordingLpEngineFactory()
             var allowance = 1_000_000L
-            LpEngine(problem, objective,
-                LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                    rootCutHarvest = false)), SolveStatsSink("guarded-restart-value-order"),
-                LpSolveContext(factory), nodeWorkAllowance = { allowance }).use { engine ->
+            probingEngine(problem, objective, "guarded-restart-value-order", LpSolveContext(factory), uncutProbePlan,
+                allowance = { allowance }).use { engine ->
                 engine.rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation,
                     primal = DoubleArray(relaxation.model.n) { 1.0 },
                     sourceProblem = problem, auxiliaryPoint = true)
@@ -108,10 +97,8 @@ class LpRootTargetsTest {
         val factory = RecordingLpEngineFactory()
         var stopped = false
         val token = ExecutionControl { stopped }
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), SolveStatsSink("resumed-auxiliary-value-order"),
-            LpSolveContext(factory)).use { engine ->
+        probingEngine(problem, objective, "resumed-auxiliary-value-order", LpSolveContext(factory),
+            uncutProbePlan).use { engine ->
             assertNull(engine.lpRoundingProbe(objective, token, accept = {
                 stopped = true
                 null
@@ -165,12 +152,9 @@ class LpRootTargetsTest {
         val problem = coveredPair().bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         val factory = RecordingLpEngineFactory()
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), SolveStatsSink("masked-root-value-order"),
-            LpSolveContext(factory)).use { engine ->
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
+        probingEngine(problem, objective, "masked-root-value-order", LpSolveContext(factory),
+            uncutProbePlan).use { engine ->
+            engine.boundRoot()
             val relaxation = assertNotNull(engine.rootRoundingWarmStart).relaxation
             val known = BooleanArray(relaxation.model.n)
             known[relaxation.intColOf[0]] = true
@@ -196,11 +180,8 @@ class LpRootTargetsTest {
     fun `fresh node values take precedence over retained root targets`() {
         val problem = coveredPair().bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), SolveStatsSink("fresh-node-before-root-target")).use { engine ->
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
+        probingEngine(problem, objective, "fresh-node-before-root-target", plan = uncutProbePlan).use { engine ->
+            engine.boundRoot()
             val relaxation = assertNotNull(engine.rootRoundingWarmStart).relaxation
             assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
             val hints = LpHints(2, 0)
@@ -221,11 +202,8 @@ class LpRootTargetsTest {
     fun `replacing a root guide expires earlier ordinary value targets`() {
         val problem = coveredPair().bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), SolveStatsSink("replaced-root-value-target")).use { engine ->
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
+        probingEngine(problem, objective, "replaced-root-value-target", plan = uncutProbePlan).use { engine ->
+            engine.boundRoot()
             val relaxation = assertNotNull(engine.rootRoundingWarmStart).relaxation
             assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
             assertEquals(1L, engine.orderRootValues(VarRef.IntVar(0), sequenceOf(0L, 1L)).first())
@@ -243,12 +221,9 @@ class LpRootTargetsTest {
     fun `disabling lp branching preserves ordinary value order after root rounding`() {
         val problem = coveredPair().bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, branching = false,
-                componentOwnership = true, rootCutHarvest = false)),
-            SolveStatsSink("disabled-root-value-target")).use { engine ->
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
+        probingEngine(problem, objective, "disabled-root-value-target",
+            plan = uncutProbePlan.copy(branching = false)).use { engine ->
+            engine.boundRoot()
             assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
 
             val ordered = engine.orderRootValues(VarRef.IntVar(0), sequenceOf(0L, 1L))
