@@ -30,6 +30,13 @@ import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryRequest
+import com.eignex.klause.solver.open.QuadraticIncumbentPublication
+import com.eignex.klause.solver.open.pipelineRequest
+import com.eignex.klause.solver.open.polynomialRequest
+import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.result.QuadraticClaim

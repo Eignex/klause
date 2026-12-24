@@ -44,7 +44,7 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.toSample
 import com.eignex.klause.solver.solveSample
 import com.eignex.klause.solver.source

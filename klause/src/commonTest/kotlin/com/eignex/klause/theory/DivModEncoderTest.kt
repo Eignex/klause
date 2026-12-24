@@ -17,14 +17,14 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.pipeline.ExactNeighborhoodCondition
 import com.eignex.klause.solver.pipeline.ExactNeighborhoodResult
 import com.eignex.klause.solver.pipeline.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.TheoryParams
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.polynomialRequest
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialFormula

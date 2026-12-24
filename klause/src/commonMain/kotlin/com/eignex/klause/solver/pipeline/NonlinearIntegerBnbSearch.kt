@@ -29,6 +29,8 @@ import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryResource
 import com.eignex.klause.solver.resources.NodeAllowance
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats

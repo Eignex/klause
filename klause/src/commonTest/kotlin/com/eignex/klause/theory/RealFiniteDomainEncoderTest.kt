@@ -14,7 +14,7 @@ import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.source
 import com.eignex.klause.solver.validation.verifyRealCoordinates

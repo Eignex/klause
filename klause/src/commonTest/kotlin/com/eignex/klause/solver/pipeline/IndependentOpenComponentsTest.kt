@@ -17,6 +17,14 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.SourceIncumbentPublication
+import com.eignex.klause.solver.open.SourcePublicationObserver
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan

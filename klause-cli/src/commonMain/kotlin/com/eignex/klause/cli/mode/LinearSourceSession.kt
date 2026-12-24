@@ -30,10 +30,10 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.DeferredSource
 import com.eignex.klause.solver.pipeline.LinearSourceConclusion
 import com.eignex.klause.solver.pipeline.LinearSourceOutcome
-import com.eignex.klause.solver.pipeline.OpenTheoryAssignment
 import com.eignex.klause.solver.pipeline.PreparedSourceInvocation
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionResult

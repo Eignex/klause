@@ -2,7 +2,7 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.QuadraticNativeScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial

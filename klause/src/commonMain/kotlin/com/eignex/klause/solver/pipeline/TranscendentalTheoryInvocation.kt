@@ -1,6 +1,11 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TranscendentalTheoryExecution
+import com.eignex.klause.solver.open.TranscendentalTheoryParams
+import com.eignex.klause.solver.open.TranscendentalTheoryRequest
+import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedPlanDecline

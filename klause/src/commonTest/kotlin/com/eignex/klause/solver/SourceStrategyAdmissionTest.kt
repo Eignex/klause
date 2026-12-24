@@ -15,11 +15,11 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.schema.times
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.OpenTheoryExecution
-import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.PolynomialStrategyParams
-import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import kotlin.test.Test
 import kotlin.test.assertEquals

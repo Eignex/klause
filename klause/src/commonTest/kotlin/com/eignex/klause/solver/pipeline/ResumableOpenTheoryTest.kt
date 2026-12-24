@@ -17,6 +17,10 @@ import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits

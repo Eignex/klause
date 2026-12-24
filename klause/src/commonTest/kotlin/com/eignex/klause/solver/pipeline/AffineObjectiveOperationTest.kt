@@ -17,6 +17,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.evidence.sourceCondition
 import com.eignex.klause.solver.evidence.sourceResultCapture
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals

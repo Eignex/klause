@@ -19,6 +19,8 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.linearWorkingPlan

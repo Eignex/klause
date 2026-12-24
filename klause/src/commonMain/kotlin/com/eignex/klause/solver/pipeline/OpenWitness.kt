@@ -7,6 +7,7 @@ import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.witnessCertificate
+import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.toLongExact

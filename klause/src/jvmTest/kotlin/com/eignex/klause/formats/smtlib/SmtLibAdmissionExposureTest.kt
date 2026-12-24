@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheoryResult
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test

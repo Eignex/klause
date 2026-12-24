@@ -20,6 +20,15 @@ import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheorySolveState
+import com.eignex.klause.solver.open.SourceCoordinateWitness
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.TranscendentalAssignment
+import com.eignex.klause.solver.open.minimizingWitnessExchange
+import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.backendName

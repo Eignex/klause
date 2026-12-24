@@ -25,6 +25,8 @@ import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.OptimalityGap
+import com.eignex.klause.solver.open.OpenTheorySolveState
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.suppressing

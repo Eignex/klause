@@ -3,6 +3,14 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.independentShare
+import com.eignex.klause.solver.open.preparationStopReason
+import com.eignex.klause.solver.open.shortenDeadline
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.componentSource
 import com.eignex.klause.stats.SolveStats

@@ -9,6 +9,16 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenPreparation
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.SourceIncumbentPublication
+import com.eignex.klause.solver.open.SourcePublicationObserver
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.incompleteOpenExecution
+import com.eignex.klause.solver.open.linearAuthorityContext
+import com.eignex.klause.solver.open.preparationStopReason
+import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine

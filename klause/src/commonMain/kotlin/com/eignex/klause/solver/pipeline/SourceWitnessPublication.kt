@@ -3,6 +3,12 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.QuadraticIncumbentPublication
+import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl

@@ -13,6 +13,12 @@ import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.presolve.TransformationGuarantees
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.SourceCoordinateWitness
+import com.eignex.klause.solver.open.SourceRealCoordinate
+import com.eignex.klause.solver.open.SourceWitnessAssembler
+import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.symbolicRealValue
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.SearchBoolValue
 import com.eignex.klause.solver.search.SearchComponent

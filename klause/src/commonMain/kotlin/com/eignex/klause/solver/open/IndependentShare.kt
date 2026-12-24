@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.open
 
 internal fun TheoryParams.independentShare(parts: Int): TheoryParams {
     require(parts > 0)

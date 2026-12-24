@@ -2,7 +2,7 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.pipeline.QuadraticOptimizationExecution
+import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult

@@ -15,6 +15,14 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.plan.ExecutionClaimAuthority
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan

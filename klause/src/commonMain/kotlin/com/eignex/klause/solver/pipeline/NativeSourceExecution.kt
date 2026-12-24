@@ -6,6 +6,13 @@ import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
+import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.TranscendentalAssignment
+import com.eignex.klause.solver.open.TranscendentalTheoryParams
+import com.eignex.klause.solver.open.incompleteOpenExecution
+import com.eignex.klause.solver.open.preparationStopReason
+import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.util.ExecutionControl

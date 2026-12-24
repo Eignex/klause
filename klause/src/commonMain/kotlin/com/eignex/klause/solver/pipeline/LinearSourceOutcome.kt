@@ -11,6 +11,10 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.closesGap
 import com.eignex.klause.solver.objective.gapAllowance
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.validation.LinearSourceCheck

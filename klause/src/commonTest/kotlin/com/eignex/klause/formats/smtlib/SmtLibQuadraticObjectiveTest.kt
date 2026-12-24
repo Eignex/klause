@@ -7,8 +7,8 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.evaluateExact
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
-import com.eignex.klause.solver.pipeline.NonlinearIntegerTheoryParams
-import com.eignex.klause.solver.pipeline.PolynomialTheoryParams
+import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceSetup

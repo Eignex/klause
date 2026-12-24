@@ -12,6 +12,7 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.atomIdOf
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceProblemRoute
 import com.eignex.klause.solver.pipeline.SpatialBnbGraphBuilder
@@ -19,7 +20,6 @@ import com.eignex.klause.solver.pipeline.SpatialBnbGraphResult
 import com.eignex.klause.solver.pipeline.check
 import com.eignex.klause.solver.pipeline.maximizeSourceObjective
 import com.eignex.klause.solver.pipeline.prepareSource
-import com.eignex.klause.solver.pipeline.resolvedModel
 import com.eignex.klause.solver.pipeline.workingLinearObjective
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine

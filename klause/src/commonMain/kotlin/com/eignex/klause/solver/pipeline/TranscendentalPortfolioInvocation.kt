@@ -8,6 +8,11 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TranscendentalAssignment
+import com.eignex.klause.solver.open.TranscendentalTheoryExecution
+import com.eignex.klause.solver.open.TranscendentalTheoryParams
+import com.eignex.klause.solver.open.TranscendentalTheoryRequest
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.admission

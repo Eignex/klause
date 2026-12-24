@@ -2,6 +2,8 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Publication
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.minimizingWitnessExchange
 import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt

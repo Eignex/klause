@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.solver.pipeline.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheoryResult
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs

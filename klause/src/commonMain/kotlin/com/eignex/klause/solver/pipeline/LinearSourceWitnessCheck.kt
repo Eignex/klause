@@ -4,6 +4,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.validation.EXACT_WITNESS_POWER_BITS
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceWitness

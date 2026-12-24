@@ -86,6 +86,3 @@ internal const val NONLINEAR_NEIGHBORHOOD_CANDIDATES: Long = 16L
 
 // Bounds one neighborhood traversal, so an undecidable one yields to the next move.
 internal const val QUADRATIC_NEIGHBORHOOD_DECISIONS: Long = 1024L
-
-// Polls one publication may spend narrowing its algebraic values.
-internal const val PUBLICATION_NARROWING_POLLS: Int = 1 shl 16

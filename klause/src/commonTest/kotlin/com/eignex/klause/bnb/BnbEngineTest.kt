@@ -45,7 +45,7 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
@@ -426,7 +426,7 @@ class BnbEngineTest {
             SourceSetup.execute(SourceExecutionRequest(invocation)),
         )
         val opt = assertIs<OpenTheoryOptimum.Optimal>(
-            assertIs<com.eignex.klause.solver.pipeline.OpenTheoryExecution.Optimize>(result.result).result,
+            assertIs<com.eignex.klause.solver.open.OpenTheoryExecution.Optimize>(result.result).result,
         )
         // R1: 2*(X0+X1+X2) >= 3 requires two of {X0,X1,X2} = 1 (cost 7); R4: 2*X3 + Y0 >= 3 -> Y0=3 (cost 3).
         assertEquals(BigFraction.ofLong(10L), result.linearSource?.incumbent?.objective)
