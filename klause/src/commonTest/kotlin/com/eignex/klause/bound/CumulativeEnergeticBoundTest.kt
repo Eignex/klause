@@ -1,7 +1,7 @@
 package com.eignex.klause.bound
 
 import com.eignex.klause.factor.scheduling.Cumulative
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
@@ -11,11 +11,9 @@ import kotlin.test.assertTrue
 class CumulativeEnergeticBoundTest {
 
     private fun problem(n: Int, spanHi: Int, durations: LongArray, resources: LongArray, capacity: Long): Problem =
-        Problem(
-            0,
-            n,
+        intProblem(
             Array(n) { IntDomain(0, spanHi.toLong()) },
-            arrayOf<Factor>(Cumulative(IntArray(n) { it }, durations, resources, capacity)),
+            Cumulative(IntArray(n) { it }, durations, resources, capacity),
         )
 
     @Test

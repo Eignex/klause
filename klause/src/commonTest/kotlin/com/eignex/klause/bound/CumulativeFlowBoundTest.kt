@@ -1,6 +1,7 @@
 package com.eignex.klause.bound
 
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -13,11 +14,9 @@ import kotlin.test.assertTrue
 class CumulativeFlowBoundTest {
 
     private fun problem(n: Int, spanHi: Int, durations: LongArray, resources: LongArray, capacity: Long): Problem =
-        Problem(
-            0,
-            n,
+        intProblem(
             Array(n) { IntDomain(0, spanHi.toLong()) },
-            arrayOf<Factor>(Cumulative(IntArray(n) { it }, durations, resources, capacity)),
+            Cumulative(IntArray(n) { it }, durations, resources, capacity),
         )
 
     @Test
@@ -37,22 +36,18 @@ class CumulativeFlowBoundTest {
 
     @Test
     fun `flow bound declines an unrepresentable interval width`() {
-        val p = Problem(
-            0,
-            2,
+        val p = intProblem(
             Array(2) { IntDomain(-(1L shl 62), 1L shl 62) },
-            arrayOf<Factor>(Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), capacity = 2)),
+            Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), capacity = 2),
         )
         assertFalse(CumulativeFlowBound(p).isInfeasible(PropagationSession(p)))
     }
 
     @Test
     fun `flow bound supplies no conflict for an unrepresentable interval width`() {
-        val p = Problem(
-            0,
-            2,
+        val p = intProblem(
             Array(2) { IntDomain(-(1L shl 62), 1L shl 62) },
-            arrayOf<Factor>(Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), capacity = 2)),
+            Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), capacity = 2),
         )
         assertNull(CumulativeFlowBound(p).explain(PropagationSession(p)))
     }
@@ -60,11 +55,9 @@ class CumulativeFlowBoundTest {
     @Test
     fun `flow bound should detect a release-deadline window infeasibility`() {
         // Two tasks pinned to start 0 with length 2 put 4 work into a capacity-2 window.
-        val p = Problem(
-            0,
-            2,
+        val p = intProblem(
             arrayOf(IntDomain(0, 0), IntDomain(0, 0)),
-            arrayOf<Factor>(Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), capacity = 1)),
+            Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), capacity = 1),
         )
         assertTrue(CumulativeFlowBound(p).isInfeasible(PropagationSession(p)))
     }

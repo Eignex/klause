@@ -2,10 +2,9 @@ package com.eignex.klause.bound
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.test.Test
@@ -18,11 +17,9 @@ class LagrangianBoundTest {
 
     @Test
     fun `bound should be a valid lower bound on a weighted all different`() {
-        val p = Problem(
-            0,
-            3,
+        val p = intProblem(
             Array(3) { IntDomain(0, 4) },
-            arrayOf<Factor>(AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 5)),
+            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 5),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1, 2, 3))
         val lb = LagrangianBound(p, obj)
@@ -35,11 +32,9 @@ class LagrangianBoundTest {
 
     @Test
     fun `bound should prune an infeasible all different`() {
-        val p = Problem(
-            0,
-            3,
+        val p = intProblem(
             arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1)),
-            arrayOf<Factor>(AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 2)),
+            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 2),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
         val lb = LagrangianBound(p, obj)
@@ -51,11 +46,9 @@ class LagrangianBoundTest {
 
     @Test
     fun `large assignment costs should not prune a feasible all different`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(1, 1), IntDomain(2, 2)),
-            arrayOf<Factor>(AllDifferent(intArrayOf(0, 1), domainMin = 1, domainSize = 2)),
+            AllDifferent(intArrayOf(0, 1), domainMin = 1, domainSize = 2),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1L shl 54, 0L))
         val bound = LagrangianBound(problem, objective)
@@ -75,15 +68,11 @@ class LagrangianBoundTest {
 
     @Test
     fun `bound should stay valid over two coupled all different blocks`() {
-        val p = Problem(
-            0,
-            6,
+        val p = intProblem(
             Array(6) { IntDomain(0, 4) },
-            arrayOf<Factor>(
-                AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 5),
-                AllDifferent(intArrayOf(3, 4, 5), domainMin = 0, domainSize = 5),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 3), LinearOp.GE, 6),
-            ),
+            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 5),
+            AllDifferent(intArrayOf(3, 4, 5), domainMin = 0, domainSize = 5),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 3), LinearOp.GE, 6),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1, 1, 1, 1, 1, 1))
         val lb = LagrangianBound(p, obj)
@@ -97,14 +86,10 @@ class LagrangianBoundTest {
 
     @Test
     fun `deflected ascent should lift the bound above the undualized base and stay valid`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { IntDomain(0, 5) },
-            arrayOf<Factor>(
-                AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 6),
-                Linear(intArrayOf(2, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 10),
-            ),
+            AllDifferent(intArrayOf(0, 1, 2), domainMin = 0, domainSize = 6),
+            Linear(intArrayOf(2, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 10),
         )
         val lb = LagrangianBound(problem, LinearObjective(intCoefficients = longArrayOf(1, 1, 1)))
         assertTrue(lb.applicable && lb.multiplierCount == 1)
