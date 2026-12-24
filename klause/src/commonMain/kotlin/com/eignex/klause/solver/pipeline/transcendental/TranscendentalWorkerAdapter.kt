@@ -11,6 +11,8 @@ import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
+import com.eignex.klause.portfolio.family
+import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
@@ -29,9 +31,10 @@ import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.DeepeningSolve
-import com.eignex.klause.solver.pipeline.polynomial.NonlinearRealWorkerAdapter
+import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedTranscendentalModel
+import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
@@ -158,23 +161,24 @@ internal class TranscendentalWorkerAdapter(
         nativeService = null
     }
 
-    fun worker(arm: Int, slot: PortfolioWorkerSlot): PortfolioWorker {
-        finiteCompletion?.let { return it.worker(arm, slot, requireNotNull(binding).model) }
-        val worker = if (arm == 0) {
-            PortfolioWorker.ofSolve("${NonlinearRealWorkerAdapter.armPrefix(arm)}+exact-transcendental", arm,
+    fun worker(strategy: ExecutionStrategy, slot: PortfolioWorkerSlot): PortfolioWorker {
+        finiteCompletion?.let { return it.worker(strategy, slot, requireNotNull(binding).model) }
+        val worker = if (strategy == ExecutionStrategy.COMPLETE) {
+            PortfolioWorker.ofSolve("${strategy.labelPrefix}+exact-transcendental", strategy.arm,
                 resumable = { completeHandle() }) { global, _ ->
                 completeHandle().use { requireNotNull(it.runSlice(global, Long.MAX_VALUE, -1)) }
             }
         } else exactNeighborhoodWorker(
-            "${NonlinearRealWorkerAdapter.armPrefix(arm)}+exact-transcendental", arm,
-            NonlinearRealWorkerAdapter.armFamily(arm),
+            "${strategy.labelPrefix}+exact-transcendental", strategy.arm,
+            strategy.family,
             objective = null, lifetime = external or params.strategy.localSearch.cancellation,
             timeout = params.timeout, exhausted = {
                 service.exhausted || nodeBudget?.allowance?.exhausted() == true
             },
-            open = { neighborhood(arm == 2) },
+            open = { neighborhood(strategy == ExecutionStrategy.ALNS) },
         )
-        return worker.bindEvidence(requireNotNull(binding).model, provesResults = arm == 0)
+        return worker.bindEvidence(requireNotNull(binding).model,
+            provesResults = strategy == ExecutionStrategy.COMPLETE)
     }
 
     internal fun completeHandle(

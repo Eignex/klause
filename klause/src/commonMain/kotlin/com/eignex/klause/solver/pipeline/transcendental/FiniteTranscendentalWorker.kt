@@ -14,6 +14,7 @@ import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
+import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -29,8 +30,10 @@ import com.eignex.klause.solver.pipeline.polynomial.DeepeningSolve
 import com.eignex.klause.solver.pipeline.polynomial.PolynomialAlnsSolve
 import com.eignex.klause.solver.pipeline.polynomial.WITNESS_ITERATIONS
 import com.eignex.klause.solver.pipeline.polynomial.solveDeepening
+import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedTranscendentalModel
+import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.transcendental.TranscendentalCheckResult
@@ -256,25 +259,29 @@ internal class FiniteTranscendentalWorker(
         FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
     }
 
-    fun worker(arm: Int, slot: PortfolioWorkerSlot, identity: ModelIdentity): PortfolioWorker = when (arm) {
-        0 -> PortfolioWorker.of(
-            "bt+finite-functions", 0, exactBacktrack().session().deepeningSource(), backtrack,
+    fun worker(
+        strategy: ExecutionStrategy, slot: PortfolioWorkerSlot, identity: ModelIdentity,
+    ): PortfolioWorker = when (strategy) {
+        ExecutionStrategy.COMPLETE -> PortfolioWorker.of(
+            "${strategy.labelPrefix}+finite-functions", strategy.arm,
+            exactBacktrack().session().deepeningSource(), backtrack,
         ).bindEvidence(identity)
-        1 -> PortfolioWorker.of("ls+finite-functions", 1, localSearch().session().publishingSource(), local,
+        ExecutionStrategy.LOCAL_SEARCH -> PortfolioWorker.of(
+            "${strategy.labelPrefix}+finite-functions", strategy.arm, localSearch().session().publishingSource(), local,
             withInstructionBudget = { p, units -> p.copy(maxInstructions = minOf(units, p.maxInstructions ?: units)) })
             .bindEvidence(identity, provesResults = false)
-        2 -> {
+        ExecutionStrategy.ALNS -> {
             val inner = localSearch()
             val session = slot.own(inner.session())
             val driver = Alns(inner, session = session, backtrack = exactBacktrack(),
                 backtrackParams = repair, repairOperators = BacktrackRepair.Defaults,
                 maxIterations = WITNESS_ITERATIONS,
                 rng = kotlin.random.Random(local.randomSeed ?: 0))
-            PortfolioWorker.ofSolve("alns+finite-functions", 2, countsInstructions = true,
+            PortfolioWorker.ofSolve("${strategy.labelPrefix}+finite-functions", strategy.arm, countsInstructions = true,
                 resumable = { PolynomialAlnsSolve(driver.resumable(objective, local)).publishSource() },
             ) { stop, instructions -> alns(stop, instructions) }.bindEvidence(identity, provesResults = false)
         }
-        else -> error("unknown function arm")
+        ExecutionStrategy.MIXED -> error("admission supplies participating arms")
     }
 
     private fun alns(stop: ExecutionControl, instructions: Long? = null): SolveResult {

@@ -19,10 +19,10 @@ import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
-import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
@@ -50,9 +50,11 @@ import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.publishedDouble
+import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SharedPolynomialModel
+import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.result.QuadraticCertificate
 import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticIncumbent
@@ -77,30 +79,11 @@ import com.eignex.util.numbers.BigFraction
 
 /**
  * Unified worker adapter for nonlinear real theories (quadratic objectives and exact polynomials),
- * sharing portfolio arm mapping, finite baking, heuristic downgrading, and resource lifecycle across
- * both worker lanes.
+ * sharing finite baking, heuristic downgrading, and resource lifecycle across both worker lanes.
  */
 internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
 
     companion object {
-        fun armEngine(arm: Int): FiniteEngine = when (arm) {
-            0 -> FiniteEngine.BACKTRACK
-            1 -> FiniteEngine.LOCAL_SEARCH
-            else -> FiniteEngine.ALNS
-        }
-
-        fun armFamily(arm: Int): ArmFamily = when (arm) {
-            0 -> ArmFamily.Backtrack
-            1 -> ArmFamily.LocalSearch
-            else -> ArmFamily.Lns
-        }
-
-        fun armPrefix(arm: Int): String = when (arm) {
-            0 -> "bt"
-            1 -> "ls"
-            else -> "alns"
-        }
-
         internal fun bakeFinite(plan: PreparedSourcePlan, finite: Problem, stop: ExecutionControl): BakedProblem =
             plan.finiteFactorProjections?.let { selected ->
                 finite.bake(selected.forEngineView(finite), stop)
@@ -190,16 +173,19 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             }
         }
 
-        fun worker(arm: Int, prepared: PreparedSourcePlan = request.preparedPlan): PortfolioWorker = if (arm == 0) {
-            PortfolioWorker.ofMinimize("${armPrefix(arm)}+exact-quadratic", arm, resumable = {
+        fun worker(
+            strategy: ExecutionStrategy, prepared: PreparedSourcePlan = request.preparedPlan,
+        ): PortfolioWorker = if (strategy == ExecutionStrategy.COMPLETE) {
+            PortfolioWorker.ofMinimize("${strategy.labelPrefix}+exact-quadratic", strategy.arm, resumable = {
                 completeHandle()
             }) { _, _, _, _ ->
                 error("quadratic traversal runs by slice")
             }.bindSource(SourceWorkerBinding(identity, preparedPlan = prepared,
                 quadraticInvocation = proofScope))
         } else {
-            PortfolioWorker.ofMinimize("${armPrefix(arm)}+exact-quadratic", arm,
-                countsInstructions = true, resumable = { neighborhoodHandle(arm == 2) }) { _, _, _, _ ->
+            PortfolioWorker.ofMinimize("${strategy.labelPrefix}+exact-quadratic", strategy.arm,
+                countsInstructions = true,
+                resumable = { neighborhoodHandle(strategy == ExecutionStrategy.ALNS) }) { _, _, _, _ ->
                 error("quadratic neighborhood runs by slice")
             }.bindSource(SourceWorkerBinding(identity, provesResults = false, preparedPlan = prepared,
                 quadraticInvocation = proofScope))
@@ -649,32 +635,36 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             }
         }
 
-        fun worker(arm: Int, objective: LinearObjective?, slot: PortfolioWorkerSlot): PortfolioWorker = when (arm) {
-            0 -> PortfolioWorker.of(
-                "${armPrefix(0)}+exact-nra",
-                0,
+        fun worker(
+            strategy: ExecutionStrategy, objective: LinearObjective?, slot: PortfolioWorkerSlot,
+        ): PortfolioWorker = when (strategy) {
+            ExecutionStrategy.COMPLETE -> PortfolioWorker.of(
+                "${strategy.labelPrefix}+exact-nra",
+                strategy.arm,
                 exactBacktrack().session(),
                 backtrackParams(),
                 objective,
             )
                 .bindEvidence(ModelIdentity.of(model.source, objective))
-            1 -> PortfolioWorker.of(
-                "${armPrefix(1)}+exact-nra", 1, localSearch().session(), localParams(), objective,
+            ExecutionStrategy.LOCAL_SEARCH -> PortfolioWorker.of(
+                "${strategy.labelPrefix}+exact-nra", strategy.arm, localSearch().session(), localParams(), objective,
                 withInstructionBudget = { p, units ->
                     p.copy(maxInstructions = minOf(units, p.maxInstructions ?: units))
                 })
                 .bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
-            2 -> retainedAlns(objective, slot)
-            else -> error("unknown polynomial arm")
+            ExecutionStrategy.ALNS -> retainedAlns(objective, slot)
+            ExecutionStrategy.MIXED -> error("admission supplies participating arms")
         }
 
         @Suppress("ReturnCount")
         private fun retainedAlns(objective: LinearObjective?, slot: PortfolioWorkerSlot): PortfolioWorker {
+            val label = "${ExecutionStrategy.ALNS.labelPrefix}+exact-nra"
+            val arm = ExecutionStrategy.ALNS.arm
             val inner = localSearch()
             val session = slot.own(inner.session())
             val local = localParams()
             if (!hasDiscreteVars && objective == null) {
-                return PortfolioWorker.ofSolve("${armPrefix(2)}+exact-nra", 2, countsInstructions = true,
+                return PortfolioWorker.ofSolve(label, arm, countsInstructions = true,
                     resumable = { session.resumableSolve(local) },
                 ) { stop, instructions ->
                     alns(stop, instructions)
@@ -685,12 +675,12 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                 maxIterations = if (objective == null) WITNESS_ITERATIONS else params.alnsIterations,
                 rng = kotlin.random.Random(params.localSearch.randomSeed ?: 0))
             if (objective !=
-                null) return PortfolioWorker.ofMinimize("${armPrefix(2)}+exact-nra", 2, countsInstructions = true,
+                null) return PortfolioWorker.ofMinimize(label, arm, countsInstructions = true,
                 resumable = { driver.resumable(objective, local) }) { _, _, stop, instructions ->
                 sequenceOf(downgradeHeuristic(alnsMinimize(objective, stop, instructions)))
             }.bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
             val probeObjective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
-            return PortfolioWorker.ofSolve("${armPrefix(2)}+exact-nra", 2, countsInstructions = true,
+            return PortfolioWorker.ofSolve(label, arm, countsInstructions = true,
                 resumable = { PolynomialAlnsSolve(driver.resumable(probeObjective, local)) },
             ) { stop, instructions ->
                 alns(stop, instructions)

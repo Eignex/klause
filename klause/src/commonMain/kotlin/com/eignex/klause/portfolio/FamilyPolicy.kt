@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import kotlin.math.ln
@@ -18,6 +19,22 @@ internal enum class ArmFamily(val observable: Boolean) {
     // Its bootstrap competes within LocalSearch.
     Lns(observable = true),
 }
+
+internal val ExecutionStrategy.family: ArmFamily
+    get() = when (this) {
+        ExecutionStrategy.COMPLETE -> ArmFamily.Backtrack
+        ExecutionStrategy.LOCAL_SEARCH -> ArmFamily.LocalSearch
+        ExecutionStrategy.ALNS -> ArmFamily.Lns
+        ExecutionStrategy.MIXED -> error("admission supplies participating arms")
+    }
+
+internal val ExecutionStrategy.labelPrefix: String
+    get() = when (this) {
+        ExecutionStrategy.COMPLETE -> "bt"
+        ExecutionStrategy.LOCAL_SEARCH -> "ls"
+        ExecutionStrategy.ALNS -> "alns"
+        ExecutionStrategy.MIXED -> error("admission supplies participating arms")
+    }
 
 // Beta pseudo-counts per family by model class. They stay under the fading evidence for the whole run, so a
 // class leans its families without ever shutting one out.

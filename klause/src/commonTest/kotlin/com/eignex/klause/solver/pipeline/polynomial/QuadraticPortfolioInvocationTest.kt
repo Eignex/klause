@@ -30,6 +30,7 @@ import com.eignex.klause.solver.open.QuadraticPublicationObserver
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.result.QuadraticCertificate
 import com.eignex.klause.solver.result.QuadraticClaim
@@ -113,8 +114,8 @@ class QuadraticPortfolioInvocationTest {
             1,
             Assumptions.None,
         )
-            .execute { arm, _, _, _ ->
-                PortfolioWorker.ofMinimize("copied", arm) { _, _, _, _ ->
+            .execute { strategy, _, _, _ ->
+                PortfolioWorker.ofMinimize("copied", strategy.arm) { _, _, _, _ ->
                     sequenceOf(MinimizeResult.BestFound(point, 2.0, TerminationReason.BudgetExhausted))
                 }.bindSource(
                     SourceWorkerBinding(
@@ -201,8 +202,8 @@ class QuadraticPortfolioInvocationTest {
             1,
             Assumptions.None,
         )
-            .execute(onAccepted = { observer.accepted(it.objective, it.version) }) { arm, _, _, _ ->
-                PortfolioWorker.ofMinimize("complete", arm, resumable = {
+            .execute(onAccepted = { observer.accepted(it.objective, it.version) }) { strategy, _, _, _ ->
+                PortfolioWorker.ofMinimize("complete", strategy.arm, resumable = {
                     object : QuadraticPortfolioSearch {
                         private var done = false
                         override val completion: QuadraticOptimizationResult? get() = if (done) terminal else null
@@ -279,8 +280,8 @@ class QuadraticPortfolioInvocationTest {
             engine,
             1,
             Assumptions.None,
-        ).execute { arm, _, _, _ ->
-            PortfolioWorker.ofMinimize("conditional", arm, resumable = {
+        ).execute { strategy, _, _, _ ->
+            PortfolioWorker.ofMinimize("conditional", strategy.arm, resumable = {
                 object : QuadraticPortfolioSearch {
                     private var done = false
                     override val completion: QuadraticOptimizationResult? get() = if (done) terminal else null

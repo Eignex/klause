@@ -7,6 +7,7 @@ import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.family
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
@@ -17,12 +18,12 @@ import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryRequest
-import com.eignex.klause.solver.pipeline.polynomial.NonlinearRealWorkerAdapter
 import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.arm
+import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
@@ -59,9 +60,7 @@ internal class TranscendentalPortfolioInvocation(
         val scope = TranscendentalNativeScope(params, cores)
         val workers = ArrayList<TranscendentalWorkerAdapter>()
         val factories = plan.capabilities.admission(engine).portfolioArms(engine).map { strategy ->
-            val arm = strategy.arm
-            val family = NonlinearRealWorkerAdapter.armFamily(arm)
-            PortfolioArmFactory(plan, arm, family, binding = {
+            PortfolioArmFactory(plan, strategy.arm, strategy.family, binding = {
                 SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs)
             }) { slot ->
                 val strategyParams = params.strategy
@@ -79,11 +78,10 @@ internal class TranscendentalPortfolioInvocation(
                         alnsIterations = slot.heuristicAllowance(strategyParams.alnsIterations.toLong()).toInt(),
                     ),
                 )
-                val selected = NonlinearRealWorkerAdapter.armEngine(arm)
                 val adapter = slot.own(TranscendentalWorkerAdapter(completion?.problem ?: request.problem,
-                    controls, selected, binding, completion))
+                    controls, strategy.engine, binding, completion))
                 workers += adapter
-                adapter.worker(arm, slot)
+                adapter.worker(strategy, slot)
             }
         }
         val budget = params.nodeBudget ?: params.strategy.backtrack.nodeBudget ?: params.strategy.localSearch.nodeBudget

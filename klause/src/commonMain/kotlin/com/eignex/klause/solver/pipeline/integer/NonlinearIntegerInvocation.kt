@@ -1,9 +1,10 @@
 package com.eignex.klause.solver.pipeline.integer
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
+import com.eignex.klause.portfolio.family
+import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -30,9 +31,11 @@ import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FactorPolynomialProjection
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
+import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.numericalFlatZinc
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.stats.RunStats
@@ -240,21 +243,21 @@ internal class NonlinearIntegerInvocation(
         )
     }
 
-    fun worker(arm: Int, slot: PortfolioWorkerSlot): PortfolioWorker {
+    fun worker(strategy: ExecutionStrategy, slot: PortfolioWorkerSlot): PortfolioWorker {
         val identity = ModelIdentity.of(source)
-        if (arm == 0) {
+        if (strategy == ExecutionStrategy.COMPLETE) {
             return PortfolioWorker.ofSolve(
-                "bt+exact-nia",
-                arm,
+                "${strategy.labelPrefix}+exact-nia",
+                strategy.arm,
                 resumable = ::openBnbSearch,
             ) { _, _ -> error("nonlinear traversal runs by slice") }
                 .bindEvidence(identity)
         }
-        val adaptive = arm == 2
+        val adaptive = strategy == ExecutionStrategy.ALNS
         return exactNeighborhoodWorker(
-            if (adaptive) "alns+exact-nia" else "ls+exact-nia",
-            arm,
-            family = if (adaptive) ArmFamily.Lns else ArmFamily.LocalSearch,
+            "${strategy.labelPrefix}+exact-nia",
+            strategy.arm,
+            family = strategy.family,
             objective = null,
             lifetime = stop,
             timeout = polynomial.timeout,

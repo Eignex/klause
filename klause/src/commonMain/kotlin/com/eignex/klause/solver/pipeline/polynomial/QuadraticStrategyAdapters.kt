@@ -8,6 +8,7 @@ import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.QuadraticPublicationObserver
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedPolynomialModel
+import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 
 internal class QuadraticStrategyAdapters(
@@ -33,12 +34,11 @@ internal class QuadraticStrategyAdapters(
         val invocation = request.preparedPlan.quadraticEngineInvocation(objective, sense, assumptions)
         return QuadraticPortfolioInvocation(plan, objective, sense, params, native, engine, cores,
             assumptions, invocation, request.gapTolerance)
-            .execute(onAccepted = { publication?.accepted(it.objective, it.version) }) { arm, slot, scope, read ->
+            .execute(onAccepted = { publication?.accepted(it.objective, it.version) }) { strategy, slot, scope, read ->
                 val controls = params.copy(maximumWork = null, cancellation = scope.polynomial,
                     strategy = params.strategy.copy(
                         backtrack = slot.backtrack(params.strategy.backtrack),
                         localSearch = slot.localSearch(params.strategy.localSearch)))
-                val selected = NonlinearRealWorkerAdapter.armEngine(arm)
                 val worker = slot.own(
                     NonlinearRealWorkerAdapter.Quadratic(
                         request,
@@ -47,11 +47,11 @@ internal class QuadraticStrategyAdapters(
                         sense,
                         controls,
                         scope,
-                        selected,
+                        strategy.engine,
                     ),
                 )
                 worker.readIncumbent = read
-                worker.worker(arm, plan)
+                worker.worker(strategy, plan)
             }
     }
 }

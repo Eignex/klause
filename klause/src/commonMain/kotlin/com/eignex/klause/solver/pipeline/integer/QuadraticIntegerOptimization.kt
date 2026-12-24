@@ -16,6 +16,7 @@ import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
@@ -50,9 +51,12 @@ import com.eignex.klause.solver.pipeline.polynomial.QuadraticRelaxationResult
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticSourceRelaxation
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticWorkerRuntime
 import com.eignex.klause.solver.pipeline.polynomial.quadraticAssumptions
+import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.arm
+import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.result.QuadraticCertificate
 import com.eignex.klause.solver.result.QuadraticClaim
@@ -156,7 +160,7 @@ fun OpenTheoryPipeline.minimize(
                     assumptions)
                     .execute(onAccepted = {
                         publication.accepted(it.objective, it.version)
-                    }) { arm, slot, scope, read ->
+                    }) { strategy, slot, scope, read ->
                         val local = params.copy(nodeBudget = slot.nodeBudget,
                             maximumCandidates = slot.nativeAllowance(params.maximumCandidates),
                             maximumMoves = slot.heuristicAllowance(params.maximumMoves),
@@ -164,16 +168,11 @@ fun OpenTheoryPipeline.minimize(
                                 strategy = controls.strategy.copy(
                                     backtrack = slot.backtrack(controls.strategy.backtrack),
                                     localSearch = slot.localSearch(controls.strategy.localSearch))))
-                        val selected = when (arm) {
-                            0 -> FiniteEngine.BACKTRACK
-                            1 -> FiniteEngine.LOCAL_SEARCH
-                            else -> FiniteEngine.ALNS
-                        }
                         val worker = slot.own(QuadraticIntegerOptimization(request.problem, objective, local,
-                            selected, sense, scope, request.preparedPlan,
+                            strategy.engine, sense, scope, request.preparedPlan,
                             slot.nativeAllowance(QUADRATIC_NEIGHBORHOOD_DECISIONS)))
                         worker.readIncumbent = read
-                        worker.worker(arm, operation)
+                        worker.worker(strategy, operation)
                     }
             }
         }
@@ -280,16 +279,18 @@ internal class QuadraticIntegerOptimization(
         }
     }
 
-    fun worker(arm: Int, prepared: PreparedSourcePlan = plan): PortfolioWorker {
+    fun worker(strategy: ExecutionStrategy, prepared: PreparedSourcePlan = plan): PortfolioWorker {
         val model = ModelIdentity.of(plan.originalSource, objective)
         val invocation = plan.quadraticEngineInvocation(objective, sense, quadraticAssumptions(controls, engine))
-        val binding = SourceWorkerBinding(model, provesResults = arm == 0, preparedPlan = prepared,
+        val complete = strategy == ExecutionStrategy.COMPLETE
+        val label = "${strategy.labelPrefix}+exact-integer-quadratic"
+        val binding = SourceWorkerBinding(model, provesResults = complete, preparedPlan = prepared,
             quadraticInvocation = invocation)
-        return if (arm == 0) PortfolioWorker.ofMinimize("bt+exact-integer-quadratic", arm,
+        return if (complete) PortfolioWorker.ofMinimize(label, strategy.arm,
             resumable = { completeHandle() }) { _, _, _, _ -> error("integer traversal runs by slice") }
             .bindSource(binding)
-        else PortfolioWorker.ofMinimize(if (arm == 2) "alns+exact-integer-quadratic" else "ls+exact-integer-quadratic",
-            arm, countsInstructions = true, resumable = { neighborhoodHandle(arm == 2) }) { _, _, _, _ ->
+        else PortfolioWorker.ofMinimize(label, strategy.arm, countsInstructions = true,
+            resumable = { neighborhoodHandle(strategy == ExecutionStrategy.ALNS) }) { _, _, _, _ ->
             error("integer neighborhood runs by slice")
         }.bindSource(binding)
     }
