@@ -337,13 +337,9 @@ class CoreGuidedSearchTest {
                 listOf(interrupter)
             },
         )
-        val problem = Problem(
+        val problem = boolProblem(
             40,
-            0,
-            emptyArray(),
-            Array(19) {
-                Clause(intArrayOf(Lit.make(2 * it + 1, true), Lit.make(2 * it + 2, true)))
-            },
+            *Array<Factor>(19) { Clause(intArrayOf(Lit.make(2 * it + 1, true), Lit.make(2 * it + 2, true))) },
         ).bake()
         val objective = LinearObjective(longArrayOf(1))
         val search = CoreGuidedSearch(problem, objective, params, LpSolveContext.Production, timeSource = clock)
@@ -1056,15 +1052,11 @@ class CoreGuidedSearchTest {
 
     @Test
     fun `infeasibility found by search should not end as an integer cost bound`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             Array(3) { intDomainFromSurvivors(longArrayOf(0, 3)) },
-            listOf(
-                Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.NE, 0),
-                Linear(longArrayOf(1, -1), intArrayOf(0, 2), LinearOp.NE, 0),
-                Linear(longArrayOf(1, -1), intArrayOf(1, 2), LinearOp.NE, 0),
-            ),
+            Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.NE, 0),
+            Linear(longArrayOf(1, -1), intArrayOf(0, 2), LinearOp.NE, 0),
+            Linear(longArrayOf(1, -1), intArrayOf(1, 2), LinearOp.NE, 0),
         ).bake()
 
         val result = CoreGuidedSolver(problem, LpSolveContext.Production).minimize(
@@ -1119,19 +1111,17 @@ class CoreGuidedSearchTest {
         assertFailsWith<IllegalStateException> { search.runSlice(ExecutionControl.Never, 1, 1) {} }
     }
 
-    private fun pairCover(numBoolVars: Int = 0, channels: List<Factor> = emptyList()) = Problem(
-        numBoolVars,
-        3,
+    private fun pairCover(numBoolVars: Int = 0, channels: List<Factor> = emptyList()) = intProblem(
         arrayOf(
             intDomainFromSurvivors(longArrayOf(0, 3, 8)),
             intDomainFromSurvivors(longArrayOf(0, 3, 10)),
             intDomainFromSurvivors(longArrayOf(0, 3, 11)),
         ),
-        listOf(
-            Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
-            Linear(longArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 3),
-            Linear(longArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 3),
-        ) + channels,
+        Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
+        Linear(longArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 3),
+        Linear(longArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 3),
+        *channels.toTypedArray(),
+        numBoolVars = numBoolVars,
     )
 
     private class ClockJumpOnDecision(private val clock: TestTimeSource) : SearchComponent {
