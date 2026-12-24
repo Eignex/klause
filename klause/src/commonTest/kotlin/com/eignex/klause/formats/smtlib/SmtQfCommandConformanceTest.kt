@@ -7,39 +7,30 @@ import kotlin.test.assertTrue
 class SmtQfCommandConformanceTest {
     @Test
     fun `assertion inspection preserves original named and pattern annotations`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ error("unexpected solve") }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (set-option :produce-assertions true)
             (assert (! true :named label :pattern (true)))
             (get-assertions)
-        """.trimIndent()))
+        """.trimIndent()) { error("unexpected solve") }
 
         assertEquals(listOf("((! true :named label :pattern (true)))"), replies)
     }
 
     @Test
     fun `echo responses preserve string delimiters and doubled quotes`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ error("unexpected solve") }, replies::add)
-
-        session.execute(SExprReader("(echo \"a \"\"quoted\"\" value\")"))
+        val replies = sessionReplies("(echo \"a \"\"quoted\"\" value\")") { error("unexpected solve") }
 
         assertEquals(listOf("\"a \"\"quoted\"\" value\""), replies)
     }
 
     @Test
     fun `unknown reasons belong only to the latest unchanged query context`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ SmtSessionResult("unknown", reasonUnknown = "(:resource budget)") }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (check-sat)
             (get-info :reason-unknown)
             (push 1)
             (get-info :reason-unknown)
-        """.trimIndent()))
+        """.trimIndent()) { SmtSessionResult("unknown", reasonUnknown = "(:resource budget)") }
 
         assertEquals("unknown", replies[0])
         assertEquals("(:reason-unknown \"(:resource budget)\")", replies[1])
@@ -48,10 +39,9 @@ class SmtQfCommandConformanceTest {
 
     @Test
     fun `disabled optional proof queries report errors after declined enablement`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ error("unexpected solve") }, replies::add)
-
-        session.execute(SExprReader("(set-option :produce-proofs true) (get-option :produce-proofs) (get-proof)"))
+        val replies = sessionReplies("(set-option :produce-proofs true) (get-option :produce-proofs) (get-proof)") {
+            error("unexpected solve")
+        }
 
         assertEquals(listOf("unsupported", "false"), replies.take(2))
         assertTrue(replies[2].startsWith("(error "))
@@ -59,10 +49,7 @@ class SmtQfCommandConformanceTest {
 
     @Test
     fun `required error behavior and stack information survive an invalid logic change`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ error("unexpected solve") }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (get-info :error-behavior)
             (set-logic ALL)
             (set-logic QF_BV)
@@ -71,7 +58,7 @@ class SmtQfCommandConformanceTest {
             (get-info :assertion-stack-levels)
             (pop 1)
             (get-info :assertion-stack-levels)
-        """.trimIndent()))
+        """.trimIndent()) { error("unexpected solve") }
 
         assertEquals("(:error-behavior continued-execution)", replies[0])
         assertTrue(replies[1].startsWith("(error "))
@@ -81,17 +68,14 @@ class SmtQfCommandConformanceTest {
 
     @Test
     fun `option and information flags require keyword tokens`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession({ error("unexpected solve") }, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (get-option random-seed)
             (get-info name)
             (set-option print-success true)
             (get-option |:random-seed|)
             (get-info |:name|)
             (set-option |:print-success| true)
-        """.trimIndent()))
+        """.trimIndent()) { error("unexpected solve") }
 
         assertEquals(6, replies.size)
         assertTrue(replies.all { it.startsWith("(error ") })

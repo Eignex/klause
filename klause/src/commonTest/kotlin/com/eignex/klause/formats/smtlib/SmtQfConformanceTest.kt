@@ -399,10 +399,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `sessions preserve composite models across query only assumptions`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession(::solveSession, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (set-option :produce-models true)
             (declare-const a (Array Bool (_ BitVec 1)))
             (assert (= (select a true) #b1))
@@ -411,7 +408,7 @@ class SmtQfConformanceTest {
             (check-sat-assuming ((distinct (select a true) #b1)))
             (check-sat)
             (get-value ((select a true)))
-        """.trimIndent()))
+        """.trimIndent(), ::solveSession)
 
         assertEquals(listOf("sat", "(((select a true) #b1))", "unsat", "sat", "(((select a true) #b1))"), replies)
     }
@@ -636,15 +633,12 @@ class SmtQfConformanceTest {
 
     @Test
     fun `assignment queries evaluate true and false named terms in the checked model`() {
-        val replies = ArrayList<String>()
-        val session = SmtLibSession(::solveSession, replies::add)
-
-        session.execute(SExprReader("""
+        val replies = sessionReplies("""
             (set-option :produce-assignments true)
             (assert (or (! true :named truth) (! false :named falsehood)))
             (check-sat)
             (get-assignment)
-        """.trimIndent()))
+        """.trimIndent(), ::solveSession)
 
         assertEquals(2, replies.size)
         assertEquals("sat", replies[0])
