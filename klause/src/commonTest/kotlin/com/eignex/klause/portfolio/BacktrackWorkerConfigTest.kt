@@ -6,15 +6,15 @@ import com.eignex.klause.backtrack.PooledGuidanceKind
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.SolutionGuided
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpRootPointStage
@@ -77,9 +77,7 @@ class BacktrackWorkerConfigTest {
 
     @Test
     fun `guidance observation should preserve cutoff reads and improving witnesses`() {
-        val problem = Problem(8, 0, emptyArray(), arrayOf<Factor>(
-            Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8),
-        )).bake()
+        val problem = boolProblem(8, Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8)).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(7L, 3L, 5L, 9L, 1L, 8L, 2L, 6L))
         val events = mutableListOf<PooledGuidanceObservation>()
         val witnesses = mutableListOf<List<Double>>()
@@ -129,9 +127,7 @@ class BacktrackWorkerConfigTest {
 
     @Test
     fun `a worker should read canonical guidance only for the same model and objective`() {
-        val problem = Problem(8, 0, emptyArray(), arrayOf<Factor>(
-            Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8),
-        )).bake()
+        val problem = boolProblem(8, Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8)).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(7L, 3L, 5L, 9L, 1L, 8L, 2L, 6L))
         val exchange = IncumbentExchange.minimizing<Sample>().apply {
             offer(Sample(BooleanArray(8) { it < 3 }, longArrayOf()), 15.0)
@@ -181,12 +177,7 @@ class BacktrackWorkerConfigTest {
     }
 
     private fun signalsOf(recipe: BacktrackRecipe, objective: LinearObjective?, pools: SharedPools): Set<Signal> {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Cardinality(IntArray(3) { Lit.make(it, true) }, min = 1, max = 3)),
-        ).bake()
+        val problem = boolProblem(3, Cardinality(IntArray(3) { Lit.make(it, true) }, min = 1, max = 3)).bake()
         return BacktrackWorkerConfig(recipe).materialize(
             problem,
             index = 0,
@@ -249,12 +240,7 @@ class BacktrackWorkerConfigTest {
 
     @Test
     fun `a materialized arm should record the clause traffic of its search`() {
-        val problem = Problem(
-            numBoolVars = 6,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Cardinality(IntArray(6) { Lit.make(it, true) }, min = 3, max = 6)),
-        ).bake()
+        val problem = boolProblem(6, Cardinality(IntArray(6) { Lit.make(it, true) }, min = 3, max = 6)).bake()
         val worker = BacktrackWorkerConfig(BacktrackCatalog.byLabel("conflictDriven")).materialize(
             problem,
             index = 0,
@@ -278,14 +264,10 @@ class BacktrackWorkerConfigTest {
     @Test
     fun `a worker should account for a consumed peer import and release its filter`() {
         for (objective in listOf(null, LinearObjective(boolWeights = longArrayOf(1L, 1L)))) {
-            val problem = Problem(
-                numBoolVars = 2,
-                numIntVars = 0,
-                intDomains = emptyArray(),
-                factors = listOf(
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-                ),
+            val problem = boolProblem(
+                2,
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
             ).bake()
             val pool = SharedClausePool(measureMemory = true)
             pool.publish(listOf(SharedClause(intArrayOf(Lit.make(0, true)), LongArray(0), 1)), origin = 1)
@@ -317,29 +299,21 @@ class BacktrackWorkerConfigTest {
 
     @Test
     fun `lp default worker uses bnb on linear models and backtrack on models with cp globals`() {
-        val linearProblem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 3) },
-            factors = arrayOf<Factor>(
-                Linear.realInterval(
-                    intVars = intArrayOf(0, 1, 2),
-                    intCoeffs = doubleArrayOf(1.0, 1.0, 1.0),
-                    realVars = intArrayOf(),
-                    realCoeffs = doubleArrayOf(),
-                    lower = 3.0,
-                    upper = 6.0,
-                ),
+        val linearProblem = intProblem(
+            Linear.realInterval(
+                intVars = intArrayOf(0, 1, 2),
+                intCoeffs = doubleArrayOf(1.0, 1.0, 1.0),
+                realVars = intArrayOf(),
+                realCoeffs = doubleArrayOf(),
+                lower = 3.0,
+                upper = 6.0,
             ),
+            *Array(3) { IntDomain(0, 3) },
         ).bake()
-        val globalProblem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 3) },
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 3),
-                AllDifferent(intArrayOf(0, 1, 2)),
-            ),
+        val globalProblem = intProblem(
+            Array(3) { IntDomain(0, 3) },
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 3),
+            AllDifferent(intArrayOf(0, 1, 2)),
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L, 3L))
         val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel("lp-default"))

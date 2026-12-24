@@ -6,6 +6,7 @@ import com.eignex.klause.backtrack.UnresolvedRealLeafFixture
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMiddle
 import com.eignex.klause.backtrack.selector.InputOrder
+import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.PortfolioLifecycleKind
 import com.eignex.klause.engine.ResumableOptimizer
@@ -16,6 +17,8 @@ import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -127,12 +130,7 @@ class PortfolioLanesTest {
 
     @Test
     fun `every slice a lane runs should receive the run deadline`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 3)),
-            factors = emptyArray(),
-        ).bake()
+        val problem = intColumns(IntDomain(0, 3)).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
         val deadline = TimeSource.Monotonic.markNow() + Duration.parse("1h")
         val runs = listOf<(Portfolio) -> Unit>(
@@ -295,15 +293,7 @@ class PortfolioLanesTest {
 
     @Test
     fun `portfolio solve should return unsat on an unsat problem`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(0, false))),
-            ),
-        )
+        val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false))))
         val workers = List(2) { i ->
             PortfolioWorker.of("bt#$i", i, BacktrackSolver(problem.bake()).session(), BacktrackParams(randomSeed = 0L))
         }
@@ -316,12 +306,7 @@ class PortfolioLanesTest {
 
     @Test
     fun `budget-capped workers should never upgrade the incumbent to a false optimal`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1000)),
-            factors = arrayOf<Factor>(),
-        )
+        val problem = intColumns(IntDomain(0, 1000))
         val obj = LinearObjective(intCoefficients = longArrayOf(1L))
         val workers = List(2) { i ->
             PortfolioWorker.of(
@@ -358,13 +343,9 @@ class PortfolioLanesTest {
 
     @Test
     fun `builder minimize should wire a per-worker objective across a mixed pool`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-            factors = arrayOf<Factor>(
-                Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
-            ),
+        val problem = intProblem(
+            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
+            IntDomain(0, 5), IntDomain(0, 5),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1L, 2L))
         val sawOptimum = AtomicBoolean(false)
@@ -494,13 +475,9 @@ class PortfolioLanesTest {
     }
 
     private fun smallCopWorker(label: String, armId: Int): PortfolioWorker {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-            factors = arrayOf<Factor>(
-                Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
-            ),
+        val problem = intProblem(
+            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
+            IntDomain(0, 5), IntDomain(0, 5),
         )
         return PortfolioWorker.of(
             label,
@@ -527,12 +504,7 @@ class PortfolioLanesTest {
 
     @Test
     fun `with a lane for every arm each arm should run one segment for the whole solve`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(Cardinality.atLeastOne(IntArray(3) { Lit.make(it, true) })),
-        )
+        val problem = boolProblem(3, Cardinality.atLeastOne(IntArray(3) { Lit.make(it, true) }))
         val objective = LinearObjective(boolWeights = longArrayOf(1L, 1L, 1L))
         val arms = List(2) { i ->
             PortfolioWorker.of(

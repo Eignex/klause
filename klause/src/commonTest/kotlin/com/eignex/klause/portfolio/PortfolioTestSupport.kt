@@ -3,6 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.UnresolvedRealLeafFixture
+import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
@@ -10,7 +11,6 @@ import com.eignex.klause.engine.ResumableSolver
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.engine.Solver
 import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -239,13 +239,9 @@ internal inline fun List<PortfolioWorker>.useAll(block: () -> Unit) {
     }
 }
 
-internal fun exactlyOneOver(n: Int): Problem = Problem(
-    numBoolVars = n,
-    numIntVars = 0,
-    intDomains = emptyArray(),
-    factors = arrayOf<Factor>(
-        Cardinality.exactlyOne(IntArray(n) { Lit.make(it, true) }),
-    ),
+internal fun exactlyOneOver(n: Int): Problem = boolProblem(
+    n,
+    Cardinality.exactlyOne(IntArray(n) { Lit.make(it, true) }),
 )
 
 internal fun UnresolvedRealLeafFixture.worker(label: String, armId: Int): PortfolioWorker = PortfolioWorker.of(
@@ -276,12 +272,7 @@ internal fun endlessCountedPortfolio(
     minShares: DoubleArray = DoubleArray(0),
     clock: TimeSource.WithComparableMarks = TickingTimeSource(),
 ): Portfolio {
-    val problem = Problem(
-        numBoolVars = 3,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = arrayOf<Factor>(Cardinality.atLeastOne(IntArray(3) { Lit.make(it, true) })),
-    )
+    val problem = boolProblem(3, Cardinality.atLeastOne(IntArray(3) { Lit.make(it, true) }))
     val objective = LinearObjective(boolWeights = longArrayOf(1L, 1L, 1L))
     val arms = List(2) { i ->
         val session = LocalSearchSolver(problem.bake()).session()

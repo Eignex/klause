@@ -6,6 +6,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
+import com.eignex.klause.boolProblem
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceObjective
 import com.eignex.klause.evidence.SourceRevision
@@ -39,6 +40,10 @@ class BooleanProofPortfolioTest {
     private val context = BooleanProofContext(SourceScope(SourceRevision("fixture", "exact-cnf")), "identity:0")
     private val problem = Problem(6, 0, emptyArray(), Array(16) { mask ->
         Clause(IntArray(4) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
+    }).bake()
+    private val guarded = Problem(5, 0, emptyArray(), Array(8) { mask ->
+        Clause(intArrayOf(Lit.make(0, true)) +
+            IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
     }).bake()
     private val ordered = BacktrackParams(
         randomSeed = 0L,
@@ -194,12 +199,7 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `a source probe should split a live decision beyond caller and root pins`() {
-        val pinned = Problem(
-            problem.numBoolVars,
-            0,
-            emptyArray(),
-            problem.factors + Clause(intArrayOf(Lit.make(1, true))),
-        ).bake()
+        val pinned = boolProblem(problem.numBoolVars, *problem.factors, Clause(intArrayOf(Lit.make(1, true)))).bake()
         val pins = mapOf(0 to true)
         val scoped = context.copy(scope = context.scope.copy(condition = SourceCondition(bools = pins)))
         val params = List(2) {
@@ -268,12 +268,9 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `adopting a probe should preserve its exhausted containing quota`() {
-        val quotaProblem = Problem(6, 0, emptyArray(), Array(16) { mask ->
-            Clause(IntArray(4) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
-        }).bake()
         val budget = NodeBudget(100L)
         val params = List(2) { BacktrackParams(randomSeed = 0L, nativeSat = false, nodeBudget = budget) }
-        BooleanProofPortfolio(quotaProblem, context, listOf(0), params, probeFirst = true).use { tasks ->
+        BooleanProofPortfolio(problem, context, listOf(0), params, probeFirst = true).use { tasks ->
             val first = tasks.open(0, ExecutionControl.Never)
             assertNull(first.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L))
             assertEquals(2, tasks.size)
@@ -308,10 +305,6 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `a refuted adopted probe should preserve a feasible opposite guard`() {
-        val guarded = Problem(5, 0, emptyArray(), Array(8) { mask ->
-            Clause(intArrayOf(Lit.make(0, true)) +
-                IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
-        }).bake()
         for (native in listOf(false, true)) {
             val pool = SharedClausePool()
             val params = List(2) { worker ->
@@ -336,10 +329,6 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `branched conditional refutations should preserve feasible sibling queries`() {
-        val guarded = Problem(5, 0, emptyArray(), Array(8) { mask ->
-            Clause(intArrayOf(Lit.make(0, true)) +
-                IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
-        }).bake()
         for (native in listOf(false, true)) {
             val pool = SharedClausePool()
             val params = List(2) { worker ->
@@ -364,10 +353,6 @@ class BooleanProofPortfolioTest {
 
     @Test
     fun `repeated source invocations should preserve feasible models after scoped learning`() {
-        val guarded = Problem(5, 0, emptyArray(), Array(8) { mask ->
-            Clause(intArrayOf(Lit.make(0, true)) +
-                IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
-        }).bake()
         val workers = buildWorkers(guarded) { orderedRecipe() }
         Portfolio.thompson(workers, diagnostics = PortfolioDiagnostics(100000L, 1L)).use { portfolio ->
             portfolio.disjointBooleanProof = true
