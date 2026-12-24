@@ -8,6 +8,7 @@ import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.backtrack.selector.SmallestLowerBound
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -89,35 +90,12 @@ class TieredVariableSelector(
         when (tier.varSelect) {
             TierVarSelect.InputOrder -> firstFree(tier, session)
             TierVarSelect.RandomOrder -> randomFree(tier, session, rng)
-            TierVarSelect.SmallestDomain -> bestFree(tier, session) { size, _, _ -> -size }
-            TierVarSelect.LargestDomain -> bestFree(tier, session) { size, _, _ -> size }
-            TierVarSelect.SmallestLowerBound -> bestFree(tier, session) { _, min, _ -> -min }
-            TierVarSelect.LargestUpperBound -> bestFree(tier, session) { _, _, max -> max }
-            TierVarSelect.MaxRegret -> maxRegretFree(tier, session)
+            TierVarSelect.SmallestDomain -> bestFree(tier, session, boolScore = -2L) { -it.valueCount }
+            TierVarSelect.LargestDomain -> bestFree(tier, session, boolScore = 2L) { it.valueCount }
+            TierVarSelect.SmallestLowerBound -> bestFree(tier, session, boolScore = 0L) { -it.min }
+            TierVarSelect.LargestUpperBound -> bestFree(tier, session, boolScore = 1L) { it.max }
+            TierVarSelect.MaxRegret -> bestFree(tier, session, boolScore = 1L) { it.higher(it.min) - it.min }
         }
-
-    // Free bools have regret 1; ties keep the earliest listed variable. The regret needs the second-smallest
-    // value, which bestFree's (size, min, max) score cannot see.
-    private fun maxRegretFree(tier: SearchTier, session: PropagationSession): VarRef? {
-        var best: VarRef? = null
-        var bestRegret = Long.MIN_VALUE
-        for (v in tier.boolVars) {
-            if (session.needsBoolDecision(v) && 1L > bestRegret) {
-                best = VarRef.Bool(v)
-                bestRegret = 1L
-            }
-        }
-        for (v in tier.intVars) {
-            val d = session.intDomain(v)
-            if (!session.needsIntDecision(v)) continue
-            val regret = d.higher(d.min) - d.min
-            if (regret > bestRegret) {
-                best = VarRef.IntVar(v)
-                bestRegret = regret
-            }
-        }
-        return best
-    }
 
     private fun firstFree(tier: SearchTier, session: PropagationSession): VarRef? {
         for (v in tier.boolVars) if (session.needsBoolDecision(v)) return VarRef.Bool(v)
@@ -132,26 +110,25 @@ class TieredVariableSelector(
         return if (candidates.isEmpty()) null else candidates[rng.nextInt(candidates.size)]
     }
 
-    // Bools score as the domain {0, 1}; ties keep the earliest listed variable.
+    // `boolScore` is what `intScore` gives the domain {0, 1}; ties keep the earliest listed variable.
     private inline fun bestFree(
         tier: SearchTier,
         session: PropagationSession,
-        score: (size: Long, min: Long, max: Long) -> Long,
+        boolScore: Long,
+        intScore: (IntDomain) -> Long,
     ): VarRef? {
         var best: VarRef? = null
         var bestScore = Long.MIN_VALUE
         for (v in tier.boolVars) {
-            if (!session.needsBoolDecision(v)) continue
-            val s = score(2L, 0L, 1L)
-            if (s > bestScore) {
-                bestScore = s
+            if (session.needsBoolDecision(v) && boolScore > bestScore) {
+                bestScore = boolScore
                 best = VarRef.Bool(v)
             }
         }
         for (v in tier.intVars) {
             val d = session.intDomain(v)
             if (!session.needsIntDecision(v)) continue
-            val s = score(d.valueCount, d.min, d.max)
+            val s = intScore(d)
             if (s > bestScore) {
                 bestScore = s
                 best = VarRef.IntVar(v)

@@ -30,6 +30,17 @@ class TieredSearchTest {
     }
 
     @Test
+    fun `max regret tier should pick the earliest variable with the widest gap above its minimum`() {
+        val gapped = IntDomain(0, 3).excludeValue(1).excludeValue(2)
+        val session = PropagationSession(intColumns(IntDomain(0, 9), gapped, gapped))
+        val tier = SearchTier(IntArray(0), intArrayOf(0, 1, 2), TierVarSelect.MaxRegret, IndomainMin)
+
+        val picked = TieredVariableSelector(listOf(tier), InputOrder).pick(session, rng)
+
+        assertEquals(VarRef.IntVar(1), picked)
+    }
+
+    @Test
     fun `tiered values should dispatch to the owning tier and fall back elsewhere`() {
         val session = PropagationSession(intColumns(IntDomain(0, 5), IntDomain(0, 5)))
         val tier = SearchTier(IntArray(0), intArrayOf(1), TierVarSelect.InputOrder, IndomainMax)

@@ -20,31 +20,18 @@ internal class MaxRegret(private val objective: LinearObjective, private val bas
 
     override fun configKey(): Any = listOf("MaxRegret", objective, base.configKey())
 
-    override fun pick(session: PropagationSession, rng: Random): VarRef? {
-        val problem = session.problem
-        var best: VarRef? = null
-        var bestRegret = 0L
-        for (v in 0 until problem.numBoolVars) {
-            if (!session.needsBoolDecision(v)) continue
+    override fun pick(session: PropagationSession, rng: Random): VarRef? = pickByPositiveScore(
+        session,
+        boolScore = { v ->
             val w = if (v < objective.boolWeightValues.size) objective.boolWeightValues[v] else 0L
-            val r = saturatedDistance(w, 0L)
-            if (r > bestRegret) {
-                bestRegret = r
-                best = VarRef.Bool(v)
-            }
-        }
-        for (v in 0 until problem.numIntVars) {
+            saturatedDistance(w, 0L)
+        },
+        intScore = { v ->
             val d = session.intDomain(v)
-            if (!session.needsIntDecision(v)) continue
             val c = if (v < objective.intCoefficientValues.size) objective.intCoefficientValues[v] else 0L
-            val r = saturatedMul(saturatedDistance(c, 0L), saturatedSub(d.max, d.min))
-            if (r > bestRegret) {
-                bestRegret = r
-                best = VarRef.IntVar(v)
-            }
-        }
-        return best ?: base.pick(session, rng)
-    }
+            saturatedMul(saturatedDistance(c, 0L), saturatedSub(d.max, d.min))
+        },
+    ) ?: base.pick(session, rng)
 
     override fun onConflict(varRef: VarRef) = base.onConflict(varRef)
     override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) = base.onConflict(varRef, unsat)

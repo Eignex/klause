@@ -13,25 +13,6 @@ import kotlin.random.Random
 object DomainMaxRegret : VariableSelector {
     override fun fresh() = this
 
-    override fun pick(session: PropagationSession, rng: Random): VarRef? {
-        var best: VarRef? = null
-        var bestRegret = Long.MIN_VALUE
-        val problem = session.problem
-        for (v in 0 until problem.numBoolVars) {
-            if (session.needsBoolDecision(v) && 1L > bestRegret) {
-                best = VarRef.Bool(v)
-                bestRegret = 1L
-            }
-        }
-        for (v in 0 until problem.numIntVars) {
-            val d = session.intDomain(v)
-            if (!session.needsIntDecision(v)) continue
-            val regret = saturatedSub(d.higher(d.min), d.min)
-            if (regret > bestRegret) {
-                best = VarRef.IntVar(v)
-                bestRegret = regret
-            }
-        }
-        return best
-    }
+    override fun pick(session: PropagationSession, rng: Random): VarRef? =
+        pickByDomainMetric(session, maximize = true, boolScore = 1L) { saturatedSub(it.higher(it.min), it.min) }
 }
