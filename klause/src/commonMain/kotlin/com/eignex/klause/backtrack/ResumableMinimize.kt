@@ -20,6 +20,7 @@ import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.engine.terminationReason
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpRootPointDisposition
 import com.eignex.klause.lp.bounding.LpRootPointObserver
 import com.eignex.klause.lp.bounding.LpRootPointStage
@@ -328,6 +329,8 @@ internal class ResumableMinimize(
 
     // Built once and kept across slices, so warm starts roll forward. Always constructed so the linear lower bound
     // runs even with every LP feature off.
+    private val pureContinuousLeaf = problem.numBoolVars == 0 && problem.numIntVars == 0 &&
+        problem.numRealVars > 0 && params.componentFactory == null
     private lateinit var lpEngine: LpEngine
     private var leafSolver: LeafRealSolver? = null
     private var pendingRealLeaf: LpSolveCursor<LeafRealResult>? = null
@@ -691,9 +694,14 @@ internal class ResumableMinimize(
             sink.search.rootPropagationNanos = { it.session.rootPropagationNanos }
         }
         yield(Unit)
+        val lpParams = if (pureContinuousLeaf) {
+            params.copy(lpConfig = null, lpPlan = LpPlan()).lpParams()
+        } else {
+            params.lpParams()
+        }
         lpEngine = resources.own(
             LpEngine(
-                problem, objective, params.lpParams(), sink, solver.lpSolveContext, deferred = true,
+                problem, objective, lpParams, sink, solver.lpSolveContext, deferred = true,
                 rootPointObserver = params.branchObserver as? LpRootPointObserver,
                 scopedSearch = scopedSearch,
                 sharedRootLpPoint = solver.sharedRootLpPoint,
@@ -1618,7 +1626,7 @@ internal class ResumableMinimize(
             if (applyObjectiveBound() == SearchRunDisposition.Exhausted) rootIsExhausted = true
             return it
         }
-        if (unboundedLeaf != null) return null
+        if (unboundedLeaf != null || pureContinuousLeaf) return null
         rootLayoutPending = !lpEngine.prepareRootLayout(runEndToken(),
             if (pausable) params.cancellation else ExecutionControl.Never)
         if (rootLayoutPending) return null

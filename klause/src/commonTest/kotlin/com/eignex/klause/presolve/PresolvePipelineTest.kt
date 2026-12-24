@@ -291,6 +291,32 @@ class PresolvePipelineTest {
     }
 
     @Test
+    fun `automatic pure continuous harvest should skip before LP construction`() {
+        val problem = Problem.of(
+            0,
+            0,
+            emptyArray(),
+            listOf(
+                Linear.real(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0),
+                Linear.real(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        val config = PresolveConfig(
+            PresolveEmphasis.AGGRESSIVE,
+            overrides = PresolvePass.entries.filter { it != PresolvePass.LP_HARVEST }.associateWith { false },
+        )
+        val budget = PresolveBudget(Long.MAX_VALUE)
+
+        val outcome = PresolvePipeline.run(problem, null, config, false, presolveBudget = budget)
+
+        assertEquals(PresolveInvocationOutcome.ELIGIBILITY_SKIP, budget.invocations.single().outcome)
+        assertEquals(0.0, outcome.stats.lpStats.rootPasses.sum)
+    }
+
+    @Test
     fun `disabled elective harvest should retain wide integer prebake refutations`() {
         val problem = intProblem(
             Array(2) { IntDomain(0, 1_000_000_000) },

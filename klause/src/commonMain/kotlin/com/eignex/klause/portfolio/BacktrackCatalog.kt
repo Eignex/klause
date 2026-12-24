@@ -196,10 +196,12 @@ object BacktrackCatalog {
 
     internal fun rankedArms(kind: Kind, facts: ProblemFacts): List<BacktrackArm> {
         val order = rankedArms(kind)
-        val ranked = if (kind == Kind.CSP && facts.profile.problemClass == ProblemClass.Sat) {
-            listOf(BacktrackArm.ClausalBalanced) + order.filter { it != BacktrackArm.ClausalBalanced }
-        } else {
-            order
+        val ranked = when {
+            kind == Kind.CSP && facts.profile.problemClass == ProblemClass.Sat ->
+                listOf(BacktrackArm.ClausalBalanced) + order.filter { it != BacktrackArm.ClausalBalanced }
+            facts.profile.problemClass == ProblemClass.Continuous ->
+                listOf(BacktrackArm.LpDefault) + order.filter { it != BacktrackArm.LpDefault }
+            else -> order
         }
         return ranked.filter { facts.eligibility(it.label, it.needs).admitted }
     }
