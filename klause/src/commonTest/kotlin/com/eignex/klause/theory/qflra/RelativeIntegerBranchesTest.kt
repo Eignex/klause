@@ -3,9 +3,9 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceFragment
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.openBounds
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
@@ -28,13 +28,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RelativeIntegerBranchesTest {
-    private fun relatedColumns(upper: Int) = Problem(
+    private fun relatedColumns(upper: Int) = intProblem(
+        openBounds(2),
+        Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, upper),
+        Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
         numBoolVars = 1,
-        intBounds = openBounds(2),
-        factors = arrayOf(
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, upper),
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
-        ),
     )
 
     @Test
@@ -66,14 +64,12 @@ class RelativeIntegerBranchesTest {
 
     @Test
     fun `registered relative bounds should explain original comparison consequences`() {
-        val model = Problem(
+        val model = intProblem(
+            openBounds(2),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
             numBoolVars = 1,
-            intBounds = openBounds(2),
-            factors = arrayOf(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 1),
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
-                Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-            ),
         )
         val component = ExactLiraSearchComponent(model).also { it.useIntegerDifferenceStructure() }
         val session = SearchComponentSet(listOf(component))
