@@ -598,6 +598,51 @@ class SmtGroundDatatypesTest {
         }
     }
 
+    @Test
+    fun `nested shared lets and nullary definitions with datatypes stay linear`() {
+        val depth = 28
+        val script = buildString {
+            appendLine("(declare-datatype Box ((box (val Int))))")
+            appendLine("(declare-const b Box)")
+            appendLine("(declare-const p Bool)")
+            appendLine("(define-fun d0 () Bool (or p (= (val b) 1)))")
+            for (i in 1..depth) appendLine("(define-fun d$i () Bool (and d${i - 1} d${i - 1}))")
+            append("(assert ")
+            for (i in 0 until depth) {
+                val rhs = if (i == 0) "(or p (= (val b) 1))" else "(and x${i - 1} x${i - 1})"
+                append("(let ((x$i $rhs)) ")
+            }
+            append("(and x${depth - 1} d$depth)")
+            repeat(depth) { append(')') }
+            appendLine(")")
+        }
+
+        val parsed = admitSmt(script)
+
+        assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
+    }
+
+    @Test
+    fun `bitvector functions beside datatypes solve without quadratic congruence on distinct literals`() {
+        val script = buildString {
+            appendLine("(declare-datatype Tag ((a) (b)))")
+            appendLine("(declare-const t Tag)")
+            appendLine("(declare-fun h ((_ BitVec 256)) (_ BitVec 256))")
+            appendLine("(assert (= t a))")
+            for (i in 0 until 20) {
+                appendLine("(assert (= (h (_ bv$i 256)) (_ bv${i + 1} 256)))")
+            }
+        }
+
+        val parsed = admitSmt(script)
+
+        val sat = assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
+        assertEquals(
+            SmtValue.Application("a", emptyList()),
+            parsed.reconstructModel(sat.assignment).values.first().second,
+        )
+    }
+
     private fun <T> retained(parsed: SmtLibProblem, assignment: OpenTheoryAssignment,
         action: (SmtModelValues) -> T): T = withSmtModelValues(parsed, assignment::boolValue, assignment::intValue,
         { assignment.smtRealValue(it, ExecutionControl.Never) }, ExecutionControl.Never,

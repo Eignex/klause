@@ -61,8 +61,16 @@ internal fun finishSmtGroundDatatypes(input: SmtReduction, cancellation: Executi
             if (head == "declare-sort") commands += command
         } else if (head in setOf("declare-const", "declare-fun")) {
             val parameters = if (head == "declare-fun") (command.items[2] as SExpr.SList).items else emptyList()
-            if (parameters.isNotEmpty()) smtUnsupported("datatype scalar erasure requires exposed ground functions")
+            val parameterSorts = parameters.map(scope::sourceSort)
             val sort = scope.sourceSort(command.items.last())
+            if (parameters.isNotEmpty()) {
+                val mentionsDatatype = (parameterSorts + sort).any { s ->
+                    smtSortContainsAnyNamed(s, registry.names) { cancellation.polynomialSourceCheckpoint(1) }
+                }
+                if (mentionsDatatype) smtUnsupported("datatype scalar erasure requires exposed ground functions")
+                commands += command
+                continue
+            }
             val instance = registry.instance(sort)
             if (instance == null) commands += command else {
                 val name = (command.items[1] as SExpr.Atom).text

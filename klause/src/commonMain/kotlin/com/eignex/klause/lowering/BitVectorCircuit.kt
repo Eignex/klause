@@ -30,8 +30,20 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
         return zip(yes, no) { a, b -> gates.ite(condition, a, b) }
     }
 
-    fun equal(left: List<T>, right: List<T>): T =
-        xor(left, right).fold(one) { acc, bit -> gates.and(acc, gates.not(bit)) }
+    fun equal(left: List<T>, right: List<T>): T {
+        requireSameWidth(left, right)
+        for (i in left.indices) {
+            gates.step()
+            if ((left[i] == zero && right[i] == one) || (left[i] == one && right[i] == zero)) return zero
+        }
+        var acc = one
+        for (i in left.indices) {
+            val diff = gates.xor(left[i], right[i])
+            if (diff == one) return zero
+            acc = gates.and(acc, gates.not(diff))
+        }
+        return acc
+    }
 
     fun unsignedLess(left: List<T>, right: List<T>): T {
         requireSameWidth(left, right)

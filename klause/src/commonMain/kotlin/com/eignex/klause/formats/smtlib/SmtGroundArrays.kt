@@ -21,24 +21,43 @@ import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.unaryMinus
 
 internal fun reduceSmtGroundArrays(input: SmtReduction, cancellation: ExecutionControl): SmtReduction {
-    if (input.datatypes != null) return SmtGroundArrayReducer(input, cancellation).reduce()
+    if (hasSmtArraySort(input, cancellation)) return SmtGroundArrayReducer(input, cancellation).reduce()
+    return input
+}
+
+internal fun hasSmtArraySort(input: SmtReduction, cancellation: ExecutionControl): Boolean {
     val work = ArrayDeque<SExpr>()
     for (expression in input.commands) {
         cancellation.polynomialSourceCheckpoint(1)
         val command = expression as? SExpr.SList ?: continue
-        if (command.polynomialHead() in setOf("declare-const", "declare-fun")) work.addLast(command.items.last())
+        when (command.polynomialHead()) {
+            "declare-const" -> command.items.lastOrNull()?.let(work::addLast)
+            "declare-fun" -> {
+                (command.items.getOrNull(2) as? SExpr.SList)?.items?.forEach(work::addLast)
+                command.items.lastOrNull()?.let(work::addLast)
+            }
+            "define-sort" -> command.items.lastOrNull()?.let(work::addLast)
+        }
     }
     while (work.isNotEmpty()) {
         cancellation.polynomialSourceCheckpoint(1)
         when (val sort = work.removeLast()) {
             is SExpr.Atom -> Unit
             is SExpr.SList -> {
-                if (sort.polynomialHead() == "Array") return SmtGroundArrayReducer(input, cancellation).reduce()
+                if (sort.polynomialHead() == "Array") return true
                 sort.items.drop(1).forEach(work::addLast)
             }
         }
     }
-    return input
+    for (declaration in input.declarations) {
+        if (smtSortContainsArray(declaration.result) { cancellation.polynomialSourceCheckpoint(1) } ||
+            declaration.parameters.any { smtSortContainsArray(it) { cancellation.polynomialSourceCheckpoint(1) } }
+        ) return true
+    }
+    for (term in input.original?.terms.orEmpty()) {
+        if (smtSortContainsArray(term.sort) { cancellation.polynomialSourceCheckpoint(1) }) return true
+    }
+    return false
 }
 
 private class SmtGroundArrayReducer(private val input: SmtReduction, private val cancellation: ExecutionControl) {
