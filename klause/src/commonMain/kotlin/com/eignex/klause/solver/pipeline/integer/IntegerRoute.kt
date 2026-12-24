@@ -14,7 +14,6 @@ import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.sourceAnswer
 import com.eignex.klause.solver.pipeline.polynomial.boundTo
-import com.eignex.klause.solver.pipeline.polynomial.hasNoAssumptions
 import com.eignex.klause.solver.pipeline.polynomial.sourceAnswer
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceProblemRoute
@@ -22,7 +21,6 @@ import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.solver.source.numericalProjection
 import com.eignex.klause.solver.source.sourceObjective
 import com.eignex.klause.solver.source.sourceQuadraticObjective
-import com.eignex.klause.util.ExecutionControl
 
 internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPolynomial> {
     override fun execute(run: SourceRouteRun<SourceProblemRoute.IntegerPolynomial>): SourceExecutionResult {
@@ -31,7 +29,6 @@ internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPol
         val route = run.route
         val callbacks = run.callbacks
         invocation.declineBeforeExecution(route.preparedPlan)?.let { return it }
-        run.onScope?.invoke(ExecutionControl.Never, request.polynomial.strategy.hasNoAssumptions)
         val engine = invocation.request.engine
         val affine = invocation.sourceObjective
         val controls = request.nonlinearInteger ?: NonlinearIntegerTheoryParams(polynomial = request.polynomial)
