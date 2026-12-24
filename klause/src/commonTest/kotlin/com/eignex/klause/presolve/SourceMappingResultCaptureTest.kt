@@ -42,6 +42,31 @@ import kotlin.test.assertSame
 class SourceMappingResultCaptureTest {
     private val revision = SourceRevision("original", "klause-ir-exact-v1")
     private val x = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
+    private val pinnedScope = SourceScope(
+        revision.copy(identity = "reduced"),
+        SourceCondition(
+            lower = mapOf(x to BigFraction.ofLong(2)),
+            upper = mapOf(x to BigFraction.ofLong(2)),
+        ),
+    )
+
+    private fun combination(vararg inequalities: SourceDerivation) = SourceDerivation.Combination(
+        inequalities.map { SourceDerivation.Combination.Term(BigFraction.ONE, it) },
+    )
+
+    // Refutes `target` under `pinnedScope`, whose lower pin exceeds the declared upper bound.
+    private fun pinnedRefutation(target: Problem): SolveResult {
+        val targetContext = assertNotNull(target.sourceProofContext(pinnedScope))
+        val proof = combination(SourceDerivation.Premise("int/0/upper"), SourceDerivation.Assumption(x, false))
+        return SourceResultCapture(targetContext).solve(SolveResult.Unsat(), "fixture-engine", proof)
+    }
+
+    private fun infeasibleCertificate(source: Problem, capture: SourceResultCapture, result: SolveResult) =
+        EvidenceCertificate.completed(
+            ModelIdentity.of(source),
+            EvidenceKind.Infeasible,
+            CompletedEngineResult.Solve(capture.context.scope, result),
+        )
 
     @Test
     fun `a reconstructed witness should retain its original check and reduced payload`() {
@@ -95,37 +120,17 @@ class SourceMappingResultCaptureTest {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
         val target = source.withFactors(emptyArray())
         val capture = assertNotNull(source.prepareExecutionPlan().sourceResultCapture(revision))
-        val targetScope = SourceScope(
-            revision.copy(identity = "reduced"),
-            SourceCondition(
-                lower = mapOf(x to BigFraction.ofLong(2)),
-                upper = mapOf(x to BigFraction.ofLong(2)),
-            ),
-        )
-        val targetContext = assertNotNull(target.sourceProofContext(targetScope))
-        val proof = SourceDerivation.Combination(
-            listOf(
-                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("int/0/upper")),
-                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Assumption(x, false)),
-            ),
-        )
-        val reduced = SourceResultCapture(targetContext).solve(SolveResult.Unsat(), "fixture-engine", proof)
+        val reduced = pinnedRefutation(target)
         val mapping = SourceMapping(source, target, TransformationGuarantees.IDENTITY)
 
         val result = mapping.captureSolve(target, reduced, capture, "fixture-mapping")
 
-        assertEquals(targetScope, assertNotNull(result.evidence).engineScope)
+        assertEquals(pinnedScope, assertNotNull(result.evidence).engineScope)
         assertIs<SourceEvidenceCheck.Unavailable>(
             assertNotNull(result.evidence)
                 .verify(SourceClaim.Refutation, capture.context),
         )
-        assertNull(
-            EvidenceCertificate.completed(
-                ModelIdentity.of(source),
-                EvidenceKind.Infeasible,
-                CompletedEngineResult.Solve(capture.context.scope, result),
-            ),
-        )
+        assertNull(infeasibleCertificate(source, capture, result))
     }
 
     @Test
@@ -148,13 +153,7 @@ class SourceMappingResultCaptureTest {
         val result = mapping.captureSolve(source, SolveResult.Unsat(evidence = evidence), capture, "fixture-mapping")
 
         assertNull(assertNotNull(result.evidence).engineScope)
-        assertNull(
-            EvidenceCertificate.completed(
-                ModelIdentity.of(source),
-                EvidenceKind.Infeasible,
-                CompletedEngineResult.Solve(capture.context.scope, result),
-            ),
-        )
+        assertNull(infeasibleCertificate(source, capture, result))
     }
 
     @Test
@@ -162,14 +161,9 @@ class SourceMappingResultCaptureTest {
         val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2), IntDomain(0, 1))
         val capture = assertNotNull(source.prepareExecutionPlan().sourceResultCapture(revision))
         val scope = capture.context.scope
-        val proof = SourceDerivation.Combination(
-            listOf(
-                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("int/0/upper")),
-                SourceDerivation.Combination.Term(
-                    BigFraction.ONE,
-                    SourceDerivation.Premise("factor/0/row/0/booleans/0/side/0"),
-                ),
-            ),
+        val proof = combination(
+            SourceDerivation.Premise("int/0/upper"),
+            SourceDerivation.Premise("factor/0/row/0/booleans/0/side/0"),
         )
         val evidence = SourceResultEvidence(
             scope,
@@ -203,24 +197,10 @@ class SourceMappingResultCaptureTest {
         val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2), IntDomain(0, 1))
         val target = source.withFactors(emptyArray())
         val capture = assertNotNull(source.prepareExecutionPlan().sourceResultCapture(revision))
-        val targetScope = SourceScope(
-            revision.copy(identity = "reduced"),
-            SourceCondition(
-                lower = mapOf(x to BigFraction.ofLong(2)),
-                upper = mapOf(x to BigFraction.ofLong(2)),
-            ),
-        )
-        val targetContext = assertNotNull(target.sourceProofContext(targetScope))
-        val proof = SourceDerivation.Combination(
-            listOf(
-                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("int/0/upper")),
-                SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Assumption(x, false)),
-            ),
-        )
-        val reduced = SourceResultCapture(targetContext).solve(SolveResult.Unsat(), "fixture-engine", proof)
+        val reduced = pinnedRefutation(target)
         val transformation = SourceTransformation(
             capture.context.scope,
-            targetScope,
+            pinnedScope,
             mapOf(x to SourceAffineImage(mapOf(x to BigFraction.ONE))),
             mapOf(
                 "int/0/upper" to SourceDerivation.Premise("int/0/upper"),
@@ -234,13 +214,7 @@ class SourceMappingResultCaptureTest {
         val evidence = assertNotNull(result.evidence)
         assertEquals(SourceEvidenceCheck.Checked, evidence.verify(SourceClaim.Refutation, capture.context))
         assertEquals(capture.context.scope, evidence.engineScope)
-        assertNotNull(
-            EvidenceCertificate.completed(
-                ModelIdentity.of(source),
-                EvidenceKind.Infeasible,
-                CompletedEngineResult.Solve(capture.context.scope, result),
-            ),
-        )
+        assertNotNull(infeasibleCertificate(source, capture, result))
     }
 
     @Test

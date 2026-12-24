@@ -28,6 +28,8 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.Presolver
+import com.eignex.klause.presolve.tolerantSemantics
+import com.eignex.klause.realRow
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -48,6 +50,8 @@ class DependentEqualitiesTest {
         numRealVars = 3, realLower = DoubleArray(3) { Double.NEGATIVE_INFINITY },
         realUpper = DoubleArray(3) { Double.POSITIVE_INFINITY },
     )
+
+    private fun realEq(vars: IntArray, coeffs: DoubleArray, bound: Double) = realRow(vars, coeffs, LinearOp.EQ, bound)
 
     private fun eq(coeffs: IntArray, vars: IntArray, bound: Int) = Linear(coeffs, vars, LinearOp.EQ, bound)
 
@@ -124,10 +128,9 @@ class DependentEqualitiesTest {
     @Test
     fun `binary64 fractional rows should use exact rational cancellation`() {
         val rows = listOf(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(0.5, 0.25), LinearOp.EQ, 0.75),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1, 2), doubleArrayOf(0.25, 0.5), LinearOp.EQ, 1.25),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1, 2),
-                doubleArrayOf(0.5, 0.5, 0.5), LinearOp.EQ, 2.0),
+            realEq(intArrayOf(0, 1), doubleArrayOf(0.5, 0.25), 0.75),
+            realEq(intArrayOf(1, 2), doubleArrayOf(0.25, 0.5), 1.25),
+            realEq(intArrayOf(0, 1, 2), doubleArrayOf(0.5, 0.5, 0.5), 2.0),
         )
 
         assertEquals(listOf(2), dropped(realProblem(rows)).droppedIndices.toList())
@@ -156,12 +159,20 @@ class DependentEqualitiesTest {
         assertTrue(dropped(problem(factor)).infeasible)
     }
 
-    private fun tolerated(factors: List<Factor>) = realProblem(factors, integers = 3).withSourceSemantics(
-        SourceSemantics(
-            SourceFormat.IR,
-            feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000))),
-        ).resolve(),
+    private val tolerance = tolerantSemantics(SourceFormat.IR, absolute = 10_000_000L)
+
+    private fun tolerated(factors: List<Factor>) = realProblem(factors, integers = 3).withSourceSemantics(tolerance)
+
+    private fun boundedReals(factors: List<Factor>, lower: DoubleArray, upper: DoubleArray) = Problem(
+        0, 0, emptyArray(), factors,
+        numRealVars = lower.size, realLower = lower, realUpper = upper, semantics = tolerance,
     )
+
+    private fun assertUntouched(p: Problem) {
+        val outcome = dropped(p)
+        assertTrue(outcome.isEmpty)
+        assertFalse(outcome.infeasible)
+    }
 
     @Test
     fun `contradictory integer equalities should be refuted under a positive tolerance`() {
@@ -180,9 +191,9 @@ class DependentEqualitiesTest {
             exact(refs, listOf(BigFraction.ONE, BigFraction.ONE), binary64(0.3)),
         )
         val doubleFactors = listOf(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.1),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 0.2),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.3),
+            realEq(intArrayOf(0), doubleArrayOf(1.0), 0.1),
+            realEq(intArrayOf(1), doubleArrayOf(1.0), 0.2),
+            realEq(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), 0.3),
         )
 
         assertTrue(dropped(realProblem(exactFactors)).infeasible)
@@ -196,14 +207,14 @@ class DependentEqualitiesTest {
     @Test
     fun `dependent real equalities should be dropped under a positive tolerance`() {
         val balanceRows = listOf(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 1.0),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1, 2), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 2.0),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 2), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 3.0),
+            realEq(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), 1.0),
+            realEq(intArrayOf(1, 2), doubleArrayOf(1.0, -1.0), 2.0),
+            realEq(intArrayOf(0, 2), doubleArrayOf(1.0, -1.0), 3.0),
         )
         val nonDyadicRows = listOf(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1, 2), doubleArrayOf(3.0, 1.0, 1.0), LinearOp.EQ, 5.0),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1, 2), doubleArrayOf(1.0, 2.0, 1.0), LinearOp.EQ, 4.0),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1, 2), doubleArrayOf(4.0, 3.0, 2.0), LinearOp.EQ, 9.0),
+            realEq(intArrayOf(0, 1, 2), doubleArrayOf(3.0, 1.0, 1.0), 5.0),
+            realEq(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 2.0, 1.0), 4.0),
+            realEq(intArrayOf(0, 1, 2), doubleArrayOf(4.0, 3.0, 2.0), 9.0),
         )
 
         for (rows in listOf(balanceRows, nonDyadicRows)) {
@@ -216,14 +227,14 @@ class DependentEqualitiesTest {
     @Test
     fun `contradictory real equalities exceeding the combined slack should refute under a tolerance`() {
         val decimalContradiction = listOf(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.1),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 0.2),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.4),
+            realEq(intArrayOf(0), doubleArrayOf(1.0), 0.1),
+            realEq(intArrayOf(1), doubleArrayOf(1.0), 0.2),
+            realEq(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), 0.4),
         )
         val balanceContradiction = listOf(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 1.0),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1, 2), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 2.0),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 2), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 4.0),
+            realEq(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), 1.0),
+            realEq(intArrayOf(1, 2), doubleArrayOf(1.0, -1.0), 2.0),
+            realEq(intArrayOf(0, 2), doubleArrayOf(1.0, -1.0), 4.0),
         )
 
         for (rows in listOf(decimalContradiction, balanceContradiction)) {
@@ -234,15 +245,12 @@ class DependentEqualitiesTest {
     @Test
     fun `real equalities disagreeing inside the combined slack band should stay untouched`() {
         val factors = listOf(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 2.0),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 3.0 + 2e-7),
+            realEq(intArrayOf(0), doubleArrayOf(1.0), 1.0),
+            realEq(intArrayOf(1), doubleArrayOf(1.0), 2.0),
+            realEq(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), 3.0 + 2e-7),
         )
 
-        val outcome = dropped(tolerated(factors))
-
-        assertTrue(outcome.isEmpty)
-        assertFalse(outcome.infeasible)
+        assertUntouched(tolerated(factors))
     }
 
     @Test
@@ -261,11 +269,9 @@ class DependentEqualitiesTest {
 
     @Test
     fun `implied real equalities should supply premises without dropping their factor under a tolerance`() {
-        val first = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 3.0)
-        val second = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 4.0)
-        val sum = Linear(
-            intArrayOf(), doubleArrayOf(), intArrayOf(0, 1, 2), doubleArrayOf(1.0, 2.0, 1.0), LinearOp.EQ, 7.0,
-        )
+        val first = realEq(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), 3.0)
+        val second = realEq(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), 4.0)
+        val sum = realEq(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 2.0, 1.0), 7.0)
         val premises = first.linearRows + second.linearRows
         val factor = object : Factor by sum {
             override val linearForm: LinearForm = LinearForm.Relaxation(premises)
@@ -280,54 +286,34 @@ class DependentEqualitiesTest {
     @Test
     fun `near singular real equalities should neither drop nor falsely refute under a tolerance`() {
         val factors = listOf(
-            Linear(
-                intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0 + 1e-12), LinearOp.EQ, 0.0,
-            ),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 1.0),
+            realEq(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0 + 1e-12), 0.0),
+            realEq(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), 1.0),
         )
 
-        val outcome = dropped(tolerated(factors))
-
-        assertTrue(outcome.isEmpty)
-        assertFalse(outcome.infeasible)
+        assertUntouched(tolerated(factors))
     }
 
     @Test
     fun `unbounded near equal real equalities with a finite exact solution should not be refuted under a tolerance`() {
         val tinyDiff = 1.0 / (1L shl 50).toDouble()
         val factors = listOf(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
-            Linear(
-                intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0 + tinyDiff), LinearOp.EQ, 1.0,
-            ),
+            realEq(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), 0.0),
+            realEq(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0 + tinyDiff), 1.0),
         )
 
-        val outcome = dropped(tolerated(factors))
-
-        assertTrue(outcome.isEmpty)
-        assertFalse(outcome.infeasible)
+        assertUntouched(tolerated(factors))
     }
 
     @Test
     fun `bounded real equalities with exact large solution hidden by multiplier rounding should not be refuted`() {
         val oneThird = 1.0 / 3.0
         val factors = listOf(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(3.0, 1.0), LinearOp.EQ, 0.0),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, oneThird), LinearOp.EQ, 1.0),
+            realEq(intArrayOf(0, 1), doubleArrayOf(3.0, 1.0), 0.0),
+            realEq(intArrayOf(0, 1), doubleArrayOf(1.0, oneThird), 1.0),
         )
-        val p = Problem(
-            0, 0, emptyArray(), factors,
-            numRealVars = 2, realLower = doubleArrayOf(-1e17, -1e17), realUpper = doubleArrayOf(1e17, 1e17),
-            semantics = SourceSemantics(
-                SourceFormat.IR,
-                feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000))),
-            ).resolve(),
-        )
+        val p = boundedReals(factors, doubleArrayOf(-1e17, -1e17), doubleArrayOf(1e17, 1e17))
 
-        val outcome = dropped(p)
-
-        assertTrue(outcome.isEmpty)
-        assertFalse(outcome.infeasible)
+        assertUntouched(p)
     }
 
     @Test
@@ -341,19 +327,9 @@ class DependentEqualitiesTest {
             exact(refs, listOf(c0, c1), rhs),
             exact(refs, listOf(BigFraction.ONE, BigFraction.ONE), BigFraction.ZERO),
         )
-        val p = Problem(
-            0, 0, emptyArray(), factors,
-            numRealVars = 2, realLower = doubleArrayOf(-bound, -bound), realUpper = doubleArrayOf(bound, bound),
-            semantics = SourceSemantics(
-                SourceFormat.IR,
-                feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000))),
-            ).resolve(),
-        )
+        val p = boundedReals(factors, doubleArrayOf(-bound, -bound), doubleArrayOf(bound, bound))
 
-        val outcome = dropped(p)
-
-        assertTrue(outcome.isEmpty)
-        assertFalse(outcome.infeasible)
+        assertUntouched(p)
     }
 
     @Test
@@ -364,45 +340,26 @@ class DependentEqualitiesTest {
             RealConstants(RealConsts(doubleArrayOf()), authored, 1.0, false),
             LinearOp.EQ,
         )
-        val dummy = Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 1.0)
+        val dummy = realEq(intArrayOf(0), doubleArrayOf(1.0), 1.0)
         val factor = object : Factor by dummy {
             override val linearForm = LinearForm.Relaxation(listOf(row))
         }
-        val p = Problem(
-            0, 0, emptyArray(), listOf(factor),
-            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0),
-            semantics = SourceSemantics(
-                SourceFormat.IR,
-                feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000))),
-            ).resolve(),
-        )
+        val p = boundedReals(listOf(factor), doubleArrayOf(0.0), doubleArrayOf(2.0))
 
-        val outcome = dropped(p)
-
-        assertTrue(outcome.isEmpty)
-        assertFalse(outcome.infeasible)
+        assertUntouched(p)
     }
 
     @Test
     fun `unbounded real equalities under a relative tolerance should not be falsely refuted`() {
         val factors = listOf(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 1.0),
+            realEq(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), 0.0),
+            realEq(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), 1.0),
         )
         val relativeOnly = realProblem(factors).withSourceSemantics(
-            SourceSemantics(
-                SourceFormat.IR,
-                feasibilityTolerance = SourceTolerance(
-                    absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000)),
-                    relative = SemanticRational.of(BIG_ONE, bigIntOf(1_000_000)),
-                ),
-            ).resolve(),
+            tolerantSemantics(SourceFormat.IR, absolute = 10_000_000L, relative = 1_000_000L),
         )
 
-        val outcome = dropped(relativeOnly)
-
-        assertFalse(outcome.infeasible)
-        assertTrue(outcome.isEmpty)
+        assertUntouched(relativeOnly)
     }
 
     @Test

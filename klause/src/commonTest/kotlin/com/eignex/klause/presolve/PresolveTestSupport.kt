@@ -4,17 +4,26 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceSemantics
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.util.collections.Bits
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -30,6 +39,22 @@ internal fun row(vararg terms: Pair<Int, Long>, op: LinearOp, bound: Long) = Lin
     IntArray(terms.size) { terms[it].first },
     op,
     bound,
+)
+
+// A source whose feasibility slack is one part in `absolute`, one part in `relative`, or both; none when both are null.
+internal fun tolerantSemantics(format: SourceFormat, absolute: Long? = null, relative: Long? = null) = SourceSemantics(
+    format,
+    feasibilityTolerance = SourceTolerance(absolute = onePartIn(absolute), relative = onePartIn(relative)),
+).resolve()
+
+private fun onePartIn(parts: Long?): SemanticRational =
+    if (parts == null) SemanticRational.ZERO else SemanticRational.of(BIG_ONE, bigIntOf(parts))
+
+// Factors over Boolean columns and one integer column that starts at zero and is open above.
+internal fun openColumnProblem(numBoolVars: Int, vararg factors: Factor) = intProblem(
+    IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, Bits(1).also { it.set(0) }),
+    *factors,
+    numBoolVars = numBoolVars,
 )
 
 internal fun boolPoint(mask: Int, size: Int) = BooleanArray(size) { (mask shr it) and 1 == 1 }

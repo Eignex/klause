@@ -4,10 +4,7 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemantics
-import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
@@ -190,12 +187,6 @@ class MatrixRowTest {
 
     @Test
     fun `numerical tolerance mode folds real and float integer rows conservatively without exact fallback`() {
-        val numSemantics = SourceSemantics(
-            format = SourceFormat.MPS,
-            feasibilityTolerance = SourceTolerance(
-                absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000L)),
-            ),
-        ).resolve()
         val problem = Problem.of(
             numBoolVars = 0,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(10L), null, null),
@@ -203,7 +194,7 @@ class MatrixRowTest {
             numRealVars = 1,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-            semantics = numSemantics,
+            semantics = tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L),
         )
         val cols = MatrixColumns.fromProblem(problem)
 
@@ -275,12 +266,6 @@ class MatrixRowTest {
 
     @Test
     fun `numerical zero variable reified row pins outside slack band and retains inside slack band`() {
-        val numSemantics = SourceSemantics(
-            format = SourceFormat.MPS,
-            feasibilityTolerance = SourceTolerance(
-                absolute = SemanticRational.of(BIG_ONE, bigIntOf(10_000_000L)),
-            ),
-        ).resolve()
         val problem = Problem.of(
             numBoolVars = 3,
             intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
@@ -288,7 +273,7 @@ class MatrixRowTest {
             numRealVars = 1,
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(10.0),
-            semantics = numSemantics,
+            semantics = tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L),
         )
         val matrix = PresolveMatrix(problem, MatrixColumns.fromProblem(problem))
 

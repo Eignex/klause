@@ -4,8 +4,6 @@ import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.intProblem
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -15,7 +13,6 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -83,13 +80,11 @@ class ImplicationGraphTest {
 
     @Test
     fun `an equivalence a row reads should be renamed on a model with an open column`() {
-        val open = Bits(1).also { it.set(0) }
-        val problem = intProblem(
-            IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, open),
+        val problem = openColumnProblem(
+            2,
             Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
             Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
-            numBoolVars = 2,
         )
 
         val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+impl-graph").withEffort(maxRounds = 1))
