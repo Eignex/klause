@@ -49,11 +49,7 @@ internal object DuplicateColumns {
         isFinite: Boolean,
         control: ExecutionControl = ExecutionControl.Never,
     ): DuplicateColumnsResult {
-        if (matrix.infeasible || matrix.numIntVars < 2) {
-            matrix.syncCursor(cursor)
-            return DuplicateColumnsResult(changed = false, interrupted = false)
-        }
-        if (matrix.changeLog.unchangedSince(cursor, ints = true)) {
+        if (matrix.idleSince(cursor, empty = matrix.infeasible || matrix.numIntVars < 2, ints = true)) {
             return DuplicateColumnsResult(changed = false, interrupted = false)
         }
         if (control()) return DuplicateColumnsResult(changed = false, interrupted = true)

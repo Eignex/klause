@@ -55,11 +55,8 @@ internal object ComparisonClauseFold {
         control: ExecutionControl = ExecutionControl.Never,
         foldImplied: Boolean = true,
     ): ComparisonClauseFoldResult {
-        if (matrix.infeasible || matrix.numBoolVars == 0 || matrix.numIntVars == 0) {
-            matrix.syncCursor(cursor)
-            return ComparisonClauseFoldResult(changed = false, interrupted = false)
-        }
-        if (matrix.changeLog.unchangedSince(cursor, ints = true)) {
+        val empty = matrix.infeasible || matrix.numBoolVars == 0 || matrix.numIntVars == 0
+        if (matrix.idleSince(cursor, empty, ints = true)) {
             return ComparisonClauseFoldResult(changed = false, interrupted = false)
         }
         if (control()) return ComparisonClauseFoldResult(changed = false, interrupted = true)

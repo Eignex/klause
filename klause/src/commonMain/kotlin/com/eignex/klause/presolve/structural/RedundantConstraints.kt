@@ -46,11 +46,7 @@ internal object RedundantConstraints {
         cursor: MatrixChangeCursor,
         cancellation: ExecutionControl,
     ): Boolean {
-        if (matrix.numIntVars == 0 || matrix.liveNonLinearCount == 0) {
-            matrix.syncCursor(cursor)
-            return false
-        }
-        if (matrix.changeLog.unchangedSince(cursor, ints = true)) {
+        if (matrix.idleSince(cursor, empty = matrix.numIntVars == 0 || matrix.liveNonLinearCount == 0, ints = true)) {
             return false
         }
         var changed = false

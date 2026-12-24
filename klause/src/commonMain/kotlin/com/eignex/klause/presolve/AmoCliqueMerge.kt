@@ -36,11 +36,7 @@ internal object AmoCliqueMerge {
         source: Boolean = false,
         control: ExecutionControl = ExecutionControl.Never,
     ): AmoCliqueMergeResult {
-        if (matrix.infeasible || matrix.numBoolVars == 0) {
-            matrix.syncCursor(cursor)
-            return AmoCliqueMergeResult(changed = false, interrupted = false)
-        }
-        if (matrix.changeLog.unchangedSince(cursor)) {
+        if (matrix.idleSince(cursor, empty = matrix.infeasible || matrix.numBoolVars == 0)) {
             return AmoCliqueMergeResult(changed = false, interrupted = false)
         }
         if (control()) return AmoCliqueMergeResult(changed = false, interrupted = true)

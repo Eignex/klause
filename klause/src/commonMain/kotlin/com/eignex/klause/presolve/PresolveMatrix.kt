@@ -753,6 +753,12 @@ internal class PresolveMatrix internal constructor(
         changeLog.syncToHead(cursor)
     }
 
+    // Whether a pass has nothing to do: its input is empty, or unchanged since `cursor`. An empty input counts as seen.
+    fun idleSince(cursor: MatrixChangeCursor, empty: Boolean, bools: Boolean = false, ints: Boolean = false): Boolean {
+        if (empty) syncCursor(cursor)
+        return empty || changeLog.unchangedSince(cursor, bools, ints)
+    }
+
     fun drainChangedRows(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =
         chargeDrained(changeLog.drainSlots(cursor, slotCount) { isRow(it) }, control)
 
