@@ -9121,17 +9121,6 @@ final class com.eignex.klause.formats.mps/MpsCompiled : com.eignex.klause.ir/Sou
         final fun <get-sourceDifference>(): kotlin/String? // com.eignex.klause.formats.mps/MpsCompiled.sourceDifference.<get-sourceDifference>|<get-sourceDifference>(){}[0]
     final val sourceExact // com.eignex.klause.formats.mps/MpsCompiled.sourceExact|{}sourceExact[0]
         final fun <get-sourceExact>(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsCompiled.sourceExact.<get-sourceExact>|<get-sourceExact>(){}[0]
-
-    final fun component1(): com.eignex.klause.ir/Problem // com.eignex.klause.formats.mps/MpsCompiled.component1|component1(){}[0]
-    final fun component2(): com.eignex.klause.ir/LinearObjectiveSpec? // com.eignex.klause.formats.mps/MpsCompiled.component2|component2(){}[0]
-    final fun component3(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsCompiled.component3|component3(){}[0]
-    final fun component4(): kotlin.collections/List<com.eignex.klause.formats.mps/MpsColumn> // com.eignex.klause.formats.mps/MpsCompiled.component4|component4(){}[0]
-    final fun component5(): kotlin/Long // com.eignex.klause.formats.mps/MpsCompiled.component5|component5(){}[0]
-    final fun component6(): kotlin/Int // com.eignex.klause.formats.mps/MpsCompiled.component6|component6(){}[0]
-    final fun copy(com.eignex.klause.ir/Problem = ..., com.eignex.klause.ir/LinearObjectiveSpec? = ..., kotlin/Boolean = ..., kotlin.collections/List<com.eignex.klause.formats.mps/MpsColumn> = ..., kotlin/Long = ..., kotlin/Int = ...): com.eignex.klause.formats.mps/MpsCompiled // com.eignex.klause.formats.mps/MpsCompiled.copy|copy(com.eignex.klause.ir.Problem;com.eignex.klause.ir.LinearObjectiveSpec?;kotlin.Boolean;kotlin.collections.List<com.eignex.klause.formats.mps.MpsColumn>;kotlin.Long;kotlin.Int){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.mps/MpsCompiled.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.mps/MpsCompiled.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.formats.mps/MpsCompiled.toString|toString(){}[0]
 }
 
 final class com.eignex.klause.formats.mps/MpsConstraint { // com.eignex.klause.formats.mps/MpsConstraint|null[0]
@@ -9212,11 +9201,6 @@ final class com.eignex.klause.formats.mps/MpsModel : com.eignex.klause.solver.pi
     final val variables // com.eignex.klause.formats.mps/MpsModel.variables|{}variables[0]
         final fun <get-variables>(): kotlin.collections/List<com.eignex.klause.formats.mps/MpsVar> // com.eignex.klause.formats.mps/MpsModel.variables.<get-variables>|<get-variables>(){}[0]
 
-    final fun component1(): kotlin/String // com.eignex.klause.formats.mps/MpsModel.component1|component1(){}[0]
-    final fun component2(): com.eignex.klause.ir/ObjectiveSense // com.eignex.klause.formats.mps/MpsModel.component2|component2(){}[0]
-    final fun component3(): com.eignex.klause.formats.mps/MpsObjective // com.eignex.klause.formats.mps/MpsModel.component3|component3(){}[0]
-    final fun component4(): kotlin.collections/List<com.eignex.klause.formats.mps/MpsVar> // com.eignex.klause.formats.mps/MpsModel.component4|component4(){}[0]
-    final fun component5(): kotlin.collections/List<com.eignex.klause.formats.mps/MpsConstraint> // com.eignex.klause.formats.mps/MpsModel.component5|component5(){}[0]
     final fun copy(kotlin/String = ..., com.eignex.klause.ir/ObjectiveSense = ..., com.eignex.klause.formats.mps/MpsObjective = ..., kotlin.collections/List<com.eignex.klause.formats.mps/MpsVar> = ..., kotlin.collections/List<com.eignex.klause.formats.mps/MpsConstraint> = ..., com.eignex.klause.ir/SourceSemantics = ...): com.eignex.klause.formats.mps/MpsModel // com.eignex.klause.formats.mps/MpsModel.copy|copy(kotlin.String;com.eignex.klause.ir.ObjectiveSense;com.eignex.klause.formats.mps.MpsObjective;kotlin.collections.List<com.eignex.klause.formats.mps.MpsVar>;kotlin.collections.List<com.eignex.klause.formats.mps.MpsConstraint>;com.eignex.klause.ir.SourceSemantics){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.mps/MpsModel.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.formats.mps/MpsModel.hashCode|hashCode(){}[0]

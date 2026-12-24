@@ -3908,15 +3908,6 @@ public final class com/eignex/klause/formats/mps/MpsColumn {
 
 public final class com/eignex/klause/formats/mps/MpsCompiled : com/eignex/klause/ir/SourceSemanticsOwner {
 	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/ir/LinearObjectiveSpec;ZLjava/util/List;JI)V
-	public final fun component1 ()Lcom/eignex/klause/ir/Problem;
-	public final fun component2 ()Lcom/eignex/klause/ir/LinearObjectiveSpec;
-	public final fun component3 ()Z
-	public final fun component4 ()Ljava/util/List;
-	public final fun component5 ()J
-	public final fun component6 ()I
-	public final fun copy (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/ir/LinearObjectiveSpec;ZLjava/util/List;JI)Lcom/eignex/klause/formats/mps/MpsCompiled;
-	public static synthetic fun copy$default (Lcom/eignex/klause/formats/mps/MpsCompiled;Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/ir/LinearObjectiveSpec;ZLjava/util/List;JIILjava/lang/Object;)Lcom/eignex/klause/formats/mps/MpsCompiled;
-	public fun equals (Ljava/lang/Object;)Z
 	public final fun getColumns ()Ljava/util/List;
 	public final fun getFloatColumns ()I
 	public final fun getMaximize ()Z
@@ -3926,8 +3917,6 @@ public final class com/eignex/klause/formats/mps/MpsCompiled : com/eignex/klause
 	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public final fun getSourceDifference ()Ljava/lang/String;
 	public final fun getSourceExact ()Z
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/eignex/klause/formats/mps/MpsCompilerKt {
@@ -3989,11 +3978,6 @@ public final class com/eignex/klause/formats/mps/MpsLoweringException : java/lan
 public final class com/eignex/klause/formats/mps/MpsModel : com/eignex/klause/solver/pipeline/DeferredSource {
 	public fun <init> (Ljava/lang/String;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/formats/mps/MpsObjective;Ljava/util/List;Ljava/util/List;Lcom/eignex/klause/ir/SourceSemantics;)V
 	public synthetic fun <init> (Ljava/lang/String;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/formats/mps/MpsObjective;Ljava/util/List;Ljava/util/List;Lcom/eignex/klause/ir/SourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Lcom/eignex/klause/ir/ObjectiveSense;
-	public final fun component3 ()Lcom/eignex/klause/formats/mps/MpsObjective;
-	public final fun component4 ()Ljava/util/List;
-	public final fun component5 ()Ljava/util/List;
 	public final fun copy (Ljava/lang/String;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/formats/mps/MpsObjective;Ljava/util/List;Ljava/util/List;Lcom/eignex/klause/ir/SourceSemantics;)Lcom/eignex/klause/formats/mps/MpsModel;
 	public static synthetic fun copy$default (Lcom/eignex/klause/formats/mps/MpsModel;Ljava/lang/String;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/formats/mps/MpsObjective;Ljava/util/List;Ljava/util/List;Lcom/eignex/klause/ir/SourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/formats/mps/MpsModel;
 	public fun equals (Ljava/lang/Object;)Z

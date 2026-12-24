@@ -36,7 +36,6 @@ data class MpsColumn(
 )
 
 /** An [MpsModel] lowered to a klause model. */
-@Suppress("UndocumentedPublicFunction")
 class MpsCompiled(
     /** The compiled solver problem — integer variables for integer columns and proven integral definitions,
      *  with LP-only continuous variables for the remaining float columns. */
@@ -73,47 +72,6 @@ class MpsCompiled(
         sourceModel = source
         sourceMismatch = mismatch
     }
-
-    fun copy(
-        model: Problem = this.model,
-        objective: LinearObjectiveSpec? = this.objective,
-        maximize: Boolean = this.maximize,
-        columns: List<MpsColumn> = this.columns,
-        objectiveScale: Long = this.objectiveScale,
-        floatColumns: Int = this.floatColumns,
-    ): MpsCompiled {
-        val result = MpsCompiled(model, objective, maximize, columns, objectiveScale, floatColumns)
-        if (model === this.model && objective === this.objective && columns === this.columns &&
-            maximize == this.maximize && objectiveScale == this.objectiveScale && floatColumns == this.floatColumns
-        ) {
-            result.sourceModel = sourceModel
-            result.sourceMismatch = sourceMismatch
-        }
-        return result
-    }
-
-    operator fun component1(): Problem = model
-    operator fun component2(): LinearObjectiveSpec? = objective
-    operator fun component3(): Boolean = maximize
-    operator fun component4(): List<MpsColumn> = columns
-    operator fun component5(): Long = objectiveScale
-    operator fun component6(): Int = floatColumns
-
-    override fun equals(other: Any?): Boolean = other is MpsCompiled &&
-        model == other.model && objective == other.objective && maximize == other.maximize &&
-        columns == other.columns && objectiveScale == other.objectiveScale && floatColumns == other.floatColumns
-
-    override fun hashCode(): Int {
-        var result = model.hashCode()
-        result = 31 * result + (objective?.hashCode() ?: 0)
-        result = 31 * result + maximize.hashCode()
-        result = 31 * result + columns.hashCode()
-        result = 31 * result + objectiveScale.hashCode()
-        return 31 * result + floatColumns
-    }
-
-    override fun toString(): String = "MpsCompiled(model=$model, objective=$objective, maximize=$maximize, " +
-        "columns=$columns, objectiveScale=$objectiveScale, floatColumns=$floatColumns)"
 }
 
 /**

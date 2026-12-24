@@ -431,12 +431,6 @@ class MpsModel internal constructor(
         return copy
     }
 
-    operator fun component1(): String = name
-    operator fun component2(): ObjectiveSense = sense
-    operator fun component3(): MpsObjective = objective
-    operator fun component4(): List<MpsVar> = variables
-    operator fun component5(): List<MpsConstraint> = constraints
-
     override fun equals(other: Any?): Boolean = other is MpsModel &&
         name == other.name && sense == other.sense && objective == other.objective &&
         variables == other.variables && constraints == other.constraints &&
