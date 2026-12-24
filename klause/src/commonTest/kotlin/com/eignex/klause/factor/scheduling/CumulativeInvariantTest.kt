@@ -80,6 +80,27 @@ class CumulativeInvariantTest {
     }
 
     @Test
+    fun `unary tasks should be seeded left packed in release order`() {
+        val factor = Cumulative.unary(intArrayOf(0, 1), longArrayOf(2, 3))
+        val problem = intProblem(factor, IntDomain(1, 9), IntDomain(0, 9))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
+
+        assertTrue(state.factors[0].seedFeasible(state, 0))
+
+        assertEquals(listOf(3L, 0L), listOf(state.assignment.intValue(0), state.assignment.intValue(1)))
+    }
+
+    @Test
+    fun `optional unary tasks should decline seeding`() {
+        val presents = intArrayOf(Lit.make(0, true), Lit.make(0, false))
+        val factor = Cumulative.unary(intArrayOf(0, 1), longArrayOf(2, 3), presents)
+        val problem = Problem(1, 2, arrayOf(IntDomain(0, 9), IntDomain(0, 9)), arrayOf<Factor>(factor))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
+
+        assertFalse(state.factors[0].seedFeasible(state, 0))
+    }
+
+    @Test
     fun `cumulative should grade overlap beyond the last representable start`() {
         val last = Long.MAX_VALUE
         val problem = intProblem(

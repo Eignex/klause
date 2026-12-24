@@ -1,19 +1,12 @@
 package com.eignex.klause.factor.scheduling
 
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.util.arrays.argsortBy
-import kotlin.math.max
 
-// Cost, delta and move logic delegate to a unit-capacity CumulativeInvariant; only the feasible seeding
-// is its own.
+// Everything delegates to a unit-capacity CumulativeInvariant, except that the optional form declines feasible seeding.
 internal class DisjunctiveInvariant(
-    private val starts: IntArray,
-    private val durations: LongArray,
     private val presents: IntArray,
-    private val durationVars: IntArray,
     private val cumulativeBacking: CumulativeInvariant,
 ) : Invariant {
 
@@ -45,32 +38,6 @@ internal class DisjunctiveInvariant(
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) =
         cumulativeBacking.proposeStructuredMoves(state, factorId, sink)
 
-    // Left-packs the tasks in earliest-start order. Declines for the optional form or when a task can't be
-    // placed (domain exhausted, or a frozen start overlaps the packing).
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        if (presents.isNotEmpty() || starts.isEmpty()) return false
-        val order = argsortBy(starts.size) { a, b ->
-            state.rootDomains[starts[a]].min.compareTo(state.rootDomains[starts[b]].min)
-        }
-        var prevEnd = Long.MIN_VALUE
-        for (oi in order.indices) {
-            val i = order[oi]
-            val v = starts[i]
-            val dur = durationOf(state, i)
-            if (state.assumptions.isFrozenInt(v)) {
-                val s = state.assignment.intValue(v)
-                if (s < prevEnd) return false
-                prevEnd = s + dur
-            } else {
-                val cand = max(state.rootDomains[v].min, prevEnd)
-                val s = state.rootDomains[v].ceilingOrNull(cand) ?: return false
-                state.assignment.setInt(v, s)
-                prevEnd = s + dur
-            }
-        }
-        return true
-    }
-
-    private fun durationOf(state: LocalSearchState, i: Int): Long =
-        if (durationVars.isEmpty()) durations[i] else state.assignment.intValue(durationVars[i])
+    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean =
+        presents.isEmpty() && cumulativeBacking.seedFeasible(state, factorId)
 }
