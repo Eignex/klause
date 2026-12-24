@@ -12,6 +12,7 @@ import com.eignex.klause.lp.engine.LpZeroObjectivePricing
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
@@ -178,6 +179,24 @@ data class PortfolioScenario(
     }
 }
 
+// An arm's place in a pool, with the model and the exchanges its worker runs on. index is the arm's pool position and
+// offsets the seed. armId is shared by replicas of one arm and is attribution metadata only, never scheduling or seed
+// input.
+internal class WorkerSite(
+    val problem: BakedProblem,
+    val index: Int,
+    val armId: Int,
+    val seed: Long,
+    val lsLambda: Double,
+    val definitionalSweep: DefinitionalSweep? = null,
+    val onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
+    val pools: SharedPools? = null,
+) {
+    fun poolsFor(model: ModelIdentity): SharedPools? = pools?.takeIf { it.identity?.matches(model) != false }
+
+    fun eventsFrom(worker: String): ((SearchEvent) -> Unit)? = onEvent?.let { sink -> { event -> sink(worker, event) } }
+}
+
 // A composed arm not yet materialised; each arm builds its own worker, so the builder needs no engine switch.
 internal sealed interface WorkerConfig {
     fun withNodeBudget(budget: NodeBudget): WorkerConfig
@@ -191,34 +210,11 @@ internal sealed interface WorkerConfig {
     // The catalog label, before the engine prefix is added.
     val label: String
 
-    // index is the arm's pool position and offsets the seed. armId is shared by replicas of one arm and is
-    // attribution metadata only, never scheduling or seed input.
-    fun materialize(
-        problem: BakedProblem,
-        index: Int,
-        armId: Int,
-        seed: Long,
-        lsLambda: Double,
-        objective: LinearObjective?,
-        lsObjective: IncrementalObjective?,
-        definitionalSweep: DefinitionalSweep?,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-        pools: SharedPools?,
-    ): PortfolioWorker
+    fun materialize(site: WorkerSite, objective: LinearObjective?, lsObjective: IncrementalObjective?): PortfolioWorker
 
     // As materialize, minimizing a caller's score. An arm that needs a linear objective is rejected, since the
     // curated ranks never seat one and running it without its objective would silently change what the caller chose.
-    fun materializeScored(
-        problem: BakedProblem,
-        scorer: ObjectiveScorer,
-        index: Int,
-        armId: Int,
-        seed: Long,
-        lsLambda: Double,
-        definitionalSweep: DefinitionalSweep?,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-        pools: SharedPools?,
-    ): PortfolioWorker
+    fun materializeScored(site: WorkerSite, scorer: ObjectiveScorer): PortfolioWorker
 }
 
 internal fun WorkerConfig.rejectScore(): Nothing = pipelineConfigError(

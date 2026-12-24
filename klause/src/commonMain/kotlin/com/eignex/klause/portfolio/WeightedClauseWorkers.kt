@@ -48,28 +48,26 @@ internal class WeightedClauseWorkers(
         lsLambda: Double,
         onEvent: ((String, SearchEvent) -> Unit)?,
     ): PortfolioWorker {
+        fun site(problem: BakedProblem, pools: SharedPools?) =
+            WorkerSite(problem, index, armId, seed, lsLambda, onEvent = onEvent, pools = pools)
         if (config is LocalSearchWorkerConfig && config.recipe.feasibleDescent != FeasibleDescent.RatchetAsConstraint) {
             val occurrences = scorer ?: return cancelled(config, armId)
             val share = scenario.engine != EngineMix.LOCAL_SEARCH && hasCompletePeers
             val relaxation = if (share) complete ?: return cancelled(config, armId) else null
             val pools = if (share) privatePools else null
             return config.materializeWeighted(
-                hard, objective, occurrences, localProjection, relaxation, pools, index, armId, seed, lsLambda, onEvent,
-                identity,
+                site(hard, pools), objective, occurrences, localProjection, relaxation, identity,
             )
         }
         val relaxation = complete ?: return cancelled(config, armId)
         if (config is AlnsWorkerConfig) {
             val occurrences = scorer ?: return cancelled(config, armId)
             return config.materializeWeighted(
-                hard, objective, occurrences, localProjection, relaxation, privatePools, armId, seed + index,
-                lsLambda, onEvent, cancellation,
+                site(hard, privatePools), objective, occurrences, localProjection, relaxation, cancellation,
             )
         }
         val invocation = privateInvocation ?: return cancelled(config, armId)
-        val worker = config.materialize(
-            relaxation.problem, index, armId, seed, lsLambda, relaxation.objective, null, null, onEvent, privatePools,
-        )
+        val worker = config.materialize(site(relaxation.problem, privatePools), relaxation.objective, null)
         return PortfolioBuilder.bindRuntime(worker, invocation)
             .projectWeightedClauses(identity, relaxation, cancellation)
     }

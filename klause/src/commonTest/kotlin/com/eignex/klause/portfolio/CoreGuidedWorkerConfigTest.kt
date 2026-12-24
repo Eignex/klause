@@ -35,7 +35,7 @@ class CoreGuidedWorkerConfigTest {
         val objective = LinearObjective(longArrayOf(1, 100, 100))
         val worker = CoreGuidedWorkerConfig(coreRefinement = CoreRefinementMode.DELETION) {
             it.copy(nativeSat = false, randomSeed = 3L)
-        }.materialize(problem, 0, 0, 3L, 1.0, objective, null, null, null, null)
+        }.materializeAlone(problem, objective, seed = 3L)
 
         worker.use {
             requireNotNull(worker.newResumableSearch({ Double.POSITIVE_INFINITY },
@@ -172,7 +172,7 @@ class CoreGuidedWorkerConfigTest {
         )
         val facts = ProblemFacts.of(problem, problemProfileOf(problem, true), LpConfig.AGGRESSIVE, objective)
         val config = PortfolioComposition.compose(scenario, facts).filterIsInstance<CoreGuidedWorkerConfig>().single()
-        val worker = config.materialize(problem, 0, 0, 3L, 1.0, objective, null, null, null, null)
+        val worker = config.materializeAlone(problem, objective, seed = 3L)
 
         val stats = worker.use {
             val search = worker.newResumableSearch({ Double.POSITIVE_INFINITY }, ExecutionControl.Never)

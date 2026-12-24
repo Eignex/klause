@@ -218,14 +218,11 @@ object PortfolioBuilder {
                     rooted.withSessionObserver(onSession) else rooted
                 val worker = if (weighted != null) {
                     weighted.materialize(bounded, index, armId, seed, scenario.lsLambda, onEvent)
-                } else if (scorer != null) {
-                    bounded.materializeScored(
-                        problem, scorer, index, armId, seed, scenario.lsLambda, selectedSweep, onEvent, pools,
-                    )
-                } else bounded.materialize(
-                    problem, index, armId, seed, scenario.lsLambda, objective, selectedObjective,
-                    selectedSweep, onEvent, pools,
-                )
+                } else {
+                    val site = WorkerSite(problem, index, armId, seed, scenario.lsLambda, selectedSweep, onEvent, pools)
+                    if (scorer != null) bounded.materializeScored(site, scorer)
+                    else bounded.materialize(site, objective, selectedObjective)
+                }
                 worker.bindEvidence(identity).also {
                     if (weighted != null) it.family = family
                     it.role = plan.seats[armId]
@@ -279,13 +276,8 @@ object PortfolioBuilder {
         val facts = ProblemFacts.assumed(kind, linearObjective = scorer == null)
         val arms = explicitArms(lsLabels, backtrackWorkers, kind, facts)
         return materializeExplicit(problem, arms, scorer?.objective ?: objective) { arm, index ->
-            if (scorer != null) {
-                arm.materializeScored(problem, scorer, index, index, seed, lsLambda, definitionalSweep, onEvent, null)
-            } else {
-                arm.materialize(
-                    problem, index, index, seed, lsLambda, linear, lsObjective, definitionalSweep, onEvent, null,
-                )
-            }
+            val site = WorkerSite(problem, index, index, seed, lsLambda, definitionalSweep, onEvent)
+            if (scorer != null) arm.materializeScored(site, scorer) else arm.materialize(site, linear, lsObjective)
         }
     }
 
