@@ -20,7 +20,6 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.solver.FactorProjectionProviders
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.pipeline.ExactNeighborhoodCondition
 import com.eignex.klause.solver.pipeline.ExactNeighborhoodResult
 import com.eignex.klause.solver.pipeline.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.search
@@ -183,13 +182,7 @@ class SelectionEncoderTest {
             val prepared = source.prepareExecutionPlan()
             val plan = assertNotNull(prepared.componentPlan)
 
-            val result = plan.search(source, emptyMap()).use {
-                if (it.session.initialize() is ComponentResult.Conflict) {
-                    SearchResult.Exhausted
-                } else {
-                    it.session.solve(0)
-                }
-            }
+            val result = plan.solveSource(source)
 
             assertIs<SearchResult.Exhausted>(result)
             assertSame(relation, source.factors[0])
@@ -214,13 +207,7 @@ class SelectionEncoderTest {
             )
             val plan = assertNotNull(source.prepareExecutionPlan().componentPlan)
 
-            val result = plan.search(source, emptyMap()).use {
-                if (it.session.initialize() is ComponentResult.Conflict) {
-                    SearchResult.Exhausted
-                } else {
-                    it.session.solve(0)
-                }
-            }
+            val result = plan.solveSource(source)
 
             assertIs<SearchResult.Exhausted>(result)
         }
@@ -240,14 +227,8 @@ class SelectionEncoderTest {
         val prepared = source.prepareExecutionPlan()
 
         OpenExactNeighborhood(source, TheoryParams(), preparedSource = prepared).use {
-            val refuted = it.check(
-                ExactNeighborhoodCondition(mapOf(0 to true), emptyMap(), emptyMap()),
-                ExecutionControl.Never,
-            )
-            val sibling = it.check(
-                ExactNeighborhoodCondition(mapOf(0 to false), emptyMap(), emptyMap()),
-                ExecutionControl.Never,
-            )
+            val refuted = it.checkAt(mapOf(0 to true))
+            val sibling = it.checkAt(mapOf(0 to false))
 
             assertIs<ExactNeighborhoodResult.Refuted>(refuted)
             val sample = assertIs<ExactNeighborhoodResult.Witness>(sibling).sample

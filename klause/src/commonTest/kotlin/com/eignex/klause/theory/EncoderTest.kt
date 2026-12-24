@@ -33,19 +33,16 @@ import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.pipeline.ExactNeighborhoodCondition
 import com.eignex.klause.solver.pipeline.ExactNeighborhoodResult
 import com.eignex.klause.solver.pipeline.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.search
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.IntVariableOwner
 import com.eignex.klause.solver.plan.PreparedExecutionKind
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.prepareExecutionPlan
-import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.source
 import com.eignex.klause.util.ExecutionControl
@@ -72,38 +69,25 @@ class EncoderTest {
             { factor, target -> factor === relation && target == EncodingTarget.LINEAR },
         ) { _, encoding ->
             val auxiliary = encoding.auxiliary()
-            encoding.define(
-                auxiliary,
-                EncodingAffineExpression(
-                    listOf(
-                        EncodingLinearTerm.source(Term.ofRealVar(0), BigFraction.ONE),
-                    ),
-                ),
-            )
+            encoding.define(auxiliary, affine(EncodingLinearTerm.source(Term.ofRealVar(0), BigFraction.ONE)))
             val result = encoding.realAuxiliary()
             encoding.linearFormula(
                 LinearEncodingFormula.Comparison(
-                    EncodingAffineExpression(
-                        listOf(
-                            EncodingLinearTerm.auxiliary(result, BigFraction.ONE),
-                            EncodingLinearTerm.source(Term.ofRealVar(1), BigFraction.MINUS_ONE),
-                        ),
+                    affine(
+                        EncodingLinearTerm.auxiliary(result, BigFraction.ONE),
+                        EncodingLinearTerm.source(Term.ofRealVar(1), BigFraction.MINUS_ONE),
                     ),
                     LinearOp.EQ,
                     BigFraction.ZERO,
                 ),
             )
-            val positive = EncodingAffineExpression(
-                listOf(
-                    EncodingLinearTerm.auxiliary(result, BigFraction.ONE),
-                    EncodingLinearTerm.auxiliary(auxiliary, BigFraction.MINUS_ONE),
-                ),
+            val positive = affine(
+                EncodingLinearTerm.auxiliary(result, BigFraction.ONE),
+                EncodingLinearTerm.auxiliary(auxiliary, BigFraction.MINUS_ONE),
             )
-            val negative = EncodingAffineExpression(
-                listOf(
-                    EncodingLinearTerm.auxiliary(result, BigFraction.ONE),
-                    EncodingLinearTerm.auxiliary(auxiliary, BigFraction.ONE),
-                ),
+            val negative = affine(
+                EncodingLinearTerm.auxiliary(result, BigFraction.ONE),
+                EncodingLinearTerm.auxiliary(auxiliary, BigFraction.ONE),
             )
             val alternatives = encoding.guard()
             encoding.define(
@@ -129,13 +113,7 @@ class EncoderTest {
         val prepared = source.prepareExecutionPlan(providers)
         val plan = assertNotNull(prepared.componentPlan)
 
-        val result = plan.search(source, emptyMap()).use {
-            if (it.session.initialize() is ComponentResult.Conflict) {
-                SearchResult.Exhausted
-            } else {
-                it.session.solve(0)
-            }
-        }
+        val result = plan.solveSource(source)
 
         assertIs<SearchResult.Exhausted>(result)
     }
@@ -148,36 +126,9 @@ class EncoderTest {
         val plan = source.prepareExecutionPlan(providers)
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = plan)
         val witness = queries.use {
-            assertIs<ExactNeighborhoodResult.Refuted>(
-                it.check(
-                    ExactNeighborhoodCondition(
-                        emptyMap(),
-                        mapOf(0 to BigFraction.ZERO),
-                        mapOf(0 to BigFraction.ZERO),
-                    ),
-                    ExecutionControl.Never,
-                ),
-            )
-            assertIs<ExactNeighborhoodResult.Undecided>(
-                it.check(
-                    ExactNeighborhoodCondition(
-                        emptyMap(),
-                        emptyMap(),
-                        emptyMap(),
-                    ),
-                    ExecutionControl { true },
-                ),
-            )
-            assertIs<ExactNeighborhoodResult.Witness>(
-                it.check(
-                    ExactNeighborhoodCondition(
-                        emptyMap(),
-                        mapOf(0 to BigFraction.ONE),
-                        mapOf(0 to BigFraction.ONE),
-                    ),
-                    ExecutionControl.Never,
-                ),
-            ).sample
+            assertIs<ExactNeighborhoodResult.Refuted>(it.checkAt(point = mapOf(0 to BigFraction.ZERO)))
+            assertIs<ExactNeighborhoodResult.Undecided>(it.checkAt(stop = ExecutionControl { true }))
+            assertIs<ExactNeighborhoodResult.Witness>(it.checkAt(point = mapOf(0 to BigFraction.ONE))).sample
         }
 
         assertEquals(listOf(BigFraction.ONE), witness.exactReals)
@@ -193,11 +144,7 @@ class EncoderTest {
                 encoder = EncoderProvider { _, _ ->
                     Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
                         val auxiliary = encoding.auxiliary()
-                        val definition = EncodingAffineExpression(
-                            listOf(
-                                EncodingLinearTerm.source(Term.ofIntVar(0), BigFraction.ONE),
-                            ),
-                        )
+                        val definition = affine(EncodingLinearTerm.source(Term.ofIntVar(0), BigFraction.ONE))
                         if (kind == "missing") {
                             foreign = auxiliary
                         } else {
@@ -252,21 +199,15 @@ class EncoderTest {
             val private = encoding.auxiliary()
             encoding.define(
                 private,
-                EncodingAffineExpression(
-                    listOf(
-                        EncodingLinearTerm.source(Term.ofIntVar(0), BigFraction.ONE),
-                        EncodingLinearTerm.source(Term.ofIntVar(0), BigFraction.ofLong(2)),
-                        EncodingLinearTerm.source(Term.ofRealVar(0), BigFraction.MINUS_ONE),
-                    ),
+                affine(
+                    EncodingLinearTerm.source(Term.ofIntVar(0), BigFraction.ONE),
+                    EncodingLinearTerm.source(Term.ofIntVar(0), BigFraction.ofLong(2)),
+                    EncodingLinearTerm.source(Term.ofRealVar(0), BigFraction.MINUS_ONE),
                 ),
             )
             encoding.linearFormula(
                 LinearEncodingFormula.Comparison(
-                    EncodingAffineExpression(
-                        listOf(
-                            EncodingLinearTerm.auxiliary(private, BigFraction.ONE),
-                        ),
-                    ),
+                    affine(EncodingLinearTerm.auxiliary(private, BigFraction.ONE)),
                     LinearOp.EQ,
                     BigFraction.ofLong(3),
                 ),
@@ -479,14 +420,8 @@ class EncoderTest {
         val queries = OpenExactNeighborhood(source, TheoryParams(), preparedSource = plan)
 
         queries.use {
-            val refuted = it.check(
-                ExactNeighborhoodCondition(mapOf(0 to true), emptyMap(), emptyMap()),
-                ExecutionControl.Never,
-            )
-            val sibling = it.check(
-                ExactNeighborhoodCondition(mapOf(0 to false), emptyMap(), emptyMap()),
-                ExecutionControl.Never,
-            )
+            val refuted = it.checkAt(mapOf(0 to true))
+            val sibling = it.checkAt(mapOf(0 to false))
 
             assertIs<ExactNeighborhoodResult.Refuted>(refuted)
             assertFalse(assertIs<ExactNeighborhoodResult.Witness>(sibling).sample.boolValue(0))
@@ -561,11 +496,9 @@ class EncoderTest {
             val private = encoding.realAuxiliary()
             encoding.linearFormula(
                 LinearEncodingFormula.Comparison(
-                    EncodingAffineExpression(
-                        listOf(
-                            EncodingLinearTerm.auxiliary(private, BigFraction.ONE),
-                            EncodingLinearTerm.source(Term.ofRealVar(0), BigFraction.MINUS_ONE),
-                        ),
+                    affine(
+                        EncodingLinearTerm.auxiliary(private, BigFraction.ONE),
+                        EncodingLinearTerm.source(Term.ofRealVar(0), BigFraction.MINUS_ONE),
                     ),
                     LinearOp.EQ,
                     BigFraction.ZERO,
@@ -573,11 +506,7 @@ class EncoderTest {
             )
             encoding.linearFormula(
                 LinearEncodingFormula.Comparison(
-                    EncodingAffineExpression(
-                        listOf(
-                            EncodingLinearTerm.auxiliary(private, BigFraction.ONE),
-                        ),
-                    ),
+                    affine(EncodingLinearTerm.auxiliary(private, BigFraction.ONE)),
                     op,
                     value,
                 ),
