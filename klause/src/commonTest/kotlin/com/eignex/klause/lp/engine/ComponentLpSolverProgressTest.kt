@@ -36,8 +36,7 @@ class ComponentLpSolverProgressTest {
     @Test
     fun `paused child guidance snapshots own their coordinate buffers`() {
         val state = separateCovers(3, coefficient = 2L).authorityState()
-        assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()),
-            factory = RecordingLpEngineFactory())).use { owner ->
+        state.componentOwner(RecordingLpEngineFactory()).use { owner ->
             owner.openSolve().use { cursor ->
                 assertIs<LpSolveStep.Paused>(cursor.advance(shouldPause = { owner.lastMetrics.componentSolves >= 2 }))
                 val first = assertNotNull(owner.partialPrimalGuidance())
@@ -117,13 +116,7 @@ class ComponentLpSolverProgressTest {
 
     @Test
     fun `a completed logical child withholds a point on a strict boundary`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L)
-            builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-        }
-        builder.addRow(intArrayOf(), longArrayOf(), Relation.LE, 0L)
-        val integer = builder.build(Sense.MINIMIZE)
+        val integer = separateCovers(2, cost = 0L) { addRow(intArrayOf(), longArrayOf(), Relation.LE, 0L) }
         integer.rowStrict[2] = true
         val state = integer.authorityState()
         state.componentOwner().use {

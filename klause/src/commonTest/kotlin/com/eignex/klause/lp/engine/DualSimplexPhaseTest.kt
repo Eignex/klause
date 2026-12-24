@@ -18,7 +18,7 @@ class DualSimplexPhaseTest {
     @Test
     fun `compact sparse dual solve should carry basic values and match exact optimum`() {
         val compact = compactChainModel(firstLower = 1L, lastUpper = 10L)
-        val exact = assertNotNull(LpExactState(assertNotNull(compact.authoritativeModel())).toWorkingModel())
+        val exact = compact.authorityWorkingModel()
         assertNull(compact.exactState)
         var ftranCalls = 0
         val compactResult = RevisedSimplex(
@@ -50,7 +50,7 @@ class DualSimplexPhaseTest {
     @Test
     fun `compact infeasible sparse dual solve should carry values and retain a valid Farkas ray`() {
         val compact = compactChainModel(firstLower = 2L, lastUpper = 1L)
-        val exact = assertNotNull(LpExactState(assertNotNull(compact.authoritativeModel())).toWorkingModel())
+        val exact = compact.authorityWorkingModel()
         assertNull(compact.exactState)
 
         RevisedSimplex(compact).use { solver ->
@@ -387,7 +387,7 @@ class DualSimplexPhaseTest {
         builder.addRow(intArrayOf(flip1, backup), longArrayOf(2L, -1L), Relation.LE, 1L)
         repeat(64) { builder.addRow(intArrayOf(pad), longArrayOf(1L), Relation.LE, 20L + it) }
         val compact = builder.build(Sense.MINIMIZE)
-        val exact = assertNotNull(LpExactState(assertNotNull(compact.authoritativeModel())).toWorkingModel())
+        val exact = compact.authorityWorkingModel()
 
         for (model in listOf(compact, exact)) {
             RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->

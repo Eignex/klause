@@ -51,8 +51,7 @@ class LpClaimTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 3.0, cost = 1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            .ownerWorkingModel())
+        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
         val sink = LpStatsSink(LpRoute.STANDALONE)
 
         LpSolveSession().use { owner ->
@@ -88,7 +87,7 @@ class LpClaimTest {
             val builder = LpBuilder()
             val x = builder.addRealVar(0.0, 3.0, cost = 1.0)
             builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
-            val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            val state = builder.build(Sense.MINIMIZE).authorityState()
             LpScopedSolver(state).use { owner ->
                 assertNotNull(owner.solve(claim = LpClaim.BOUND)?.bound)
                 assertTrue(assertNotNull(owner.solve(claim = LpClaim.BOUND)).certificationReused)
@@ -105,7 +104,7 @@ class LpClaimTest {
     @Test
     fun `unchanged immutable authority should reuse a bound beyond the serialized key limit`() {
         val model = LpBuilder().apply { repeat(1024) { addVar(0L, 3L, cost = 1L) } }.build(Sense.MINIMIZE)
-        val state = LpExactState(assertNotNull(model.authoritativeModel()))
+        val state = model.authorityState()
         LpScopedSolver(state).use { owner ->
             val first = assertNotNull(owner.solve(claim = LpClaim.BOUND))
 
@@ -122,7 +121,7 @@ class LpClaimTest {
     @Test
     fun `checked packages should decline oversized retained vectors`() {
         val model = LpBuilder().apply { repeat(1025) { addVar(0L, 3L, cost = 1L) } }.build(Sense.MINIMIZE)
-        val state = LpExactState(assertNotNull(model.authoritativeModel()))
+        val state = model.authorityState()
         LpScopedSolver(state).use { owner ->
             val first = assertNotNull(owner.solve(claim = LpClaim.BOUND))
 
@@ -151,8 +150,7 @@ class LpClaimTest {
     fun `checked packages should remain unavailable under another acceptance policy`() {
         val builder = LpBuilder()
         builder.addVar(0L, 3L, cost = 1L)
-        val model = assertNotNull(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            .ownerWorkingModel())
+        val model = assertNotNull(builder.build(Sense.MINIMIZE).authorityState().ownerWorkingModel())
         val cache = LpCounterResults()
         assertNotNull(solveAndCertify(model, claim = LpClaim.BOUND, counterResults = cache).bound)
         val refused = LpCertificationPolicy { _, _ -> false }

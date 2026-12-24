@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -126,7 +125,7 @@ class RefinementTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 2.0, cost = 1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.EQ, 1.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         val third = BigFraction.of(BIG_ONE, bigIntOf(3))
         LpScopedSolver(state).use { owner ->
             val result = refineLp(
@@ -150,7 +149,7 @@ class RefinementTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 2.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.EQ, 1.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         val opening = Basis(
             intArrayOf(3), arrayOf(VarStatus.AT_LOWER, VarStatus.FIXED, VarStatus.AT_UPPER, VarStatus.BASIC),
         )
@@ -206,7 +205,7 @@ class RefinementTest {
     fun `an unchanged exhausted attempt should not buy another child`() {
         val builder = LpBuilder()
         builder.addVar(0, 2, cost = 1)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         LpScopedSolver(state).use { owner ->
             val request = LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits(maxWork = 1L))
             val first = refineLp(assertNotNull(state.toWorkingModel()), request, doubleArrayOf(1.0), doubleArrayOf())

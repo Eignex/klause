@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -19,7 +18,7 @@ class RefinementLifecycleTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 2.0, cost = 1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(2.0), Relation.EQ, 1.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         val sourceBasis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
         val hint = FloatLpResult(sourceBasis, 0.5, doubleArrayOf(0.0), doubleArrayOf(0.5),
@@ -83,7 +82,7 @@ class RefinementLifecycleTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 2.0, cost = -1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.LE, 1.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         val model = assertNotNull(state.toWorkingModel())
         val basis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
         val cache = ExactBasisCache()
@@ -114,7 +113,7 @@ class RefinementLifecycleTest {
     fun `a stale source state should not publish a refinement proof`() {
         val builder = LpBuilder()
         builder.addRealVar(0.0, 2.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         LpScopedSolver(state).use { owner ->
             assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L)), 7L))
             val result = owner.refine(state, LpRefinementLimits())
@@ -172,7 +171,7 @@ class RefinementLifecycleTest {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, 2.0, cost = 1.0)
         builder.addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.EQ, 1.0)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
         val hint = FloatLpResult(basis, 0.25, doubleArrayOf(0.0), doubleArrayOf(0.25), exactState = state)
         var solves = 0
@@ -257,7 +256,7 @@ class RefinementLifecycleTest {
     fun `failed child adoption should retire the child and preserve source availability`() {
         val builder = LpBuilder()
         builder.addVar(0, 2, cost = 1)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         var fail = false
         val failure = IllegalStateException("adoption failed")
         val factory = persistentDecorator { delegate, _ ->

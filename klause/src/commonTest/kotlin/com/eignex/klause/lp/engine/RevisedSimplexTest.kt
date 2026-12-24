@@ -226,7 +226,7 @@ class RevisedSimplexTest {
             }
             val built = builder.build(Sense.MINIMIZE)
             val model = if (exact) {
-                assertNotNull(LpExactState(assertNotNull(built.authoritativeModel())).ownerWorkingModel())
+                assertNotNull(built.authorityState().ownerWorkingModel())
             } else built
             RevisedSimplex(model).use { solver ->
                 assertNotNull(solver.solve())
@@ -267,7 +267,7 @@ class RevisedSimplexTest {
             }
             val built = builder.build(Sense.MINIMIZE)
             val model = if (exact) {
-                assertNotNull(LpExactState(assertNotNull(built.authoritativeModel())).ownerWorkingModel())
+                assertNotNull(built.authorityState().ownerWorkingModel())
             } else built
             RevisedSimplex(model).use { solver ->
                 assertNotNull(solver.solve())
@@ -340,7 +340,7 @@ class RevisedSimplexTest {
     @Test
     fun `sliced solves should preserve the numerical path and certified result`() {
         for (original in listOf(coverModel(), infeasibleModel(), halfIntegralModel())) {
-            val model = assertNotNull(LpExactState(assertNotNull(original.authoritativeModel())).ownerWorkingModel())
+            val model = assertNotNull(original.authorityState().ownerWorkingModel())
             RevisedSimplex(model).use { cold ->
                 val expected = cold.solve()
                 val expectedMetrics = cold.lastMetrics
@@ -543,7 +543,7 @@ class RevisedSimplexTest {
 
     @Test
     fun `complete child values remain available after a bound only parent iterate`() {
-        val model = assertNotNull(LpExactState(assertNotNull(coverModel().authoritativeModel())).ownerWorkingModel())
+        val model = assertNotNull(coverModel().authorityState().ownerWorkingModel())
         RevisedSimplex(model).use { owner ->
             val point = owner.openSolve(LpFloatAllowance(1_000_000L, 1)).use { cursor ->
                 assertNotNull(assertIs<LpSolveStep.Completed<FloatLpResult?>>(cursor.advance()).value)

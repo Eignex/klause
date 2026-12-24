@@ -19,9 +19,7 @@ class RevisedSimplexRecoveryTest {
         val b = LpBuilder()
         val x = b.addVar(0L, 2L, cost = 1L)
         b.addRow(mapOf(x to 1024L), Relation.GE, 1024L)
-        val model = assertNotNull(
-            LpExactState(assertNotNull(b.build(Sense.MINIMIZE).authoritativeModel())).toWorkingModel(),
-        )
+        val model = b.build(Sense.MINIMIZE).authorityWorkingModel()
         var fail = true
         var cancelled = false
         lateinit var solver: RevisedSimplex

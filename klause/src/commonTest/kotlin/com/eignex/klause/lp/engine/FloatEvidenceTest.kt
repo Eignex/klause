@@ -307,7 +307,7 @@ class FloatEvidenceTest {
 
     @Test
     fun `both floating child checks reuse the parent row intervals`() {
-        val state = LpExactState(assertNotNull(openColumnModel().authoritativeModel()))
+        val state = openColumnModel().authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
         val meter = LpProjectionMeter(10_000L)
         val checker = FloatDeductionCertificate.ChildBounds(model, meter)

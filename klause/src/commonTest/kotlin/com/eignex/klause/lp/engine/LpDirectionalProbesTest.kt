@@ -340,7 +340,7 @@ class LpDirectionalProbesTest {
         repeat(3) { builder.addVar(0, 1, cost = longArrayOf(3L, 2L, 4L)[it]) }
         val auxiliary = builder.addVar(0, 1)
         repeat(3) { builder.addRow(intArrayOf(it, (it + 1) % 3), longArrayOf(1, 1), Relation.GE, 1L) }
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         LpScopedSolver(state).use { owner ->
             assertTrue(assertNotNull(owner.solveFloat()?.second).optimal)
             assertTrue(owner.push())

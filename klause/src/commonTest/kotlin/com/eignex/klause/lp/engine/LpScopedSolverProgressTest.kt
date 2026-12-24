@@ -13,12 +13,7 @@ import kotlin.test.assertTrue
 class LpScopedSolverProgressTest {
     @Test
     fun `a declined structural preflight preserves the ordinary projection grant`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val source = assertNotNull(separateCovers(2, coefficient = 2L).authoritativeModel())
         val admission = object : LpComponentAdmission {
             override fun inspect(columns: Int, rows: Int, entries: Int): Boolean = false
             override fun accepts(shape: LpComponentShape): Boolean = error("preflight declined")
@@ -35,12 +30,7 @@ class LpScopedSolverProgressTest {
 
     @Test
     fun `an unavailable component preparation preserves a larger ordinary grant`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val source = assertNotNull(separateCovers(2).authoritativeModel())
         for ((ordinaryBudget, inspectAdmitted) in listOf(0L to false, 100_000L to true)) {
             val admission = object : LpComponentAdmission {
                 override fun inspect(columns: Int, rows: Int, entries: Int): Boolean = inspectAdmitted
@@ -58,12 +48,7 @@ class LpScopedSolverProgressTest {
 
     @Test
     fun `query replay records the admitted numerical owner rather than a declined split request`() {
-        val builder = LpBuilder()
-        repeat(2) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val source = assertNotNull(separateCovers(2, coefficient = 2L).authoritativeModel())
         for (admitted in listOf(false, true)) {
             val observed = ArrayList<Boolean>()
             val entries = ArrayList<Long>()
@@ -119,14 +104,9 @@ class LpScopedSolverProgressTest {
 
     @Test
     fun `resuming a floating cursor should preserve one query observation`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
         val observations = mutableListOf<LpQueryObservation>()
         val context = LpSolveContext(onQuery = { observations += it })
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
         LpScopedSolver(LpExactState(source), context = context).use { owner ->
             assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100), retainFundingStop = true))
             assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100), retainFundingStop = true))
@@ -153,7 +133,7 @@ class LpScopedSolverProgressTest {
                     builder.addRow(IntArray(n) { it }, LongArray(n) { if (it == row) 16L else 2L }, Relation.GE, 19L)
                 }
             }
-            val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            val state = builder.build(Sense.MINIMIZE).authorityState()
             LpScopedSolver(state).use { owner ->
                 assertTrue(assertNotNull(owner.solveFloat()?.second).optimal)
                 val point = assertNotNull(owner.state.ownerWorkingModel())
@@ -191,7 +171,7 @@ class LpScopedSolverProgressTest {
         repeat(n) { row ->
             builder.addRow(IntArray(n) { it }, LongArray(n) { if (it == row) 16L else 2L }, Relation.GE, 19L)
         }
-        LpScopedSolver(LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))).use { owner ->
+        LpScopedSolver(builder.build(Sense.MINIMIZE).authorityState()).use { owner ->
             assertTrue(assertNotNull(owner.solveFloat()?.second).optimal)
             val point = assertNotNull(owner.state.ownerWorkingModel())
             var seeded = false
@@ -245,12 +225,7 @@ class LpScopedSolverProgressTest {
 
     @Test
     fun `paused row multipliers admit exact checking without completing the query`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
         LpScopedSolver(LpExactState(source)).use { owner ->
             var proposal: DoubleArray? = null
             repeat(8) {
@@ -276,12 +251,7 @@ class LpScopedSolverProgressTest {
 
     @Test
     fun `changed bounds retire paused dual proposals`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
         LpScopedSolver(LpExactState(source)).use { owner ->
             var proposal: DoubleArray? = null
             repeat(8) {
@@ -301,12 +271,7 @@ class LpScopedSolverProgressTest {
 
     @Test
     fun `cancelled paused dual reads withhold copied values`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
         LpScopedSolver(LpExactState(source)).use { owner ->
             var proposal: DoubleArray? = null
             repeat(8) {
@@ -328,12 +293,7 @@ class LpScopedSolverProgressTest {
 
     @Test
     fun `a bound edit retires paused component guidance`() {
-        val builder = LpBuilder()
-        repeat(3) {
-            val column = builder.addVar(0L, 5L, cost = 1L)
-            builder.addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
         LpScopedSolver(LpExactState(source), context = LpSolveContext(RecordingLpEngineFactory()),
             componentSplit = true).use { owner ->
             assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
@@ -353,7 +313,7 @@ class LpScopedSolverProgressTest {
         val y = builder.addVar(0, 1, cost = 3)
         val z = builder.addVar(0, 1, cost = 5)
         builder.addRow(intArrayOf(x, y, z), longArrayOf(2, 2, -2), Relation.EQ, 1)
-        val state = LpExactState(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val state = builder.build(Sense.MINIMIZE).authorityState()
         val pointModel = assertNotNull(state.ownerWorkingModel())
         LpScopedSolver(state).use { owner ->
             assertNotNull(owner.solveFloat()?.second)

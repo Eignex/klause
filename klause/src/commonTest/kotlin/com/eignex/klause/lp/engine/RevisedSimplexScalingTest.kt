@@ -85,7 +85,7 @@ class RevisedSimplexScalingTest {
     @Test
     fun `bound adoption should retain the scaled factors`() {
         val model = mixedIntegerModel()
-        val initial = LpExactState(assertNotNull(model.authoritativeModel()))
+        val initial = model.authorityState()
         val solver = RevisedSimplex(assertNotNull(initial.toWorkingModel()))
         assertNotNull(solver.solve())
         assertTrue(solver.scalingMetrics.applied)

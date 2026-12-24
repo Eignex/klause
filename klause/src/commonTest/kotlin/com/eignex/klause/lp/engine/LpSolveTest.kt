@@ -105,7 +105,7 @@ class LpSolveTest {
             val x = addRealVar(0.0, 1.0)
             addRealRow(intArrayOf(x), doubleArrayOf(3.0), Relation.GE, 4.0)
         }.build(Sense.MINIMIZE)
-        val retained = assertNotNull(LpExactState(assertNotNull(model.authoritativeModel())).toWorkingModel())
+        val retained = model.authorityWorkingModel()
         val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false },
             numericalDeductions = true)
         for ((active, ray) in listOf(model to null, retained to doubleArrayOf(1.0))) {
@@ -172,7 +172,7 @@ class LpSolveTest {
             val z = addRealVar(0.0, 10.0, cost = 1.0)
             addRealRow(intArrayOf(z), doubleArrayOf(1.0), Relation.GE, 2.0)
         }.build(Sense.MINIMIZE)
-        val retained = assertNotNull(LpExactState(assertNotNull(model.authoritativeModel())).toWorkingModel())
+        val retained = model.authorityWorkingModel()
         val context = LpSolveContext(
             certificationPolicy = LpCertificationPolicy { _, _ -> error("exact certification was requested") },
             numericalDeductions = true,
@@ -196,7 +196,7 @@ class LpSolveTest {
             val x = addRealVar(0.0, null, cost = -1.0)
             addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 1.0)
         }.build(Sense.MINIMIZE)
-        val retained = assertNotNull(LpExactState(assertNotNull(model.authoritativeModel())).toWorkingModel())
+        val retained = model.authorityWorkingModel()
         val iterate = FloatLpResult(Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER)), -1.0,
             doubleArrayOf(0.0), doubleArrayOf(1.0), optimal = false, exactState = retained.exactState)
         val context = LpSolveContext(

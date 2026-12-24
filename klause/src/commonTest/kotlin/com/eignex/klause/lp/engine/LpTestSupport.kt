@@ -34,11 +34,17 @@ internal fun coverModel(): LpModel {
     return b.build(Sense.MINIMIZE)
 }
 
-internal fun separateCovers(count: Int, coefficient: Long = 1L, cost: Long = 1L): LpModel = LpBuilder().apply {
+internal fun separateCovers(
+    count: Int,
+    coefficient: Long = 1L,
+    cost: Long = 1L,
+    extend: LpBuilder.() -> Unit = {},
+): LpModel = LpBuilder().apply {
     repeat(count) {
         val column = addVar(0L, 5L, cost = cost)
         addRow(intArrayOf(column), longArrayOf(coefficient), Relation.GE, 1L)
     }
+    extend()
 }.build(Sense.MINIMIZE)
 
 // One row over all the columns that `columns` adds, in their order.
@@ -62,8 +68,10 @@ internal fun pairCovers(vararg costs: Long, upper: Long = 1L, rowScale: Long = 1
 
 internal fun LpModel.authorityState(): LpExactState = LpExactState(assertNotNull(authoritativeModel()))
 
-internal fun LpExactState.componentOwner(): ComponentLpSolver =
-    assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(ownerWorkingModel())))
+internal fun LpModel.authorityWorkingModel(): LpModel = assertNotNull(authorityState().toWorkingModel())
+
+internal fun LpExactState.componentOwner(factory: LpEngineFactory = ProductionLpEngineFactory): ComponentLpSolver =
+    assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(ownerWorkingModel()), factory = factory))
 
 // The arguments one consumer passed when it asked for a persistent solver.
 internal class PersistentSolverRequest(
