@@ -23,24 +23,12 @@ import kotlin.test.assertTrue
 
 class MpsCompilerLoweringTest {
     private fun lower(vars: List<MpsVar>, row: MpsConstraint): LinearRow {
-        val compiled = MpsModel(
-            "m",
-            ObjectiveSense.MINIMIZE,
-            MpsObjective("", IntArray(0), DoubleArray(0), 0.0),
-            vars,
-            listOf(row),
-        ).toProblem()
+        val compiled = mpsModel(vars, row).toProblem()
         return compiled.model.factors.flatMap { it.linearRows }.single { it.size == row.indices.size }
     }
 
     private fun boundsOf(v: MpsVar): Pair<Long, Long> {
-        val compiled = MpsModel(
-            "m",
-            ObjectiveSense.MINIMIZE,
-            MpsObjective("", IntArray(0), DoubleArray(0), 0.0),
-            listOf(v),
-            emptyList(),
-        ).toProblem()
+        val compiled = mpsModel(listOf(v)).toProblem()
         return compiled.model.intBounds.lower(0) to compiled.model.intBounds.upper(0)
     }
 
@@ -51,13 +39,7 @@ class MpsCompilerLoweringTest {
 
     @Test
     fun `a ranged source row should share one factor across both sides`() {
-        val model = MpsModel(
-            "m",
-            ObjectiveSense.MINIMIZE,
-            MpsObjective("", IntArray(0), DoubleArray(0), 0.0),
-            twoFinite,
-            listOf(MpsConstraint("range", intArrayOf(0, 1), doubleArrayOf(0.5, 0.25), 0.75, 1.5)),
-        )
+        val model = mpsModel(twoFinite, MpsConstraint("range", intArrayOf(0, 1), doubleArrayOf(0.5, 0.25), 0.75, 1.5))
         val compiled = model.toProblem()
 
         val factor = compiled.model.factors.single { it.linearRows.any { side -> side.size == 2 } }

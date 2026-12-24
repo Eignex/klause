@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.mps
 
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.util.numbers.BIG_ONE
@@ -239,13 +238,7 @@ class MpsCompilerSourceTest {
 
     @Test
     fun `the source check should reject an integer lower bound beyond long range`() {
-        val parsed = MpsModel(
-            "m",
-            ObjectiveSense.MINIMIZE,
-            MpsObjective("", IntArray(0), DoubleArray(0), 0.0),
-            listOf(MpsVar("X", integer = true, lower = -1e19, upper = 0.0)),
-            emptyList(),
-        )
+        val parsed = mpsModel(listOf(MpsVar("X", integer = true, lower = -1e19, upper = 0.0)))
         val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
 
         val compiled = parsed.toProblem(semanticOverrides = exact)
@@ -258,13 +251,7 @@ class MpsCompilerSourceTest {
 
     @Test
     fun `the source check should reject an integer upper bound beyond long range`() {
-        val parsed = MpsModel(
-            "m",
-            ObjectiveSense.MINIMIZE,
-            MpsObjective("", IntArray(0), DoubleArray(0), 0.0),
-            listOf(MpsVar("X", integer = true, lower = 0.0, upper = 1e19)),
-            emptyList(),
-        )
+        val parsed = mpsModel(listOf(MpsVar("X", integer = true, lower = 0.0, upper = 1e19)))
         val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
 
         val compiled = parsed.toProblem(semanticOverrides = exact)
