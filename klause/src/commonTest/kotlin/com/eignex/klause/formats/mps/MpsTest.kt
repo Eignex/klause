@@ -7,7 +7,7 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
+import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource

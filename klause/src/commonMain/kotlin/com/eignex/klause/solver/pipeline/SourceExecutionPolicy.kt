@@ -12,6 +12,12 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.ExecutionOptionScope
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.FiniteSolveShape
+import com.eignex.klause.solver.source.autoArms
+import com.eignex.klause.solver.source.presolve
 import com.eignex.klause.util.ExecutionControl
 
 /** Caller policy captured independently of source declarations and resolved before worker construction. */

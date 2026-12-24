@@ -16,13 +16,13 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryStats
-import com.eignex.klause.solver.pipeline.SourceAttachment
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.pipeline.executionKind
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.stats.SolveStats
 import kotlin.test.Test
 import kotlin.test.assertEquals

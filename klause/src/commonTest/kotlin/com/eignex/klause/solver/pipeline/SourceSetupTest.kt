@@ -43,6 +43,13 @@ import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.remapped
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.SourceSetupRequest
+import com.eignex.klause.solver.source.sourceObjective
+import com.eignex.klause.solver.source.sourceQuadraticObjective
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncodingTarget

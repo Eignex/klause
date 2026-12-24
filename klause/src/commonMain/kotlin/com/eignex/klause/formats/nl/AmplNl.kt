@@ -20,9 +20,9 @@ import com.eignex.klause.ir.numericalSourceTolerance
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.pipeline.DeferredSource
-import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
-import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.source.DeferredSource
+import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.ByteSource
 import com.eignex.util.io.CharSource

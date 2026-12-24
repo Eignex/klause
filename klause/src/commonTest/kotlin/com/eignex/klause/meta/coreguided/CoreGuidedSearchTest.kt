@@ -831,9 +831,9 @@ class CoreGuidedSearchTest {
     @Test
     fun `weighted WCNF should preserve hard clauses and fixed cost`() {
         val doc = Dimacs.parseWcnf("p wcnf 2 4 20\n20 -1 -2 0\n5 1 0\n3 2 0\n2 0\n")
-        val shape = com.eignex.klause.solver.pipeline.SourceSetup.prepare(
-            com.eignex.klause.solver.pipeline.SourceSetupRequest(
-                com.eignex.klause.solver.pipeline.SourceAttachment(doc),
+        val shape = com.eignex.klause.solver.source.SourceSetup.prepare(
+            com.eignex.klause.solver.source.SourceSetupRequest(
+                com.eignex.klause.solver.source.SourceAttachment(doc),
                 com.eignex.klause.solver.plan.ExecutionOperation.OPTIMIZE,
                 com.eignex.klause.solver.plan.FiniteEngine.BACKTRACK,
             ),
@@ -850,7 +850,7 @@ class CoreGuidedSearchTest {
     @Test
     fun `normalized OPB should preserve complemented objective constants`() {
         val doc = Opb.parse("min: +5 ~x1 +3 ~x2 ;\n+1 x1 +1 x2 <= 1 ;\n")
-        val ready = assertIs<com.eignex.klause.solver.pipeline.DeferredSourceOutcome.Ready>(
+        val ready = assertIs<com.eignex.klause.solver.source.DeferredSourceOutcome.Ready>(
             doc.prepare(com.eignex.klause.config.KlauseConfig.current.problemSettings()),
         )
         val problem = assertIs<Problem>(ready.attachment.originalSource)

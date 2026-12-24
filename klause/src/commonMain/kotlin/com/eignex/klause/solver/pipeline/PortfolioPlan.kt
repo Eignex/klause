@@ -16,6 +16,14 @@ import com.eignex.klause.portfolio.editing
 import com.eignex.klause.portfolio.spending
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.BtResolution
+import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.LsResolution
+import com.eignex.klause.solver.source.applyFixedBacktrackParams
+import com.eignex.klause.solver.source.buildPortfolioScenario
+import com.eignex.klause.solver.source.resolveBtRecipes
+import com.eignex.klause.solver.source.resolveLocalSearchRecipes
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.asWorkScheduled
 

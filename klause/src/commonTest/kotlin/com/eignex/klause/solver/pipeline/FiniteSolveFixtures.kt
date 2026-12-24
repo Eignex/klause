@@ -7,6 +7,8 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.FiniteSolveShape
 import kotlin.test.assertIs
 
 // A request without presolve and LP bounding, which minimizes `objective` when there is one.

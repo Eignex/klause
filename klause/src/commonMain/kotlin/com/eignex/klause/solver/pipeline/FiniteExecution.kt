@@ -37,6 +37,10 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.remapped
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.FiniteSolveShape
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.capturedRealAcceptance

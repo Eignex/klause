@@ -25,11 +25,11 @@ import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.SourceFiniteControls
-import com.eignex.klause.solver.pipeline.SourceProblemRoute
-import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

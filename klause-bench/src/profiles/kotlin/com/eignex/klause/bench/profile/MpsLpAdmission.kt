@@ -24,12 +24,12 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.FinitePipeline
 import com.eignex.klause.solver.pipeline.FinitePipelineRequest
-import com.eignex.klause.solver.pipeline.SourceAttachment
-import com.eignex.klause.solver.pipeline.SourceSetup
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntDisjointSet
 import kotlinx.serialization.json.Json

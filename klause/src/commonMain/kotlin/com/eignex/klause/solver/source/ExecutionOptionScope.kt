@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.source
 
 // Scopes can overlap. Their order determines public key lists and diagnostics independently of CLI discovery.
 internal enum class ExecutionOptionScope(select: ExecutionOption.Companion.() -> Set<ExecutionOption<*>>) {

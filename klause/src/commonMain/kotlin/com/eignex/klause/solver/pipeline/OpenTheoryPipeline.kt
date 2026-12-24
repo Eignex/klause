@@ -31,6 +31,7 @@ import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.preparedWithComponents
 import com.eignex.klause.solver.plan.sourceSemantics
+import com.eignex.klause.solver.source.independentOpenComponents
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.stats.PresolveStats

@@ -29,13 +29,13 @@ import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.open.lift
-import com.eignex.klause.solver.pipeline.sourceRoute
 import com.eignex.klause.solver.plan.IntVariableOwner
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchRunEvent
+import com.eignex.klause.solver.source.sourceRoute
 import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qflra.ExactLraAssignment

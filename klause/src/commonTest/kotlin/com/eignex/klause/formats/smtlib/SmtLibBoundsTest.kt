@@ -2,8 +2,8 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.SourceProblemRoute
-import com.eignex.klause.solver.pipeline.pipelineRoute
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.pipelineRoute
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

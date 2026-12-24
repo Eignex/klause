@@ -1,9 +1,9 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.pipeline.SourceSetupRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.SourceSetupRequest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

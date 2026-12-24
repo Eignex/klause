@@ -41,6 +41,11 @@ import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedPolynomialModel
+import com.eignex.klause.solver.source.PreparedLinearSource
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.check
+import com.eignex.klause.solver.source.maximizeSourceObjective
+import com.eignex.klause.solver.source.workingLinearObjective
 import com.eignex.klause.solver.validation.CheckedLogisticSourceRay
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness

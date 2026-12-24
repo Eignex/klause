@@ -4,6 +4,9 @@ import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing
+import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.SourceSetup
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test

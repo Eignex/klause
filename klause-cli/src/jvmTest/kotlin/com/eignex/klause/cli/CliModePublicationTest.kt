@@ -36,10 +36,10 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.SourceExecutionResult
-import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.optimizeLinear
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import java.io.IOException

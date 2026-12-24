@@ -2,8 +2,8 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
-import com.eignex.klause.solver.pipeline.SourceProblemRoute
-import com.eignex.klause.solver.pipeline.pipelineRoute
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.pipelineRoute
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

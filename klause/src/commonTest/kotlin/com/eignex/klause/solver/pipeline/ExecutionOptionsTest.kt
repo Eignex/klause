@@ -11,6 +11,17 @@ import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.EngineParams
+import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.ExecutionOptionScope
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.ValSelectorKind
+import com.eignex.klause.solver.source.VarSelectorKind
+import com.eignex.klause.solver.source.applyFixedBacktrackParams
+import com.eignex.klause.solver.source.backtrackOverride
+import com.eignex.klause.solver.source.buildPortfolioScenario
+import com.eignex.klause.solver.source.resolveBtRecipes
+import com.eignex.klause.solver.source.resolveLocalSearchRecipes
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -29,6 +29,10 @@ import com.eignex.klause.solver.plan.objective
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.projectGroup
 import com.eignex.klause.solver.plan.projectGroups
+import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.ProjectedDefinitionHints
+import com.eignex.klause.solver.source.partitionBlockHints
+import com.eignex.klause.solver.source.partitionForBlocks
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.capturedRealAcceptance

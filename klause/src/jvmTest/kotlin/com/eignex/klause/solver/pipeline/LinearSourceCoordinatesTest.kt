@@ -15,6 +15,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.sourceCoordinates
+import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE

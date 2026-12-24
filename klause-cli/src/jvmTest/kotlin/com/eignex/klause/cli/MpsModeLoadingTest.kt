@@ -20,8 +20,8 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.pipeline.SourceExecutionKind
-import com.eignex.klause.solver.pipeline.SourceSetup
 import com.eignex.klause.solver.pipeline.executionKind
+import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

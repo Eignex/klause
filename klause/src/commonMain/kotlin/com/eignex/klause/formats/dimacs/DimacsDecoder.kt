@@ -10,8 +10,8 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.evaluateCost
-import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
-import com.eignex.klause.solver.pipeline.SourceAttachment
+import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.LongArrayList
 

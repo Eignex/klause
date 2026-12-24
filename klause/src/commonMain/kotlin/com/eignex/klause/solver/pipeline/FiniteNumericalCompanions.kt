@@ -49,6 +49,8 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.autoArms
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds

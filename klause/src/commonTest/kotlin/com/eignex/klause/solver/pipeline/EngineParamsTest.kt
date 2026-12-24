@@ -8,6 +8,13 @@ import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.editing
+import com.eignex.klause.solver.source.EngineParams
+import com.eignex.klause.solver.source.applyFixedBacktrackParams
+import com.eignex.klause.solver.source.autoArms
+import com.eignex.klause.solver.source.buildPortfolioScenario
+import com.eignex.klause.solver.source.ineffectiveNumerics
+import com.eignex.klause.solver.source.resolveBtRecipes
+import com.eignex.klause.solver.source.resolveLocalSearchRecipes
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

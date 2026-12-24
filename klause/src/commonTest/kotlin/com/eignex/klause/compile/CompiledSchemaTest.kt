@@ -19,8 +19,8 @@ import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
-import com.eignex.klause.solver.pipeline.SourceProblemRoute
-import com.eignex.klause.solver.pipeline.pipelineRoute
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.pipelineRoute
 import com.eignex.skema.SchemaDef
 import kotlin.test.Test
 import kotlin.test.assertEquals

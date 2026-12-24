@@ -13,6 +13,7 @@ import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.open.shortenDeadline
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.componentSource
+import com.eignex.klause.solver.source.IndependentOpenComponent
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.includingStop
 import kotlin.time.TimeSource

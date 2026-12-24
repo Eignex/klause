@@ -9,6 +9,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerQuadraticSource
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

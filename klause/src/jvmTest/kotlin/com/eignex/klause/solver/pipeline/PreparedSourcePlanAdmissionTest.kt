@@ -28,6 +28,10 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.source.FiniteSolveShape
+import com.eignex.klause.solver.source.NativeSourceExecution
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.pipelineRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.collections.Bits

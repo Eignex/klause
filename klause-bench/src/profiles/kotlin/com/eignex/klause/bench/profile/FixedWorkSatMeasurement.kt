@@ -14,8 +14,8 @@ import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.solver.pipeline.DeferredSourceOutcome
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import kotlinx.serialization.Serializable

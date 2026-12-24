@@ -27,7 +27,7 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.presolve.PresolvePass
-import com.eignex.klause.solver.pipeline.ExecutionOption
+import com.eignex.klause.solver.source.ExecutionOption
 import com.github.ajalt.clikt.completion.CompletionGenerator
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context

@@ -287,9 +287,9 @@ class CoverColumnDominanceTest {
     @Test
     fun `an original WCNF optimum should retain its source witness and objective after cover fixing`() {
         val document = Dimacs.parseWcnf("p wcnf 2 4 10\n10 1 2 0\n1 -1 0\n1 -1 0\n1 -2 0\n")
-        val shape = com.eignex.klause.solver.pipeline.SourceSetup.prepare(
-            com.eignex.klause.solver.pipeline.SourceSetupRequest(
-                com.eignex.klause.solver.pipeline.SourceAttachment(document),
+        val shape = com.eignex.klause.solver.source.SourceSetup.prepare(
+            com.eignex.klause.solver.source.SourceSetupRequest(
+                com.eignex.klause.solver.source.SourceAttachment(document),
                 com.eignex.klause.solver.plan.ExecutionOperation.OPTIMIZE,
                 com.eignex.klause.solver.plan.FiniteEngine.BACKTRACK,
             ),
