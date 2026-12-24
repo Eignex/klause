@@ -22,8 +22,8 @@ import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.FinitePipeline
-import com.eignex.klause.solver.pipeline.FinitePipelineRequest
+import com.eignex.klause.solver.pipeline.finite.FinitePipeline
+import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan

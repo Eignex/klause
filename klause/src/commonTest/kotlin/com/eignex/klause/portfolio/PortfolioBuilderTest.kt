@@ -34,11 +34,11 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.FinitePipeline
-import com.eignex.klause.solver.pipeline.PortfolioPlan
-import com.eignex.klause.solver.pipeline.PortfolioPlanRequest
-import com.eignex.klause.solver.pipeline.planPortfolio
-import com.eignex.klause.solver.pipeline.portfolioExecutor
+import com.eignex.klause.solver.pipeline.finite.FinitePipeline
+import com.eignex.klause.solver.pipeline.finite.PortfolioPlan
+import com.eignex.klause.solver.pipeline.finite.PortfolioPlanRequest
+import com.eignex.klause.solver.pipeline.finite.planPortfolio
+import com.eignex.klause.solver.pipeline.finite.portfolioExecutor
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.util.ExecutionControl

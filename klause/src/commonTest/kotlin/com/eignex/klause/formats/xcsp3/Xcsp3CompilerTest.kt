@@ -16,8 +16,8 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
-import com.eignex.klause.solver.pipeline.FinitePipeline
-import com.eignex.klause.solver.pipeline.FinitePipelineRequest
+import com.eignex.klause.solver.pipeline.finite.FinitePipeline
+import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.plan.FiniteEngine
 import kotlin.random.Random
 import kotlin.test.Test

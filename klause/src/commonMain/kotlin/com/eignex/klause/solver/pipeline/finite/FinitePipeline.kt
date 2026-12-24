@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.pipeline
+package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpZeroObjectivePricing

@@ -16,8 +16,8 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solver.objective.toLinearObjective
-import com.eignex.klause.solver.pipeline.FinitePipeline
-import com.eignex.klause.solver.pipeline.FinitePipelineRequest
+import com.eignex.klause.solver.pipeline.finite.FinitePipeline
+import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.pipeline.prepareSource
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.ExecutionStrategy

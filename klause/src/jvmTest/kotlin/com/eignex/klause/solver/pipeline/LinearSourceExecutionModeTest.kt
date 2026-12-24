@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.sourceRow
 import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.util.numbers.BigFraction

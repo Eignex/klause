@@ -13,6 +13,15 @@ import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.pipeline.finite.FinitePipeline
+import com.eignex.klause.solver.pipeline.finite.FixedBacktrackPlanRequest
+import com.eignex.klause.solver.pipeline.finite.PortfolioPlan
+import com.eignex.klause.solver.pipeline.finite.PortfolioPlanRequest
+import com.eignex.klause.solver.pipeline.finite.clausalDefaultScenario
+import com.eignex.klause.solver.pipeline.finite.clausalProofShares
+import com.eignex.klause.solver.pipeline.finite.continuousLpShares
+import com.eignex.klause.solver.pipeline.finite.planFixedBacktrack
+import com.eignex.klause.solver.pipeline.finite.planPortfolio
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.BACKTRACK_OVERRIDE_KEYS
 import com.eignex.klause.solver.source.EngineParams

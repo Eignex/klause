@@ -4,6 +4,8 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveOutcome
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption

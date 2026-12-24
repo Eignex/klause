@@ -30,6 +30,14 @@ import com.eignex.klause.solver.open.TranscendentalOptimizationExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.resolvedModel
+import com.eignex.klause.solver.pipeline.finite.FinitePipeline
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveCallbacks
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveRequest
+import com.eignex.klause.solver.pipeline.finite.FiniteSolveResult
+import com.eignex.klause.solver.pipeline.finite.SourceWitnessPublication
+import com.eignex.klause.solver.pipeline.finite.requestsFiniteNumericalCompanions
+import com.eignex.klause.solver.pipeline.finite.requestsNumericalJointRepair
+import com.eignex.klause.solver.pipeline.finite.solve
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
