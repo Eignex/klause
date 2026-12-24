@@ -274,7 +274,9 @@ internal object SpatialPropagator {
                 if (fwd.isEmpty) {
                     return premiseLog.conflict(op.result, true, stop) { addOperator(opIdx, op) }
                 }
-                val relaxedFwd = relaxImageBox(fwd, operatorAbsTol, operatorRelTol)
+                val opAbsTol = if (op.readsSlack) operatorAbsTol else 0.0
+                val opRelTol = if (op.readsSlack) operatorRelTol else 0.0
+                val relaxedFwd = relaxImageBox(fwd, opAbsTol, opRelTol)
                 val nextRes = tightenDiscreteNumerical(
                     graph.columns[op.result].kind,
                     boxes[op.result].intersect(relaxedFwd),
@@ -299,7 +301,7 @@ internal object SpatialPropagator {
                     enqueue(op.result)
                 }
 
-                val targetImg = relaxImageBox(boxes[op.result], operatorAbsTol, operatorRelTol)
+                val targetImg = relaxImageBox(boxes[op.result], opAbsTol, opRelTol)
                 val bwd = NonlinearFunctionTable.backwardNumerical(effectiveOp, argBoxes, targetImg) {
                     stop.charge(1L)
                 }

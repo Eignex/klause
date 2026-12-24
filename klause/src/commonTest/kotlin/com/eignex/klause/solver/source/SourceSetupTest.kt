@@ -476,6 +476,14 @@ class SourceSetupTest {
                     .withSourceSemantics(semantics(SourceFormat.IR, tolerance))
                 SourceSetupRequest(SourceAttachment(source), FiniteEngine.MIXED, square)
             },
+            "unrepresentable maximum" to { tolerance ->
+                val source = intProblem(emptyArray<IntDomain>(), numBoolVars = 1)
+                    .withSourceSemantics(semantics(SourceFormat.IR, tolerance))
+                SourceSetupRequest(
+                    SourceAttachment(source), ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED,
+                    LinearObjective(boolWeights = longArrayOf(Long.MIN_VALUE)), maximize = true,
+                )
+            },
             "polynomial formula" to { tolerance ->
                 val source = PolynomialRealProblem(PolynomialRealFormula.Constant(true), 0, 0, 0, 0, emptyMap(),
                     emptyMap(), semantics(SourceFormat.IR, tolerance))
@@ -510,6 +518,8 @@ class SourceSetupTest {
                 "real product" to
                     Triple("Polynomial", PolynomialRouteForm.FACTOR_MODEL, SourceArithmetic.NUMERICAL),
                 "quadratic objective" to
+                    Triple("Polynomial", PolynomialRouteForm.FACTOR_MODEL, SourceArithmetic.NUMERICAL),
+                "unrepresentable maximum" to
                     Triple("Polynomial", PolynomialRouteForm.EXACT_OBJECTIVE, SourceArithmetic.UNSUPPORTED),
                 "polynomial formula" to
                     Triple("Polynomial", PolynomialRouteForm.ATTACHED_FORMULA, SourceArithmetic.UNSUPPORTED),

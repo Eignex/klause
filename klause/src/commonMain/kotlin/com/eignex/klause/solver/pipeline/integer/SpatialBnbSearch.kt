@@ -39,6 +39,7 @@ import com.eignex.klause.solver.plan.FactorOwner
 import com.eignex.klause.solver.plan.FactorPolynomialProjection
 import com.eignex.klause.solver.plan.IntVariableOwner
 import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.solver.validation.readsRealSlack
@@ -76,12 +77,15 @@ internal fun optimizeNumericalNonlinearInteger(
     objective: LinearObjective,
     maximize: Boolean,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+    factorQuadratic: PreparedFactorQuadratic? = null,
 ): OpenTheoryExecution {
     val semantics = projection.original.semantics
     val publication = SourcePublicationObserver(onAccepted)
-    val goal = NumericalIntegerGoal(objective, maximize, semantics.effective.optimalityTolerance, publication)
+    val goal = NumericalIntegerGoal(
+        objective, maximize, semantics.effective.optimalityTolerance, publication, factorQuadratic,
+    )
     return publication.execute {
-        val search = searchNumericalNonlinearInteger(projection, params, goal)
+        val search = searchNumericalNonlinearInteger(projection, params, goal, factorQuadratic)
         val point = search.incumbent?.let { OpenTheoryAssignment.Sampled(it.withSourceSemantics(semantics)) }
         val value = goal.exactValue
         val result = when {
@@ -104,6 +108,7 @@ private class NumericalIntegerGoal(
     val maximize: Boolean,
     tolerance: OptimalityTolerance?,
     private val publication: SourcePublicationObserver,
+    private val factorQuadratic: PreparedFactorQuadratic? = null,
 ) {
     val absoluteGap = tolerance?.absolute?.let { BigFraction.of(it.numerator, it.denominator).toDouble() } ?: 0.0
     val relativeGap = tolerance?.relative?.let { BigFraction.of(it.numerator, it.denominator).toDouble() } ?: 0.0
@@ -112,8 +117,13 @@ private class NumericalIntegerGoal(
     var value = Double.POSITIVE_INFINITY
         private set
 
-    fun accept(sample: Sample): SpatialWitnessOutcome {
-        val original = objective.evaluateExact(sample)
+    fun accept(sample: Sample, stop: ExecutionControl): SpatialWitnessOutcome {
+        val projected = factorQuadratic?.projectSample(sample) ?: sample
+        val original = if (factorQuadratic != null) {
+            factorQuadratic.evaluateExact(projected, stop) ?: return SpatialWitnessOutcome.Rejected
+        } else {
+            objective.evaluateExact(sample)
+        }
         val minimized = if (maximize) original.negated() else original
         val upper = minimized.toOutwardUpperDouble()
         val standing = exactValue
@@ -121,8 +131,8 @@ private class NumericalIntegerGoal(
         if (standing != null && minimized >= standing) return SpatialWitnessOutcome.Refuted
         exactValue = minimized
         value = upper
-        publication.accepted(sample, SourceValue.Rational(original))
-        return SpatialWitnessOutcome.Accepted(upper, minimized, sample)
+        publication.accepted(projected, SourceValue.Rational(original))
+        return SpatialWitnessOutcome.Accepted(upper, minimized, projected)
     }
 }
 
@@ -149,6 +159,7 @@ private fun searchNumericalNonlinearInteger(
     projection: FactorPolynomialProjection,
     params: NonlinearIntegerTheoryParams,
     goal: NumericalIntegerGoal?,
+    factorQuadratic: PreparedFactorQuadratic? = null,
 ): NumericalIntegerSearch {
     val polynomial = params.polynomial
     val backtrack = polynomial.strategy.backtrack.withAssumptions(polynomial.strategy.assumptions)
@@ -167,12 +178,13 @@ private fun searchNumericalNonlinearInteger(
         return unsearched(if (stop()) scope.reason() else TerminationReason.BudgetExhausted)
     }
     val source = projection.original
+    val working = projection.model
     val owner = projection.finiteOwnership ?: ComponentPlan(
-        projection.model, Array(projection.model.numIntVars) { IntVariableOwner.THEORY },
-        Array(projection.model.numFactors) { FactorOwner.THEORY }, ProblemPipeline.UNSUPPORTED_OPEN,
+        working, Array(working.numIntVars) { IntVariableOwner.THEORY },
+        Array(working.numFactors) { FactorOwner.THEORY }, ProblemPipeline.UNSUPPORTED_OPEN,
         factorProjections = projection.projections,
     )
-    val cp = owner.cpProjection(projection.model, emptyMap(), stop)
+    val cp = owner.cpProjection(working, emptyMap(), stop)
     if (cp == null || stop() || budget?.exhausted() == true) {
         return unsearched(if (stop()) scope.reason() else TerminationReason.BudgetExhausted)
     }
@@ -184,7 +196,7 @@ private fun searchNumericalNonlinearInteger(
     val refutesNumerically = projection.refutesSource && !source.readsRealSlack()
     val sink = SolveStatsSink("numerical-nonlinear-integer", LpRoute.STANDALONE).apply { start() }
     val built = SpatialBnbGraphBuilder.build(
-        problem = source,
+        problem = working,
         objective = goal?.objective,
         maximize = goal?.maximize == true,
         assumptions = backtrack.assumptions,
@@ -192,6 +204,7 @@ private fun searchNumericalNonlinearInteger(
         quadratic = null,
         functionReals = null,
         stop = stop,
+        sourceFactorCount = factorQuadratic?.sourceFactorCount ?: working.numFactors,
     )
     var incumbent: Sample? = null
     val terminal = when (built) {
@@ -241,12 +254,14 @@ private fun searchNumericalNonlinearInteger(
                     if (checkStop()) return SpatialWitnessOutcome.Rejected
                     if (!holds) return SpatialWitnessOutcome.Refuted
                 }
-                return realScope.verify(source, sample, tol, checkStop, integerRows = true).failure()
+                val projected = factorQuadratic?.projectSample(sample) ?: sample
+                return realScope.verify(source, projected, tol, checkStop, integerRows = true).failure()
             }
             fun checkSource(sample: Sample, checkStop: ExecutionControl): SpatialWitnessOutcome {
                 refusal(sample, checkStop)?.let { return it }
-                val outcome = goal?.accept(sample) ?: SpatialWitnessOutcome.Accepted(0.0, null, sample)
-                if (outcome is SpatialWitnessOutcome.Accepted) incumbent = sample
+                val projected = factorQuadratic?.projectSample(sample) ?: sample
+                val outcome = goal?.accept(sample, checkStop) ?: SpatialWitnessOutcome.Accepted(0.0, null, projected)
+                if (outcome is SpatialWitnessOutcome.Accepted) incumbent = outcome.witness as Sample
                 return outcome
             }
             fun guarded(check: () -> SpatialWitnessOutcome): SpatialWitnessOutcome = try {
@@ -262,19 +277,23 @@ private fun searchNumericalNonlinearInteger(
                 if (sample == null) SpatialWitnessOutcome.Rejected else guarded { checkSource(sample, checkStop) }
             }
             val rays = goal?.let {
-                NumericalSourceRays(source, if (it.maximize) it.objective.negated() else it.objective, tol) { id ->
+                NumericalSourceRays(working, if (it.maximize) it.objective.negated() else it.objective, tol) { id ->
                     backtrack.assumptions.intValueOrNull(id) != null
                 }
             }?.takeIf { it.mayDescend }
             // The relaxation's own ray need not follow a product, so one is sought from the node's rounded point.
             val rayChecker = rays?.let { directions ->
                 { primal: DoubleArray, _: DoubleArray, checkStop: ExecutionControl ->
-                    val anchor = build.roundedPoint(primal, checkStop)?.let(build::toSample)
+                    val raw = build.roundedPoint(primal, checkStop)?.let(build::toSample)
+                    val anchor = if (raw != null && factorQuadratic != null) {
+                        factorQuadratic.completeLoweredSample(factorQuadratic.projectSample(raw), checkStop)
+                    } else raw
                     if (anchor == null || !directions.admits(anchor)) null else {
                         val outcome = guarded {
                             refusal(anchor, checkStop) ?: if (directions.descendFrom(anchor, checkStop)) {
                                 checkSource(anchor, checkStop)
-                                SpatialWitnessOutcome.Accepted(0.0, null, anchor)
+                                val projected = factorQuadratic?.projectSample(anchor) ?: anchor
+                                SpatialWitnessOutcome.Accepted(0.0, null, projected)
                             } else SpatialWitnessOutcome.Rejected
                         }
                         (outcome as? SpatialWitnessOutcome.Accepted)?.witness
@@ -325,7 +344,7 @@ private fun searchNumericalNonlinearInteger(
         else -> TerminationReason.RepresentationDeclined
     }
     return NumericalIntegerSearch(
-        incumbent, closed && refutesNumerically && !stop(), dualBound, reason, sink.snapshot(), scope,
+        incumbent, closed && (goal != null || refutesNumerically) && !stop(), dualBound, reason, sink.snapshot(), scope,
         unbounded = terminal is BnbTerminal.Unbounded && !stop(),
     )
 }

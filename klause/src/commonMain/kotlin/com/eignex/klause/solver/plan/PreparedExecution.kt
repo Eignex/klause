@@ -130,13 +130,13 @@ internal class PreparedSourceStructure(
                     require(originalSource === projection.original && execution.source === projection.formula)
                     require(factorProjections === projection.projections)
                     require(
-                        sourceBoolCount == projection.model.numBoolVars &&
-                            sourceIntCount == projection.model.numIntVars &&
-                            sourceRealCount == projection.model.numRealVars,
+                        sourceBoolCount == projection.original.numBoolVars &&
+                            sourceIntCount == projection.original.numIntVars &&
+                            sourceRealCount == projection.original.numRealVars,
                     )
                     require(
                         this.integerCoordinates == execution.source.integerCoordinates &&
-                            this.realCoordinates == execution.source.realCoordinates,
+                            this.realCoordinates == execution.source.realCoordinates.take(sourceRealCount),
                     )
                 }
             }

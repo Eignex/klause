@@ -309,13 +309,23 @@ class PreparedSourcePlan private constructor(
     fun withObjective(
         objective: QuadraticObjectiveSpec,
         sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
+    ): PreparedSourcePlan = withObjective(objective, sense, null)
+
+    internal fun withObjective(
+        objective: QuadraticObjectiveSpec,
+        sense: ObjectiveSense,
+        workingLinearObjective: LinearObjective?,
     ): PreparedSourcePlan {
         require(!hasLinearSourceCoordinates && sourceWeightedClauses == null) {
             "the source retains its embedded original objective"
         }
         return PreparedSourcePlan(
             preparation,
-            PreparedOperationBinding(quadraticObjective = objective, quadraticSense = sense),
+            PreparedOperationBinding(
+                quadraticObjective = objective,
+                quadraticSense = sense,
+                workingLinearObjective = workingLinearObjective,
+            ),
         )
     }
 
@@ -710,8 +720,10 @@ internal fun Problem.preparePolynomialExecutionPlan(
     } else {
         emptyList()
     }
-    val sourceBools = (original as? PolynomialRealProblem)?.sourceBoolCount ?: numBoolVars
-    val sourceReals = (original as? PolynomialRealProblem)?.sourceRealCount ?: numRealVars
+    val sourceBools = (original as? PolynomialRealProblem)?.sourceBoolCount
+        ?: (original as? Problem)?.numBoolVars ?: numBoolVars
+    val sourceReals = (original as? PolynomialRealProblem)?.sourceRealCount
+        ?: (original as? Problem)?.numRealVars ?: numRealVars
     val execution = if (cause == null) {
         PreparedExecution.Polynomial(requireNotNull(polynomial))
     } else {

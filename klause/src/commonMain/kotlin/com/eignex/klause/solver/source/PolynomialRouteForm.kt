@@ -2,11 +2,11 @@ package com.eignex.klause.solver.source
 
 /** What a polynomial route decides, which fixes the arithmetic and the preparation its source admits. */
 enum class PolynomialRouteForm {
-    /** A factor model without an objective, or with an affine one that is not an [EXACT_OBJECTIVE]. */
+    /** A factor model without an objective, with a lowered numerical quadratic objective, or with an affine one. */
     FACTOR_MODEL,
 
     /**
-     * A factor model whose objective needs exact completion: a quadratic one, or a maximized affine one with a
+     * A factor model whose objective needs exact completion: an exact quadratic one, or a maximized affine one with a
      * coefficient or constant equal to [Long.MIN_VALUE]. A positive feasibility tolerance leaves it undecided.
      */
     EXACT_OBJECTIVE,

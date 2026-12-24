@@ -15,7 +15,7 @@ val PreparedSourceInvocation.sourceLinearObjective: LinearSourceObjective? get()
     (source.originalSource as? com.eignex.klause.ir.LinearSourceProblem)?.objective
 
 internal val PreparedSourceInvocation.workingLinearObjective: LinearObjective?
-    get() = linearSource?.objective ?: request.objective
+    get() = linearSource?.objective ?: factorQuadratic?.linearObjective ?: request.objective
 
 /** Original direction captured independently of the engine's minimized objective. */
 val PreparedSourceInvocation.maximizeSourceObjective: Boolean get() = request.maximize

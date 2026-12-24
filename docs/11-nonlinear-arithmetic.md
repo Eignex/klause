@@ -107,9 +107,9 @@ solution early. A rounded solution is simply checked. A guess from local search 
 integers and asks the polynomial procedure to complete the reals. A failed guess rules out
 that guess and nothing more.
 
-In numerical FlatZinc, integer models that finite search cannot take use the box search of
+In numerical mode, open integer models that finite search cannot take use the box search of
 the previous section, where the final check still computes the integer part exactly. That
-route also optimizes linear objectives, with the bounds and gap of that search.
+route also optimizes linear and quadratic objectives, with the bounds and gap of that search.
 
 ## Polynomial reals
 
