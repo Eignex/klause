@@ -229,19 +229,19 @@ class PortfolioIncumbentAcceptanceTest {
         }
     }
 
+    // Publishes the point `value` and then gives up.
+    private fun improvingSearch(value: Long) = TrackingResumableSearch(
+        MinimizeResult.Unknown(TerminationReason.Unsupported),
+        MinimizeResult.BestFound(
+            Sample(BooleanArray(0), longArrayOf(value)), value.toDouble(), TerminationReason.BudgetExhausted,
+        ),
+    )
+
     @Test
     fun `a rejected improvement should not become the sequential optimum`() {
-        val valid = Sample(BooleanArray(0), longArrayOf(10))
-        val rejected = Sample(BooleanArray(0), longArrayOf(5))
         val later = Sample(BooleanArray(0), longArrayOf(7))
-        val first = TrackingResumableSearch(
-            MinimizeResult.Unknown(TerminationReason.Unsupported),
-            MinimizeResult.BestFound(valid, 10.0, TerminationReason.BudgetExhausted),
-        )
-        val second = TrackingResumableSearch(
-            MinimizeResult.Unknown(TerminationReason.Unsupported),
-            MinimizeResult.BestFound(rejected, 5.0, TerminationReason.BudgetExhausted),
-        )
+        val first = improvingSearch(10L)
+        val second = improvingSearch(5L)
         val third = TrackingResumableSearch(MinimizeResult.Optimal(later, 7.0))
         val seen = mutableListOf<Long>()
         val portfolio = Portfolio.thompson(
@@ -269,18 +269,8 @@ class PortfolioIncumbentAcceptanceTest {
 
     @Test
     fun `nonimproving candidates should not reach the output callback`() {
-        val valid = Sample(BooleanArray(0), longArrayOf(10))
-        val worse = Sample(BooleanArray(0), longArrayOf(11))
-        val first = TrackingResumableSearch(
-            MinimizeResult.Unknown(TerminationReason.Unsupported),
-            MinimizeResult.BestFound(valid, 10.0, TerminationReason.BudgetExhausted),
-        )
-        val second = TrackingResumableSearch(
-            MinimizeResult.Unknown(TerminationReason.Unsupported),
-            MinimizeResult.BestFound(worse, 11.0, TerminationReason.BudgetExhausted),
-        )
         val portfolio = Portfolio.thompson(
-            listOf(trackingWorker("valid", 0, first), trackingWorker("worse", 1, second)),
+            listOf(trackingWorker("valid", 0, improvingSearch(10L)), trackingWorker("worse", 1, improvingSearch(11L))),
         )
         val seen = mutableListOf<Long>()
 
@@ -428,36 +418,34 @@ class PortfolioIncumbentAcceptanceTest {
         assertEquals(listOf("denier"), faults.map { it.workerLabel })
     }
 
+    // Minimizes over an arm `label` whose terminal gets `verification` and a sibling reporting runs to `onSibling`.
+    private fun runWithTerminal(
+        label: String,
+        verification: Verification<Unit, Unit>,
+        onAccepted: () -> Unit,
+        onSibling: () -> Unit,
+    ): MinimizeResult {
+        val unknown = MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
+        val workers = listOf(
+            trackingWorker(label, 0, TrackingResumableSearch(unknown)),
+            trackingWorker("sibling", 1, TrackingResumableSearch(unknown, onRun = onSibling)),
+        )
+        val checker = PortfolioTerminalCheck { worker, _ ->
+            if (worker.armId == 0) PortfolioTerminalPublication(verification, onAccepted) else null
+        }
+        return Portfolio.thompson(workers).use {
+            it.minimize(ExecutionControl.Never, null, PortfolioIncumbents.floating(), checker)
+        }
+    }
+
     @Test
     fun `accepted native terminal should end the shared schedule without claiming scalar optimality`() {
         var siblingEntered = false
         var accepted = 0
-        val complete = trackingWorker(
-            "complete",
-            0,
-            TrackingResumableSearch(MinimizeResult.Unknown(TerminationReason.BudgetExhausted)),
-        )
-        val sibling = trackingWorker(
-            "sibling",
-            1,
-            TrackingResumableSearch(
-                MinimizeResult.Unknown(TerminationReason.BudgetExhausted),
-                onRun = { siblingEntered = true },
-            ),
-        )
-        val checker = PortfolioTerminalCheck { worker, _ ->
-            if (worker.armId == 0) {
-                PortfolioTerminalPublication(Verification.Accepted(Candidate(Unit, Unit))) {
-                    accepted++
-                }
-            } else {
-                null
-            }
-        }
 
-        val result = Portfolio.thompson(listOf(complete, sibling)).use {
-            it.minimize(ExecutionControl.Never, null, PortfolioIncumbents.floating(), checker)
-        }
+        val result = runWithTerminal(
+            "complete", Verification.Accepted(Candidate(Unit, Unit)), { accepted++ }, { siblingEntered = true },
+        )
 
         assertIs<MinimizeResult.Unknown>(result)
         assertEquals(1, accepted)
@@ -468,32 +456,10 @@ class PortfolioIncumbentAcceptanceTest {
     fun `rejected native terminal should quarantine its producer and admit its sibling`() {
         var siblingEntered = false
         var accepted = false
-        val complete = trackingWorker(
-            "foreign",
-            0,
-            TrackingResumableSearch(MinimizeResult.Unknown(TerminationReason.BudgetExhausted)),
-        )
-        val sibling = trackingWorker(
-            "sibling",
-            1,
-            TrackingResumableSearch(
-                MinimizeResult.Unknown(TerminationReason.BudgetExhausted),
-                onRun = { siblingEntered = true },
-            ),
-        )
-        val checker = PortfolioTerminalCheck { worker, _ ->
-            if (worker.armId == 0) {
-                PortfolioTerminalPublication(Verification.Rejected("foreign source scope")) {
-                    accepted = true
-                }
-            } else {
-                null
-            }
-        }
 
-        val result = Portfolio.thompson(listOf(complete, sibling)).use {
-            it.minimize(ExecutionControl.Never, null, PortfolioIncumbents.floating(), checker)
-        }
+        val result = runWithTerminal(
+            "foreign", Verification.Rejected("foreign source scope"), { accepted = true }, { siblingEntered = true },
+        )
 
         assertIs<MinimizeResult.Unknown>(result)
         assertEquals(true, siblingEntered)
