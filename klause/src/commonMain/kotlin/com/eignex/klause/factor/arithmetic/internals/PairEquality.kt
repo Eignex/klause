@@ -1,0 +1,434 @@
+package com.eignex.klause.factor.arithmetic.internals
+
+import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.ceilingOrNull
+import com.eignex.klause.ir.floorOrNull
+import com.eignex.klause.ir.forEachValue
+import com.eignex.klause.propagation.PropagationState
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.addExactOrNull
+import com.eignex.util.numbers.div
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.subExactOrNull
+import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.unaryMinus
+
+// Advisory cached x-value witnessing `x ∈ D(x)` and its image `y ∈ D(y)` for an unassigned 2-variable
+// equality/offset. Drift across push/pop is intentional: `hasWitness` re-validates membership on every wake.
+private class PairWitness(var value: Long)
+
+// Two-variable linear equality reduced from equal-magnitude coefficients `c·x ± c·y == bound`:
+// `x - y == offset` (`sameSign = false`) or `x + y == offset` (`sameSign = true`).
+internal class PairEquality(
+    val x: Int,
+    val y: Int,
+    val sameSign: Boolean,
+    val offset: Long,
+) {
+    // Only invoked inside the verified overlap `[loX, hiX]` / `[loY, hiY]`, where arithmetic cannot overflow.
+    private fun yOf(xv: Long): Long = if (sameSign) offset - xv else xv - offset
+
+    private fun xOf(yv: Long): Long = if (sameSign) offset - yv else yv + offset
+
+    private inline fun <R> withOverlap(
+        dx: IntDomain,
+        dy: IntDomain,
+        onEmpty: (xBelowY: Boolean) -> R,
+        onOverlap: (loX: Long, hiX: Long, yLoReaches: Boolean, yHiReaches: Boolean) -> R,
+    ): R {
+        val yLo: Long
+        val yLoValid: Boolean
+        if (sameSign) {
+            val v = subExactOrNull(offset, dy.max)
+            if (v == null) {
+                if (dy.max < 0L) return onEmpty(true)
+                yLo = Long.MIN_VALUE
+                yLoValid = false
+            } else {
+                if (v > dx.max) return onEmpty(true)
+                yLo = v
+                yLoValid = true
+            }
+        } else {
+            val v = addExactOrNull(dy.min, offset)
+            if (v == null) {
+                if (offset > 0L) return onEmpty(true)
+                yLo = Long.MIN_VALUE
+                yLoValid = false
+            } else {
+                if (v > dx.max) return onEmpty(true)
+                yLo = v
+                yLoValid = true
+            }
+        }
+
+        val yHi: Long
+        val yHiValid: Boolean
+        if (sameSign) {
+            val v = subExactOrNull(offset, dy.min)
+            if (v == null) {
+                if (dy.min > 0L) return onEmpty(false)
+                yHi = Long.MAX_VALUE
+                yHiValid = false
+            } else {
+                if (v < dx.min) return onEmpty(false)
+                yHi = v
+                yHiValid = true
+            }
+        } else {
+            val v = addExactOrNull(dy.max, offset)
+            if (v == null) {
+                if (offset < 0L) return onEmpty(false)
+                yHi = Long.MAX_VALUE
+                yHiValid = false
+            } else {
+                if (v < dx.min) return onEmpty(false)
+                yHi = v
+                yHiValid = true
+            }
+        }
+
+        val loX = if (yLoValid && yLo > dx.min) yLo else dx.min
+        val hiX = if (yHiValid && yHi < dx.max) yHi else dx.max
+        return onOverlap(loX, hiX, yLoValid && yLo >= dx.min, yHiValid && yHi <= dx.max)
+    }
+
+    // Returns false only when `D(x)` and `D(y)` are proven disjoint under the relation. Non-pruning wakes are
+    // O(1) when both domains are contiguous or the cached witness in `state.refPayload[factorId]` survives.
+    fun hasWitness(state: PropagationState, factorId: Int): Boolean {
+        val dx = state.intDomains[x]
+        val dy = state.intDomains[y]
+        return withOverlap(
+            dx,
+            dy,
+            onEmpty = { false },
+            onOverlap = { loX, hiX, _, _ ->
+                if (dx.holeCount == 0L && dy.holeCount == 0L) return@withOverlap true
+                val cached = if (factorId in 0 until state.refPayload.size) {
+                    state.refPayload[factorId] as? PairWitness
+                } else {
+                    null
+                }
+                if (cached != null) {
+                    val w = cached.value
+                    if (w in loX..hiX && w in dx && yOf(w) in dy) return@withOverlap true
+                }
+                val loY = if (sameSign) offset - hiX else loX - offset
+                val hiY = if (sameSign) offset - loX else hiX - offset
+                if (dx.holeCount == 0L) {
+                    val wy = dy.ceilingOrNull(loY)
+                    if (wy != null && wy <= hiY) {
+                        saveWitness(state, factorId, cached, xOf(wy))
+                        return@withOverlap true
+                    }
+                    return@withOverlap false
+                }
+                if (dy.holeCount == 0L) {
+                    val wx = dx.ceilingOrNull(loX)
+                    if (wx != null && wx <= hiX) {
+                        saveWitness(state, factorId, cached, wx)
+                        return@withOverlap true
+                    }
+                    return@withOverlap false
+                }
+                findWitnessLeapfrog(state, factorId, cached, dx, dy, loX, hiX, loY, hiY)
+            },
+        )
+    }
+
+    private fun saveWitness(state: PropagationState, factorId: Int, cached: PairWitness?, value: Long) {
+        if (cached != null) {
+            cached.value = value
+        } else if (factorId in 0 until state.refPayload.size) {
+            state.refPayload[factorId] = PairWitness(value)
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun findWitnessLeapfrog(
+        state: PropagationState,
+        factorId: Int,
+        cached: PairWitness?,
+        dx: IntDomain,
+        dy: IntDomain,
+        loX: Long,
+        hiX: Long,
+        loY: Long,
+        hiY: Long,
+    ): Boolean {
+        var cx = loX
+        var steps = 0L
+        while (steps < DEFAULT_DOMAIN_WALK_CAP) {
+            steps++
+            state.work++
+            val xNext = dx.ceilingOrNull(cx) ?: return false
+            if (xNext > hiX) return false
+            val yTarget = yOf(xNext)
+            if (yTarget in dy) {
+                saveWitness(state, factorId, cached, xNext)
+                return true
+            }
+            cx = if (sameSign) {
+                val yPrev = dy.floorOrNull(yTarget) ?: return false
+                if (yPrev < loY) return false
+                xOf(yPrev)
+            } else {
+                val yNext = dy.ceilingOrNull(yTarget) ?: return false
+                if (yNext > hiY) return false
+                xOf(yNext)
+            }
+            if (cx > hiX) return false
+        }
+        // Above the walk cap, conservatively report a witness; checking resumes once domains narrow.
+        return true
+    }
+
+    // Mirrors interior holes bidirectionally under an active equality (`cause` false), citing `[cause, src == v]`
+    // (or `[cause]` when `v` is already absent from the root domain of `src`).
+    fun mirrorHoles(state: PropagationState, cause: Int): Boolean {
+        val dx = state.intDomains[x]
+        val dy = state.intDomains[y]
+        if (dx.holeCount == 0L && dy.holeCount == 0L) return true
+        val yHadHoles = dy.holeCount > 0L
+        val rootFact = state.currentLevel == 0
+        if (dx.holeCount > 0L && !mirrorOneWay(state, x, y, xToY = true, cause, rootFact)) return false
+        if (yHadHoles && state.intDomains[y].holeCount > 0L &&
+            !mirrorOneWay(state, y, x, xToY = false, cause, rootFact)
+        ) {
+            return false
+        }
+        return true
+    }
+
+    @Suppress("LongParameterList")
+    private fun mirrorOneWay(
+        state: PropagationState,
+        src: Int,
+        dst: Int,
+        xToY: Boolean,
+        cause: Int,
+        rootFact: Boolean,
+    ): Boolean {
+        val dx = state.intDomains[x]
+        val dy = state.intDomains[y]
+        return withOverlap(
+            dx,
+            dy,
+            onEmpty = { false },
+            onOverlap = { loX, hiX, _, _ ->
+                val loY = if (sameSign) offset - hiX else loX - offset
+                val hiY = if (sameSign) offset - loX else hiX - offset
+                val dSrc = if (xToY) dx else dy
+                val dDst = if (xToY) dy else dx
+                val loSrc = if (xToY) loX else loY
+                val hiSrc = if (xToY) hiX else hiY
+                val loDst = if (xToY) loY else loX
+                val hiDst = if (xToY) hiY else hiX
+                val srcRoot = state.rootDomains[src]
+                fun excludeMapped(srcVal: Long, dstVal: Long): Boolean {
+                    val reason = when {
+                        rootFact -> null
+                        srcVal in srcRoot -> intArrayOf(cause, Lit.make(state.atomVarEq(src, srcVal), true))
+                        else -> intArrayOf(cause)
+                    }
+                    return state.excludeIntValue(dst, dstVal, reason)
+                }
+                if (dSrc.holeCount <= DEFAULT_DOMAIN_WALK_CAP && dSrc.holeCount <= dDst.valueCount) {
+                    var ok = true
+                    dSrc.forEachHoleInRange(loSrc, hiSrc) { srcVal ->
+                        if (!ok) return@forEachHoleInRange
+                        state.work++
+                        val dstVal = if (xToY) yOf(srcVal) else xOf(srcVal)
+                        if (dstVal in state.intDomains[dst] && !excludeMapped(srcVal, dstVal)) ok = false
+                    }
+                    ok
+                } else {
+                    dDst.spanOrNull(DEFAULT_DOMAIN_WALK_CAP)?.forEachValue { dstVal ->
+                        state.work++
+                        if (dstVal in loDst..hiDst) {
+                            val srcVal = if (xToY) xOf(dstVal) else yOf(dstVal)
+                            if (srcVal !in dSrc && dstVal in state.intDomains[dst] && !excludeMapped(srcVal, dstVal)) {
+                                return@withOverlap false
+                            }
+                        }
+                    }
+                    true
+                }
+            },
+        )
+    }
+
+    // Minimal clause proving `D(x)` and `D(y)` share no compatible pair: `extraLit` (when present), the two bounds
+    // framing the overlap `[loX, hiX]`, and one hole atom per root-compatible value inside `[loX, hiX]`.
+    fun disjointReason(state: PropagationState, extraLit: Int?): IntArray? {
+        val dx = state.intDomains[x]
+        val dy = state.intDomains[y]
+        val rootX = state.rootDomains[x]
+        val rootY = state.rootDomains[y]
+        val out = IntArrayList()
+        val seen = IntHashSet()
+        fun addLit(lit: Int) {
+            if (lit != Lit.NONE && seen.add(lit)) out.add(lit)
+        }
+        if (extraLit != null) addLit(extraLit)
+        fun citeXMin() {
+            if (dx.min > rootX.min) addLit(Lit.make(state.atomVarGe(x, dx.min), false))
+        }
+        fun citeXMax() {
+            if (dx.max < rootX.max) addLit(Lit.make(state.atomVarLe(x, dx.max), false))
+        }
+        fun citeYLoInX() {
+            if (sameSign) {
+                if (dy.max < rootY.max) addLit(Lit.make(state.atomVarLe(y, dy.max), false))
+            } else {
+                if (dy.min > rootY.min) addLit(Lit.make(state.atomVarGe(y, dy.min), false))
+            }
+        }
+        fun citeYHiInX() {
+            if (sameSign) {
+                if (dy.min > rootY.min) addLit(Lit.make(state.atomVarGe(y, dy.min), false))
+            } else {
+                if (dy.max < rootY.max) addLit(Lit.make(state.atomVarLe(y, dy.max), false))
+            }
+        }
+        val yLoAtRoot = if (sameSign) dy.max >= rootY.max else dy.min <= rootY.min
+        val yHiAtRoot = if (sameSign) dy.min <= rootY.min else dy.max >= rootY.max
+
+        withOverlap(
+            dx,
+            dy,
+            onEmpty = { xBelowY ->
+                if (xBelowY) {
+                    citeXMax()
+                    citeYLoInX()
+                } else {
+                    citeXMin()
+                    citeYHiInX()
+                }
+            },
+            onOverlap = { loX, hiX, yLoReaches, yHiReaches ->
+                if (loX == dx.min) {
+                    if (dx.min > rootX.min && (!yLoReaches || !yLoAtRoot)) citeXMin()
+                } else {
+                    citeYLoInX()
+                }
+                if (hiX == dx.max) {
+                    if (dx.max < rootX.max && (!yHiReaches || !yHiAtRoot)) citeXMax()
+                } else {
+                    citeYHiInX()
+                }
+                val loY = if (sameSign) offset - hiX else loX - offset
+                val hiY = if (sameSign) offset - loX else hiX - offset
+                citeOverlapHoles(state, dx, dy, rootX, rootY, loX, hiX, loY, hiY, ::addLit)
+            },
+        )
+        return if (out.isEmpty()) null else out.toIntArray()
+    }
+
+    @Suppress("LongParameterList")
+    private fun citeOverlapHoles(
+        state: PropagationState,
+        dx: IntDomain,
+        dy: IntDomain,
+        rootX: IntDomain,
+        rootY: IntDomain,
+        loX: Long,
+        hiX: Long,
+        loY: Long,
+        hiY: Long,
+        addLit: (Int) -> Unit,
+    ) {
+        if (dx.holeCount > 0L) {
+            val xMembers = rootX.spanOrNull(dx.holeCount)
+            if (xMembers != null) {
+                xMembers.forEachValue { vx ->
+                    state.work++
+                    if (vx in loX..hiX && vx !in dx && yOf(vx) in rootY) {
+                        addLit(Lit.make(state.atomVarEq(x, vx), true))
+                    }
+                }
+            } else {
+                dx.forEachHoleInRange(loX, hiX) { vx ->
+                    state.work++
+                    if (vx in rootX && yOf(vx) in rootY) {
+                        addLit(Lit.make(state.atomVarEq(x, vx), true))
+                    }
+                }
+            }
+        }
+        if (dy.holeCount > 0L) {
+            val yMembers = rootY.spanOrNull(dy.holeCount)
+            if (yMembers != null) {
+                yMembers.forEachValue { vy ->
+                    state.work++
+                    if (vy in loY..hiY && vy !in dy) {
+                        val vx = xOf(vy)
+                        if (vx in dx && vx in rootX) {
+                            addLit(Lit.make(state.atomVarEq(y, vy), true))
+                        }
+                    }
+                }
+            } else {
+                dy.forEachHoleInRange(loY, hiY) { vy ->
+                    state.work++
+                    if (vy in rootY) {
+                        val vx = xOf(vy)
+                        if (vx in dx && vx in rootX) {
+                            addLit(Lit.make(state.atomVarEq(y, vy), true))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        // Classifies a 2-variable equality/reified-disequality row: returns a [PairEquality] when it reduces to
+        // `x ± y == offset` with a Long offset, `IMPOSSIBLE` when equal-magnitude coefficients cannot divide the
+        // bound, or `null` otherwise.
+        @Suppress("LongParameterList")
+        fun classify(
+            vars: IntArray,
+            op: LinearOp,
+            equivalent: Boolean,
+            compactCoeffs: LongArray?,
+            compactBound: Long,
+            wideCoeffs: Array<BigInt>?,
+            wideBound: BigInt?,
+        ): Any? {
+            if (vars.size != 2 || (op != LinearOp.EQ && !(equivalent && op == LinearOp.NE))) return null
+            if (compactCoeffs != null) {
+                val c0 = compactCoeffs[0]
+                val c1 = compactCoeffs[1]
+                if (c0 == 0L) return null
+                val sameSign = c0 == c1
+                val oppositeSign = c0 != Long.MIN_VALUE && c0 == -c1
+                if (!sameSign && !oppositeSign) return null
+                if (c0 != -1L && compactBound % c0 != 0L) return IMPOSSIBLE
+                if (c0 == -1L && compactBound == Long.MIN_VALUE) return null
+                return PairEquality(vars[0], vars[1], sameSign, compactBound / c0)
+            }
+            val wide = checkNotNull(wideCoeffs)
+            val c0 = wide[0]
+            val c1 = wide[1]
+            if (c0 == BIG_ZERO) return null
+            val sameSign = c0 == c1
+            val oppositeSign = c0 == -c1
+            if (!sameSign && !oppositeSign) return null
+            val bound = checkNotNull(wideBound)
+            val quotient = bound / c0
+            if (quotient * c0 != bound) return IMPOSSIBLE
+            if (!quotient.fitsLong()) return null
+            return PairEquality(vars[0], vars[1], sameSign, quotient.toLongExact())
+        }
+
+        val IMPOSSIBLE: Any = Any()
+    }
+}
