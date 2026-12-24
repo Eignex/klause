@@ -11,8 +11,7 @@ class MipGeneralConstraintModeTest {
             "--exact", suffix = ".lp",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 2.5" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 2.5")
     }
 
     @Test
@@ -39,8 +38,7 @@ class MipGeneralConstraintModeTest {
             "--exact", "--unbounded-int-hi", "0",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 1" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 1")
     }
 
     @Test

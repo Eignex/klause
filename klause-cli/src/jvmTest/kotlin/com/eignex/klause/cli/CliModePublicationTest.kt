@@ -61,6 +61,8 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class CliModePublicationTest {
+    private val x = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
+
     @Test
     fun `a linear gap completion should print optimal while retaining its proved bound`() {
         val integer = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
@@ -190,11 +192,10 @@ class CliModePublicationTest {
             "-e", "cp", "--presolve", "off",
         )
 
-        assertTrue("sat" in text.lines(), text)
-        assertTrue("; optimizationStatus=unattained-infimum" in text.lines(), text)
-        assertTrue("; objectiveBound=5" in text.lines(), text)
-        assertTrue("; objectiveBoundDirection=lower" in text.lines(), text)
-        assertTrue("; objectiveBoundStrict=true" in text.lines(), text)
+        assertPrints(
+            text, "sat", "; optimizationStatus=unattained-infimum", "; objectiveBound=5",
+            "; objectiveBoundDirection=lower", "; objectiveBoundStrict=true",
+        )
         assertEquals(1, text.lines().count { it.startsWith("; objective=") }, text)
         assertFalse("; objective=5.0" in text.lines(), text)
         assertFalse("; optimizationStatus=optimal" in text.lines(), text)
@@ -315,25 +316,15 @@ class CliModePublicationTest {
         assertFalse("; objective=0\n" in progress, progress)
         assertFalse("define-fun" in terminal, terminal)
         assertFalse("; objective=" in terminal, terminal)
-        assertTrue("; objectiveBound=0" in terminal.lines(), terminal)
-        assertTrue("; objectiveBoundStrict=true" in terminal.lines(), terminal)
-        assertTrue("; optimizationStatus=unattained-infimum" in terminal.lines(), terminal)
+        assertPrints(
+            terminal, "; objectiveBound=0", "; objectiveBoundStrict=true", "; optimizationStatus=unattained-infimum",
+        )
     }
 
     @Test
     fun `a published incumbent should be reported after the stop interrupts rendering`() {
-        val x = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-        val scope = SourceScope(
-            SourceRevision("cli-linear-stopped", "exact-affine"),
-            objective = SourceObjective("x", ObjectiveSense.MINIMIZE),
-        )
-        val context = SourceProofContext(
-            scope,
-            setOf(x),
-            mapOf("lower" to SourcePremise(SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.ZERO))),
-            mapOf(x to BigFraction.ONE),
-        )
-        val result = OpenTheoryPipeline.optimizeLinear(context)
+        val nonnegative = SourceInequality(mapOf(x to BigFraction.MINUS_ONE), BigFraction.ZERO)
+        val result = OpenTheoryPipeline.optimizeLinear(minimizedX("cli-linear-stopped", nonnegative))
         val receipt = SourceIncumbentPublication(
             1L, assertNotNull(result.incumbent), SourceValue.Rational(assertNotNull(result.value)),
         )
@@ -354,12 +345,7 @@ class CliModePublicationTest {
 
     @Test
     fun `cancelled linear admission should print unknown without an assignment`() {
-        val x = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-        val scope = SourceScope(
-            SourceRevision("cli-linear-cancelled", "exact-affine"),
-            objective = SourceObjective("x", ObjectiveSense.MINIMIZE),
-        )
-        val context = SourceProofContext(scope, setOf(x), emptyMap(), mapOf(x to BigFraction.ONE))
+        val context = minimizedX("cli-linear-cancelled")
         val result = OpenTheoryPipeline.optimizeLinear(context, TheoryParams(cancellation = ExecutionControl { true }))
         val output = SmtLibOutput()
         val publication = ArithmeticPublication(output)
@@ -377,12 +363,7 @@ class CliModePublicationTest {
 
     @Test
     fun `linear unbounded completion should retain the emitted witness without a duplicate objective`() {
-        val x = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-        val scope = SourceScope(
-            SourceRevision("cli-linear-ray", "exact-affine"),
-            objective = SourceObjective("x", ObjectiveSense.MINIMIZE),
-        )
-        val context = SourceProofContext(scope, setOf(x), emptyMap(), mapOf(x to BigFraction.ONE))
+        val context = minimizedX("cli-linear-ray")
         val output = SmtLibOutput()
         val publication = ArithmeticPublication(output)
         val render: (OpenTheoryAssignment) -> String = {
@@ -508,4 +489,15 @@ class CliModePublicationTest {
             assertMentions(output, "_objective = $expected;", "==========")
         }
     }
+
+    // Minimizes x under the given bounds.
+    private fun minimizedX(revision: String, vararg bounds: SourceInequality) = SourceProofContext(
+        SourceScope(
+            SourceRevision(revision, "exact-affine"),
+            objective = SourceObjective("x", ObjectiveSense.MINIMIZE),
+        ),
+        setOf(x),
+        bounds.withIndex().associate { (index, bound) -> "bound$index" to SourcePremise(bound) },
+        mapOf(x to BigFraction.ONE),
+    )
 }

@@ -131,13 +131,7 @@ class SmtLibAdmissionLifecycleTest {
         val document = SmtLib.parse({
             opens++
             check(opens == 1)
-            val source = StringCharSource(text)
-            object : CharSource {
-                override fun next(): String? = source.next()
-                override fun close() {
-                    closes++
-                }
-            }
+            closingSource(text) { closes++ }
         })
 
         assertEquals(mapOf("x" to 0), document.admit().realVarNames)
@@ -194,13 +188,7 @@ class SmtLibAdmissionLifecycleTest {
             SmtLib.parse({
                 opens++
                 check(opens == 1)
-                val source = StringCharSource(")")
-                object : CharSource {
-                    override fun next(): String? = source.next()
-                    override fun close() {
-                        closes++
-                    }
-                }
+                closingSource(")") { closes++ }
             })
         }
         assertEquals(1, opens)
@@ -213,13 +201,7 @@ class SmtLibAdmissionLifecycleTest {
         var closes = 0
         val document = SmtLib.parse({
             opens++
-            val source = StringCharSource("(declare-const x Real) (assert (= (exp x) 1)) (check-sat)")
-            object : CharSource {
-                override fun next(): String? = source.next()
-                override fun close() {
-                    closes++
-                }
-            }
+            closingSource("(declare-const x Real) (assert (= (exp x) 1)) (check-sat)") { closes++ }
         })
         assertEquals(1, opens)
         assertEquals(1, closes)
@@ -305,5 +287,13 @@ class SmtLibAdmissionLifecycleTest {
         val declined = assertIs<DeferredSourceOutcome.Declined>(document.prepare(ProblemSettings(), stop))
         assertEquals(TerminationReason.Cancelled, declined.reason)
         assertIs<DeferredSourceOutcome.Ready>(document.prepare(ProblemSettings()))
+    }
+
+    private fun closingSource(text: String, onClose: () -> Unit): CharSource {
+        val source = StringCharSource(text)
+        return object : CharSource {
+            override fun next(): String? = source.next()
+            override fun close() = onClose()
+        }
     }
 }

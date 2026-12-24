@@ -11,8 +11,7 @@ class MipPiecewiseModeTest {
             "--exact", suffix = ".lp",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 4" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 4")
     }
 
     @Test
@@ -32,8 +31,7 @@ class MipPiecewiseModeTest {
             suffix = ".lp",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 0.5" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 0.5")
     }
 
     @Test
@@ -64,9 +62,7 @@ class MipPiecewiseModeTest {
             "--exact",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 7" in output.lines(), output)
-        assertTrue("v MIN=3 Y=7 Z=6" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 7", "v MIN=3 Y=7 Z=6")
     }
 
     @Test

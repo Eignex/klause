@@ -546,20 +546,7 @@ class SmtQfConformanceTest {
 
     @Test
     fun `retained polymorphic families construct deep array ranks without recursion`() {
-        val parsed = admitSmt("""
-            (declare-sort-parameter A)
-            (declare-const a A)
-            (assert (= a a))
-        """.trimIndent())
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
-        val family = parsed.originalSource!!.polymorphicModel!!
-        var sort: SmtSort = SmtSort.Bool
-        repeat(4096) { sort = SmtSort.Array(SmtSort.Bool, sort) }
-
-        var value = withSmtModelValues(parsed, assignment::boolValue, assignment::intValue,
-            assignment::realValue, ExecutionControl.Never) { values, _ ->
-            requireNotNull(family.instantiate("a", emptyList(), sort, values))
-        }
+        var value = requireNotNull(deepRankValue(ExecutionControl.Never))
 
         var depth = 0
         while (value is SmtValue.Array) {
@@ -574,24 +561,10 @@ class SmtQfConformanceTest {
 
     @Test
     fun `retained deep rank construction observes its current witness allowance`() {
-        val parsed = admitSmt("""
-            (declare-sort-parameter A)
-            (declare-const a A)
-            (assert (= a a))
-        """.trimIndent())
-        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
-        val family = parsed.originalSource!!.polymorphicModel!!
-        var sort: SmtSort = SmtSort.Bool
-        repeat(4096) { sort = SmtSort.Array(SmtSort.Bool, sort) }
         var work = 0L
         val control = ExecutionControl(Cancellation { work >= 100 }, WorkMeter { work += it })
 
-        assertFailsWith<CancellationException> {
-            withSmtModelValues(parsed, assignment::boolValue, assignment::intValue,
-                assignment::realValue, control) { values, _ ->
-                family.instantiate("a", emptyList(), sort, values)
-            }
-        }
+        assertFailsWith<CancellationException> { deepRankValue(control) }
     }
 
     @Test
@@ -689,5 +662,22 @@ class SmtQfConformanceTest {
 
     private fun solve(parsed: SmtLibProblem): OpenTheoryResult = parsed.solveThroughSetup().also {
         if (it is OpenTheoryResult.Unknown) error("inconclusive conformance solve: ${it.reason}")
+    }
+
+    // Instantiates a polymorphic constant at an array of rank 4096 under `control`.
+    private fun deepRankValue(control: ExecutionControl): SmtValue? {
+        val parsed = admitSmt("""
+            (declare-sort-parameter A)
+            (declare-const a A)
+            (assert (= a a))
+        """.trimIndent())
+        val assignment = assertIs<OpenTheoryResult.Sat>(solve(parsed)).assignment
+        val family = parsed.originalSource!!.polymorphicModel!!
+        var sort: SmtSort = SmtSort.Bool
+        repeat(4096) { sort = SmtSort.Array(SmtSort.Bool, sort) }
+        return withSmtModelValues(parsed, assignment::boolValue, assignment::intValue,
+            assignment::realValue, control) { values, _ ->
+            family.instantiate("a", emptyList(), sort, values)
+        }
     }
 }

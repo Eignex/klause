@@ -95,10 +95,9 @@ class CliModePresolveTest {
             out = captureStdout { runCli(arrayOf("--param", "dry-run-presolve=true", smt.absolutePath)) }
         }
 
-        assertTrue("presolve dry-run:" in err, err)
-        assertTrue("open columns: 2 of 2" in err, err)
-        assertTrue("presolveInvocation_SOURCE_" in err, err)
-        assertTrue("presolveUnattributedWork=" in err, err)
+        assertMentions(
+            err, "presolve dry-run:", "open columns: 2 of 2", "presolveInvocation_SOURCE_", "presolveUnattributedWork=",
+        )
         assertTrue("sat" !in out, out)
     }
 

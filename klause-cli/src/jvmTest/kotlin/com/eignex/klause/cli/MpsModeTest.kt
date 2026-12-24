@@ -32,24 +32,7 @@ class MpsModeTest {
     fun `a numerical MPS power with an inactive semiinteger exponent should optimize its constant value`() {
         val output = solveSource(
             ".mps",
-            """
-            NAME POWER
-            OBJSENSE MAX
-            ROWS
-             N COST
-            COLUMNS
-                x COST 0
-                degree COST 0
-            BOUNDS
-             FX B x -2
-             LO B degree 1.25
-             SI B degree 1.75
-            NLOBJ
-                POW -1 -1
-                VARIABLE x 0
-                VARIABLE degree 0
-            ENDATA
-            """.trimIndent(),
+            powerSource("LO B degree 1.25", "SI B degree 1.75"),
             "-p", "1", "--param", "node-limit=100",
         )
 
@@ -60,23 +43,7 @@ class MpsModeTest {
     fun `an exact MPS power should use a fixed real exponent`() {
         val output = solveSource(
             ".mps",
-            """
-            NAME POWER
-            OBJSENSE MAX
-            ROWS
-             N COST
-            COLUMNS
-                x COST 0
-                degree COST 0
-            BOUNDS
-             FX B x -2
-             FX B degree 2
-            NLOBJ
-                POW -1 -1
-                VARIABLE x 0
-                VARIABLE degree 0
-            ENDATA
-            """.trimIndent(),
+            powerSource("FX B degree 2"),
             "--exact", "-p", "1", "--param", "node-limit=20",
         )
 
@@ -274,10 +241,9 @@ class MpsModeTest {
             "-s", "-p", "1", "--exact",
         )
 
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o 0" in text.lines(), text)
-        assertTrue("c frontendRoutingOutcome=open" in text.lines(), text)
-        assertTrue("c reportedBackend=linear-authority" in text.lines(), text)
+        assertPrints(
+            text, "s OPTIMUM FOUND", "o 0", "c frontendRoutingOutcome=open", "c reportedBackend=linear-authority",
+        )
         assertFalse("declaredTheoryRoute=" in text, text)
     }
 
@@ -478,9 +444,8 @@ class MpsModeTest {
             "-e", "cp", "-p", "1",
         )
 
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
+        assertPrints(text, "s OPTIMUM FOUND", "c MPS source tolerance witness")
         assertTrue("optimizationStatus=attained-optimum" in text, text)
-        assertTrue("c MPS source tolerance witness" in text.lines(), text)
         assertFalse("exact original MPS source witness" in text, text)
     }
 
@@ -719,4 +684,23 @@ class MpsModeTest {
 
     private fun looseGap(model: String): String =
         solveSource(".mps", model, "-e", "cp", "-p", "1", "--source-relative-optimality-tolerance", "1/2")
+
+    // Maximizes the power x^degree at x = -2 under the given bounds of the degree.
+    private fun powerSource(vararg bounds: String) = """
+        NAME POWER
+        OBJSENSE MAX
+        ROWS
+         N COST
+        COLUMNS
+            x COST 0
+            degree COST 0
+        BOUNDS
+         FX B x -2
+        ${bounds.joinToString("\n        ") { " $it" }}
+        NLOBJ
+            POW -1 -1
+            VARIABLE x 0
+            VARIABLE degree 0
+        ENDATA
+    """.trimIndent()
 }

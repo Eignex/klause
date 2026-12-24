@@ -105,28 +105,21 @@ class FlatZincFloatSelectionTest {
 
     @Test
     fun `float selection should preserve repeated entries over a wide source index`() {
-        val model = FlatZincParser(
-            FlatZincLexer(
-                """
+        val program = parseFlatZinc(
+            """
             var 0..4294967297: i;
             var 0.0..1.0: x;
             constraint array_float_element(i, [0.0, 0.5, 0.5, 1.0], x);
             solve satisfy;
-                """.trimIndent(),
-            ),
-        ).parse()
-        val program = FlatZincCompiler(model).compile()
+            """.trimIndent(),
+        )
         val value = program.floatVarsByName.getValue("x")
         val index = program.intVarsByName.getValue("i")
         val solver = BacktrackSolver(program.problem.bake())
 
         for ((selected, expected) in listOf(1L to 0.0, 2L to 0.5, 3L to 0.5, 4L to 1.0)) {
-            val result = solver.solve(
-                BacktrackParams(
-                    randomSeed = 0,
-                    assumptions = Assumptions(ints = mapOf(index to selected)),
-                ),
-            )
+            val pinned = Assumptions(ints = mapOf(index to selected))
+            val result = solver.solve(BacktrackParams(randomSeed = 0, assumptions = pinned))
 
             val sample = assertIs<SolveResult.Sat>(result).assignment
             assertEquals(expected, sample.approximateRealValue(value.varId))
@@ -136,27 +129,20 @@ class FlatZincFloatSelectionTest {
 
     @Test
     fun `float selection should exclude source indexes outside the array`() {
-        val model = FlatZincParser(
-            FlatZincLexer(
-                """
+        val program = parseFlatZinc(
+            """
             var 0..3: i;
             var 0.0..1.0: x;
             constraint array_float_element(i, [0.0, 1.0], x);
             solve satisfy;
-                """.trimIndent(),
-            ),
-        ).parse()
-        val program = FlatZincCompiler(model).compile()
+            """.trimIndent(),
+        )
         val index = program.intVarsByName.getValue("i")
         val solver = BacktrackSolver(program.problem.bake())
 
         for (selected in listOf(0L, 3L)) {
-            val result = solver.solve(
-                BacktrackParams(
-                    randomSeed = 0,
-                    assumptions = Assumptions(ints = mapOf(index to selected)),
-                ),
-            )
+            val pinned = Assumptions(ints = mapOf(index to selected))
+            val result = solver.solve(BacktrackParams(randomSeed = 0, assumptions = pinned))
 
             assertIs<SolveResult.Unsat>(result)
         }
@@ -165,9 +151,8 @@ class FlatZincFloatSelectionTest {
     @Test
     fun `float extrema should retain the result coordinate units`() {
         for ((operation, selected, expected) in listOf(Triple("float_min", 0, -1.0), Triple("float_max", 2, 2.0))) {
-            val model = FlatZincParser(
-                FlatZincLexer(
-                    """
+            val program = parseFlatZinc(
+                """
                 var 1..1: i;
                 var -1.0..1.0: x;
                 var 0.0..2.0: y;
@@ -176,10 +161,8 @@ class FlatZincFloatSelectionTest {
                 constraint float_eq(y, $selected.0);
                 constraint $operation(x, y, r);
                 solve satisfy;
-                    """.trimIndent(),
-                ),
-            ).parse()
-            val program = FlatZincCompiler(model).compile()
+                """.trimIndent(),
+            )
 
             val result = BacktrackSolver.source(program.problem).solve(BacktrackParams(randomSeed = 0L))
 

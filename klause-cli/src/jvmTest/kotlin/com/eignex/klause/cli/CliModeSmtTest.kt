@@ -63,9 +63,8 @@ class CliModeSmtTest {
             "-e", "cp", "-s",
         )
 
-        assertTrue("sat" in output.lines(), output)
+        assertPrints(output, "sat", "; solvePipeline=transcendental-theory", "; declaredTheoryRoute=transcendental")
         assertTrue("(define-fun x () Real ((_ klause-real log) 2.0))" in output, output)
-        assertPrints(output, "; solvePipeline=transcendental-theory", "; declaredTheoryRoute=transcendental")
     }
 
     @Test
@@ -102,11 +101,10 @@ class CliModeSmtTest {
     fun `SMT quadratic optimum should report an exact incumbent and certified bound`() {
         val output = solveSource(".smt2", "(declare-const x Real) (minimize (* x x)) (check-sat)", "-e", "cp", "-s")
 
-        assertTrue("sat" in output.lines(), output)
-        assertTrue("; objective=0.0" in output.lines(), output)
-        assertTrue("; objectiveBound=0.0" in output.lines(), output)
-        assertTrue("; optimizationStatus=optimal" in output.lines(), output)
-        assertTrue("; solvePipeline=quadratic-polynomial" in output.lines(), output)
+        assertPrints(
+            output, "sat", "; objective=0.0", "; objectiveBound=0.0", "; optimizationStatus=optimal",
+            "; solvePipeline=quadratic-polynomial",
+        )
     }
 
     @Test
@@ -296,11 +294,10 @@ class CliModeSmtTest {
 
         assertMentions(output, "; smtTheoryChecks=", "; smtWitnessCandidates=1")
         assertEquals("sat", output.lineSequence().first())
-        assertTrue("; frontendLoadMs=" in output, output)
-        assertTrue("; frontendRoutingMs=" in output, output)
-        assertTrue("; frontendRoutingOutcome=open" in output, output)
-        assertTrue("; solvePipeline=open-theory" in output, output)
-        assertTrue("; declaredTheoryRoute=exact_lra" in output, output)
+        assertMentions(
+            output, "; frontendLoadMs=", "; frontendRoutingMs=", "; frontendRoutingOutcome=open",
+            "; solvePipeline=open-theory", "; declaredTheoryRoute=exact_lra",
+        )
         assertFalse("; nativeCpRootPropagationMs=" in output, output)
         assertFalse("optimizationStatus=" in output, output)
     }
