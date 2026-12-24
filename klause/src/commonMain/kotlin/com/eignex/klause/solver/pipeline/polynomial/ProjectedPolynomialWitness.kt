@@ -58,10 +58,8 @@ private suspend fun SequenceScope<SourceEvidenceCheck?>.projectedPolynomialPoint
     own: (AutoCloseable?) -> Unit,
 ): SourceEvidenceCheck {
     val algebraic = AlgebraicArithmetic(arithmetic)
-    val values = point.algebraicReals ?: point.exactReals?.map(algebraic::rational)
-        ?: if (source.sourceRealCount == 0) emptyList() else {
-            return SourceEvidenceCheck.Unavailable("polynomial witness has no exact source coordinates")
-        }
+    val values = exactQuadraticReals(point, algebraic)
+        ?: return SourceEvidenceCheck.Unavailable("polynomial witness has no exact source coordinates")
     return checkProjectedPolynomialFormula(source.formula, source.totalBoolCount, source.totalRealCount,
         point.bools, values.withIndex().associate { it.index to it.value }, cancellation, arithmetic, limits, own)
 }
@@ -139,15 +137,6 @@ internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomia
             arithmetic.step()
             SourceEvidenceCheck.Checked
         }
-    }
-}
-
-internal suspend fun SequenceScope<SourceEvidenceCheck?>.resumeSourceCheck(
-    cursor: Iterator<SourceEvidenceCheck?>,
-): SourceEvidenceCheck {
-    while (true) {
-        cursor.next()?.let { return it }
-        yield(null)
     }
 }
 

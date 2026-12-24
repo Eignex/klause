@@ -27,6 +27,7 @@ import com.eignex.klause.theory.qfnra.tryPolynomialIntegerRecession
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
+import com.eignex.klause.util.resumeOwned
 import com.eignex.util.numbers.BigFraction
 
 internal sealed interface QuadraticRelaxationResult {
@@ -162,13 +163,7 @@ internal fun <R : Any> boundQuadraticCondition(
                     formula, objective, boolCount, numericCount,
                     QfNraParams(polynomial, polynomialLimits = limits), condition,
                 )
-                own(image)
-                var outcome = image.next()
-                while (outcome == null) {
-                    yield(null)
-                    outcome = image.next()
-                }
-                own(null)
+                val outcome = resumeOwned(image, own)
                 native.observe(outcome.stats)
                 when (outcome) {
                     is PolynomialObjectiveResult.Optimum -> QuadraticRelaxationResult.Minimum(

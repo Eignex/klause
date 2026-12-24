@@ -98,7 +98,7 @@ private fun minimizePolynomial(
     return PolynomialOptimizationExecution(published, scope.stats)
 }
 
-private fun PolynomialTheoryRequest.capture(sample: Sample): Sample = Sample(
+internal fun PolynomialTheoryRequest.capture(sample: Sample): Sample = Sample(
     BooleanArray(problem.sourceBoolCount) { sample.boolValue(it) },
     sample.ints,
     DoubleArray(problem.sourceRealCount) { sample.approximateRealValue(it) },

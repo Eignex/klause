@@ -29,6 +29,7 @@ import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
+import com.eignex.klause.util.resumeOwned
 import kotlin.time.TimeSource
 
 internal fun PolynomialTheoryRequest.prepareSource(
@@ -149,13 +150,7 @@ internal fun PolynomialTheoryRequest.prepareSourceReconstruction(
         yield(null)
         val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
         val checking = prepareQuadraticSourceWitness(originalPlan, point, verification, limits)
-        own(checking)
-        var checked = checking.next()
-        while (checked == null) {
-            yield(null)
-            checked = checking.next()
-        }
-        own(null)
+        val checked = resumeOwned(checking, own)
         yield(PolynomialSourceWitness(if (checked == SourceEvidenceCheck.Checked) point else null))
     }.iterator()
 }

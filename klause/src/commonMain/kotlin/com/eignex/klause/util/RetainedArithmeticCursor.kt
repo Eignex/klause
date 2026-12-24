@@ -35,3 +35,19 @@ internal class RetainedArithmeticCursor<T : Any>(
         own(null)
     }
 }
+
+// Runs `child` to its result inside a cursor being prepared, which owns it until then and passes its pauses on.
+internal suspend inline fun <T, R : Any> SequenceScope<T?>.resumeOwned(
+    child: RetainedArithmeticCursor<R>,
+    own: (AutoCloseable?) -> Unit,
+): R {
+    own(child)
+    while (true) {
+        val result = child.next()
+        if (result != null) {
+            own(null)
+            return result
+        }
+        yield(null)
+    }
+}
