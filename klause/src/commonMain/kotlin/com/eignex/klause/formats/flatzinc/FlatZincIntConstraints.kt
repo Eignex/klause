@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.factor.IntFunctionLowering
+import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
@@ -99,7 +99,7 @@ internal fun FlatZincCompiler.emitIntAbs(c: FznConstraint) {
     expectArity(c, 2)
     val a = resolveIntVar(c.args[0])
     val r = resolveIntVar(c.args[1])
-    factors.addAll(IntFunctionLowering.absFactors(a, r) { newBool() })
+    factors.add(Abs(a, r))
 }
 
 internal fun FlatZincCompiler.emitIntMaxMin(c: FznConstraint, max: Boolean) {
@@ -128,7 +128,7 @@ internal fun FlatZincCompiler.emitIntMod(c: FznConstraint) {
 }
 
 private fun FlatZincCompiler.emitTruncDivMod(a: Int, b: Int, qVar: Int?, remVar: Int?) {
-    val res = IntFunctionLowering.truncatedDivMod(
+    val res = divModRelations.retain(
         a,
         b,
         intDomains[a],
@@ -137,7 +137,6 @@ private fun FlatZincCompiler.emitTruncDivMod(a: Int, b: Int, qVar: Int?, remVar:
         remainder = remVar,
         freshInt = { d -> newInt(d.min, d.max) },
         freshBool = { newBool() },
-        relations = divModRelations,
     )
     factors.addAll(res.factors)
 }

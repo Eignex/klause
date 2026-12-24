@@ -1,6 +1,5 @@
 package com.eignex.klause.compile
 
-import com.eignex.klause.factor.IntFunctionLowering
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
@@ -57,7 +56,7 @@ internal fun Lowering.liftDivMod(num: IntExpr, den: IntExpr, returnRemainder: Bo
     val a = divModOperands.getOrPut(num) { materializeIntVar(lift(num)) }
     val b = divModOperands.getOrPut(den) { materializeIntVar(lift(den)) }
     require(0 !in intDomains[b]) { "div/mod requires denominator domain to exclude 0; got ${intDomains[b]}" }
-    val res = IntFunctionLowering.truncatedDivMod(
+    val res = divModRelations.retain(
         a,
         b,
         intDomains[a],
@@ -65,9 +64,8 @@ internal fun Lowering.liftDivMod(num: IntExpr, den: IntExpr, returnRemainder: Bo
         quotient = null,
         remainder = null,
         freshInt = { d -> newIntVar(d) },
-        freshBool = { newBoolVar() },
-        relations = divModRelations,
         requireQuotient = !returnRemainder,
+        freshBool = { newBoolVar() },
     )
     factors += res.factors
     val resultId = if (returnRemainder) res.remainder else res.quotient
