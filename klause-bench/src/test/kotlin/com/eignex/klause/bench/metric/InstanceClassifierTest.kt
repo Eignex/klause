@@ -127,8 +127,7 @@ class InstanceClassifierTest {
 
         assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, mixed).themes)
         assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, integer).themes)
-        assertEquals("LP", InstanceClassifier.fromSource(Format.MPS, continuous).logic)
-        assertEquals(setOf("lp"), InstanceClassifier.fromSource(Format.MPS, continuous).themes)
+        assertNumerical("LP", Format.MPS, continuous)
     }
 
     @Test
@@ -180,8 +179,7 @@ class InstanceClassifierTest {
         """.trimIndent()
         val pureInt = mps.replace("    y obj 2\n", "")
 
-        assertEquals("MIP", InstanceClassifier.fromSource(Format.MPS, mps).logic)
-        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, mps).themes)
+        assertNumerical("MIP", Format.MPS, mps)
         assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, pureInt).themes)
     }
 
@@ -218,8 +216,7 @@ class InstanceClassifierTest {
         """.trimIndent()
         val pureInt = mps.replace("    y obj 2\n", "")
 
-        assertEquals("MIP", InstanceClassifier.fromSource(Format.MPS, mps).logic)
-        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, mps).themes)
+        assertNumerical("MIP", Format.MPS, mps)
         assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.MPS, pureInt).themes)
     }
 
@@ -329,14 +326,10 @@ class InstanceClassifierTest {
         val continuousNlp = continuous.replace(" 0 0\t# nonlinear", " 1 0\t# nonlinear")
         val minlp = mixedInt.replace(" 0 0\t# nonlinear", " 1 0\t# nonlinear")
 
-        assertEquals("LP", InstanceClassifier.fromSource(Format.AMPL_NL, continuous).logic)
-        assertEquals(setOf("lp"), InstanceClassifier.fromSource(Format.AMPL_NL, continuous).themes)
-        assertEquals("MIP", InstanceClassifier.fromSource(Format.AMPL_NL, mixedInt).logic)
-        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.AMPL_NL, mixedInt).themes)
-        assertEquals("NLP", InstanceClassifier.fromSource(Format.AMPL_NL, continuousNlp).logic)
-        assertEquals(setOf("nlp"), InstanceClassifier.fromSource(Format.AMPL_NL, continuousNlp).themes)
-        assertEquals("MINLP", InstanceClassifier.fromSource(Format.AMPL_NL, minlp).logic)
-        assertEquals(setOf("minlp"), InstanceClassifier.fromSource(Format.AMPL_NL, minlp).themes)
+        assertNumerical("LP", Format.AMPL_NL, continuous)
+        assertNumerical("MIP", Format.AMPL_NL, mixedInt)
+        assertNumerical("NLP", Format.AMPL_NL, continuousNlp)
+        assertNumerical("MINLP", Format.AMPL_NL, minlp)
     }
 
     @Test
@@ -379,16 +372,11 @@ class InstanceClassifierTest {
             End
         """.trimIndent()
 
-        assertEquals("NLP", InstanceClassifier.fromSource(Format.LP, nonlinearLp).logic)
-        assertEquals(setOf("nlp"), InstanceClassifier.fromSource(Format.LP, nonlinearLp).themes)
-        assertEquals("LP", InstanceClassifier.fromSource(Format.LP, linearLp).logic)
-        assertEquals(setOf("lp"), InstanceClassifier.fromSource(Format.LP, linearLp).themes)
-        assertEquals("LP", InstanceClassifier.fromSource(Format.LP, namedRowLp).logic)
-        assertEquals(setOf("lp"), InstanceClassifier.fromSource(Format.LP, namedRowLp).themes)
-        assertEquals("MIP", InstanceClassifier.fromSource(Format.LP, mixedInt).logic)
-        assertEquals(setOf("mip"), InstanceClassifier.fromSource(Format.LP, mixedInt).themes)
-        assertEquals("MINLP", InstanceClassifier.fromSource(Format.LP, nonlinearMip).logic)
-        assertEquals(setOf("minlp"), InstanceClassifier.fromSource(Format.LP, nonlinearMip).themes)
+        assertNumerical("NLP", Format.LP, nonlinearLp)
+        assertNumerical("LP", Format.LP, linearLp)
+        assertNumerical("LP", Format.LP, namedRowLp)
+        assertNumerical("MIP", Format.LP, mixedInt)
+        assertNumerical("MINLP", Format.LP, nonlinearMip)
     }
 
     @Test
@@ -472,5 +460,12 @@ class InstanceClassifierTest {
         assertEquals("nonlinear", features.structure)
         assertEquals("MINLP", features.logic)
         assertEquals(setOf("minlp"), features.themes)
+    }
+
+    // Checks that [source] has the class [logic], which its only theme names in lower case.
+    private fun assertNumerical(logic: String, format: Format, source: String) {
+        val features = InstanceClassifier.fromSource(format, source)
+        assertEquals(logic, features.logic)
+        assertEquals(setOf(logic.lowercase()), features.themes)
     }
 }

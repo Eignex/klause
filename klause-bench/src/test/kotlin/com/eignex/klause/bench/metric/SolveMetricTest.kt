@@ -174,14 +174,10 @@ class SolveMetricTest {
         assertEquals(110L to if (maximize) 110L else 120L, SolveMetric.processTimings(result, maximize))
     }
 
-    private fun stats(failure: Throwable) = SolveMetric.loadFailureRecord(
-        ref,
-        SolverInvocation.Settings(),
-        Budget(1000),
-        "now",
-        null,
-        failure,
-    ).stats
+    private fun failureRecord(failure: Throwable, sourceHashes: Map<String, String>? = null) =
+        SolveMetric.loadFailureRecord(
+            ref, SolverInvocation.Settings(), Budget(1000), "now", null, failure, sourceHashes,
+        )
 
     @ParameterizedTest
     @ValueSource(booleans = [true, false])
@@ -202,7 +198,7 @@ class SolveMetricTest {
             UnsupportedFlatZincException("unbounded `float` not supported", 3, 1),
         )
 
-        assertEquals(setOf("unsupported"), stats(failure).keys)
+        assertEquals(setOf("unsupported"), failureRecord(failure).stats.keys)
     }
 
     @Test
@@ -211,7 +207,7 @@ class SolveMetricTest {
 
         assertEquals(
             mapOf("loadError" to "minizinc compile failed (exit 1) for x.mzn: Error: include error / more"),
-            stats(failure),
+            failureRecord(failure).stats,
         )
     }
 
@@ -241,15 +237,7 @@ class SolveMetricTest {
     fun `a failure record should retain captured hashes when the source is unavailable`() {
         val hashes = mapOf("model" to "captured-source-identity")
 
-        val record = SolveMetric.loadFailureRecord(
-            ref,
-            SolverInvocation.Settings(),
-            Budget(1000),
-            "now",
-            null,
-            IllegalStateException("load failed"),
-            sourceHashes = hashes,
-        )
+        val record = failureRecord(IllegalStateException("load failed"), hashes)
 
         assertEquals(hashes, record.sourceHashes)
     }

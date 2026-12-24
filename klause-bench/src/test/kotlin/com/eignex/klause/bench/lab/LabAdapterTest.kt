@@ -303,18 +303,19 @@ class LabAdapterTest {
         }
     }
 
+    private fun unavailableRecord() = SolveMetric.loadFailureRecord(
+        ProblemRef("case", Format.DIMACS, ProblemSource.Vendored("absent"), Category.CSP, Expected.Unknown),
+        SolverInvocation.Settings(),
+        Budget(1000),
+        "timestamp",
+        null,
+        IllegalArgumentException("unavailable"),
+    )
+
     @ParameterizedTest
     @CsvSource("unsupported,false", "killed,false", "loadError,true", "errorMessage,true")
     fun `domain refusals and timeouts remain distinct from failures`(stat: String, failed: Boolean) {
-        val ref = ProblemRef("case", Format.DIMACS, ProblemSource.Vendored("absent"), Category.CSP, Expected.Unknown)
-        val record = SolveMetric.loadFailureRecord(
-            ref,
-            SolverInvocation.Settings(),
-            Budget(1000),
-            "timestamp",
-            null,
-            IllegalArgumentException("unavailable"),
-        ).copy(
+        val record = unavailableRecord().copy(
             command = "solve",
             stats = mapOf(
                 stat to
@@ -326,15 +327,7 @@ class LabAdapterTest {
 
     @Test
     fun `failure after a verdict keeps the domain result and fails the case`() {
-        val ref = ProblemRef("case", Format.DIMACS, ProblemSource.Vendored("absent"), Category.CSP, Expected.Unknown)
-        val record = SolveMetric.loadFailureRecord(
-            ref,
-            SolverInvocation.Settings(),
-            Budget(1000),
-            "timestamp",
-            null,
-            IllegalArgumentException("unavailable"),
-        ).copy(command = "solve", feasible = true, stats = mapOf("exit" to "7"))
+        val record = unavailableRecord().copy(command = "solve", feasible = true, stats = mapOf("exit" to "7"))
         assertTrue(KlauseLabSuite.failure(record) != null)
         assertEquals(true, record.feasible)
         assertNull(record.objective)
@@ -342,16 +335,7 @@ class LabAdapterTest {
 
     @Test
     fun `the handed over solve record is read and not retained beside the result`(@TempDir report: Path) {
-        val ref =
-            ProblemRef("case", Format.DIMACS, ProblemSource.Vendored("absent"), Category.CSP, Expected.Unknown)
-        val record = SolveMetric.loadFailureRecord(
-            ref,
-            SolverInvocation.Settings(),
-            Budget(1000),
-            "timestamp",
-            null,
-            IllegalArgumentException("unavailable"),
-        )
+        val record = unavailableRecord()
         val handoff = report.resolve(KlauseLabSuite.RECORD_HANDOFF)
         Files.writeString(handoff, Reports.json.encodeToString(SolveRecord.serializer(), record))
 

@@ -361,30 +361,12 @@ class PairedAuditTest {
     @Test
     fun `paired audit should classify rows as treated identical or unobserved from component signatures`() {
         val identicalPair = row(seed = 1, first = 0).map {
-            it.with(
-                "record.componentSignatures",
-                buildJsonObject {
-                    put("presolvedModel", "a".repeat(64))
-                    put("presolveOutcomes", "b".repeat(64))
-                },
-            )
+            it.signed("presolvedModel" to "a", "presolveOutcomes" to "b")
         }
         val (tBase, tCand) = row(seed = 2, first = 2)
         val treatedPair = listOf(
-            tBase.with(
-                "record.componentSignatures",
-                buildJsonObject {
-                    put("presolvedModel", "a".repeat(64))
-                    put("presolveOutcomes", "b".repeat(64))
-                },
-            ),
-            tCand.with(
-                "record.componentSignatures",
-                buildJsonObject {
-                    put("presolvedModel", "f".repeat(64))
-                    put("presolveOutcomes", "b".repeat(64))
-                },
-            ),
+            tBase.signed("presolvedModel" to "a", "presolveOutcomes" to "b"),
+            tCand.signed("presolvedModel" to "f", "presolveOutcomes" to "b"),
         )
         val unobservedPair = row(seed = 3, first = 4)
 
@@ -401,25 +383,16 @@ class PairedAuditTest {
 
     @Test
     fun `paired audit should report identical row outcome differences apart from treated rows`() {
-        val sigs = buildJsonObject {
-            put("presolvedModel", "a".repeat(64))
-            put("presolve.pass.bve", "b".repeat(64))
-        }
+        val signatures = arrayOf("presolvedModel" to "a", "presolve.pass.bve" to "b")
         val (idBase, idCand) = row(seed = 1, first = 0)
         val identicalDifferingOutcome = listOf(
-            idBase.with("record.componentSignatures", sigs),
-            idCand.with("record.componentSignatures", sigs).with("record.proven", false),
+            idBase.signed(*signatures),
+            idCand.signed(*signatures).with("record.proven", false),
         )
         val (trBase, trCand) = row(seed = 2, first = 2)
         val treatedDifferingOutcome = listOf(
-            trBase.with("record.componentSignatures", sigs),
-            trCand.with(
-                "record.componentSignatures",
-                buildJsonObject {
-                    put("presolvedModel", "a".repeat(64))
-                    put("presolve.pass.bve", "c".repeat(64))
-                },
-            ).with("record.proven", false),
+            trBase.signed(*signatures),
+            trCand.signed("presolvedModel" to "a", "presolve.pass.bve" to "c").with("record.proven", false),
         )
 
         val report = audit(
@@ -599,6 +572,12 @@ class PairedAuditTest {
             )
         }
     }
+
+    // This case with a signature per component, each its hex digit repeated.
+    private fun JsonObject.signed(vararg components: Pair<String, String>): JsonObject = with(
+        "record.componentSignatures",
+        buildJsonObject { for ((name, digit) in components) put(name, digit.repeat(64)) },
+    )
 
     private fun JsonObject.with(path: String, value: Any?): JsonObject {
         val key = path.substringBefore('.')
