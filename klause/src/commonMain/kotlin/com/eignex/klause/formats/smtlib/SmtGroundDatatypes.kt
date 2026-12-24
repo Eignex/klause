@@ -58,7 +58,8 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
     private val selectors = LinkedHashSet<SmtDatatypeSelector>()
     private val instances = HashSet<SmtSort>()
     private val selectorDefinitions = ArrayList<SmtDatatypeSelectorDefinition>()
-    private val capturedTerms = HashMap<Pair<SmtSort, SExpr>, Term>()
+    private val capturedAtoms = HashMap<Pair<SmtSort, String>, Term>()
+    private val capturedLists = HashMap<Pair<SmtSort, SmtExpressionIdentity>, Term>()
     private val nullaryMacroCache = HashMap<Macro, Term>()
     private var hasLet = false
     private var nextName = 0
@@ -404,10 +405,15 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
         if (term.partial) {
             smtUnsupported("datatype capture requires total arguments outside the partial real extension")
         }
-        if (term.expression is SExpr.Atom && !lexicalLiteral(term.expression.text) &&
-            polynomialSymbol(term.expression.text) in symbols) return term
-        return capturedTerms.getOrPut(term.sort to term.expression) {
-            fresh(term.sort).also { axioms += form("assert", form("=", it.expression, term.expression)) }
+        val expr = term.expression
+        if (expr is SExpr.Atom) {
+            if (!lexicalLiteral(expr.text) && polynomialSymbol(expr.text) in symbols) return term
+            return capturedAtoms.getOrPut(term.sort to expr.text) {
+                fresh(term.sort).also { axioms += form("assert", form("=", it.expression, expr)) }
+            }
+        }
+        return capturedLists.getOrPut(term.sort to SmtExpressionIdentity(expr)) {
+            fresh(term.sort).also { axioms += form("assert", form("=", it.expression, expr)) }
         }
     }
 
