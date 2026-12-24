@@ -66,11 +66,7 @@ internal object FloatDependentEqualities {
 
     fun isUnconditionalNumericalEquality(row: MatrixRow): Boolean {
         if (!row.isUnconditional || row.excluded || row.lowerStrict || row.upperStrict) return false
-        return row.lowerDivisor == row.upperDivisor && when (row) {
-            is MatrixRow.LongRow -> row.hasLower && row.hasUpper && row.lower == row.upper
-            is MatrixRow.WideRow -> row.lower != null && row.lower == row.upper
-            is MatrixRow.DoubleRow -> row.lower.isFinite() && row.lower == row.upper
-        }
+        return row.lowerDivisor == row.upperDivisor && row.isPoint
     }
 
     fun findDependentAndRefute(

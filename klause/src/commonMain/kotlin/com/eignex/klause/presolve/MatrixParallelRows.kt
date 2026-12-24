@@ -34,7 +34,6 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.toDouble
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
@@ -1463,8 +1462,8 @@ internal class MatrixParallelRows {
             var keep = (droppable.minByOrNull { (e, _) -> e.slot } ?: continue).first
             var exactDoubleMerged: MatrixRow.DoubleRow? = null
             for ((e, c0) in droppable) {
-                val loScaled = best.lower?.let { exactDoubleOf(it * c0) ?: continue }
-                val hiScaled = best.upper?.let { exactDoubleOf(it * c0) ?: continue }
+                val loScaled = best.lower?.let { exactBinary64OrNull(it * c0) ?: continue }
+                val hiScaled = best.upper?.let { exactBinary64OrNull(it * c0) ?: continue }
                 keep = e
                 exactDoubleMerged = MatrixRow.ofDouble(
                     refs = key.refs,
@@ -1558,13 +1557,6 @@ internal class MatrixParallelRows {
         private fun divDown(num: Double, den: Double): Double {
             val q = MatrixColumns.normalizeZero(num / den)
             return if (isExactDoubleDivision(num, den, q)) q else q.nextDown()
-        }
-
-        private fun exactDoubleOf(frac: BigFraction): Double? {
-            val d = frac.toDouble()
-            if (!d.isFinite()) return null
-            val rt = BigFraction.ofDouble(d) ?: return null
-            return if (rt == frac) MatrixColumns.normalizeZero(d) else null
         }
     }
 }

@@ -15,16 +15,12 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.floorDiv
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
@@ -97,7 +93,42 @@ internal sealed class MatrixRow(
     open val lowerDivisor: BigInt get() = BIG_ONE
     open val upperDivisor: BigInt get() = BIG_ONE
 
+    // Whether both sides are the same number.
+    val isPoint: Boolean get() = hasLower && hasUpper && when (this) {
+        is LongRow -> lower == upper
+        is WideRow -> lower == upper
+        is DoubleRow -> lower == upper
+    }
+
+    // The one comparison this row states, or null when its sides need two.
+    val relation: LinearOp? get() = when {
+        excluded -> LinearOp.NE
+        hasLower && hasUpper -> LinearOp.EQ.takeIf { isPoint && !lowerStrict && !upperStrict }
+        hasUpper -> LinearOp.LE
+        hasLower -> LinearOp.GE
+        else -> null
+    }
+
     fun ref(k: Int): Int = refs[k]
+
+    fun exactCoeff(k: Int): BigFraction? = when (this) {
+        is LongRow -> BigFraction.ofLong(coeffs[k])
+        is WideRow -> BigFraction.of(coeffs[k], BIG_ONE)
+        is DoubleRow -> BigFraction.ofDouble(coeffs[k])
+    }
+
+    // Null when the side is open. An excluded row has no sides, and its lower one holds the point it forbids.
+    fun exactLower(): BigFraction? = when (this) {
+        is LongRow -> if (hasLower || excluded) BigFraction.ofLong(lower) else null
+        is WideRow -> lower?.let { BigFraction.of(it, BIG_ONE) }
+        is DoubleRow -> BigFraction.ofDouble(lower)
+    }
+
+    fun exactUpper(): BigFraction? = when (this) {
+        is LongRow -> if (hasUpper) BigFraction.ofLong(upper) else null
+        is WideRow -> upper?.let { BigFraction.of(it, BIG_ONE) }
+        is DoubleRow -> BigFraction.ofDouble(upper)
+    }
 
     // The row in binary64, with a fresh coefficient array and an open side at infinity.
     class InDoubles(row: MatrixRow, val coeffs: DoubleArray, val lower: Double, val upper: Double) {
@@ -354,12 +385,7 @@ internal sealed class MatrixRow(
         }
     }
 
-    private fun canComplementSingleRelation(): Boolean = when (this) {
-        is LongRow -> excluded || !hasLower || !hasUpper || lower == upper
-        is WideRow -> excluded || lower == null || upper == null || lower == upper
-        is DoubleRow -> excluded || !lower.isFinite() || !upper.isFinite() ||
-            (lower == upper && !lowerStrict && !upperStrict)
-    }
+    private fun canComplementSingleRelation(): Boolean = !hasLower || !hasUpper || relation == LinearOp.EQ
 
     // Folds a 0-variable row (unconditional or reified) or a 1-variable unconditional row into column bounds.
     fun foldUnconditional(columns: MatrixColumns, journal: MatrixUndoJournal? = null): RowFoldResult {
@@ -718,26 +744,10 @@ internal fun isExactDoubleDivision(b: Double, a: Double, q: Double): Boolean {
     return err == 0.0
 }
 
-private fun exactBinary64Quotient(num: BigInt, den: BigInt): Double? {
-    if (num.isZero()) return 0.0
-    val frac = BigFraction.of(num, den)
-    val d = frac.toDouble()
-    if (!d.isFinite()) return null
-    val roundTrip = BigFraction.ofDouble(d) ?: return null
-    return if (roundTrip == frac) MatrixColumns.normalizeZero(d) else null
-}
-
-private fun exactBinary64Quotient(num: Double, den: Double): Double? {
-    if (num == 0.0) return 0.0
-    val q = num / den
-    if (isExactDoubleDivision(num, den, q)) return MatrixColumns.normalizeZero(q)
-    val exactNum = BigFraction.ofDouble(num) ?: return null
-    val exactDen = BigFraction.ofDouble(den) ?: return null
-    val frac = exactNum * exactDen.reciprocal()
-    val d = frac.toDouble()
-    if (!d.isFinite()) return null
-    val roundTrip = BigFraction.ofDouble(d) ?: return null
-    return if (roundTrip == frac) MatrixColumns.normalizeZero(d) else null
+// The binary64 value of [exact], or null when rounding would change it.
+internal fun exactBinary64OrNull(exact: BigFraction): Double? {
+    val rounded = exact.toDouble()
+    return if (BigFraction.ofDouble(rounded) == exact) MatrixColumns.normalizeZero(rounded) else null
 }
 
 private fun complementRow(row: MatrixRow): MatrixRow {
@@ -962,11 +972,7 @@ private fun exactDoubleTermShift(ref: Int, coeff: Double, columns: MatrixColumns
 
 private fun exactSubDouble(bound: Double, shift: BigFraction?): Double? {
     if (shift == null) return null
-    val b = BigFraction.ofDouble(bound) ?: return null
-    val diff = b - shift
-    val d = diff.toDouble()
-    if (!d.isFinite()) return null
-    return if (BigFraction.ofDouble(d) == diff) MatrixColumns.normalizeZero(d) else null
+    return BigFraction.ofDouble(bound)?.let { exactBinary64OrNull(it - shift) }
 }
 
 private fun foldZeroVar(
@@ -1037,37 +1043,17 @@ private fun satisfiesExactly(row: MatrixRow, atOne: Boolean): Boolean {
 // `satisfiesExactly` within the source tolerance of each side, measured on the scale of the source row.
 private fun satisfies(row: MatrixRow, atOne: Boolean, columns: MatrixColumns): Boolean {
     if (row.excluded || !columns.relaxesRows) return satisfiesExactly(row, atOne)
-    val value: Double
-    val lower: Double
-    val upper: Double
-    when (row) {
-        is MatrixRow.LongRow -> {
-            value = if (atOne) row.coeffs[0].toDouble() else 0.0
-            lower = row.lower.toDouble()
-            upper = row.upper.toDouble()
-        }
-        is MatrixRow.WideRow -> {
-            value = if (atOne) row.coeffs[0].toDouble() else 0.0
-            lower = row.lower?.toDouble() ?: 0.0
-            upper = row.upper?.toDouble() ?: 0.0
-        }
-        is MatrixRow.DoubleRow -> {
-            value = if (atOne) row.coeffs[0] else 0.0
-            lower = row.lower
-            upper = row.upper
-        }
-    }
+    val source = row.inDoubles()
+    val value = if (atOne) source.coeffs[0] else 0.0
     if (row.hasLower) {
-        val divisor = row.lowerDivisor.toDouble()
-        val side = lower / divisor
-        val scaled = value / divisor
+        val side = source.lower / source.lowerDivisor
+        val scaled = value / source.lowerDivisor
         val slack = if (row.lowerStrict) 0.0 else columns.rowSlack(side, abs(scaled))
         if (scaled < side - slack || (row.lowerStrict && scaled <= side)) return false
     }
     if (row.hasUpper) {
-        val divisor = row.upperDivisor.toDouble()
-        val side = upper / divisor
-        val scaled = value / divisor
+        val side = source.upper / source.upperDivisor
+        val scaled = value / source.upperDivisor
         val slack = if (row.upperStrict) 0.0 else columns.rowSlack(side, abs(scaled))
         if (scaled > side + slack || (row.upperStrict && scaled >= side)) return false
     }
@@ -1100,7 +1086,7 @@ private fun foldSingleInt(
     journal: MatrixUndoJournal?,
 ): RowFoldResult = when (row) {
     is MatrixRow.LongRow -> foldSingleIntLong(row, v, columns, journal)
-    is MatrixRow.WideRow -> foldSingleIntWide(row, v, columns, journal)
+    is MatrixRow.WideRow -> foldSingleIntExact(row, v, columns, journal)
     is MatrixRow.DoubleRow -> foldSingleIntDouble(row, v, columns, journal)
 }
 
@@ -1135,27 +1121,27 @@ private fun foldSingleIntLong(
     var newHi: Long? = null
     if (row.hasLower) {
         val rhs = if (row.lowerStrict) {
-            addExactOrNull(row.lower, 1L) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
+            addExactOrNull(row.lower, 1L) ?: return foldSingleIntExact(row.toWide(), v, columns, journal)
         } else {
             row.lower
         }
         if (a > 0L) {
-            newLo = ceilDivOrNull(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
+            newLo = ceilDivOrNull(rhs, a) ?: return foldSingleIntExact(row.toWide(), v, columns, journal)
         } else {
-            newHi = floorDivOrNull(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
+            newHi = floorDivOrNull(rhs, a) ?: return foldSingleIntExact(row.toWide(), v, columns, journal)
         }
     }
     if (row.hasUpper) {
         val rhs = if (row.upperStrict) {
-            subExactOrNull(row.upper, 1L) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
+            subExactOrNull(row.upper, 1L) ?: return foldSingleIntExact(row.toWide(), v, columns, journal)
         } else {
             row.upper
         }
         if (a > 0L) {
-            val cand = floorDivOrNull(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
+            val cand = floorDivOrNull(rhs, a) ?: return foldSingleIntExact(row.toWide(), v, columns, journal)
             newHi = if (newHi == null) cand else minOf(newHi, cand)
         } else {
-            val cand = ceilDivOrNull(rhs, a) ?: return foldSingleIntWide(row.toWide(), v, columns, journal)
+            val cand = ceilDivOrNull(rhs, a) ?: return foldSingleIntExact(row.toWide(), v, columns, journal)
             newLo = if (newLo == null) cand else maxOf(newLo, cand)
         }
     }
@@ -1165,35 +1151,37 @@ private fun foldSingleIntLong(
     return RowFoldResult.Tombstone(changedInt = if (changed) v else -1)
 }
 
-private fun foldSingleIntWide(
-    row: MatrixRow.WideRow,
+private fun foldSingleIntExact(
+    row: MatrixRow,
     v: Int,
     columns: MatrixColumns,
     journal: MatrixUndoJournal?,
 ): RowFoldResult {
-    val a = row.coeffs[0]
+    val inverse = row.exactCoeff(0)?.reciprocal() ?: return RowFoldResult.Retain(row)
+    val lower = row.exactLower()
+    val upper = row.exactUpper()
     if (row.excluded) {
-        val point = row.lower ?: return RowFoldResult.Tombstone()
-        if (!(point % a).isZero()) return RowFoldResult.Tombstone()
-        return foldExcludedInt(row, v, point / a, columns, journal)
+        val point = lower?.let { it * inverse } ?: return RowFoldResult.Retain(row)
+        if (!point.isInteger) return RowFoldResult.Tombstone()
+        return foldExcludedInt(row, v, point.floorInteger(), columns, journal)
     }
     var derivedLo: BigInt? = null
     var derivedHi: BigInt? = null
-    row.lower?.let { raw ->
-        val rhs = if (row.lowerStrict) raw + BIG_ONE else raw
-        if (a.signum() > 0) {
-            derivedLo = ceilDiv(rhs, a)
+    if (lower != null) {
+        val ratio = lower * inverse
+        if (inverse.signum() > 0) {
+            derivedLo = exactIntLower(ratio, row.lowerStrict)
         } else {
-            derivedHi = floorDiv(rhs, a)
+            derivedHi = exactIntUpper(ratio, row.lowerStrict)
         }
     }
-    row.upper?.let { raw ->
-        val rhs = if (row.upperStrict) raw - BIG_ONE else raw
-        if (a.signum() > 0) {
-            val cand = floorDiv(rhs, a)
+    if (upper != null) {
+        val ratio = upper * inverse
+        if (inverse.signum() > 0) {
+            val cand = exactIntUpper(ratio, row.upperStrict)
             derivedHi = if (derivedHi == null || cand < derivedHi) cand else derivedHi
         } else {
-            val cand = ceilDiv(rhs, a)
+            val cand = exactIntLower(ratio, row.upperStrict)
             derivedLo = if (derivedLo == null || cand > derivedLo) cand else derivedLo
         }
     }
@@ -1280,37 +1268,7 @@ private fun foldSingleIntDouble(
             lowerStrict = false, upperStrict = false, columns = columns, journal = journal,
         )
     }
-    // Exact mode: interpret binary64 constants as their exact rationals.
-    val exactA = BigFraction.ofDouble(row.coeffs[0]) ?: return RowFoldResult.Retain(row)
-    if (row.excluded) {
-        val exactPoint = BigFraction.ofDouble(row.lower) ?: return RowFoldResult.Retain(row)
-        val q = exactPoint * exactA.reciprocal()
-        if (!q.isInteger) return RowFoldResult.Tombstone()
-        return foldExcludedInt(row, v, q.floorInteger(), columns, journal)
-    }
-    var derivedLo: BigInt? = null
-    var derivedHi: BigInt? = null
-    if (row.hasLower) {
-        val exactLo = BigFraction.ofDouble(row.lower) ?: return RowFoldResult.Retain(row)
-        val ratio = exactLo * exactA.reciprocal()
-        if (exactA.signum() > 0) {
-            derivedLo = exactIntLower(ratio, row.lowerStrict)
-        } else {
-            derivedHi = exactIntUpper(ratio, row.lowerStrict)
-        }
-    }
-    if (row.hasUpper) {
-        val exactHi = BigFraction.ofDouble(row.upper) ?: return RowFoldResult.Retain(row)
-        val ratio = exactHi * exactA.reciprocal()
-        if (exactA.signum() > 0) {
-            val cand = exactIntUpper(ratio, row.upperStrict)
-            derivedHi = if (derivedHi == null || cand < derivedHi) cand else derivedHi
-        } else {
-            val cand = exactIntLower(ratio, row.upperStrict)
-            derivedLo = if (derivedLo == null || cand > derivedLo) cand else derivedLo
-        }
-    }
-    return foldDerivedInt(row, v, derivedLo, derivedHi, columns, journal)
+    return foldSingleIntExact(row, v, columns, journal)
 }
 
 private fun exactIntLower(ratio: BigFraction, strict: Boolean): BigInt {
@@ -1408,39 +1366,14 @@ private fun foldSingleRealExact(
     columns: MatrixColumns,
     journal: MatrixUndoJournal?,
 ): RowFoldResult {
-    val positiveCoeff: Boolean
-    val lowerQuotient: Double?
-    val upperQuotient: Double?
-    val hasLower: Boolean
-    val hasUpper: Boolean
-    when (row) {
-        is MatrixRow.DoubleRow -> {
-            val a = row.coeffs[0]
-            positiveCoeff = a > 0.0
-            hasLower = row.hasLower
-            hasUpper = row.hasUpper
-            lowerQuotient = if (hasLower) exactBinary64Quotient(row.lower, a) else null
-            upperQuotient = if (hasUpper) exactBinary64Quotient(row.upper, a) else null
-        }
-        is MatrixRow.LongRow -> {
-            val a = bigIntOf(row.coeffs[0])
-            positiveCoeff = row.coeffs[0] > 0L
-            hasLower = row.hasLower
-            hasUpper = row.hasUpper
-            lowerQuotient = if (hasLower) exactBinary64Quotient(bigIntOf(row.lower), a) else null
-            upperQuotient = if (hasUpper) exactBinary64Quotient(bigIntOf(row.upper), a) else null
-        }
-        is MatrixRow.WideRow -> {
-            val a = row.coeffs[0]
-            positiveCoeff = a.signum() > 0
-            hasLower = row.hasLower
-            hasUpper = row.hasUpper
-            lowerQuotient = row.lower?.let { exactBinary64Quotient(it, a) }
-            upperQuotient = row.upper?.let { exactBinary64Quotient(it, a) }
-        }
-    }
-    val foldedLower = !hasLower || lowerQuotient != null
-    val foldedUpper = !hasUpper || upperQuotient != null
+    val a = row.exactCoeff(0) ?: return RowFoldResult.Retain(row)
+    val positiveCoeff = a.signum() > 0
+    val lower = row.exactLower()
+    val upper = row.exactUpper()
+    val lowerQuotient = lower?.let { exactBinary64OrNull(it * a.reciprocal()) }
+    val upperQuotient = upper?.let { exactBinary64OrNull(it * a.reciprocal()) }
+    val foldedLower = lower == null || lowerQuotient != null
+    val foldedUpper = upper == null || upperQuotient != null
     var changed = false
     if (lowerQuotient != null) {
         val tightened = if (positiveCoeff) {
@@ -1462,7 +1395,7 @@ private fun foldSingleRealExact(
     if ((foldedLower && foldedUpper) || columns.infeasible) {
         return RowFoldResult.Tombstone(changedReal = ch)
     }
-    if (!hasLower || !hasUpper || (!foldedLower && !foldedUpper)) {
+    if (lower == null || upper == null || (!foldedLower && !foldedUpper)) {
         return RowFoldResult.Retain(row, changedReal = ch)
     }
     // One side of a two-sided exact real row folded into column bounds; retain only the remaining non-dyadic side.
