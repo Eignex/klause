@@ -270,8 +270,8 @@ class SourceExecutionTest {
     @Test
     fun `open engines should decline a consistent row without a finite projection`() {
         val tiny = "(/ 1.0 1" + "0".repeat(400) + ".0)"
-        val text = "(declare-const x Real) (assert (<= 0.0 x)) " +
-            "(assert (>= (* $tiny x) 0.1))"
+        val text = "(declare-const x Real) (declare-const y Real) (assert (<= 0.0 x)) (assert (<= 0.0 y)) " +
+            "(assert (>= (+ (* $tiny x) (* (* 2.0 $tiny) y)) 0.1))"
         val engines = listOf(
             FiniteEngine.BACKTRACK, FiniteEngine.MIXED, FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS,
         )
