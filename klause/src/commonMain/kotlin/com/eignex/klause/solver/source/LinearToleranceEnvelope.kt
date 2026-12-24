@@ -6,13 +6,11 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.add
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
-import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
 // The source with every side moved outward by the slack acceptance gives it: a bound by the absolute tolerance, and
@@ -86,9 +84,7 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
                 if (stop()) return null
                 val coefficient = term.coefficient
                 if (coefficient == SemanticRational.ZERO) continue
-                val value = BigFraction.of(coefficient.numerator, coefficient.denominator)
-                val sum = (terms[term.column] ?: BigFraction.ZERO) + value
-                if (sum.isZero) terms.remove(term.column) else terms[term.column] = sum
+                terms.add(term.column, coefficient.fraction())
             }
             if (terms.keys.any { !variableValues[it].integer }) {
                 add(row)
@@ -101,12 +97,7 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
                 if (reduced !== row) changed = true
                 continue
             }
-            var denominator = BIG_ONE
-            for (coefficient in terms.values) {
-                stop.charge(1L)
-                if (stop()) return null
-                denominator = denominator / denominator.gcd(coefficient.den) * coefficient.den
-            }
+            val denominator = terms.values.commonDenominator(stop) ?: return null
             val lower = row.lower?.withDiscreteSlack(slack, denominator, upper = false)
             val upper = row.upper?.withDiscreteSlack(slack, denominator, upper = true)
             if (lower == row.lower && upper == row.upper) {

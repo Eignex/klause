@@ -77,7 +77,7 @@ internal fun prepareNativeSource(
     return if (stop()) request.declined() else route
 }
 
-private fun PreparedSourcePlan.bindObjective(request: SourceSetupRequest): PreparedSourcePlan = when {
+internal fun PreparedSourcePlan.bindObjective(request: SourceSetupRequest): PreparedSourcePlan = when {
     request.quadraticObjective != null -> withObjective(
         request.quadraticObjective,
         if (request.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE,

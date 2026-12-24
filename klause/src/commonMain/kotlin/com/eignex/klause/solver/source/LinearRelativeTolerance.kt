@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.lp.add
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -99,7 +100,7 @@ private class RelativeIntegerRows(
             return true
         }
         val limits = magnitudeRange(weights) ?: return false
-        val grid = denominator(activity.values) ?: return false
+        val grid = activity.values.commonDenominator(stop) ?: return false
         val lower = row.lower?.fraction()
         val upper = row.upper?.fraction()
         if (listOfNotNull(lower?.negated(), upper).all { keepsThreshold(it, absolute, limits, grid) }) {
@@ -257,15 +258,6 @@ private class RelativeIntegerRows(
         rows += LinearSourceRow(terms, lower = bound.semantic(), indicator = guard)
     }
 
-    private fun denominator(values: Collection<BigFraction>): BigInt? {
-        var denominator = BIG_ONE
-        for (value in values) {
-            if (stopped()) return null
-            denominator = denominator / denominator.gcd(value.den) * value.den
-        }
-        return denominator
-    }
-
     private fun stopped(): Boolean {
         stop.charge(1L)
         return stop()
@@ -292,9 +284,14 @@ private class RelativeIntegerRows(
     private class Magnitude(val terms: List<LinearSourceTerm>, val constant: BigFraction)
 }
 
-private fun MutableMap<Int, BigFraction>.add(column: Int, value: BigFraction) {
-    val sum = (get(column) ?: BigFraction.ZERO) + value
-    if (sum.isZero) remove(column) else put(column, sum)
+internal fun Collection<BigFraction>.commonDenominator(stop: ExecutionControl): BigInt? {
+    var denominator = BIG_ONE
+    for (value in this) {
+        stop.charge(1L)
+        if (stop()) return null
+        denominator = denominator / denominator.gcd(value.den) * value.den
+    }
+    return denominator
 }
 
 private fun Map<Int, BigFraction>.terms(): List<LinearSourceTerm> =
