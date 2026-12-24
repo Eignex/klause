@@ -5,7 +5,6 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.Optimizer
-import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.scheduling.Diffn
@@ -32,6 +31,8 @@ import com.eignex.klause.meta.alns.AlnsTestFixtures.selectObjective
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectOptimum
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectProblem
 import com.eignex.klause.meta.alns.AlnsTestFixtures.starvedBootstrap
+import com.eignex.klause.portfolio.Slice
+import com.eignex.klause.portfolio.SlicedSearch
 import com.eignex.klause.portfolio.TrackingResumableSearch
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
@@ -321,41 +322,14 @@ class AlnsTest {
     fun `an incumbent arriving between slices should release both bootstrap handles before repair`() {
         val problem = selectProblem()
         val exchange = IncumbentExchange.minimizing<Sample>()
-        var cpSlices = 0
-        var lsSlices = 0
-        var cpCloses = 0
-        var lsCloses = 0
         var repairs = 0
-        val cp = object : ResumableSearch {
-            override val isDone: Boolean get() = false
-            override val stats: SolveStats get() = SolveStats(search = SearchStats(nodes = SumResult(13.0 + cpCloses)))
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                cpSlices++
-                return null
-            }
-            override fun close() {
-                cpCloses++
-            }
+        val cp = object : SlicedSearch() {
+            override val stats: SolveStats get() = SolveStats(search = SearchStats(nodes = SumResult(13.0 + closes)))
+            override fun advance(slice: Slice): MinimizeResult? = null
         }
-        val ls = object : ResumableSearch by cp {
-            override val stats: SolveStats get() = SolveStats(ls = LocalSearchStats(moves = SumResult(7.0 + lsCloses)))
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                lsSlices++
-                return null
-            }
-            override fun close() {
-                lsCloses++
-            }
+        val ls = object : SlicedSearch() {
+            override val stats: SolveStats get() = SolveStats(ls = LocalSearchStats(moves = SumResult(7.0 + closes)))
+            override fun advance(slice: Slice): MinimizeResult? = null
         }
         val backtrack = BacktrackSolver(problem).opening(cp)
         val inner = NoFeasibleLs(problem).opening(ls)
@@ -365,8 +339,8 @@ class AlnsTest {
             pooledIncumbents = exchange,
             repairOperators = listOf(
                 RepairOperator {
-                    assertEquals(1, cpCloses)
-                    assertEquals(1, lsCloses)
+                    assertEquals(1, cp.closes)
+                    assertEquals(1, ls.closes)
                     repairs++
                     it.incumbent
                 },
@@ -384,16 +358,16 @@ class AlnsTest {
         val seed = selectOptimum()
         exchange.offer(seed, selectObjective.evaluate(seed))
         assertNull(handle.runInstructionSlice(ExecutionControl { true }, Long.MAX_VALUE, 50) {})
-        assertEquals(0, cpCloses)
+        assertEquals(0, cp.closes)
         val result = assertNotNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
         handle.close()
         handle.close()
 
         assertEquals(seed, result.assignment)
-        assertEquals(2, cpSlices)
-        assertEquals(2, lsSlices)
-        assertEquals(1, cpCloses)
-        assertEquals(1, lsCloses)
+        assertEquals(2, cp.sliceCount)
+        assertEquals(2, ls.sliceCount)
+        assertEquals(1, cp.closes)
+        assertEquals(1, ls.closes)
         assertEquals(1, repairs)
         assertEquals(14L, result.stats.alns.bootstrapCpNodes)
         assertEquals(8L, result.stats.alns.bootstrapLsMoves)

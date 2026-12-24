@@ -36,14 +36,9 @@ class PortfolioSchedulingTest {
         val clock = TestTimeSource()
         val slices = mutableListOf<Long>()
         val finished = MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
-        val handle = object : ResumableSearch by TrackingResumableSearch(finished) {
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult {
-                slices += sliceMillis
+        val handle = object : SlicedSearch() {
+            override fun advance(slice: Slice): MinimizeResult {
+                slices += slice.millis
                 return finished
             }
         }

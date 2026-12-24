@@ -275,41 +275,23 @@ class PortfolioLifecycleTest {
                 0,
                 resumable = {
                     opened++
-                    object : ResumableSearch {
-                        private var runs = 0
-                        private var spent = 0L
-                        private var finished = false
-                        private val observations: Double get() = ((runs + 1) / 2).toDouble()
-                        override val isDone: Boolean get() = false
-                        override val work: Long get() = spent
+                    object : SlicedSearch() {
+                        private val observations: Double get() = ((sliceCount + 1) / 2).toDouble()
+                        override var work = 0L
                         override val stats: SolveStats get() = SolveStats(
-                            search = SearchStats(nodes = SumResult(7.0 + observations + if (finished) 3.0 else 0.0)),
+                            search = SearchStats(nodes = SumResult(7.0 + observations + if (closes > 0) 3.0 else 0.0)),
                             ls = LocalSearchStats(moves = SumResult(observations * 2.0)),
                         )
 
-                        override fun runSlice(
-                            global: ExecutionControl,
-                            sliceMillis: Long,
-                            sliceNodes: Long,
-                            onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                        ): MinimizeResult? {
-                            runs++
-                            spent += sliceNodes.coerceAtLeast(1L)
-                            if (++slices == 1) {
-                                onIncumbent(
-                                    MinimizeResult.BestFound(
-                                        Sample(BooleanArray(0), LongArray(0)),
-                                        0.0,
-                                        TerminationReason.BudgetExhausted,
-                                    ),
-                                )
-                            }
+                        override fun advance(slice: Slice): MinimizeResult? {
+                            work += slice.work.coerceAtLeast(1L)
+                            if (++slices == 1) slice.publish(0.0)
                             return null
                         }
 
                         override fun close() {
-                            assertEquals(false, finished)
-                            finished = true
+                            assertEquals(0, closes)
+                            super.close()
                             closed++
                             expectedNodes += stats.search.nodes.sum
                             expectedMoves += stats.ls.moves.sum
@@ -458,28 +440,13 @@ class PortfolioLifecycleTest {
     @Test
     fun `retired arm should not be reopened when the bandit keeps selecting it`() {
         var dirtyRuns = 0
-        var activeRuns = 0
         val dirty = TrackingResumableSearch(
             MinimizeResult.Unknown(TerminationReason.Unsupported),
             onRun = { dirtyRuns++ },
         )
         val sample = Sample(BooleanArray(0), LongArray(0))
-        val active = object : ResumableSearch {
-            var closed = 0
-            override val stats: SolveStats get() = SolveStats.EMPTY
-            override val isDone: Boolean get() = activeRuns == 2
-            override fun runSlice(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? {
-                activeRuns++
-                return if (activeRuns == 1) null else MinimizeResult.Optimal(sample, 0.0)
-            }
-            override fun close() {
-                closed++
-            }
+        val active = object : SlicedSearch() {
+            override fun advance(slice: Slice) = if (sliceCount == 1) null else MinimizeResult.Optimal(sample, 0.0)
         }
         val bandit = fixedBandit(2, arm = 0)
         val portfolio = Portfolio(
@@ -489,9 +456,9 @@ class PortfolioLifecycleTest {
         var polls = 0
         assertIs<MinimizeResult.Optimal>(portfolio.minimize(ExecutionControl { ++polls > 20 }))
         assertEquals(1, dirtyRuns)
-        assertEquals(2, activeRuns)
+        assertEquals(2, active.sliceCount)
         assertEquals(1, dirty.closes)
-        assertEquals(1, active.closed)
+        assertEquals(1, active.closes)
     }
 
     @Test

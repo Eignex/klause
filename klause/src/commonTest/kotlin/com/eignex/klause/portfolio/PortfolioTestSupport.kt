@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.UnresolvedRealLeafFixture
 import com.eignex.klause.boolProblem
+import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
@@ -35,6 +36,81 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.DurationUnit
 import kotlin.time.TimeSource
 
+internal class Slice(
+    val global: ExecutionControl,
+    val millis: Long,
+    val work: Long,
+    val pause: Cancellation,
+    val onIncumbent: (MinimizeResult.WithSample) -> Unit,
+) {
+    fun publish(objective: Double, sample: Sample = Sample(BooleanArray(0), LongArray(0))) =
+        onIncumbent(MinimizeResult.BestFound(sample, objective, TerminationReason.BudgetExhausted))
+}
+
+// A search that a test scripts slice by slice. It is done once a slice returns a verdict.
+internal abstract class SlicedSearch : ResumableSearch {
+    var sliceCount = 0
+        private set
+    var closes = 0
+        private set
+    private var done = false
+
+    protected abstract fun advance(slice: Slice): MinimizeResult?
+
+    protected fun count(slice: Slice): MinimizeResult? {
+        sliceCount++
+        return advance(slice).also { done = it != null }
+    }
+
+    override fun runSlice(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? = count(Slice(global, sliceMillis, sliceNodes, Cancellation.Never, onIncumbent))
+
+    override val isDone: Boolean get() = done
+    override val stats: SolveStats get() = SolveStats.EMPTY
+
+    override fun close() {
+        closes++
+    }
+}
+
+internal abstract class PausableSlicedSearch : SlicedSearch(), SlicePausableSearch {
+    override fun runSlice(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? = super<SlicedSearch>.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
+
+    override fun runSliceWithPause(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        pause: Cancellation,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? = count(Slice(global, sliceMillis, sliceNodes, pause, onIncumbent))
+}
+
+// Accepts only instruction slices. The work of a slice is then its instruction allowance.
+internal abstract class InstructionOnlySearch : SlicedSearch(), InstructionSlicedSearch {
+    override fun runSlice(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? = error("instruction slice required")
+
+    override fun runInstructionSlice(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceInstructions: Long,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? = count(Slice(global, sliceMillis, sliceInstructions, Cancellation.Never, onIncumbent))
+}
+
 internal class TrackingResumableSearch(
     private val result: MinimizeResult?,
     private val incumbent: MinimizeResult.WithSample? = null,
@@ -42,23 +118,13 @@ internal class TrackingResumableSearch(
     private val statsFailure: String? = null,
     private val closeFailure: String? = null,
     override val preparationPending: Boolean = false,
-) : ResumableSearch {
-    var closes = 0
-    private var done = false
-
-    override fun runSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? {
+) : SlicedSearch() {
+    override fun advance(slice: Slice): MinimizeResult? {
         onRun()
-        incumbent?.let(onIncumbent)
-        done = result != null
+        incumbent?.let(slice.onIncumbent)
         return result
     }
 
-    override val isDone: Boolean get() = done
     override val stats: SolveStats
         get() {
             statsFailure?.let(::error)
@@ -66,7 +132,7 @@ internal class TrackingResumableSearch(
         }
 
     override fun close() {
-        closes++
+        super.close()
         closeFailure?.let(::error)
     }
 }
@@ -119,34 +185,24 @@ internal class ScriptedSearch(
     start: Double = 1_000.0,
     private val perSlice: Int = 1,
     private val onSlice: () -> Unit,
-) : SlicePausableSearch {
-    private var spent = 0L
+) : PausableSlicedSearch() {
     private var slices = 0
     private var objective = start
+    override var work = 0L
+        private set
 
-    override fun runSliceWithPause(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? {
-        if (pause.isCancelled()) return null
+    override fun advance(slice: Slice): MinimizeResult? {
+        if (slice.pause.isCancelled()) return null
         onSlice()
-        spent += if (sliceNodes < 0L) 1L else sliceNodes
+        work += if (slice.work < 0L) 1L else slice.work
         if (offers(slices++)) {
             repeat(perSlice) {
                 objective -= 1.0
-                val empty = Sample(BooleanArray(0), LongArray(0))
-                onIncumbent(MinimizeResult.BestFound(empty, objective, TerminationReason.BudgetExhausted))
+                slice.publish(objective)
             }
         }
         return null
     }
-
-    override val isDone: Boolean get() = false
-    override val stats: SolveStats get() = SolveStats.EMPTY
-    override val work: Long get() = spent
 }
 
 // A scripted search without pausable slices. `onOffer` reads each slice's allowance before it runs, and `verdict`
@@ -169,22 +225,14 @@ internal open class ObservedSearch(
 }
 
 // A search that never finishes. `spend` maps a slice's node allowance to the work charged for it.
-internal open class ChargedSearch(private val spend: (sliceNodes: Long) -> Long) : ResumableSearch {
-    private var spent = 0L
+internal open class ChargedSearch(private val spend: (sliceNodes: Long) -> Long) : SlicedSearch() {
+    override var work = 0L
+        protected set
 
-    override fun runSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? {
-        spent += spend(sliceNodes)
+    override fun advance(slice: Slice): MinimizeResult? {
+        work += spend(slice.work)
         return null
     }
-
-    override val isDone: Boolean get() = false
-    override val stats: SolveStats get() = SolveStats.EMPTY
-    override val work: Long get() = spent
 }
 
 internal class ThrowingSolver : Solver<BacktrackParams> {
