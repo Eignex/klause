@@ -3,10 +3,6 @@ package com.eignex.klause.arithmetic.difference
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
-// How often a relaxation sweep looks at the budget: often enough to land inside one pass over a large
-// edge set, rarely enough that the check does not show up against the relaxation itself.
-private const val POLL_INTERVAL = 8192
-
 internal sealed interface Potentials {
     class Found(val values: LongArray) : Potentials
 
@@ -58,14 +54,14 @@ internal class DifferenceGraph(val numVars: Int) {
         val dist = LongArray(n)
         val predEdge = IntArray(n) { -1 }
         var changed = -1
-        var untilPoll = POLL_INTERVAL
+        var untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
         var overflow = false
         repeat(n + 1) {
             if (cancelled()) return null
             changed = -1
             for (e in 0 until size) {
                 if (--untilPoll <= 0) {
-                    untilPoll = POLL_INTERVAL
+                    untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
                     if (cancelled()) return null
                 }
                 if (active != null && !active[e]) continue
@@ -103,14 +99,14 @@ internal class DifferenceGraph(val numVars: Int) {
         onWork?.invoke(numVars.toLong() * 2L)
         val dist = initial?.copyOf() ?: LongArray(numVars)
         val predecessor = IntArray(numVars) { -1 }
-        var untilPoll = POLL_INTERVAL
+        var untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
         repeat(numVars) {
             onWork?.invoke(size.toLong())
             if (cancelled()) return Potentials.Abandoned
             var changed = false
             for (e in 0 until size) {
                 if (--untilPoll <= 0) {
-                    untilPoll = POLL_INTERVAL
+                    untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
                     if (cancelled()) return Potentials.Abandoned
                 }
                 if (active != null && !active[e]) continue
@@ -143,16 +139,16 @@ internal class DifferenceGraph(val numVars: Int) {
         onWork?.invoke(numVars.toLong() * 6L)
         if (cancelled()) return null
         val visited = IntArray(numVars) { -1 }
-        var untilPoll = POLL_INTERVAL
+        var untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
         for (start in 0 until numVars) {
             if (--untilPoll <= 0) {
-                untilPoll = POLL_INTERVAL
+                untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
                 if (cancelled()) return null
             }
             var vertex = start
             while (visited[vertex] == -1 && predecessor[vertex] >= 0) {
                 if (--untilPoll <= 0) {
-                    untilPoll = POLL_INTERVAL
+                    untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
                     if (cancelled()) return null
                 }
                 visited[vertex] = start
@@ -164,7 +160,7 @@ internal class DifferenceGraph(val numVars: Int) {
             var overflow = false
             do {
                 if (--untilPoll <= 0) {
-                    untilPoll = POLL_INTERVAL
+                    untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
                     if (cancelled()) return null
                 }
                 val edge = predecessor[vertex]
@@ -178,7 +174,7 @@ internal class DifferenceGraph(val numVars: Int) {
                     val edges = IntArrayList()
                     do {
                         if (--untilPoll <= 0) {
-                            untilPoll = POLL_INTERVAL
+                            untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
                             if (cancelled()) return null
                         }
                         val edge = predecessor[vertex]
@@ -211,13 +207,13 @@ internal class DifferenceGraph(val numVars: Int) {
         val reachable = BooleanArray(numVars)
         onWork?.invoke(numVars * 2L)
         reachable[source] = true
-        var untilPoll = POLL_INTERVAL
+        var untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
         repeat(numVars) {
             if (cancelled()) return ShortestPaths.Abandoned
             var changed = false
             for (e in 0 until size) {
                 if (--untilPoll <= 0) {
-                    untilPoll = POLL_INTERVAL
+                    untilPoll = DIFFERENCE_RELAXATION_POLL_INTERVAL
                     if (cancelled()) {
                         onWork?.invoke(e.toLong())
                         return ShortestPaths.Abandoned

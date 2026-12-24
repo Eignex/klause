@@ -17,23 +17,17 @@ import com.eignex.util.collections.IntHashSet
 // Theory propagation of open real-difference guards whose edge would close a negative cycle (or whose
 // disequality is refuted by entailed equality), following Cotton and Maler, "Fast and Flexible
 // Difference Constraint Propagation for DPLL(T)", SAT 2006, https://doi.org/10.1007/11814948_19.
-@Suppress("ReturnCount")
+@Suppress("ReturnCount", "LongParameterList")
 internal class RealDifferenceGuards private constructor(
     private val base: RealDifferenceFragment,
     private val engine: RealDifferenceEngine,
     private val diseqSource: IntArray,
     private val diseqTarget: IntArray,
     private val diseqScaledBounds: LongArray?,
+    private val bucketStart: IntArray,
+    private val bucketEdge: IntArray,
+    private val guardedDisequalities: IntArray,
 ) {
-    private val bucketStart = IntArray(base.numNodes + 1)
-    private val bucketEdge = IntArray(base.edges.count { it.guard != RealDifferenceEdge.ALWAYS })
-    private val guardedDisequalities: IntArray = run {
-        val list = IntArrayList()
-        for (i in base.disequalities.indices) {
-            if (base.disequalities[i].guard != RealDifferenceEdge.ALWAYS) list.add(i)
-        }
-        list.toIntArray()
-    }
     private val needed = IntArrayList()
     private val scratch = RealDifferencePathScratch(base.numNodes)
     private val reasonSeen = IntHashSet()
@@ -41,23 +35,6 @@ internal class RealDifferenceGuards private constructor(
     private var cursor = 0
     private var sweptSinceChange = 0
     private var reset = true
-
-    init {
-        for (edge in base.edges.indices) {
-            if (base.edges[edge].guard != RealDifferenceEdge.ALWAYS) {
-                bucketStart[engine.target[edge] + 1]++
-            }
-        }
-        for (node in 1..base.numNodes) {
-            bucketStart[node] += bucketStart[node - 1]
-        }
-        val incoming = bucketStart.copyOf()
-        for (edge in base.edges.indices) {
-            if (base.edges[edge].guard != RealDifferenceEdge.ALWAYS) {
-                bucketEdge[incoming[engine.target[edge]]++] = edge
-            }
-        }
-    }
 
     fun retract() {
         reset = true
@@ -277,6 +254,7 @@ internal class RealDifferenceGuards private constructor(
     }
 
     internal companion object {
+        @Suppress("LongParameterList")
         fun create(
             base: RealDifferenceFragment,
             engine: RealDifferenceEngine,
@@ -285,28 +263,52 @@ internal class RealDifferenceGuards private constructor(
             diseqTarget: IntArray,
             numBools: Int,
             stop: ExecutionControl,
-            maxEdges: Int = MAX_DIFFERENCE_INDEX_EDGES,
         ): RealDifferenceGuards? {
-            if (base.edges.size > maxEdges) return null
-            var guarded = false
-            for (edge in base.edges) {
+            val bucketStart = IntArray(base.numNodes + 1)
+            var guardedEdges = 0
+            for (edgeIndex in base.edges.indices) {
                 stop.charge(1)
                 if (stop()) return null
-                if (edge.guard == RealDifferenceEdge.ALWAYS) continue
-                if (Lit.variable(edge.guard) !in 0 until numBools) return null
-                guarded = true
+                val guard = base.edges[edgeIndex].guard
+                if (guard == RealDifferenceEdge.ALWAYS) continue
+                if (Lit.variable(guard) !in 0 until numBools) return null
+                bucketStart[engine.target[edgeIndex] + 1]++
+                guardedEdges++
             }
-            for (diseq in base.disequalities) {
+            val guardedDiseqList = IntArrayList()
+            for (index in base.disequalities.indices) {
                 stop.charge(1)
                 if (stop()) return null
-                if (diseq.guard == RealDifferenceEdge.ALWAYS) continue
-                if (Lit.variable(diseq.guard) !in 0 until numBools) return null
-                guarded = true
+                val guard = base.disequalities[index].guard
+                if (guard == RealDifferenceEdge.ALWAYS) continue
+                if (Lit.variable(guard) !in 0 until numBools) return null
+                guardedDiseqList.add(index)
             }
-            if (!guarded) return null
-            stop.charge(base.edges.size * 8L + base.numNodes * 16L)
+            if (guardedEdges == 0 && guardedDiseqList.isEmpty()) return null
+            stop.charge(guardedEdges * 4L + base.numNodes * 16L)
             if (stop()) return null
-            val prepared = RealDifferenceGuards(base, engine, diseqSource, diseqTarget, scale?.disequalityBounds)
+            for (node in 1..base.numNodes) {
+                bucketStart[node] += bucketStart[node - 1]
+            }
+            val bucketEdge = IntArray(guardedEdges)
+            val incoming = bucketStart.copyOf()
+            for (edgeIndex in base.edges.indices) {
+                stop.charge(1)
+                if (stop()) return null
+                if (base.edges[edgeIndex].guard != RealDifferenceEdge.ALWAYS) {
+                    bucketEdge[incoming[engine.target[edgeIndex]]++] = edgeIndex
+                }
+            }
+            val prepared = RealDifferenceGuards(
+                base = base,
+                engine = engine,
+                diseqSource = diseqSource,
+                diseqTarget = diseqTarget,
+                diseqScaledBounds = scale?.disequalityBounds,
+                bucketStart = bucketStart,
+                bucketEdge = bucketEdge,
+                guardedDisequalities = guardedDiseqList.toIntArray(),
+            )
             return if (stop()) null else prepared
         }
     }
