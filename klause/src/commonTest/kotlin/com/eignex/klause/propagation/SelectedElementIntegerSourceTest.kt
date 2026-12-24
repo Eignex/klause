@@ -9,7 +9,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchComponent
-import com.eignex.klause.solver.search.SearchConflictResolution
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
@@ -71,9 +70,7 @@ class SelectedElementIntegerSourceTest {
             assertEquals(offset.toLong(), state.atoms.threshold[atom])
             assertEquals(4L, learned.row.coefficient(0).toLongExact())
             assertEquals(-1L, learned.row.coefficient(4).toLongExact())
-            val backjump = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(shared)).conflict
-            shared.popTo(backjump.decisionLevel)
-            assertIs<SearchLearnedConflictResult.Resume>(backjump.apply(shared))
+            assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
             assertEquals(1L, native.intDomain(0).max)
             shared.popTo(0)
             val retained = assertNotNull(state.learned.integerRows).single()

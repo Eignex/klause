@@ -3,7 +3,9 @@ package com.eignex.klause.propagation
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponent
+import com.eignex.klause.solver.search.SearchConflictResolution
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchLearnedConflictResult
 import com.eignex.klause.solver.search.SearchSession
 import kotlin.test.assertIs
 
@@ -17,4 +19,11 @@ internal fun startedSession(
     assertIs<ComponentResult.Consistent>(session.initialize())
     for (decision in decisions) assertIs<ComponentResult.Consistent>(session.push(decision))
     return session
+}
+
+// Resolves the conflict that [component] holds, returns to the level it backjumps to and applies it there.
+internal fun applyLearnedConflict(component: CpSearchComponent, session: SearchSession): SearchLearnedConflictResult {
+    val backjump = assertIs<SearchConflictResolution.Backjump>(component.resolveConflict(session)).conflict
+    session.popTo(backjump.decisionLevel)
+    return backjump.apply(session)
 }

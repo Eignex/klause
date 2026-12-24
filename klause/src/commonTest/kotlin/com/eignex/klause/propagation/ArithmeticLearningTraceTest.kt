@@ -4,11 +4,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.SearchAtomRegistry
-import com.eignex.klause.solver.search.SearchConflictResolution
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchLearnedConflictResult
-import com.eignex.klause.solver.search.SearchSession
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -97,13 +94,9 @@ class ArithmeticLearningTraceTest {
             }
             if (capture != 0) native.explanationState.arithmeticLearningTrace = trace
             val cp = CpSearchComponent(native)
-            val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(shared.initialize())
-            assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(2, 7)))
+            val shared = startedSession(0, cp, decisions = listOf(SearchDecision.IntAtMost(2, 7)))
             assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 2)))
-            val learned = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(shared)).conflict
-            shared.popTo(learned.decisionLevel)
-            assertIs<SearchLearnedConflictResult.Resume>(learned.apply(shared))
+            assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
             shared.popTo(0)
 
             assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(2, 11)))
