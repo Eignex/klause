@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.ExecutionControl
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -26,7 +27,18 @@ class MpsLpQueryTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val out = Files.createTempDirectory("mps-lp-query-test").toFile()
         try {
-            MpsLpQuery.measure(problem, objective, out, listOf("full-cold", "checkpoint-session"))
+            fun pollLimit(): ExecutionControl {
+                var polls = 0
+                return ExecutionControl { ++polls > 10_000 }
+            }
+            MpsLpQuery.measure(
+                problem,
+                objective,
+                out,
+                modes = listOf("full-cold", "checkpoint-session"),
+                containingStop = ::pollLimit,
+                queryStop = ::pollLimit,
+            )
 
             val records = out.resolve("queries.jsonl").readLines()
                 .filter { it.isNotBlank() }

@@ -40,8 +40,11 @@ class ExactFeasibilityCaptureTest {
             ),
         )
         val route = assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
+        var polls = 0
+        val stop = ExecutionControl { ++polls > 10_000 }
 
-        val started = ExactFeasibilityCapture.openSearch(route.request, TheoryParams(randomSeed = 3))
+        val started =
+            ExactFeasibilityCapture.openSearch(route.request, TheoryParams(cancellation = stop, randomSeed = 3))
         val run = started.javaClass.methods.singleOrNull { it.name == "getRun" }?.invoke(started) as? AutoCloseable
         try {
             assertTrue(started.javaClass.simpleName in setOf("Running", "Decided"))
@@ -59,7 +62,9 @@ class ExactFeasibilityCaptureTest {
             listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val relaxation = MpsLpAdmission.rootRelaxation(problem, objective, ExecutionControl.Never)
+        var polls = 0
+        val stop = ExecutionControl { ++polls > 10_000 }
+        val relaxation = MpsLpAdmission.rootRelaxation(problem, objective, stop)
         val model = requireNotNull(NumericalResidualProfile.call(relaxation, "getModel"))
         val authority = Class.forName("com.eignex.klause.lp.engine.LpModelAuthorityKt").methods.single {
             it.name == "authoritativeModel" && it.parameterCount == 1
@@ -69,7 +74,7 @@ class ExactFeasibilityCaptureTest {
         }.newInstance(authority)
         val state = requireNotNull(NumericalResidualProfile.call(trail, "getState"))
 
-        val report = ExactFeasibilityCapture.continuation(state).jsonObject
+        val report = ExactFeasibilityCapture.continuation(state, stop).jsonObject
 
         assertTrue(report.getValue("hasVerifiedPoint").jsonPrimitive.boolean)
     }

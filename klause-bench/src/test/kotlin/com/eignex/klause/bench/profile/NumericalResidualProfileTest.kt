@@ -8,7 +8,9 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.ExecutionControl
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -16,6 +18,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class NumericalResidualProfileTest {
@@ -56,9 +59,18 @@ class NumericalResidualProfileTest {
         val probe = NumericalResidualProfile.Probe()
         val solver = BacktrackSolver(problem.bake())
         NumericalResidualProfile.set(solver, "lpSolveContext", probe.context)
+        var polls = 0
+        val stop = ExecutionControl { ++polls > 10_000 }
 
-        solver.minimize(objective, BacktrackParams(lpPlan = LpPlan(bounding = true), randomSeed = 3))
+        val result = solver.minimize(
+            objective,
+            BacktrackParams(lpPlan = LpPlan(bounding = true), randomSeed = 3, cancellation = stop),
+        )
 
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(2.0, optimal.objective)
+        assertEquals(1L, optimal.sample.intValue(0))
+        assertEquals(1L, optimal.sample.intValue(1))
         assertTrue(probe.solves.isNotEmpty())
         assertTrue(probe.builds.isNotEmpty())
     }

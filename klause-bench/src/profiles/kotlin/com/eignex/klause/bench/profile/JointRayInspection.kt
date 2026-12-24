@@ -100,17 +100,17 @@ internal object JointRayInspection {
 
     private fun verify(model: Any, ray: DoubleArray, negated: Boolean, stop: ExecutionControl): JsonObject {
         val started = System.nanoTime()
-        val limits = create("ReconstructionLimits", 8192, 65536, 4096, WORK, BYTES, 0, 128, 16384)
+        val limits = createWithDefaults("ReconstructionLimits", 8192, 65536, 4096, WORK, BYTES, 0)
         val meter = create("ReconstructionMeter", limits, stop)
         var run: Any? = null
         var decline: Any? = null
         try {
-            val authority = create("ReconstructionAuthority", model, meter, true)
+            val authority = createWithDefaults("ReconstructionAuthority", model, meter)
             val method = Class.forName(ENGINE + "ReconstructedCertificateKt").declaredMethods.single {
                 it.name == "reconstructIeee" && it.parameterCount == 2
             }.apply { isAccessible = true }
             val vector = method.invoke(null, ray, meter)
-            val current = create("ReconstructionRun", authority, meter, false)
+            val current = createWithDefaults("ReconstructionRun", authority, meter)
             run = current
             call(current, "dual", vector, true, false, null)
         } catch (failure: InvocationTargetException) {
@@ -154,6 +154,30 @@ internal object JointRayInspection {
     private fun create(name: String, vararg args: Any?): Any =
         Class.forName(ENGINE + name).declaredConstructors.single { it.parameterCount == args.size }
             .apply { isAccessible = true }.newInstance(*args)
+
+    @Suppress("SpreadOperator")
+    private fun createWithDefaults(name: String, vararg supplied: Any?): Any {
+        val constructor = Class.forName(ENGINE + name).declaredConstructors.single {
+            it.parameterTypes.lastOrNull()?.simpleName == "DefaultConstructorMarker"
+        }.apply { isAccessible = true }
+        val count = constructor.parameterCount - 2
+        require(supplied.size in 1..count && count <= 31)
+        val values = arrayOfNulls<Any>(constructor.parameterCount)
+        for (index in supplied.indices) values[index] = supplied[index]
+        var mask = 0
+        for (index in supplied.size until count) {
+            mask = mask or (1 shl index)
+            values[index] = when (constructor.parameterTypes[index]) {
+                Boolean::class.javaPrimitiveType -> false
+                Int::class.javaPrimitiveType -> 0
+                Long::class.javaPrimitiveType -> 0L
+                Double::class.javaPrimitiveType -> 0.0
+                else -> null
+            }
+        }
+        values[count] = mask
+        return constructor.newInstance(*values)
+    }
 
     @Suppress("SpreadOperator")
     private fun call(owner: Any, name: String, vararg args: Any?): Any? =

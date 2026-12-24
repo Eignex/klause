@@ -250,7 +250,10 @@ internal object ExactFeasibilityCapture {
         return requireNotNull(begin.invoke(engine, params, state, SearchNodePolicy.ExpandAll, false))
     }
 
-    internal fun continuation(state: Any): JsonElement {
+    internal fun continuation(
+        state: Any,
+        stop: ExecutionControl = ExecutionControl.after(10_000.milliseconds),
+    ): JsonElement {
         val prefix = "com.eignex.klause.lp.engine."
         val exact = requireNotNull(call(state, "getModel"))
         val n = call(exact, "getN") as Int
@@ -281,7 +284,7 @@ internal object ExactFeasibilityCapture {
         }
         val started = System.nanoTime()
         val result = method.invoke(
-            null, model, basis, cache, ExecutionControl.after(10_000.milliseconds), limits, 20, true, metrics,
+            null, model, basis, cache, stop, limits, 20, true, metrics,
         )
         val elapsed = System.nanoTime() - started
         return buildJsonObject {

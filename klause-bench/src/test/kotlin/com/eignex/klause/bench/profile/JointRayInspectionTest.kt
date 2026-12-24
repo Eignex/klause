@@ -62,7 +62,9 @@ class JointRayInspectionTest {
             listOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val relaxation = MpsLpAdmission.rootRelaxation(problem, objective, ExecutionControl.Never)
+        var polls = 0
+        val stop = ExecutionControl { ++polls > 10_000 }
+        val relaxation = MpsLpAdmission.rootRelaxation(problem, objective, stop)
         val model = requireNotNull(NumericalResidualProfile.call(relaxation, "getModel"))
         val authority = Class.forName("com.eignex.klause.lp.engine.LpModelAuthorityKt").methods.single {
             it.name == "authoritativeModel" && it.parameterCount == 1
@@ -94,7 +96,7 @@ class JointRayInspectionTest {
                 put("rayBits", JsonArray(rayBits.map(::JsonPrimitive)))
             }.toString())
 
-            JointRayInspection.inspect(out, ExecutionControl.Never)
+            JointRayInspection.inspect(out, stop)
 
             val report = Reports.json.parseToJsonElement(out.resolve("ray-inspection.json").readText()).jsonObject
             val rays = report.getValue("rays").jsonArray
