@@ -20,6 +20,8 @@ import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.LinearSourceConclusion
+import com.eignex.klause.solver.execution.NativeEvidence
+import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -35,7 +37,6 @@ import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.open.SourceIncumbentPublication
-import com.eignex.klause.solver.open.TranscendentalOptimizationExecution
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.pipeline.polynomial.sourceAnswer
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -123,9 +124,9 @@ class SourceExecutionQualificationTest {
         )
 
         val result = executeLinearSource(SourceExecutionRequest(invocation), SourceExecutionCallbacks()) { _, _, _ ->
-            SourceExecutionResult.Quadratic(
-                invocation, QuadraticOptimizationExecution(optimum, PolynomialTheoryStats(), 0L, 0L),
-                optimum.sourceAnswer(invocation),
+            SourceExecutionResult(
+                invocation, optimum.sourceAnswer(invocation),
+                NativeEvidence.Quadratic(QuadraticOptimizationExecution(optimum, PolynomialTheoryStats(), 0L, 0L)),
             )
         }
 
@@ -177,9 +178,9 @@ class SourceExecutionQualificationTest {
         val stopped = OpenTheoryOptimum.Bounded(null, null, TerminationReason.BudgetExhausted, SolveStats.EMPTY)
         val published = SourceIncumbentPublication(1L, point(1, 0), SourceValue.Rational(BigFraction.ONE))
         val native = OpenTheoryExecution.Optimize(stopped, OpenEvidence(publication = published))
-        return SourceExecutionResult.TranscendentalOptimization(
-            prepareSource(source, ExecutionOperation.OPTIMIZE),
-            TranscendentalOptimizationExecution(native, 1L, false), answer,
+        return SourceExecutionResult(
+            prepareSource(source, ExecutionOperation.OPTIMIZE), answer, NativeEvidence.Open(native),
+            RouteWork.Transcendental(1L, representationDeclined = false),
         )
     }
 

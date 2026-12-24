@@ -1,12 +1,16 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceRouteExecutor
 import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.declineBeforeExecution
+import com.eignex.klause.solver.execution.declined
+import com.eignex.klause.solver.execution.refuted
+import com.eignex.klause.solver.execution.routeWork
 import com.eignex.klause.solver.execution.sourceAnswer
 import com.eignex.klause.solver.execution.sourceValue
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -42,25 +46,26 @@ internal object PolynomialRoute : SourceRouteExecutor<SourceProblemRoute.Polynom
             request.polynomial, request.presolveConfig, request.presolveCancellation, request.presolveBudget,
             request.cores, request.nodeBudget, callbacks.onLinearIncumbent, callbacks.onQuadraticIncumbent,
         )
-        val result = when (execution) {
-            is PolynomialRouteExecution.Refuted -> SourceExecutionResult.Refuted(invocation)
-            is PolynomialRouteExecution.Declined -> SourceExecutionResult.Declined(invocation, execution.reason)
-            is PolynomialRouteExecution.Satisfaction -> SourceExecutionResult.Polynomial(
-                invocation, execution.execution, execution.execution.result.sourceAnswer(),
-            )
-            is PolynomialRouteExecution.Optimization -> SourceExecutionResult.Quadratic(
-                invocation, execution.execution, execution.execution.result.sourceAnswer(invocation),
-            )
-            is PolynomialRouteExecution.NumericalOptimization -> SourceExecutionResult.Linear(
-                invocation, execution.execution, execution.execution.numericalAnswer(invocation),
-            )
-        }
-        return result.also {
-            it.preparationStats = if (execution is PolynomialRouteExecution.Satisfaction) {
-                it.stats.presolve ?: execution.preparationStats
-            } else {
-                execution.preparationStats
+        val observed = execution.preparationStats
+        return when (execution) {
+            is PolynomialRouteExecution.Refuted -> invocation.refuted(observed)
+            is PolynomialRouteExecution.Declined -> invocation.declined(execution.reason, observed)
+            is PolynomialRouteExecution.Satisfaction -> {
+                val satisfaction = execution.execution
+                SourceExecutionResult(
+                    invocation, satisfaction.result.sourceAnswer(),
+                    NativeEvidence.Open(OpenTheoryExecution.Satisfy(satisfaction.result)), satisfaction.routeWork,
+                    satisfaction.result.stats.presolve ?: observed,
+                )
             }
+            is PolynomialRouteExecution.Optimization -> SourceExecutionResult(
+                invocation, execution.execution.result.sourceAnswer(invocation),
+                NativeEvidence.Quadratic(execution.execution), preparationStats = observed,
+            )
+            is PolynomialRouteExecution.NumericalOptimization -> SourceExecutionResult(
+                invocation, execution.execution.numericalAnswer(invocation),
+                NativeEvidence.Open(execution.execution), preparationStats = observed,
+            )
         }
     }
 }

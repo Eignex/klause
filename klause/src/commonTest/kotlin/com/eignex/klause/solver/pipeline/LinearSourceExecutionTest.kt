@@ -40,6 +40,7 @@ import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.execution.assertLinear
+import com.eignex.klause.solver.execution.declined
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -976,7 +977,7 @@ class LinearSourceExecutionTest {
         ) { _, callbacks, bind ->
             assertNotNull(bind).invoke(ExecutionControl { true }, true)
             callbacks.finite.onSample(Sample(booleanArrayOf(), longArrayOf(2)))
-            SourceExecutionResult.Declined(invocation, TerminationReason.Cancelled)
+            invocation.declined(TerminationReason.Cancelled)
         }
 
         assertTrue(points.isEmpty())

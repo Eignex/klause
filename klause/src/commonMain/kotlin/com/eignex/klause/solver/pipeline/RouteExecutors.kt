@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceRouteExecutor
 import com.eignex.klause.solver.execution.SourceRouteRun
+import com.eignex.klause.solver.execution.refuted
 import com.eignex.klause.solver.pipeline.finite.FiniteRoute
 import com.eignex.klause.solver.pipeline.integer.IntegerRoute
 import com.eignex.klause.solver.pipeline.linear.DeclinedRoute
@@ -26,5 +27,5 @@ internal fun SourceRouteRun<SourceProblemRoute>.executeRoute(): SourceExecutionR
 // Setup already proved the source infeasible, so no engine runs.
 private object RefutedRoute : SourceRouteExecutor<SourceProblemRoute.Refuted> {
     override fun execute(run: SourceRouteRun<SourceProblemRoute.Refuted>): SourceExecutionResult =
-        SourceExecutionResult.Refuted(run.invocation)
+        run.invocation.refuted()
 }

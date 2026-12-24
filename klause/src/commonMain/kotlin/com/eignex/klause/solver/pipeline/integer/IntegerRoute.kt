@@ -1,13 +1,16 @@
 package com.eignex.klause.solver.pipeline.integer
 
+import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceRouteExecutor
 import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.declineBeforeExecution
+import com.eignex.klause.solver.execution.routeWork
 import com.eignex.klause.solver.execution.sourceAnswer
 import com.eignex.klause.solver.execution.sourceSense
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.sourceAnswer
 import com.eignex.klause.solver.pipeline.polynomial.boundTo
@@ -36,14 +39,17 @@ internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPol
                 requireNotNull(route.request.numericalProjection), affine,
                 invocation.maximizeSourceObjective, params, engine, callbacks.onLinearIncumbent,
             )
-            return SourceExecutionResult.Linear(invocation, result, result.sourceAnswer(invocation))
+            return SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))
         }
         val objective = invocation.sourceQuadraticObjective ?: affine?.toQuadraticObjectiveSpec()
         return if (objective == null) {
             val result = executeNonlinearIntegerWithBlocks(
                 route.request, params, engine, request.cores, invocation.arithmetic,
             )
-            SourceExecutionResult.Polynomial(invocation, result, result.result.sourceAnswer())
+            SourceExecutionResult(
+                invocation, result.result.sourceAnswer(),
+                NativeEvidence.Open(OpenTheoryExecution.Satisfy(result.result)), result.routeWork,
+            )
         } else {
             val result = OpenTheoryPipeline.minimize(
                 route.request,
@@ -54,7 +60,7 @@ internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPol
                 request.cores,
                 callbacks.onQuadraticIncumbent,
             )
-            SourceExecutionResult.Quadratic(invocation, result, result.result.sourceAnswer(invocation))
+            SourceExecutionResult(invocation, result.result.sourceAnswer(invocation), NativeEvidence.Quadratic(result))
         }
     }
 }

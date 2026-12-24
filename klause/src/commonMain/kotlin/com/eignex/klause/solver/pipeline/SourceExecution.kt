@@ -12,6 +12,7 @@ import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.SourceWitnessPublication
+import com.eignex.klause.solver.execution.declined
 import com.eignex.klause.solver.pipeline.linear.prepareSourceExecution
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.PreparedPlanDecline
@@ -38,7 +39,7 @@ fun SourceSetup.execute(
         invocation.linearSource?.independentChecks == null
     if (!declinedPreparation && invocation.operation == ExecutionOperation.ENUMERATE &&
         invocation.executionKind !in setOf(SourceExecutionKind.FINITE, SourceExecutionKind.REFUTED)
-    ) return SourceExecutionResult.Declined(invocation, TerminationReason.Unsupported)
+    ) return invocation.declined(TerminationReason.Unsupported)
     val kind = validateSourceExecution(request)
     if (request.prepareOnly && kind == SourceExecutionKind.LINEAR) return prepareSourceExecution(request)
     val validation = request.invocation.source.takeIf {
@@ -84,25 +85,23 @@ fun SourceSetup.execute(
     val result = if (request.invocation.linearSource != null) {
         executeLinearSource(executionRequest, callbacks, ::executeValidated)
     } else executeValidated(executionRequest, callbacks, null)
-    if (kind != SourceExecutionKind.FINITE) {
-        // A function run's presolve is its engine's own, and only its counters tell such a run apart.
-        val observed = result.preparationStats ?: result.evidence
-            ?.takeIf { it is NativeEvidence.Open && result.work !is RouteWork.Transcendental }?.stats?.presolve
-        val config = request.presolveConfig ?: PresolveConfig.DEFAULT
-        val effort = if (request.presolveBudget == null && observed?.effort != null) {
-            observed.effort
-        } else config.effortStats(request.presolveBudget, observed?.effort?.elapsed ?: Duration.ZERO)
-        val open = invocation.engineRoute as? SourceProblemRoute.OpenTheory
-        val observedSignature = observed?.modelSignature ?: open?.request?.let { theory ->
-            presolvedModelSignature(theory.model, theory.minimizedObjective, infeasible = false)
-        }
-        result.preparationStats = (observed ?: PresolveStats()).copy(
-            effort = effort,
-            modelSignature = observedSignature,
-            components = observed?.components ?: auxiliaryLayout?.stats,
-        )
+    if (kind == SourceExecutionKind.FINITE) return result
+    // A function run's presolve is its engine's own, and only its counters tell such a run apart.
+    val observed = result.preparationStats ?: result.evidence
+        ?.takeIf { it is NativeEvidence.Open && result.work !is RouteWork.Transcendental }?.stats?.presolve
+    val config = request.presolveConfig ?: PresolveConfig.DEFAULT
+    val effort = if (request.presolveBudget == null && observed?.effort != null) {
+        observed.effort
+    } else config.effortStats(request.presolveBudget, observed?.effort?.elapsed ?: Duration.ZERO)
+    val open = invocation.engineRoute as? SourceProblemRoute.OpenTheory
+    val observedSignature = observed?.modelSignature ?: open?.request?.let { theory ->
+        presolvedModelSignature(theory.model, theory.minimizedObjective, infeasible = false)
     }
-    return result
+    return result.withPreparationStats((observed ?: PresolveStats()).copy(
+        effort = effort,
+        modelSignature = observedSignature,
+        components = observed?.components ?: auxiliaryLayout?.stats,
+    ))
 }
 
 private fun validateSourceExecution(request: SourceExecutionRequest): SourceExecutionKind {
