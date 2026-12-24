@@ -136,30 +136,10 @@ internal class PolynomialArithmetic(
     }.iterator())
 
     private fun prepareDivision(dividend: Polynomial, divisor: Polynomial): Iterator<Polynomial?> =
-        execution.iterator(sequence {
-            require(!divisor.isZero)
-            divisionObserver?.let { observer -> execution.handoff { observer(dividend, divisor) } }
-            val terms = divisor.terms
-            scalarQuotient(dividend, terms.singleOrNull())?.let {
-                yield(it)
-                return@sequence
-            }
-            val lead = terms.last()
-            var remainder = dividend
-            var quotient = Polynomial.ZERO
-            while (!remainder.isZero) {
-                step()
-                val term = remainder.terms.last()
-                val monomial = requireNotNull(term.monomial.quotient(lead.monomial)) {
-                    "nonexact polynomial division"
-                }
-                val coefficient = term.coefficient * lead.coefficient.reciprocal()
-                val next = Polynomial.of(listOf(PolynomialTerm(monomial, coefficient)))
-                quotient = add(quotient, next)
-                val product = awaitResult(prepareMultiply(next, divisor))
-                remainder = subtract(remainder, product)
-                yield(null)
-            }
+        execution.iterator(sequence<Polynomial?> {
+            val quotient = exactQuotient(
+                dividend, divisor, { a, b -> awaitResult(prepareMultiply(a, b)) },
+            ) { yield(null) }
             yield(quotient)
         }.iterator())
 
@@ -254,10 +234,19 @@ internal class PolynomialArithmetic(
     }
 
     fun divideExact(dividend: Polynomial, divisor: Polynomial): Polynomial = execution.operation {
+        return@operation exactQuotient(dividend, divisor, ::multiply) {}
+    }
+
+    private inline fun exactQuotient(
+        dividend: Polynomial,
+        divisor: Polynomial,
+        productOf: (Polynomial, Polynomial) -> Polynomial,
+        afterStep: () -> Unit,
+    ): Polynomial {
         require(!divisor.isZero)
         divisionObserver?.let { observer -> execution.handoff { observer(dividend, divisor) } }
         val terms = divisor.terms
-        scalarQuotient(dividend, terms.singleOrNull())?.let { return@operation it }
+        scalarQuotient(dividend, terms.singleOrNull())?.let { return it }
         val lead = terms.last()
         var remainder = dividend
         var quotient = Polynomial.ZERO
@@ -267,9 +256,10 @@ internal class PolynomialArithmetic(
             val monomial = requireNotNull(term.monomial.quotient(lead.monomial)) { "nonexact polynomial division" }
             val next = Polynomial.of(listOf(PolynomialTerm(monomial, term.coefficient * lead.coefficient.reciprocal())))
             quotient = add(quotient, next)
-            remainder = subtract(remainder, multiply(next, divisor))
+            remainder = subtract(remainder, productOf(next, divisor))
+            afterStep()
         }
-        return@operation quotient
+        return quotient
     }
 
     // The first subresultant `leading * x + constant`, as (constant, leading): the common divisor up to a unit
