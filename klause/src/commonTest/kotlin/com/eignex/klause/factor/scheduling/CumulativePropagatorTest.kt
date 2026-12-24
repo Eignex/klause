@@ -300,19 +300,16 @@ class CumulativePropagatorTest {
     @Test
     fun `cumulative deductions over optional tasks should be implied by their reasons`() {
         val n = 3
-        val problem = Problem(
-            numBoolVars = n,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(0, 4) },
-            factors = arrayOf<Factor>(
-                Cumulative(
-                    starts = IntArray(n) { it },
-                    durations = longArrayOf(2L, 2L, 3L),
-                    resources = longArrayOf(1L, 2L, 1L),
-                    capacity = 2L,
-                    presents = IntArray(n) { Lit.make(it, true) },
-                ),
+        val problem = intProblem(
+            Array(n) { IntDomain(0, 4) },
+            Cumulative(
+                starts = IntArray(n) { it },
+                durations = longArrayOf(2L, 2L, 3L),
+                resources = longArrayOf(1L, 2L, 1L),
+                capacity = 2L,
+                presents = IntArray(n) { Lit.make(it, true) },
             ),
+            numBoolVars = n,
         )
         assertEquals(
             Outcome.DEDUCTION,

@@ -1,10 +1,10 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.internals.CountedLiterals
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
@@ -37,19 +37,15 @@ class ReifiedCardinalityPropagatorTest {
 
     @Test
     fun `false aux should conflict with a body that must hold`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf<Factor>(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(1, true))),
-                ReifiedCardinality(
-                    auxBoolVar = 2,
-                    literals = intArrayOf(Lit.make(0, true), Lit.make(1, true)),
-                    min = 1,
-                    max = 2,
-                ),
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, true))),
+            ReifiedCardinality(
+                auxBoolVar = 2,
+                literals = intArrayOf(Lit.make(0, true), Lit.make(1, true)),
+                min = 1,
+                max = 2,
             ),
         )
         val session = PropagationSession(problem)

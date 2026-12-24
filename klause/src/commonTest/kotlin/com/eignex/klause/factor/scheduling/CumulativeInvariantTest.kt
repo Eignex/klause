@@ -56,16 +56,13 @@ class CumulativeInvariantTest {
     @Test
     fun `wide cumulative should restore overlap after a shared presence probe`() {
         val far = 1L shl 21
-        val problem = Problem(
-            1,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, far), IntDomain(0, far)),
-            arrayOf<Factor>(
-                Cumulative(
-                    intArrayOf(0, 0, 1), longArrayOf(2, 2, 1), longArrayOf(1, 1, 1), 1,
-                    presents = intArrayOf(Lit.make(0, true), Lit.make(0, true), Lit.make(0, false)),
-                ),
+            Cumulative(
+                intArrayOf(0, 0, 1), longArrayOf(2, 2, 1), longArrayOf(1, 1, 1), 1,
+                presents = intArrayOf(Lit.make(0, true), Lit.make(0, true), Lit.make(0, false)),
             ),
+            numBoolVars = 1,
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.assignAndRecompute(far, 0, bools = booleanArrayOf(true))
@@ -283,9 +280,7 @@ class CumulativeInvariantTest {
                     ),
                 )
                 if (protection == "definition") factors.add(Product(4, 5, protected))
-                val problem = Problem(
-                    0,
-                    6,
+                val problem = intProblem(
                     arrayOf(
                         IntDomain(0, if (protection == "domain" && protected == 0) 1 else 2),
                         IntDomain(if (protection == "domain" && protected == 1) 1 else 0, 2),
@@ -294,7 +289,7 @@ class CumulativeInvariantTest {
                         IntDomain(0, 2),
                         IntDomain(1, 1),
                     ),
-                    factors.toTypedArray(),
+                    *factors.toTypedArray(),
                 )
                 val assumptions = if (protection == "pin") {
                     Assumptions.None.withInt(protected, if (protected == 0) 0L else 2L)
@@ -514,22 +509,19 @@ class CumulativeInvariantTest {
                 "capacity", "presence" -> longArrayOf(demand + 20)
                 else -> longArrayOf(demand)
             }
-            val problem = Problem(
-                if (presence) 1 else 0,
-                6,
+            val problem = intProblem(
                 domains,
-                arrayOf<Factor>(
-                    Cumulative(
-                        if (start) intArrayOf(0, 1) else intArrayOf(0),
-                        if (start) longArrayOf(1, 1) else longArrayOf(1),
-                        resources,
-                        if (start) 64 else 1,
-                        presents = if (presence) intArrayOf(Lit.make(0, true)) else intArrayOf(),
-                        durationVars = if (coordinate == "duration") intArrayOf(2) else intArrayOf(),
-                        resourceVars = if (coordinate == "resource") intArrayOf(3) else intArrayOf(),
-                        capacityVar = if (coordinate == "capacity") 4 else -1,
-                    ),
+                Cumulative(
+                    if (start) intArrayOf(0, 1) else intArrayOf(0),
+                    if (start) longArrayOf(1, 1) else longArrayOf(1),
+                    resources,
+                    if (start) 64 else 1,
+                    presents = if (presence) intArrayOf(Lit.make(0, true)) else intArrayOf(),
+                    durationVars = if (coordinate == "duration") intArrayOf(2) else intArrayOf(),
+                    resourceVars = if (coordinate == "resource") intArrayOf(3) else intArrayOf(),
+                    capacityVar = if (coordinate == "capacity") 4 else -1,
                 ),
+                numBoolVars = if (presence) 1 else 0,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             if (presence) state.assignment.setBool(0, false)
@@ -647,9 +639,7 @@ class CumulativeInvariantTest {
             ),
         )
         repeat(5) { factors.add(Clause(intArrayOf(Lit.make(it, true)))) }
-        val problem = Problem(
-            6,
-            25,
+        val problem = intProblem(
             Array(25) {
                 when (it) {
                     in 0..5 -> IntDomain(0, 4)
@@ -658,7 +648,8 @@ class CumulativeInvariantTest {
                     else -> IntDomain(0, 0)
                 }
             },
-            factors.toTypedArray(),
+            *factors.toTypedArray(),
+            numBoolVars = 6,
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, IntArray(6) { 6 + it })).network(25, 6)
@@ -703,9 +694,7 @@ class CumulativeInvariantTest {
                 durationVars = if (inactive == "variable duration") intArrayOf(3, 3, 4) else intArrayOf(),
                 resourceVars = if (inactive == "variable resource") intArrayOf(5, 5, 6) else intArrayOf(),
             )
-            val problem = Problem(
-                1,
-                7,
+            val problem = intProblem(
                 arrayOf(
                     IntDomain(0, 4),
                     IntDomain(0, 4),
@@ -715,7 +704,8 @@ class CumulativeInvariantTest {
                     IntDomain(1, 1),
                     IntDomain(0, 1),
                 ),
-                arrayOf<Factor>(factor),
+                factor,
+                numBoolVars = 1,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.assignAndRecompute(0, 0, 0, 2, 0, 1, 0, bools = booleanArrayOf(present))
@@ -811,15 +801,14 @@ class CumulativeInvariantTest {
             Cumulative(intArrayOf(6, 8), longArrayOf(3, 3), longArrayOf(1, 1), 1, durationVars = intArrayOf(4, 7)),
             Cumulative(intArrayOf(6, 9), longArrayOf(3, 3), longArrayOf(1, 1), 1, durationVars = intArrayOf(5, 7)),
         )
-        val problem = Problem(
-            2,
-            10,
+        val problem = intProblem(
             arrayOf(
                 IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(3, 3),
                 IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 0), IntDomain(3, 3),
                 IntDomain(0, 0), IntDomain(0, 0),
             ),
-            factors,
+            *factors,
+            numBoolVars = 2,
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1, 2))).network(10, 2)

@@ -1,7 +1,9 @@
 package com.eignex.klause.factor.objective
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.IntDomain
@@ -69,14 +71,10 @@ class ObjectiveBoundFactorTest {
 
     @Test
     fun `Boolean objective bound repairs should backsolve maintained unit penalties`() {
-        val problem = Problem(
+        val problem = boolProblem(
             2,
-            0,
-            emptyArray(),
-            listOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-            ),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
         )
         val sweep = assertNotNull(
             DefinitionalSweep.infer(
@@ -127,11 +125,9 @@ class ObjectiveBoundFactorTest {
 
     @Test
     fun `int set deltas should match the cost the applied move produces`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 4), IntDomain(0, 4)),
-            listOf(Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 2)),
+        val problem = intProblem(
+            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 2),
+            IntDomain(0, 4), IntDomain(0, 4),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(3, -2))
         val (overlay, bound) = assertIs<Pair<BakedProblem, MutableObjectiveBound>>(
@@ -158,11 +154,9 @@ class ObjectiveBoundFactorTest {
 
     @Test
     fun `repair should step an objective variable across a hole`() {
-        val problem = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 5).excludeValue(3), IntDomain(0, 5)),
-            listOf(Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.LE, bound = 10)),
+        val problem = intProblem(
+            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.LE, bound = 10),
+            IntDomain(0, 5).excludeValue(3), IntDomain(0, 5),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(-1, -1))
         val (overlay, bound) = assertIs<Pair<BakedProblem, MutableObjectiveBound>>(

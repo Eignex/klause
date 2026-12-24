@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.tree
 
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -75,18 +76,15 @@ class RootedTreePropagatorTest {
         )
     }
 
-    private fun triangle(root: IntDomain): Problem = Problem(
-        numBoolVars = 6,
-        numIntVars = 1,
-        intDomains = arrayOf(root),
-        factors = arrayOf(
-            RootedTree(
-                from = intArrayOf(0, 1, 0),
-                to = intArrayOf(1, 2, 2),
-                root = 0,
-                nodes = IntArray(3) { Lit.make(it, true) },
-                edges = IntArray(3) { Lit.make(it + 3, true) },
-            ),
+    private fun triangle(root: IntDomain): Problem = intProblem(
+        arrayOf(root),
+        RootedTree(
+            from = intArrayOf(0, 1, 0),
+            to = intArrayOf(1, 2, 2),
+            root = 0,
+            nodes = IntArray(3) { Lit.make(it, true) },
+            edges = IntArray(3) { Lit.make(it + 3, true) },
         ),
+        numBoolVars = 6,
     )
 }

@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -28,11 +29,10 @@ class ImpliedLinearPropagatorTest {
         for (positive in listOf(true, false)) {
             for (op in listOf(LinearOp.LE, LinearOp.GE, LinearOp.EQ, LinearOp.NE)) {
                 val guard = Lit.make(0, positive)
-                val problem = Problem(
-                    1,
-                    2,
+                val problem = intProblem(
                     arrayOf(IntDomain(0L, 6L), IntDomain(0L, 6L)),
-                    arrayOf<Factor>(Linear.implied(guard, longArrayOf(2L, 1L), intArrayOf(0, 1), op, 4L)),
+                    Linear.implied(guard, longArrayOf(2L, 1L), intArrayOf(0, 1), op, 4L),
+                    numBoolVars = 1,
                 )
 
                 PropagationReasonOracle.assertReasonsImply(problem, "$op positive=$positive active") { state ->
@@ -47,11 +47,10 @@ class ImpliedLinearPropagatorTest {
         for (positive in listOf(true, false)) {
             for (op in listOf(LinearOp.LE, LinearOp.GE, LinearOp.EQ, LinearOp.NE)) {
                 val guard = Lit.make(0, positive)
-                val problem = Problem(
-                    1,
-                    1,
+                val problem = intProblem(
                     arrayOf(IntDomain(0L, 5L)),
-                    arrayOf<Factor>(Linear.implied(guard, longArrayOf(1L), intArrayOf(0), op, 2L)),
+                    Linear.implied(guard, longArrayOf(1L), intArrayOf(0), op, 2L),
+                    numBoolVars = 1,
                 )
                 val state = PropagationState(problem, Assumptions.None)
                 assertIs<ImpliedLinearPropagator>(state.factorAt(0))
@@ -69,11 +68,10 @@ class ImpliedLinearPropagatorTest {
         for (positive in listOf(true, false)) {
             for (op in listOf(LinearOp.LE, LinearOp.GE, LinearOp.EQ, LinearOp.NE)) {
                 val guard = Lit.make(0, positive)
-                val problem = Problem(
-                    1,
-                    2,
+                val problem = intProblem(
                     arrayOf(IntDomain(0L, 4L), IntDomain(0L, 4L)),
-                    arrayOf<Factor>(Linear.implied(guard, longArrayOf(1L, 1L), intArrayOf(0, 1), op, 4L)),
+                    Linear.implied(guard, longArrayOf(1L, 1L), intArrayOf(0, 1), op, 4L),
+                    numBoolVars = 1,
                 )
 
                 PropagationReasonOracle.assertReasonsImply(problem, "$op positive=$positive falsify") { state ->
@@ -91,11 +89,10 @@ class ImpliedLinearPropagatorTest {
 
     @Test
     fun `single variable equality hole should falsify an unassigned guard`() {
-        val problem = Problem(
-            1,
-            1,
+        val problem = intProblem(
             arrayOf(IntDomain(0L, 4L)),
-            arrayOf<Factor>(Linear.implied(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.EQ, 2L)),
+            Linear.implied(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.EQ, 2L),
+            numBoolVars = 1,
         )
 
         PropagationReasonOracle.assertReasonsImply(problem, "single eq hole") { state ->
@@ -111,11 +108,10 @@ class ImpliedLinearPropagatorTest {
     fun `binary equality fast path should tighten when active and falsify on mismatch`() {
         for (positive in listOf(true, false)) {
             val guard = Lit.make(0, positive)
-            val problem = Problem(
-                1,
-                1,
+            val problem = intProblem(
                 arrayOf(IntDomain(0L, 1L)),
-                arrayOf<Factor>(Linear.implied(guard, longArrayOf(1L), intArrayOf(0), LinearOp.EQ, 1L)),
+                Linear.implied(guard, longArrayOf(1L), intArrayOf(0), LinearOp.EQ, 1L),
+                numBoolVars = 1,
             )
 
             PropagationReasonOracle.assertReasonsImply(problem, "binary active $positive") { state ->
@@ -130,11 +126,10 @@ class ImpliedLinearPropagatorTest {
     @Test
     fun `active conflict should return a sound conflict reason and restore cleanly on undo`() {
         val guard = Lit.make(0, false)
-        val problem = Problem(
-            1,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0L, 5L), IntDomain(0L, 5L)),
-            arrayOf<Factor>(Linear.implied(guard, longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 3L)),
+            Linear.implied(guard, longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 3L),
+            numBoolVars = 1,
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true

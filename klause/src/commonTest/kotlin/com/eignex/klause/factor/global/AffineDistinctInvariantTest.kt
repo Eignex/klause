@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
@@ -25,8 +26,7 @@ class AffineDistinctInvariantTest {
             AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE),
                 BigFraction.ofLong(if (i == 1) -1 else 0))
         })
-        val source = Problem(0, 4, Array(4) { IntDomain(0, 3) },
-            arrayOf(AllDifferent(intArrayOf(0, 1, 2, 3)), factor))
+        val source = intProblem(Array(4) { IntDomain(0, 3) }, AllDifferent(intArrayOf(0, 1, 2, 3)), factor)
         val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
         for (i in 0..3) state.assignment.setInt(i, i.toLong())
         state.recompute()
@@ -52,8 +52,7 @@ class AffineDistinctInvariantTest {
             AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE),
                 BigFraction.ofLong(if (i == 1) -1 else 0))
         })
-        val source = Problem(0, 4, Array(4) { IntDomain(0, 3) },
-            arrayOf(AllDifferent(intArrayOf(0, 1, 2, 3)), factor))
+        val source = intProblem(Array(4) { IntDomain(0, 3) }, AllDifferent(intArrayOf(0, 1, 2, 3)), factor)
         val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
         state.seedImplicitFeasible()
         state.recompute()
@@ -80,8 +79,7 @@ class AffineDistinctInvariantTest {
             AllDifferent.Operand(intArrayOf(Term.ofIntVar(i)), listOf(BigFraction.ONE),
                 BigFraction.ofLong(-i.toLong()))
         })
-        val source = Problem(0, 2, Array(2) { IntDomain(0, 1) },
-            arrayOf(AllDifferent(intArrayOf(0, 1)), factor))
+        val source = intProblem(Array(2) { IntDomain(0, 1) }, AllDifferent(intArrayOf(0, 1)), factor)
         val state = LocalSearchState(LocalSearchModel.open(source), Random(3), Assumptions.None.withInt(0, 0))
         state.seedImplicitFeasible()
         state.recompute()

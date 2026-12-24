@@ -49,8 +49,7 @@ class AllDifferentInvariantTest {
 
     @Test
     fun `wide domain repairs should propose unused values without walking the interval`() {
-        val problem = Problem(0, 3, Array(3) { IntDomain(0, 1000000000) },
-            arrayOf(AllDifferent(intArrayOf(0, 1, 2))))
+        val problem = intProblem(AllDifferent(intArrayOf(0, 1, 2)), *Array(3) { IntDomain(0, 1000000000) })
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
         state.assignAndRecompute(5, 5, 0)
         val sink = MoveSink()

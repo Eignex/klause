@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.table
 
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -42,12 +43,7 @@ class RegularInvariantTest {
     @Test
     fun `incremental degree and delta should match a full recompute over a stream of moves`() {
         val n = 5
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(1, 2) },
-            factors = arrayOf<Factor>(endsWith2Factor(n)),
-        )
+        val problem = intProblem(endsWith2Factor(n), *Array(n) { IntDomain(1, 2) })
         val state = LocalSearchState(problem.bake(), Random(7))
         for (i in 0 until n) state.assignment.setInt(i, 1)
         state.recompute()

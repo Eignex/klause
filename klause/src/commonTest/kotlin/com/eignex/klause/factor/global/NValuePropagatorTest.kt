@@ -6,7 +6,6 @@ import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.intProblem
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -26,16 +25,13 @@ class NValuePropagatorTest {
 
     @Test
     fun `a smaller distinct count matching should force its own unique representative`() {
-        val problem = Problem(
-            0, 9,
+        val problem = intProblem(
             arrayOf(
                 IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(4, 4),
                 IntDomain(5, 6), IntDomain(5, 6), IntDomain(5, 7), IntDomain(3, 3),
             ),
-            arrayOf(
-                NValue(4, intArrayOf(0, 1, 2, 3), NValue.Mode.AtLeast),
-                NValue(8, intArrayOf(5, 6, 7), NValue.Mode.AtLeast),
-            ),
+            NValue(4, intArrayOf(0, 1, 2, 3), NValue.Mode.AtLeast),
+            NValue(8, intArrayOf(5, 6, 7), NValue.Mode.AtLeast),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.currentFactor = 0
@@ -48,12 +44,7 @@ class NValuePropagatorTest {
 
     private fun nvalueProblem(xsDomains: Array<IntDomain>, nDomain: IntDomain, mode: NValue.Mode): Problem {
         val k = xsDomains.size
-        return Problem(
-            numBoolVars = 0,
-            numIntVars = k + 1,
-            intDomains = xsDomains + nDomain,
-            factors = arrayOf<Factor>(NValue(n = k, xs = IntArray(k) { it }, mode = mode)),
-        )
+        return intProblem(NValue(n = k, xs = IntArray(k) { it }, mode = mode), *xsDomains, nDomain)
     }
 
     @Test
@@ -74,13 +65,12 @@ class NValuePropagatorTest {
 
     @Test
     fun `an optional or excepted value should not force a positive count`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 3,
-            intDomains = arrayOf(IntDomain(0, 1), IntDomain(2, 2), IntDomain(0, 0)),
-            factors = arrayOf(NValue(2, intArrayOf(0, 1), presents = intArrayOf(
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(2, 2), IntDomain(0, 0)),
+            NValue(2, intArrayOf(0, 1), presents = intArrayOf(
                 Lit.make(0, true), Lit.make(0, false),
-            ), exceptSet = longArrayOf(0, 1, 2))),
+            ), exceptSet = longArrayOf(0, 1, 2)),
+            numBoolVars = 1,
         )
         val state = PropagationState(problem, Assumptions.None)
         state.currentFactor = 0

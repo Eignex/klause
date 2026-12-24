@@ -36,12 +36,10 @@ class TablePropagatorTest {
 
     @Test
     fun `a smaller table should discard full supports and high words from the preceding sweep`() {
-        val problem = Problem(
-            0, 5, arrayOf(IntDomain(0, 1), IntDomain(0, 130), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
-            arrayOf<Factor>(
-                Table(intArrayOf(0, 1, 2), longArrayOf(0, 0, 0, 1, 130, 1)),
-                Table(intArrayOf(3, 4), longArrayOf(1, 1, 1, 2)),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 130), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
+            Table(intArrayOf(0, 1, 2), longArrayOf(0, 0, 0, 1, 130, 1)),
+            Table(intArrayOf(3, 4), longArrayOf(1, 1, 1, 2)),
         )
         val state = PropagationState(problem, Assumptions.None)
 

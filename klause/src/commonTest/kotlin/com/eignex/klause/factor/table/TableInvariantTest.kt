@@ -90,9 +90,7 @@ class TableInvariantTest {
     fun `tuple moves should coordinate indicators and their channel product outputs`() {
         for (structured in listOf(false, true)) {
             for (bound in listOf(0, 1)) {
-                val problem = Problem(
-                    1,
-                    6,
+                val problem = intProblem(
                     arrayOf(
                         IntDomain(0, 1),
                         IntDomain(0, 1),
@@ -101,12 +99,11 @@ class TableInvariantTest {
                         IntDomain(3, 3),
                         IntDomain(0, 3),
                     ),
-                    arrayOf<Factor>(
-                        Table(intArrayOf(0, 1, 2), longArrayOf(0, 0, 0, 1, 1, 1)),
-                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, bound),
-                        Product(3, 4, 5),
-                    ),
+                    Table(intArrayOf(0, 1, 2), longArrayOf(0, 0, 0, 1, 1, 1)),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+                    Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(3), LinearOp.EQ, bound),
+                    Product(3, 4, 5),
+                    numBoolVars = 1,
                 )
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
                 state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 6)).network(6, 1)
@@ -231,14 +228,10 @@ class TableInvariantTest {
 
     @Test
     fun `a table reading a defined integer should decline implicit seeding`() {
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 9)),
-            arrayOf<Factor>(
-                Product(0, 1, 2),
-                Table(intArrayOf(0, 2), longArrayOf(1, 1, 0, 0), longArrayOf(1, 1, 3, 9)),
-            ),
+            Product(0, 1, 2),
+            Table(intArrayOf(0, 2), longArrayOf(1, 1, 0, 0), longArrayOf(1, 1, 3, 9)),
         )
         val state = LocalSearchState(problem.bake(), Random(0))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, problem.numIntVars))

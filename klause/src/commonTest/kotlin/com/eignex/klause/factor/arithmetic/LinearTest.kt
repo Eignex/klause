@@ -6,6 +6,7 @@ import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.codec.FactorCodecs
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegerConstants
@@ -428,8 +429,7 @@ class LinearTest {
                 val value = if (positiveActivity == (coefficient > 0L)) Long.MAX_VALUE else Long.MIN_VALUE
                 val row = Linear.exact(IntArray(4) { Term.ofIntVar(it) },
                     List(4) { BigFraction.ofLong(coefficient) }, relation, BigFraction.ZERO)
-                val state = PropagationState(Problem(0, 4,
-                    Array(4) { IntDomain(value, value) }, arrayOf(row)), Assumptions.None)
+                val state = PropagationState(intProblem(row, *Array(4) { IntDomain(value, value) }), Assumptions.None)
 
                 val consistent = state.factorAt(0).propagate(state, 0)
 
@@ -571,8 +571,7 @@ class LinearTest {
         val coefficient = BigFraction.ofLong(1L shl 33)
         val row = Linear.exact(intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1)),
             listOf(coefficient, coefficient), LinearOp.LE, BigFraction.ofLong(10))
-        val session = PropagationSession(Problem(0, 2,
-            Array(2) { IntDomain(-(1L shl 62), 1L shl 62) }, arrayOf(row)))
+        val session = PropagationSession(intProblem(row, *Array(2) { IntDomain(-(1L shl 62), 1L shl 62) }))
 
         session.pinInt(0, 1L shl 33)
         val result = session.pinInt(1, 1L shl 33)

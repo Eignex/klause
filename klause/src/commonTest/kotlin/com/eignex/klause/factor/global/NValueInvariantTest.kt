@@ -1,6 +1,6 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -17,23 +17,20 @@ import kotlin.test.assertTrue
 
 class NValueInvariantTest {
 
-    private fun problem(domainHi: Int = 3): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 4,
-        intDomains = Array(4) { IntDomain(0, domainHi.toLong()) },
-        factors = arrayOf<Factor>(NValue(n = 0, xs = intArrayOf(1, 2, 3))),
+    private fun problem(domainHi: Int = 3): Problem = intProblem(
+        NValue(n = 0, xs = intArrayOf(1, 2, 3)),
+        *Array(4) { IntDomain(0, domainHi.toLong()) },
     )
 
     @Test
     fun `excepted counts should grade aliased moves and presence flips exactly`() {
         for (mode in NValue.Mode.entries) {
-            val problem = Problem(
-                numBoolVars = 1,
-                numIntVars = 2,
-                intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-                factors = arrayOf(NValue(0, intArrayOf(0, 1, 1), mode,
+            val problem = intProblem(
+                arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
+                NValue(0, intArrayOf(0, 1, 1), mode,
                     presents = intArrayOf(Lit.make(0, true), Lit.make(0, false), Lit.make(0, false)),
-                    exceptSet = longArrayOf(0, 2))),
+                    exceptSet = longArrayOf(0, 2)),
+                numBoolVars = 1,
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
             state.assignAndRecompute(1, 0, bools = booleanArrayOf(false))

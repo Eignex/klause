@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -127,11 +128,9 @@ class RealRowInvariantTest {
             boolCoeffs = doubleArrayOf(hi, 1.0, tiny, -hi, -1.0),
         )
         val initial = Sample(BooleanArray(5) { true }, longArrayOf())
-        val forced = Problem(
+        val forced = boolProblem(
             5,
-            0,
-            emptyArray(),
-            Array<Factor>(6) { idx ->
+            *Array<Factor>(6) { idx ->
                 if (idx == 0) row else Clause(intArrayOf(Lit.make(idx - 1, true)))
             },
         )

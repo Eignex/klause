@@ -40,14 +40,10 @@ class ElementInvariantTest {
     @Test
     fun `grading probes should retain the next matching index scan window`() {
         val cells = LongArray(65) { if (it == 1 || it == 40 || it == 64) 1L else 0L }
-        val problem = Problem(
-            0,
-            3,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 64), IntDomain(0, 64), IntDomain(1, 1)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                Element(1, 2, cells, false, 0),
-            ),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Element(1, 2, cells, false, 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
         state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 3, intArrayOf(1))).network(3, 0)
@@ -72,14 +68,10 @@ class ElementInvariantTest {
     fun `alternative matching indexes should retain the first repair and grade every constraint`() {
         for (offset in listOf(Int.MAX_VALUE, Int.MIN_VALUE, -2)) {
             val start = offset.toLong()
-            val problem = Problem(
-                0,
-                2,
+            val problem = intProblem(
                 arrayOf(IntDomain(start, start + 3).excludeValue(start + 2), IntDomain(1, 1)),
-                arrayOf<Factor>(
-                    Element(0, 1, longArrayOf(0, 1, 1, 1), false, offset),
-                    Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, start + 3),
-                ),
+                Element(0, 1, longArrayOf(0, 1, 1, 1), false, offset),
+                Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, start + 3),
             )
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
             state.assignAndRecompute(start, 1)
@@ -125,21 +117,11 @@ class ElementInvariantTest {
     @Test
     fun `alternative affine index repairs should retain protected root coordinates`() {
         for (protection in listOf("pin", "owner", "definition")) {
-            val problem = Problem(
-                0,
-                5,
-                arrayOf(
-                    IntDomain(0, 1),
-                    IntDomain(0, 2),
-                    IntDomain(0, 5),
-                    IntDomain(9, 9),
-                    IntDomain(0, 0),
-                ),
-                arrayOf<Factor>(
-                    Linear(intArrayOf(3, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-                    Element(2, 3, longArrayOf(1, 9, 9, 1, 9, 9), false, 0),
-                    Product(4, 4, 0),
-                ),
+            val problem = intProblem(
+                arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 5), IntDomain(9, 9), IntDomain(0, 0)),
+                Linear(intArrayOf(3, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
+                Element(2, 3, longArrayOf(1, 9, 9, 1, 9, 9), false, 0),
+                Product(4, 4, 0),
             )
             val assumptions = if (protection == "pin") Assumptions.None.withInt(0, 0) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
@@ -410,15 +392,11 @@ class ElementInvariantTest {
 
     @Test
     fun `index repairs should backsolve affine aliases over retained extrema`() {
-        val problem = Problem(
-            0,
-            5,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(2, 2), IntDomain(0, 2), IntDomain(0, 4), IntDomain(9, 9)),
-            arrayOf<Factor>(
-                ArrayMinMax(2, intArrayOf(0, 1), false),
-                Linear(intArrayOf(2, -1), intArrayOf(2, 3), LinearOp.EQ, 0),
-                Element(3, 4, longArrayOf(1, 1, 9, 1, 1), false, 0),
-            ),
+            ArrayMinMax(2, intArrayOf(0, 1), false),
+            Linear(intArrayOf(2, -1), intArrayOf(2, 3), LinearOp.EQ, 0),
+            Element(3, 4, longArrayOf(1, 1, 9, 1, 1), false, 0),
         )
         val sweep = assertNotNull(DefinitionalSweep.infer(problem.factors, 5, intArrayOf(2, 3)))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
@@ -441,15 +419,11 @@ class ElementInvariantTest {
 
     @Test
     fun `index repairs should skip unreachable matching cells in a retained extremum cone`() {
-        val problem = Problem(
-            0,
-            5,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 4), IntDomain(0, 4), IntDomain(4, 4), IntDomain(10, 20)),
-            arrayOf<Factor>(
-                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-                ArrayMinMax(2, intArrayOf(1, 3), false),
-                Element(2, 4, longArrayOf(10, 20, 20, 10, 10), false, 0),
-            ),
+            Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            ArrayMinMax(2, intArrayOf(1, 3), false),
+            Element(2, 4, longArrayOf(10, 20, 20, 10, 10), false, 0),
         )
         val sweep = assertNotNull(DefinitionalSweep.infer(problem.factors, 5, intArrayOf(1, 2)))
         val state = LocalSearchState(problem.bake(), Random(0), Assumptions(ints = mapOf(4 to 20L)))

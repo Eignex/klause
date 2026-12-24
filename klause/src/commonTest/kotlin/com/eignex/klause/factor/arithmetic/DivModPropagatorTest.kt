@@ -108,8 +108,7 @@ class DivModPropagatorTest {
     @Test
     fun `retained supports should preserve aliased outputs across branches`() {
         for (convention in DivisionConvention.entries) {
-            val source = Problem(0, 2, arrayOf(IntDomain(0, 10), IntDomain(0, 3)),
-                arrayOf(DivMod(0, bigIntOf(3), 1, 1, convention)))
+            val source = intProblem(DivMod(0, bigIntOf(3), 1, 1, convention), IntDomain(0, 10), IntDomain(0, 3))
             val session = PropagationSession(source)
             assertIs<PropagationResult.Implied>(session.pinInt(1, 0))
             session.popLast()

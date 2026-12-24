@@ -3,6 +3,7 @@ package com.eignex.klause.factor.table
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.citedAtoms
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -183,25 +184,21 @@ class MddPropagatorTest {
 
     @Test
     fun `an mdd prune should cite only the bounds its cut of the diagram crosses`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 3,
-            intDomains = Array(3) { IntDomain(0, 2) },
-            factors = arrayOf<Factor>(
-                Mdd(
-                    seq = intArrayOf(0, 1, 2),
-                    numStatesPerLayer = intArrayOf(1, 3, 1, 1),
-                    layerStarts = intArrayOf(0, 9, 18, 27),
-                    transitions = longArrayOf(
-                        0, 0, 0, 0, 1, 1, 0, 2, 2,
-                        0, 0, 0, 1, 1, 0, 2, 2, 0,
-                        0, 0, 0, 0, 1, 0, 0, 2, 0,
-                    ),
-                    initial = 0,
-                    accepting = intArrayOf(0),
-                    recordStride = 3,
+        val problem = intProblem(
+            Mdd(
+                seq = intArrayOf(0, 1, 2),
+                numStatesPerLayer = intArrayOf(1, 3, 1, 1),
+                layerStarts = intArrayOf(0, 9, 18, 27),
+                transitions = longArrayOf(
+                    0, 0, 0, 0, 1, 1, 0, 2, 2,
+                    0, 0, 0, 1, 1, 0, 2, 2, 0,
+                    0, 0, 0, 0, 1, 0, 0, 2, 0,
                 ),
+                initial = 0,
+                accepting = intArrayOf(0),
+                recordStride = 3,
             ),
+            *Array(3) { IntDomain(0, 2) },
         )
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
