@@ -19898,8 +19898,6 @@ final val com.eignex.klause.ir/values // com.eignex.klause.ir/values|@com.eignex
     final fun (com.eignex.klause.ir/IntDomain).<get-values>(): com.eignex.klause.ir/IntSpan // com.eignex.klause.ir/values.<get-values>|<get-values>@com.eignex.klause.ir.IntDomain(){}[0]
 final val com.eignex.klause.propagation/baked // com.eignex.klause.propagation/baked|@com.eignex.klause.ir.Problem{}baked[0]
     final fun (com.eignex.klause.ir/Problem).<get-baked>(): com.eignex.klause.propagation/PropagationResult // com.eignex.klause.propagation/baked.<get-baked>|<get-baked>@com.eignex.klause.ir.Problem(){}[0]
-final val com.eignex.klause.solver.source/BACKTRACK_OVERRIDE_KEYS // com.eignex.klause.solver.source/BACKTRACK_OVERRIDE_KEYS|{}BACKTRACK_OVERRIDE_KEYS[0]
-    final fun <get-BACKTRACK_OVERRIDE_KEYS>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.solver.source/BACKTRACK_OVERRIDE_KEYS.<get-BACKTRACK_OVERRIDE_KEYS>|<get-BACKTRACK_OVERRIDE_KEYS>(){}[0]
 final val com.eignex.klause.solver.source/executionKind // com.eignex.klause.solver.source/executionKind|@com.eignex.klause.solver.source.PreparedSourceInvocation{}executionKind[0]
     final fun (com.eignex.klause.solver.source/PreparedSourceInvocation).<get-executionKind>(): com.eignex.klause.solver.source/SourceExecutionKind // com.eignex.klause.solver.source/executionKind.<get-executionKind>|<get-executionKind>@com.eignex.klause.solver.source.PreparedSourceInvocation(){}[0]
 final val com.eignex.klause.solver.source/maximizeSourceObjective // com.eignex.klause.solver.source/maximizeSourceObjective|@com.eignex.klause.solver.source.PreparedSourceInvocation{}maximizeSourceObjective[0]
