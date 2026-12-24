@@ -17,6 +17,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
@@ -42,6 +43,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class QuadraticIntegerOptimizationTest {
     @Test
@@ -229,6 +232,38 @@ class QuadraticIntegerOptimizationTest {
     }
 
     @Test
+    fun `a deadline that also cancels the integer worker should be reported as the timeout`() {
+        val clock = TestTimeSource()
+        val deadline = ExecutionControl.until(clock.markNow() + 1.seconds)
+        val params = integerParams(BacktrackParams(
+            randomSeed = 0L, cancellation = deadline, onEvent = { clock += 2.seconds },
+        ), timeout = deadline)
+
+        val execution = OpenTheoryPipeline.minimize(
+            integerProblem(PolynomialRealFormula.Constant(true)).pipelineRequest(), squareMinusSelf(), params,
+            FiniteEngine.BACKTRACK,
+        )
+
+        assertEquals(TerminationReason.Timeout,
+            assertIs<QuadraticOptimizationResult.BestFound>(execution.result).reason)
+    }
+
+    @Test
+    fun `an exhausted work limit should be reported over a cancelled integer worker`() {
+        val params = integerParams(
+            BacktrackParams(randomSeed = 0L, cancellation = ExecutionControl { true }), maximumWork = 1L,
+        )
+
+        val execution = OpenTheoryPipeline.minimize(
+            integerProblem(PolynomialRealFormula.Constant(true)).pipelineRequest(), squareMinusSelf(), params,
+            FiniteEngine.BACKTRACK,
+        )
+
+        assertEquals(TerminationReason.BudgetExhausted,
+            assertIs<QuadraticOptimizationResult.Unknown>(execution.result).reason)
+    }
+
+    @Test
     fun `sliced integer traversal should preserve exact completion and cumulative native work`() {
         val coordinate = PolynomialExpression.Variable(SourceRealId(0))
         val source = integerProblem(
@@ -273,6 +308,12 @@ class QuadraticIntegerOptimizationTest {
     private fun squareMinusSelf() = QuadraticObjectiveSpec(
         squares(integerVariable()).terms + QuadraticObjectiveTerm(SemanticRational.ofLong(-1), integerVariable()),
     )
+
+    private fun integerParams(
+        backtrack: BacktrackParams, timeout: ExecutionControl = ExecutionControl.Never, maximumWork: Long? = null,
+    ) = NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(
+        maximumWork = maximumWork, timeout = timeout, strategy = PolynomialStrategyParams(backtrack = backtrack),
+    ))
 
     private fun backtrack(source: NonlinearIntegerProblem, objective: QuadraticObjectiveSpec) =
         OpenTheoryPipeline.minimize(source.pipelineRequest(), objective, engine = FiniteEngine.BACKTRACK)
