@@ -41,7 +41,7 @@ internal enum class ResultKind(
     LINEAR_SOURCE(statesNativeOptimum = false),
 
     // A linear source solved over its finite lowering.
-    FINITE_LINEAR_SOURCE(cause = StatedCause.TIMEOUT),
+    FINITE_LINEAR_SOURCE,
 
     // A linear source declined before it was bound to an execution.
     UNBOUND_LINEAR_SOURCE,
@@ -55,9 +55,6 @@ internal enum class StatedCause {
 
     // The reason a linear result ended with, also for a completed proof.
     PROOF,
-
-    // A timeout, and no other recorded reason.
-    TIMEOUT,
 
     // The recorded reason alone. A timeout without one is named as an exhausted budget.
     RECORDED,

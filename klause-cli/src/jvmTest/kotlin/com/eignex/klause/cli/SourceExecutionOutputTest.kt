@@ -77,12 +77,13 @@ class SourceExecutionOutputTest {
     }
 
     @Test
-    fun `a finite linear source should state a timeout as its only cause`() {
-        val stopped = undecided(ResultKind.FINITE_LINEAR_SOURCE, reason = TerminationReason.SearchExhausted)
-        val expired = undecided(ResultKind.FINITE_LINEAR_SOURCE, timedOut, TerminationReason.SearchExhausted)
+    fun `a finite linear source should state its recorded stop reason`() {
+        val output = reported(
+            undecided(ResultKind.FINITE_LINEAR_SOURCE, reason = TerminationReason.BudgetExhausted),
+        )
 
-        assertNull(assertNotNull(reported(stopped).verdictContext).terminationReason)
-        assertEquals(TerminationReason.Timeout, reported(expired).verdictContext?.terminationReason)
+        assertEquals(Verdict.UNKNOWN, output.verdict)
+        assertEquals(TerminationReason.BudgetExhausted, output.verdictContext?.terminationReason)
     }
 
     @Test
