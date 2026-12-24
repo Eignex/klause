@@ -92,15 +92,11 @@ internal class ReifiedCardinalityPropagator(
         val upperSlack = max.toLong() - trueCount
         val lowerSlack = maxPossible - min.toLong()
         if (upperSlack == 0L) {
-            val ant = if (state.booleanReasons.storesAntecedents) {
-                directionalCardReason(state, auxAntecedent, citeTrue = true, limit = max.toLong())
-            } else null
+            val ant = pinReason(state, auxAntecedent, citeTrue = true, limit = max.toLong())
             return pinAllUnassigned(state, pinTrue = false, ant)
         }
         if (lowerSlack == 0L) {
-            val ant = if (state.booleanReasons.storesAntecedents) {
-                directionalCardReason(state, auxAntecedent, citeTrue = false, limit = falseCount)
-            } else null
+            val ant = pinReason(state, auxAntecedent, citeTrue = false, limit = falseCount)
             return pinAllUnassigned(state, pinTrue = true, ant)
         }
         if (distinct.size == count) return true
@@ -119,16 +115,11 @@ internal class ReifiedCardinalityPropagator(
             if (state.boolValues[v] != null) continue
             val w = weights.at(i)
             if (w > upperSlack) {
-                val ant = if (state.booleanReasons.storesAntecedents) {
-                    directionalCardReason(state, auxAntecedent, citeTrue = true, limit = max.toLong() - w + 1L)
-                } else null
+                val ant = pinReason(state, auxAntecedent, citeTrue = true, limit = max.toLong() - w + 1L)
                 if (!state.pinBool(v, !Lit.isPositive(lit), ant)) return false
             } else if (w > lowerSlack) {
-                val ant = if (state.booleanReasons.storesAntecedents) {
-                    directionalCardReason(
-                        state, auxAntecedent, citeTrue = false, limit = count.toLong() - min.toLong() - w + 1L,
-                    )
-                } else null
+                val limit = count.toLong() - min.toLong() - w + 1L
+                val ant = pinReason(state, auxAntecedent, citeTrue = false, limit)
                 if (!state.pinBool(v, Lit.isPositive(lit), ant)) return false
             }
         }
@@ -190,7 +181,7 @@ internal class ReifiedCardinalityPropagator(
         val cap = min.toLong() - trueCount - 1L
         if (cap == 0L) {
             val ant = if (max == count) {
-                falseLowerBoundReason(state, auxAntecedent, trueCount)
+                pinReason(state, auxAntecedent, citeTrue = true, limit = trueCount)
             } else pbFalseFormAntecedents(state, distinct, excludeVar = -1, extraLit = auxAntecedent)
             return pinAllUnassigned(state, pinTrue = false, ant)
         }
@@ -202,7 +193,7 @@ internal class ReifiedCardinalityPropagator(
             val w = weights.at(i)
             if (w > cap) {
                 val ant = if (max == count) {
-                    falseLowerBoundReason(state, auxAntecedent, min.toLong() - w)
+                    pinReason(state, auxAntecedent, citeTrue = true, limit = min.toLong() - w)
                 } else pbFalseFormAntecedents(state, distinct, excludeVar = -1, extraLit = auxAntecedent)
                 if (!state.pinBool(v, !Lit.isPositive(lit), ant)) return false
             }
@@ -220,25 +211,10 @@ internal class ReifiedCardinalityPropagator(
         return true
     }
 
-    private fun falseLowerBoundReason(state: PropagationState, auxAntecedent: Int, requiredWeight: Long): IntArray? {
-        if (!state.booleanReasons.storesAntecedents) return null
-        if (requiredWeight <= 0L) return intArrayOf(auxAntecedent)
-
-        val reason = state.pbAntecedentBuf
-        reason.clear()
-        reason.add(auxAntecedent)
-        var remaining = requiredWeight
-        for (i in distinct.indices) {
-            val lit = distinct[i]
-            val variable = Lit.variable(lit)
-            val value = state.boolValues[variable] ?: continue
-            if (!Lit.evaluate(lit, value)) continue
-            if (variable != auxBoolVar) reason.add(Lit.negate(lit))
-            remaining -= weights.at(i)
-            if (remaining <= 0L) break
-        }
-        return reason.toIntArray()
-    }
+    private fun pinReason(state: PropagationState, auxAntecedent: Int, citeTrue: Boolean, limit: Long): IntArray? =
+        if (state.booleanReasons.storesAntecedents) {
+            directionalCardReason(state, auxAntecedent, citeTrue, limit)
+        } else null
 
     private fun directionalCardReason(
         state: PropagationState,
@@ -246,9 +222,7 @@ internal class ReifiedCardinalityPropagator(
         citeTrue: Boolean,
         limit: Long,
     ): IntArray? {
-        val seen = state.pbAntecedentSeen
         val buf = state.pbAntecedentBuf
-        seen.clear()
         buf.clear()
         if (auxAntecedent != Lit.NONE) buf.add(auxAntecedent)
         if (limit <= 0L) return if (buf.isEmpty()) null else buf.toIntArray()
@@ -259,7 +233,7 @@ internal class ReifiedCardinalityPropagator(
             val v = Lit.variable(lit)
             val b = state.boolValues[v] ?: continue
             if (Lit.evaluate(lit, b) != citeTrue) continue
-            if (v != extraVar && seen.add(v)) buf.add(Lit.make(v, !b))
+            if (v != extraVar) buf.add(Lit.make(v, !b))
             cited += weights.at(i)
             if (cited >= limit) break
         }
