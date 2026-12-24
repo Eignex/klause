@@ -67,7 +67,7 @@ sealed interface Expected {
 }
 
 internal sealed interface FetchMethod {
-    data class GitClone(val depth: Int = 1, val sparsePath: String? = null) : FetchMethod
+    data class GitClone(val depth: Int = 1) : FetchMethod
 
     data object Tarball : FetchMethod
 
@@ -235,9 +235,6 @@ internal object Catalog {
     }
 
     fun defaultPerFamily(id: String): Int? = dynamicSuites.firstOrNull { it.id == id }?.defaultPerFamily
-
-    fun problems(vararg suiteIds: String): List<ProblemRef> =
-        (if (suiteIds.isEmpty()) suites.map { it.id } else suiteIds.toList()).flatMap { suite(it).problems }
 }
 
 internal data class ArchiveSourceLayout(val collection: ExternalCollection, val layout: CorpusSelection.Layout.Flat) {
