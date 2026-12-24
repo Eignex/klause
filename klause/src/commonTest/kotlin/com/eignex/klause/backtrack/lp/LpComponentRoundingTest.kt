@@ -4,12 +4,9 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.bounding.LpEngine
-import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpRounding
 import com.eignex.klause.lp.bounding.RootRoundingWarmStart
-import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
@@ -27,7 +24,6 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
-import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -38,16 +34,13 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpComponentRoundingTest {
-    private val componentRounding = LpPlan(bounding = true, probe = true, componentOwnership = true)
-    private val uncutRoot = componentRounding.copy(rootCutHarvest = false)
-
     @Test
     fun `masked component admission uses only known fractional targets`() {
         val problem = oppositeCubes(weight = 2).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 0, 0, 0, -1, 0, 0, 0))
         for (kind in listOf("unknown", "integral", "fractional")) {
             val factory = RecordingLpEngineFactory()
-            roundingEngine(problem, objective, factory, uncutRoot).use { engine ->
+            roundingEngine(problem, objective, factory, uncutProbePlan).use { engine ->
                 engine.boundRoot()
                 val relaxation = assertNotNull(engine.rootRoundingWarmStart).relaxation
                 val known = BooleanArray(relaxation.model.n)
@@ -101,7 +94,7 @@ class LpComponentRoundingTest {
                         }
                 }
             }
-            roundingEngine(problem, objective, factory, uncutRoot.copy(rootMaxWork = rootLimit)).use { engine ->
+            roundingEngine(problem, objective, factory, uncutProbePlan.copy(rootMaxWork = rootLimit)).use { engine ->
                 engine.boundRoot()
                 assertTrue(engine.totalSolveWork() >= 8_000_000L)
                 val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
@@ -218,7 +211,7 @@ class LpComponentRoundingTest {
                 })
             val objective = LinearObjective(intCoefficients = LongArray(8))
             val factory = RecordingLpEngineFactory()
-            roundingEngine(problem, objective, factory, uncutRoot).use { engine ->
+            roundingEngine(problem, objective, factory, uncutProbePlan).use { engine ->
                 engine.boundRoot()
                 val relaxation = assertNotNull(engine.rootRoundingWarmStart).relaxation
                 val primal = DoubleArray(relaxation.model.n)
@@ -348,15 +341,9 @@ class LpComponentRoundingTest {
         problem: Problem,
         objective: LinearObjective,
         factory: LpEngineFactory,
-        plan: LpPlan = componentRounding,
+        plan: LpPlan = componentProbePlan,
         allowance: () -> Long? = { null },
-    ) = LpEngine(problem, objective, LpParams(lpPlan = plan), SolveStatsSink("component-rounding"),
-        LpSolveContext(factory), nodeWorkAllowance = allowance)
-
-    private fun LpEngine.boundRoot() {
-        assertTrue(prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-        rootLpRelaxationBound(assertNotNull(lpRelaxer), emptyList())
-    }
+    ) = probingEngine(problem, objective, "component-rounding", LpSolveContext(factory), plan, allowance)
 
     private fun oppositeCubes(weight: Int) = Problem(0, 8, Array(8) { IntDomain(0, if (it == 4) 2 else 1) },
         (0 until 2).flatMap { group ->

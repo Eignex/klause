@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -25,12 +26,8 @@ class ResumableMinimizeMixedRoundingTest {
         fixture.acceptProof = { _, _ -> true }
         val offered = ArrayList<Sample>()
         val nodesAtPublication = ArrayList<Double>()
-        val params = fixture.params.copy(
-            maxDecisions = 0L,
-            lpPlan = fixture.params.lpPlan.copy(bounding = true, probe = true, rootCutHarvest = false),
-        )
 
-        fixture.solver.resumable(fixture.objective, params).use { search ->
+        fixture.solver.resumable(fixture.objective, fixture.rootProbing).use { search ->
             search.runSlice(ExecutionControl.Never, 1000L, 100_000L) {
                 offered += it.sample
                 nodesAtPublication += search.stats.search.nodes.sum
@@ -77,11 +74,7 @@ class ResumableMinimizeMixedRoundingTest {
             val fixture = UnresolvedRealLeafFixture(true)
             fixture.acceptProof = { _, _ -> true }
             val offered = ArrayList<Sample>()
-            val params = fixture.params.copy(
-                maxDecisions = 0L,
-                objectiveBoundSupplier = { cutoff },
-                lpPlan = fixture.params.lpPlan.copy(bounding = true, probe = true, rootCutHarvest = false),
-            )
+            val params = fixture.rootProbing.copy(objectiveBoundSupplier = { cutoff })
 
             fixture.solver.resumable(fixture.objective, params).use { search ->
                 search.runSlice(ExecutionControl.Never, 1000L, 100_000L) { offered += it.sample }
@@ -96,38 +89,15 @@ class ResumableMinimizeMixedRoundingTest {
     @Test
     fun `mixed root proposals should improve a declined completion before tree branching`() {
         val problem = realProblem(
-            Linear(
-                intArrayOf(0, 1),
-                doubleArrayOf(1.0, 1.0),
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                LinearOp.GE,
-                1.0,
-            ),
-            Linear(
-                intArrayOf(1, 2),
-                doubleArrayOf(1.0, 1.0),
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                LinearOp.GE,
-                1.0,
-            ),
-            Linear(
-                intArrayOf(0, 2),
-                doubleArrayOf(1.0, 1.0),
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                LinearOp.GE,
-                1.0,
-            ),
+            mixedRow(intArrayOf(0, 1), 1.0, 1.0, LinearOp.GE, 1.0),
+            mixedRow(intArrayOf(1, 2), 1.0, 1.0, LinearOp.GE, 1.0),
+            mixedRow(intArrayOf(0, 2), 1.0, 1.0, LinearOp.GE, 1.0),
             intDomains = Array(3) { IntDomain(0, 1) },
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1), realCoefficients = doubleArrayOf(10.0))
         for (initial in listOf(null, Sample(BooleanArray(0), longArrayOf(0, 1, 1), doubleArrayOf(0.3)))) {
-            val offered = ArrayList<Sample>()
-            val nodesAtPublication = ArrayList<Double>()
             val pool = initial?.let { sample -> IncumbentExchange.minimizing<Sample>().apply { offer(sample, 5.0) } }
             val params = BacktrackParams(
                 randomSeed = 0L,
@@ -137,14 +107,8 @@ class ResumableMinimizeMixedRoundingTest {
                 lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
             )
 
-            BacktrackSolver(problem).resumable(objective, params).use { search ->
-                search.runSlice(ExecutionControl.Never, 1000L, 100_000L) {
-                    offered += it.sample
-                    nodesAtPublication += search.stats.search.nodes.sum
-                }
-            }
+            val (sample, nodesAtPublication) = onlyPublication(problem, objective, params)
 
-            val sample = offered.single()
             assertEquals(if (initial == null) 3.0 else 2.0, objective.evaluate(sample))
             assertEquals(listOf(0.0), nodesAtPublication)
             assertEquals(BigFraction.ZERO, sample.exactReals?.single())
@@ -156,14 +120,7 @@ class ResumableMinimizeMixedRoundingTest {
         for (sign in listOf(1L, -1L)) {
             val domain = if (sign > 0L) IntDomain(0L, 5L) else IntDomain(-5L, 0L)
             val problem = realProblem(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(sign.toDouble()),
-                    intArrayOf(0),
-                    doubleArrayOf(-1.0),
-                    LinearOp.GE,
-                    0.0,
-                ),
+                mixedRow(intArrayOf(0), sign.toDouble(), -1.0, LinearOp.GE, 0.0),
                 realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.4),
                 intDomains = arrayOf(domain),
                 realLower = doubleArrayOf(0.0),
@@ -176,17 +133,9 @@ class ResumableMinimizeMixedRoundingTest {
                 objectiveBoundSupplier = { 5.0 },
                 lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
             )
-            val offered = ArrayList<Sample>()
-            val nodesAtPublication = ArrayList<Double>()
 
-            BacktrackSolver(problem).resumable(objective, params).use { search ->
-                search.runSlice(ExecutionControl.Never, 1000L, 100_000L) {
-                    offered += it.sample
-                    nodesAtPublication += search.stats.search.nodes.sum
-                }
-            }
+            val (sample, nodesAtPublication) = onlyPublication(problem, objective, params)
 
-            val sample = offered.single()
             assertEquals(sign, sample.ints.single())
             assertEquals(1.0, objective.evaluate(sample))
             assertTrue(sample.reals.single() >= 0.4)
@@ -198,14 +147,7 @@ class ResumableMinimizeMixedRoundingTest {
     @Test
     fun `mixed tolerance rounding should complete its reals before any decision`() {
         val problem = realProblem(
-            Linear(
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                LinearOp.EQ,
-                1.3,
-            ),
+            mixedRow(intArrayOf(0), 1.0, 1.0, LinearOp.EQ, 1.3),
             intDomains = arrayOf(IntDomain(0, 2)),
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(0.5),
@@ -221,17 +163,9 @@ class ResumableMinimizeMixedRoundingTest {
             },
             lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
         )
-        val offered = ArrayList<Sample>()
-        val nodesAtPublication = ArrayList<Double>()
 
-        BacktrackSolver(problem).resumable(objective, params).use { search ->
-            search.runSlice(ExecutionControl.Never, 1000L, 100_000L) {
-                offered += it.sample
-                nodesAtPublication += search.stats.search.nodes.sum
-            }
-        }
+        val (sample, nodesAtPublication) = onlyPublication(problem, objective, params)
 
-        val sample = offered.single()
         assertEquals(1.0, objective.evaluate(sample))
         assertTrue(kotlin.math.abs(sample.reals.single() - 0.3) < 1e-8)
         assertTrue(assertNotNull(params.toleranceCheck)(sample))
@@ -243,12 +177,8 @@ class ResumableMinimizeMixedRoundingTest {
         val fixture = UnresolvedRealLeafFixture(true)
         fixture.acceptProof = { _, _ -> false }
         val offered = ArrayList<Sample>()
-        val params = fixture.params.copy(
-            maxDecisions = 0L,
-            lpPlan = fixture.params.lpPlan.copy(bounding = true, probe = true, rootCutHarvest = false),
-        )
 
-        fixture.solver.resumable(fixture.objective, params).use { search ->
+        fixture.solver.resumable(fixture.objective, fixture.rootProbing).use { search ->
             search.runSlice(ExecutionControl.Never, 1000L, 100_000L) { offered += it.sample }
         }
 
@@ -265,17 +195,38 @@ class ResumableMinimizeMixedRoundingTest {
             true
         }
         val offered = ArrayList<Sample>()
-        val params = fixture.params.copy(
-            maxDecisions = 0L,
-            lpPlan = fixture.params.lpPlan.copy(bounding = true, probe = true, rootCutHarvest = false),
-        )
 
-        fixture.solver.resumable(fixture.objective, params).use { search ->
+        fixture.solver.resumable(fixture.objective, fixture.rootProbing).use { search ->
             search.runSlice(ExecutionControl { cancelled }, 1000L, 100_000L) { offered += it.sample }
         }
 
         assertTrue(fixture.visited > 0)
         assertTrue(offered.isEmpty())
         assertEquals(fixture.opened, fixture.closed)
+    }
+
+    private fun mixedRow(ints: IntArray, coefficient: Double, realCoefficient: Double, op: LinearOp, bound: Double) =
+        Linear(ints, DoubleArray(ints.size) { coefficient }, intArrayOf(0), doubleArrayOf(realCoefficient), op, bound)
+
+    private val UnresolvedRealLeafFixture.rootProbing: BacktrackParams
+        get() = params.copy(
+            maxDecisions = 0L,
+            lpPlan = params.lpPlan.copy(bounding = true, probe = true, rootCutHarvest = false),
+        )
+
+    private fun onlyPublication(
+        problem: BakedProblem,
+        objective: LinearObjective,
+        params: BacktrackParams,
+    ): Pair<Sample, List<Double>> {
+        val offered = ArrayList<Sample>()
+        val nodesAtPublication = ArrayList<Double>()
+        BacktrackSolver(problem).resumable(objective, params).use { search ->
+            search.runSlice(ExecutionControl.Never, 1000L, 100_000L) {
+                offered += it.sample
+                nodesAtPublication += search.stats.search.nodes.sum
+            }
+        }
+        return offered.single() to nodesAtPublication
     }
 }

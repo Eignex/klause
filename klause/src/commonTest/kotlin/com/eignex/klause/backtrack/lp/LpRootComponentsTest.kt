@@ -6,11 +6,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpEngine
-import com.eignex.klause.lp.bounding.LpParams
-import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.RootPrimalTargets
 import com.eignex.klause.lp.bounding.SPARSE_LP_MAX_PREPARATION_WORK
-import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.engine.LpProjectionMeter
 import com.eignex.klause.lp.engine.LpProjectionStop
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -19,7 +16,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.VarRef
-import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -35,23 +31,22 @@ class LpRootComponentsTest {
         Linear(intArrayOf(1, 1, 1), intArrayOf(1, 3, 5), LinearOp.LE, 3),
     )
 
+    private fun crossedPairs() = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
+        Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+        Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
+    ))
+
     // Runs [block] after the first of two independent root components has been picked.
     private fun withComponentTargets(
         nodeWorkAllowance: () -> Long = { 1_000_000L },
         block: (LpEngine, PropagationSession, RecordingLpEngineFactory) -> Unit,
     ) {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
-        )).bake()
+        val problem = crossedPairs().bake()
         val objective = LinearObjective(intCoefficients = LongArray(4) { 1L })
         val factory = RecordingLpEngineFactory()
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), SolveStatsSink("completed-component-values"),
-            LpSolveContext(factory), nodeWorkAllowance = nodeWorkAllowance).use { engine ->
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
+        probingEngine(problem, objective, "completed-component-values", LpSolveContext(factory), uncutProbePlan,
+            nodeWorkAllowance).use { engine ->
+            engine.boundRoot()
             assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
             val session = PropagationSession(problem)
             engine.pickRootComponent(session, ExecutionControl.Never)
@@ -207,20 +202,14 @@ class LpRootComponentsTest {
 
     @Test
     fun `a fresh slice can fund preparation after an unstarted component attempt`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.GE, 1),
-        )).bake()
+        val problem = crossedPairs().bake()
         val objective = LinearObjective(intCoefficients = LongArray(4) { 1L })
         for (boundary in listOf("work", "clock", "initial-poll")) {
             var offered = 1_000_000L
             val factory = RecordingLpEngineFactory()
-            LpEngine(problem, objective,
-                LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                    rootCutHarvest = false)), SolveStatsSink("pending-component-preparation"),
-                LpSolveContext(factory), nodeWorkAllowance = { offered }).use { engine ->
-                assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-                engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
+            probingEngine(problem, objective, "pending-component-preparation", LpSolveContext(factory), uncutProbePlan,
+                allowance = { offered }).use { engine ->
+                engine.boundRoot()
                 assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
                 val session = PropagationSession(problem)
                 val queries = factory.floatAllowances.size
@@ -262,11 +251,8 @@ class LpRootComponentsTest {
             Linear(intArrayOf(1, 1, 1), intArrayOf(1, 3, 5), LinearOp.GE, 1),
         )).bake()
         val objective = LinearObjective(intCoefficients = LongArray(6) { 1L })
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), SolveStatsSink("charged-component-admission")).use { engine ->
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
+        probingEngine(problem, objective, "charged-component-admission", plan = uncutProbePlan).use { engine ->
+            engine.boundRoot()
             assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
             val targets = assertNotNull(engine.rootPrimalTargets)
             engine.noteNodeOverhead(SPARSE_LP_MAX_PREPARATION_WORK)
