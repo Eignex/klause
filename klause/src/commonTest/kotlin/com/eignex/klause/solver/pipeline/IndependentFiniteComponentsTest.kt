@@ -30,14 +30,10 @@ class IndependentFiniteComponentsTest {
     fun `root pins prove fixed blocks without spending search nodes`() {
         val problem = Problem.of(2, 0, emptyArray(), arrayOf(Clause(intArrayOf(0)), Clause(intArrayOf(3))))
         val cost = LinearObjective(boolWeights = longArrayOf(3, 5))
-        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(1L)
-        val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, nodeBudget = budget)
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+        val outcome = plainRequest(problem, cost, FiniteEngine.FIXED, nodeBudget = budget).complete()
 
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
         assertTrue(!budget.exhausted())
         assertEquals(3L, cost.evaluateLong(assertNotNull(outcome.bestSample)))
@@ -55,9 +51,8 @@ class IndependentFiniteComponentsTest {
             shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, randomSeed = 17L, allSolutions = true)
         val points = ArrayList<Sample>()
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({ points.add(it) }, {}))
+        val outcome = request.complete { points.add(it) }
 
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
         assertTrue(points.isNotEmpty())
         val scores = points.map(cost::evaluateLong)
@@ -76,18 +71,15 @@ class IndependentFiniteComponentsTest {
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
             shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, randomSeed = 17L)
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({ error("partial result") }, {}))
+        val outcome = request.complete { error("partial result") }
 
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.UNSAT, outcome.verdict)
     }
 
     @Test
     fun `a shared variable keeps the solve whole and records detection work`() {
         val problem = Problem.of(3, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(3, 4))))
-        val shape = FiniteSolveShape(problem, false, false, null)
-        val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE)
+        val request = plainRequest(problem, null, FiniteEngine.FIXED)
 
         val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
 
@@ -104,30 +96,22 @@ class IndependentFiniteComponentsTest {
             Linear(intArrayOf(2, 3, 4), intArrayOf(3, 4, 5), LinearOp.LE, 5),
         ))
         val cost = LinearObjective(intCoefficients = longArrayOf(-3, -4, -7, -3, -4, -7))
-        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(1L)
-        val request = SourceExecutionPolicy(portfolioArms = 1).finiteRequest(
-            shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
-            executionOptions = ExecutionOptions.parse(listOf("bt-arm=lp-default")), randomSeed = 17L,
-        )
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+        val outcome = lpDefaultRequest(problem, cost, budget).complete()
 
         assertTrue(budget.spent <= budget.limit)
-        assertEquals(FiniteSolveVerdict.UNKNOWN, assertIs<FiniteSolveOutcome.Completed>(result.outcome).verdict)
+        assertEquals(FiniteSolveVerdict.UNKNOWN, outcome.verdict)
     }
 
     @Test
     fun `an exhausted shared allowance cannot publish a partial point`() {
         val problem = Problem.of(4, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(4, 6))))
-        val shape = FiniteSolveShape(problem, false, false, null)
         val budget = NodeBudget(1L)
-        val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, nodeBudget = budget)
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({ error("partial result") }, {}))
+        val outcome = plainRequest(problem, null, FiniteEngine.FIXED, nodeBudget = budget)
+            .complete { error("partial result") }
 
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.UNKNOWN, outcome.verdict)
         assertTrue(budget.exhausted())
         assertEquals(null, outcome.bestSample)
@@ -148,12 +132,11 @@ class IndependentFiniteComponentsTest {
             cancellation = ExecutionControl { stopped },
         )
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({
+        val outcome = request.complete {
             points.add(it)
             stopped = true
-        }, {}))
+        }
 
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.BEST_FOUND, outcome.verdict)
         val best = assertNotNull(outcome.bestSample)
         assertEquals(best, points.last())
@@ -172,15 +155,10 @@ class IndependentFiniteComponentsTest {
             boolWeights = longArrayOf(0, 0, 0),
             intCoefficients = longArrayOf(-3, -4, -5, -6, -7, -8, -9, -10),
         )
-        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(12L)
-        val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
-            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
-        )
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+        val outcome = plainRequest(problem, cost, FiniteEngine.FIXED, nodeBudget = budget, arms = 1).complete()
 
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.BEST_FOUND, outcome.verdict)
         val best = assertNotNull(outcome.bestSample)
         assertTrue(best.boolValue(0))
@@ -196,15 +174,10 @@ class IndependentFiniteComponentsTest {
             Linear(intArrayOf(1, 1), intArrayOf(10, 11), LinearOp.GE, 1),
         ))
         val cost = LinearObjective(intCoefficients = longArrayOf(-3, -4, -5, -6, -7, -8, -9, -10, -11, -12, 1, 2))
-        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(20L)
-        val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
-            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
-        )
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+        val outcome = plainRequest(problem, cost, FiniteEngine.FIXED, nodeBudget = budget, arms = 1).complete()
 
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.BEST_FOUND, outcome.verdict)
         val best = assertNotNull(outcome.bestSample)
         assertTrue(best.intValue(10) + best.intValue(11) >= 1L)
@@ -233,15 +206,10 @@ class IndependentFiniteComponentsTest {
         }
         val problem = Problem.of(count * 2 + 2, 0, emptyArray(), factors)
         val cost = LinearObjective(boolWeights = weights)
-        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(4L)
-        val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
-            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
-        )
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+        val outcome = plainRequest(problem, cost, FiniteEngine.FIXED, nodeBudget = budget, arms = 1).complete()
 
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
         val best = assertNotNull(outcome.bestSample)
         assertEquals(count.toLong() + 2L, cost.evaluateLong(best))
@@ -282,29 +250,21 @@ class IndependentFiniteComponentsTest {
             cancellation = deadline, randomSeed = 17L,
         )
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+        val outcome = request.complete()
 
         assertTrue(expiredSlice)
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
         assertEquals(8L, cost.evaluateLong(assertNotNull(outcome.bestSample)))
     }
 
     @Test
     fun `branch and bound hard first block yields after its first point so later blocks join`() {
-        val problem = hardFirstSortedBlockProblem()
-        val cost = hardFirstSortedBlockObjective()
-        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(6L)
-        val request = SourceExecutionPolicy(portfolioArms = 1).finiteRequest(
-            shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
-            executionOptions = ExecutionOptions.parse(listOf("bt-arm=lp-default")), randomSeed = 17L,
-        )
         val improvements = ArrayList<Sample>()
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, { improvements.add(it.sample) }))
+        val outcome = lpDefaultRequest(hardFirstSortedBlockProblem(), hardFirstSortedBlockObjective(), budget)
+            .complete(onImprovement = { improvements.add(it.sample) })
 
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.BEST_FOUND, outcome.verdict)
         val sample = assertNotNull(outcome.bestSample)
         assertEquals(sample, improvements.last())
@@ -323,9 +283,8 @@ class IndependentFiniteComponentsTest {
         )
         val improvements = ArrayList<Sample>()
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, { improvements.add(it.sample) }))
+        val outcome = request.complete(onImprovement = { improvements.add(it.sample) })
 
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.BEST_FOUND, outcome.verdict)
         val sample = assertNotNull(outcome.bestSample)
         assertEquals(sample, improvements.last())
@@ -344,19 +303,11 @@ class IndependentFiniteComponentsTest {
         factors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))))
         val problem = Problem.of(20, 19, Array(19) { IntDomain(0, 1) }, factors.toTypedArray())
         val cost = LinearObjective(boolWeights = LongArray(20) { 1L }, intCoefficients = LongArray(19) { 1L })
-        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(30L)
-        val request = SourceExecutionPolicy(portfolioArms = 1).finiteRequest(
-            shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
-            executionOptions = ExecutionOptions.parse(listOf("bt-arm=lp-default")), randomSeed = 17L,
-        )
 
-        val result = FinitePipeline.solve(
-            request,
-            FiniteSolveCallbacks({ error("partial sample") }, { error("partial improvement") }),
-        )
+        val outcome = lpDefaultRequest(problem, cost, budget)
+            .complete(onImprovement = { error("partial improvement") }, onSample = { error("partial sample") })
 
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.UNSAT, outcome.verdict)
         assertTrue(budget.spent <= budget.limit)
     }
@@ -369,16 +320,10 @@ class IndependentFiniteComponentsTest {
             Linear(intArrayOf(2, 3, 4), intArrayOf(6, 7, 8), LinearOp.LE, 5),
         ))
         val cost = LinearObjective(intCoefficients = longArrayOf(-3, -4, -7, -3, -4, -7, -3, -4, -7), constant = 5)
-        val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(500L)
-        val request = SourceExecutionPolicy(portfolioArms = 1).finiteRequest(
-            shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, nodeBudget = budget,
-            executionOptions = ExecutionOptions.parse(listOf("bt-arm=lp-default")), randomSeed = 17L,
-        )
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+        val outcome = lpDefaultRequest(problem, cost, budget).complete()
 
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertEquals(FiniteSolveVerdict.OPTIMAL, outcome.verdict)
         assertEquals(-16L, cost.evaluateLong(assertNotNull(outcome.bestSample)))
     }
@@ -426,12 +371,19 @@ class IndependentFiniteComponentsTest {
             randomSeed = 17L,
         )
 
-        val result = FinitePipeline.solve(request, FiniteSolveCallbacks({}, {}))
+        val outcome = request.complete()
 
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(result.outcome)
         assertNotNull(outcome.bestSample)
         assertEquals(0L, cost.evaluateLong(outcome.bestSample))
     }
+
+    // One LP-guided backtrack arm that shares `budget` between the blocks.
+    private fun lpDefaultRequest(problem: Problem, cost: LinearObjective, budget: NodeBudget) =
+        SourceExecutionPolicy(portfolioArms = 1).finiteRequest(
+            FiniteSolveShape(problem, true, false, cost), FiniteEngine.BACKTRACK, PresolveConfig.NONE,
+            nodeBudget = budget, executionOptions = ExecutionOptions.parse(listOf("bt-arm=lp-default")),
+            randomSeed = 17L,
+        )
 
     private fun circulantCoverEdges(size: Int, span: Int): List<Linear> = buildList {
         for (i in 0 until size) {
