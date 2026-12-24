@@ -1,15 +1,10 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.formats.functionVariable
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SourceBoolId
-import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.result.TerminationReason
@@ -45,14 +40,7 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
 
     @Test
     fun `every strategy should publish an exact symbolic inverse witness`() {
-        val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, x)
-        val source = TranscendentalProblem(
-            TranscendentalFormula.Atom(exp, PolynomialRelation.EQ, constant(2)),
-            emptyMap(),
-            mapOf("x" to 0),
-            emptyMap(),
-        )
+        val source = expOfXIs(2)
         val params = params()
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, engine)
@@ -67,20 +55,14 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
 
     @Test
     fun `every strategy should publish a wide open integer beside a finite peer`() {
-        val u = TranscendentalExpression.Variable(SourceRealId(0))
-        val a = TranscendentalExpression.Variable(SourceRealId(1))
-        val r = TranscendentalExpression.Variable(SourceRealId(3))
-        val source = TranscendentalProblem(TranscendentalFormula.Atom(
-            TranscendentalExpression.Function(TranscendentalFunction.EXP, r), PolynomialRelation.EQ,
-            TranscendentalExpression.Sum(listOf(u, a, constant(-Long.MAX_VALUE)))),
-            linkedMapOf("u" to 0, "a" to 1, "b" to 2), mapOf("r" to 3), emptyMap())
-            .withFactors(Problem(0, 3, arrayOf(IntDomain(1, 1), IntDomain(0, 1), IntDomain(1, 1)),
-                arrayOf(AllDifferent(intArrayOf(1, 2), 0, 2)), openIntHi = booleanArrayOf(true, false, false),
-                numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.0)))
-
-        val params = params()
-        val controls = params.copy(strategy = params.strategy.copy(
-            backtrack = params.strategy.backtrack.copy(solutionPhasing = true)))
+        val sum = TranscendentalExpression.Sum(
+            listOf(functionVariable(0), functionVariable(1), functionConstant(-Long.MAX_VALUE)),
+        )
+        val source = openBesideDistinctPair(
+            TranscendentalFormula.Atom(expOf(3), PolynomialRelation.EQ, sum),
+            arrayOf(IntDomain(1, 1), IntDomain(0, 1), IntDomain(1, 1)),
+        )
+        val controls = params { copy(backtrack = backtrack.copy(solutionPhasing = true)) }
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), controls, engine)
 
@@ -93,14 +75,7 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
 
     @Test
     fun `only traversal should publish a whole source refutation`() {
-        val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, x)
-        val source = TranscendentalProblem(
-            TranscendentalFormula.Atom(exp, PolynomialRelation.LE, constant(0)),
-            emptyMap(),
-            mapOf("x" to 0),
-            emptyMap(),
-        )
+        val source = functionsOfX(TranscendentalFormula.Atom(expOf(0), PolynomialRelation.LE, functionConstant(0)))
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params().copy(maximumWork = 2_000), engine)
 
@@ -113,14 +88,7 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
 
     @Test
     fun `strict invocation bounds should survive symbolic repairs`() {
-        val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, x)
-        val source = TranscendentalProblem(
-            TranscendentalFormula.Atom(exp, PolynomialRelation.EQ, constant(1)),
-            emptyMap(),
-            mapOf("x" to 0),
-            emptyMap(),
-        )
+        val source = expOfXIs(1)
         val params = params().copy(realLower = mapOf(0 to BigFraction.ZERO), strictRealLower = setOf(0))
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, engine)
@@ -130,7 +98,7 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
 
     @Test
     fun `zero native allowance should prevent source entry in every strategy`() {
-        val source = TranscendentalProblem(TranscendentalFormula.Constant(true), emptyMap(), emptyMap(), emptyMap())
+        val source = alwaysTrue()
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params().copy(maximumWork = 0), engine)
 
@@ -140,17 +108,7 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
 
     @Test
     fun `strategy cancellation should stop native work during an active completion`() {
-        val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val source = TranscendentalProblem(
-            TranscendentalFormula.Atom(
-                TranscendentalExpression.Function(TranscendentalFunction.EXP, x),
-                PolynomialRelation.EQ,
-                constant(2),
-            ),
-            emptyMap(),
-            mapOf("x" to 0),
-            emptyMap(),
-        )
+        val source = expOfXIs(2)
         var charged = 0L
         var signalledAt: Long? = null
         val meter = object : ExecutionControl() {
@@ -161,14 +119,12 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
             }
         }
         val cancelled = ExecutionControl { signalledAt != null }
-        val controls = params()
-        val params = controls.copy(
-            cancellation = meter,
-            strategy = controls.strategy.copy(
-                backtrack = controls.strategy.backtrack.copy(cancellation = cancelled),
-                localSearch = controls.strategy.localSearch.copy(cancellation = cancelled),
-            ),
-        )
+        val params = params {
+            copy(
+                backtrack = backtrack.copy(cancellation = cancelled),
+                localSearch = localSearch.copy(cancellation = cancelled),
+            )
+        }.copy(cancellation = meter)
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, engine)
 
@@ -180,17 +136,16 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
 
     @Test
     fun `unbound component factories should decline without executing user code`() {
-        val source = TranscendentalProblem(TranscendentalFormula.Constant(true), emptyMap(), emptyMap(), emptyMap())
+        val source = alwaysTrue()
         var calls = 0
-        val controls = params()
-        val params = controls.copy(
-            strategy = controls.strategy.copy(
-                backtrack = controls.strategy.backtrack.copy(componentFactory = {
+        val params = params {
+            copy(
+                backtrack = backtrack.copy(componentFactory = {
                     calls++
                     emptyList()
                 }),
-            ),
-        )
+            )
+        }
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, engine)
 
@@ -201,30 +156,11 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
 
     @Test
     fun `mixed execution should keep or explicitly decline backend pins`() {
-        val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val source = TranscendentalProblem(
-            TranscendentalFormula.And(
-                listOf(
-                    TranscendentalFormula.BooleanVariable(SourceBoolId(0)),
-                    TranscendentalFormula.Atom(
-                        TranscendentalExpression.Function(TranscendentalFunction.EXP, x),
-                        PolynomialRelation.EQ,
-                        constant(2),
-                    ),
-                ),
-            ),
-            emptyMap(),
-            mapOf("x" to 0),
-            mapOf("b" to 0),
-        )
+        val source = booleanAndExpOfXIsTwo()
         val pins = Assumptions.None.withBool(0, false)
-        val controls = params()
-        val params = controls.copy(
-            strategy = controls.strategy.copy(
-                backtrack = controls.strategy.backtrack.copy(assumptions = pins),
-                localSearch = controls.strategy.localSearch.copy(assumptions = pins),
-            ),
-        )
+        val params = params {
+            copy(backtrack = backtrack.copy(assumptions = pins), localSearch = localSearch.copy(assumptions = pins))
+        }
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, engine)
 
@@ -236,15 +172,14 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
 
     @Test
     fun `active finite event hooks should explicitly decline source execution`() {
-        val source = TranscendentalProblem(TranscendentalFormula.Constant(true), emptyMap(), emptyMap(), emptyMap())
+        val source = alwaysTrue()
         var calls = 0
-        val controls = params()
-        val params = controls.copy(
-            strategy = controls.strategy.copy(
-                backtrack = controls.strategy.backtrack.copy(onEvent = { calls++ }),
-                localSearch = controls.strategy.localSearch.copy(onEvent = { calls++ }),
-            ),
-        )
+        val params = params {
+            copy(
+                backtrack = backtrack.copy(onEvent = { calls++ }),
+                localSearch = localSearch.copy(onEvent = { calls++ }),
+            )
+        }
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, engine)
 
@@ -253,17 +188,17 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
         assertEquals(0, calls)
     }
 
-    private fun params(): TranscendentalTheoryParams = TranscendentalTheoryParams(
+    private fun alwaysTrue() =
+        TranscendentalProblem(TranscendentalFormula.Constant(true), emptyMap(), emptyMap(), emptyMap())
+
+    private fun params(
+        change: PolynomialStrategyParams.() -> PolynomialStrategyParams = { this },
+    ): TranscendentalTheoryParams = TranscendentalTheoryParams(
         maximumWork = 20000,
         maximumDepth = 0,
         strategy = PolynomialStrategyParams(
             localSearch = LocalSearchParams(maxFlips = 16, maxInstructions = 20000, randomSeed = 17),
             alnsIterations = 8,
-        ),
+        ).change(),
     )
-
-    private fun constant(value: Long): TranscendentalExpression.Constant {
-        val fraction = BigFraction.ofLong(value)
-        return TranscendentalExpression.Constant(PolynomialExpression.Constant.of(fraction.num, fraction.den))
-    }
 }
