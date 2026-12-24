@@ -16,6 +16,7 @@ import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider
+import com.eignex.klause.theory.TheoryEncoding
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -33,22 +34,35 @@ class SourceRoutingPolicyTest {
         Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1),
     )
 
+    private fun boundedPair() = intProblem(
+        arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
+        Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 4),
+    )
+
+    // One coefficient past the integers a binary64 value can hold.
+    private fun wideObjective() = LinearObjective(intCoefficients = longArrayOf((1L shl 53) + 1, 0), constant = 7)
+
+    // The built-in encoders, reporting each installation before it runs.
+    private fun observedEncoders(onInstall: (TheoryEncoding) -> Unit) =
+        FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
+            val selected = BuiltInEncoderProvider.select(factor, target)
+            Encoder(selected.support, selected.requiredIntegers, selected.requiredBooleans) { view, encoding ->
+                onInstall(encoding)
+                selected.install(view, encoding)
+            }
+        })
+
     @Test
     fun `native finite setup should avoid unselected arithmetic installation`() {
-        val source = Problem(0, 2, arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 4)))
+        val source = boundedPair()
         for (engine in FiniteEngine.entries) {
             var charged = 0L
             var installations = 0
             val stop = ExecutionControl(Cancellation { charged >= 1000 }, WorkMeter { charged += it })
-            val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                Encoder(selected.support, selected.requiredIntegers, selected.requiredBooleans) { view, encoding ->
-                    installations++
-                    encoding.cancellation.charge(1000)
-                    selected.install(view, encoding)
-                }
-            })
+            val providers = observedEncoders { encoding ->
+                installations++
+                encoding.cancellation.charge(1000)
+            }
 
             val invocation = prepareSource(
                 SourceAttachment(source), engine = engine, providers = providers, cancellation = stop,
@@ -65,8 +79,7 @@ class SourceRoutingPolicyTest {
 
     @Test
     fun `native finite setup should retain LP observation cancellation`() {
-        val source = Problem(0, 2, arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 4)))
+        val source = boundedPair()
         var stopped = false
         var observations = 0
         val stop = ExecutionControl { stopped }
@@ -89,15 +102,9 @@ class SourceRoutingPolicyTest {
     @Test
     fun `an exact objective preference should retain required arithmetic installation`() {
         val source = signedPair()
-        val objective = LinearObjective(intCoefficients = longArrayOf((1L shl 53) + 1, 0), constant = 7)
+        val objective = wideObjective()
         var installations = 0
-        val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-            val selected = BuiltInEncoderProvider.select(factor, target)
-            Encoder(selected.support, selected.requiredIntegers, selected.requiredBooleans) { view, encoding ->
-                installations++
-                selected.install(view, encoding)
-            }
-        })
+        val providers = observedEncoders { installations++ }
 
         val invocation = prepareSource(
             SourceAttachment(source),
@@ -145,7 +152,7 @@ class SourceRoutingPolicyTest {
     @Test
     fun `wide integral objective should retain its original direction on exact arithmetic`() {
         val source = signedPair()
-        val objective = LinearObjective(intCoefficients = longArrayOf((1L shl 53) + 1, 0), constant = 7)
+        val objective = wideObjective()
 
         for (maximize in listOf(false, true)) {
             val invocation = prepareSource(
