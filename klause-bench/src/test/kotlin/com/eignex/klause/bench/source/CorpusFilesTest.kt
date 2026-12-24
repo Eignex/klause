@@ -127,8 +127,7 @@ class CorpusFilesTest {
     }
 
     @Test
-    fun `compressTree should compress instances in place and leave MiniZinc sources plain`() {
-        val root = Files.createTempDirectory("corpusfiles").toFile()
+    fun `compressTree should compress instances in place and leave MiniZinc sources plain`(@TempDir root: File) {
         val saved = System.getProperty("klause.bench.corpusCache")
         try {
             System.setProperty("klause.bench.corpusCache", root.path)
@@ -150,7 +149,6 @@ class CorpusFilesTest {
         } finally {
             if (saved == null) System.clearProperty("klause.bench.corpusCache")
             else System.setProperty("klause.bench.corpusCache", saved)
-            root.deleteRecursively()
         }
     }
 }

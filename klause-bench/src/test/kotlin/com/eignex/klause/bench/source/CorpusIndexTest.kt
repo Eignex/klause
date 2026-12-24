@@ -8,7 +8,6 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
 import java.nio.file.FileSystemException
-import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.concurrent.CyclicBarrier
@@ -170,8 +169,7 @@ class CorpusIndexTest {
     }
 
     @Test
-    fun `concurrent planners share a complete listing view`() {
-        val root = Files.createTempDirectory("corpusindex").toFile()
+    fun `concurrent planners share a complete listing view`(@TempDir root: File) {
         val workers = Executors.newFixedThreadPool(4)
         try {
             val index = CorpusIndex(
@@ -198,7 +196,6 @@ class CorpusIndexTest {
         } finally {
             workers.shutdownNow()
             workers.awaitTermination(1, TimeUnit.SECONDS)
-            root.deleteRecursively()
         }
     }
 

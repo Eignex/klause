@@ -12,7 +12,6 @@ import org.junit.jupiter.params.provider.ValueSource
 import org.tukaani.xz.LZMA2Options
 import org.tukaani.xz.LZMAOutputStream
 import java.io.File
-import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.test.Test
@@ -23,8 +22,7 @@ import kotlin.test.assertFalse
 
 class CorpusFetcherTest {
     @Test
-    fun `declared input discovery includes indexed members absent from a local subset`() {
-        val root = Files.createTempDirectory("corpusfetcher").toFile()
+    fun `declared input discovery includes indexed members absent from a local subset`(@TempDir root: File) {
         val properties = listOf(
             "klause.bench.corpusCache", "klause.bench.corpus.shared", "klause.bench.declaredInputs",
         ).associateWith(System::getProperty)
@@ -52,7 +50,6 @@ class CorpusFetcherTest {
             properties.forEach { (name, value) ->
                 if (value == null) System.clearProperty(name) else System.setProperty(name, value)
             }
-            root.deleteRecursively()
         }
     }
 
@@ -124,8 +121,7 @@ class CorpusFetcherTest {
     }
 
     @Test
-    fun `selective HTTP member reuses already unpacked plain file without redownloading`() {
-        val root = Files.createTempDirectory("http-reuse").toFile()
+    fun `selective HTTP member reuses already unpacked plain file without redownloading`(@TempDir root: File) {
         val properties = listOf(
             "klause.bench.corpusCache", "klause.bench.corpus.shared", "klause.bench.declaredInputs",
         ).associateWith(System::getProperty)
@@ -151,7 +147,6 @@ class CorpusFetcherTest {
             properties.forEach { (name, value) ->
                 if (value == null) System.clearProperty(name) else System.setProperty(name, value)
             }
-            root.deleteRecursively()
         }
     }
 }

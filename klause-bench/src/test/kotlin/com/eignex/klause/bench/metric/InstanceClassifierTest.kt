@@ -6,7 +6,6 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.io.File
-import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -451,32 +450,27 @@ class InstanceClassifierTest {
     }
 
     @Test
-    fun `ampl nl file classification streams only header lines including binary nl`() {
-        val dir = Files.createTempDirectory("nl-classify").toFile()
-        try {
-            val header = """
-                b3 2 1 0 # problem bin
-                 2 1 1 0 0 # vars, constraints, objectives
-                 1 1 # nonlinear constraints, objectives
-                 0 0 # network constraints
-                 2 2 2 # nonlinear vars
-                 0 0 0 1 # linear network vars
-                 1 0 0 0 0 # discrete vars
-                 0 0 # nonzeros
-                 0 0 # max name lengths
-                 0 0 0 0 0 # common exprs
-            """.trimIndent() + "\n"
-            val file = dir.resolve("binary.nl").apply {
-                writeBytes(header.encodeToByteArray() + byteArrayOf(0, -1, 127, -128, 0, 42))
-            }
-
-            val features = InstanceClassifier.classifyFile(Format.AMPL_NL, file)
-
-            assertEquals("nonlinear", features.structure)
-            assertEquals("MINLP", features.logic)
-            assertEquals(setOf("minlp"), features.themes)
-        } finally {
-            dir.deleteRecursively()
+    fun `ampl nl file classification streams only header lines including binary nl`(@TempDir dir: File) {
+        val header = """
+            b3 2 1 0 # problem bin
+             2 1 1 0 0 # vars, constraints, objectives
+             1 1 # nonlinear constraints, objectives
+             0 0 # network constraints
+             2 2 2 # nonlinear vars
+             0 0 0 1 # linear network vars
+             1 0 0 0 0 # discrete vars
+             0 0 # nonzeros
+             0 0 # max name lengths
+             0 0 0 0 0 # common exprs
+        """.trimIndent() + "\n"
+        val file = dir.resolve("binary.nl").apply {
+            writeBytes(header.encodeToByteArray() + byteArrayOf(0, -1, 127, -128, 0, 42))
         }
+
+        val features = InstanceClassifier.classifyFile(Format.AMPL_NL, file)
+
+        assertEquals("nonlinear", features.structure)
+        assertEquals("MINLP", features.logic)
+        assertEquals(setOf("minlp"), features.themes)
     }
 }
