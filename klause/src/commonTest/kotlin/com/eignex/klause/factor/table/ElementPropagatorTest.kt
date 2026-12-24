@@ -22,6 +22,7 @@ import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -226,9 +227,7 @@ class ElementPropagatorTest {
             Element(idx = 0, result = 1, arr = longArrayOf(6, 5, 6, 5, 6, 6), arrIsVars = false, indexOffset = 0),
             IntDomain(0, 5), IntDomain(5, 6),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.excludeIntValue(0, 1L) && state.excludeIntValue(0, 3L) && state.excludeIntValue(0, 4L))
         state.currentFactor = 0
 
@@ -244,9 +243,7 @@ class ElementPropagatorTest {
             Element(idx = 0, result = 1, arr = longArrayOf(1, 2, 3, 4), arrIsVars = false, indexOffset = 0),
             IntDomain(0, 3), IntDomain(1, 4),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.excludeIntValue(1, 2L) && state.tightenIntMin(0, 1L))
         state.currentFactor = 0
 
@@ -265,9 +262,7 @@ class ElementPropagatorTest {
             Element(idx = 0, result = 1, arr = longArrayOf(2, 3, 4), arrIsVars = true, indexOffset = 0),
             IntDomain(0, 2), IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9), IntDomain(0, 9),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(1, 3) && state.tightenIntMin(3, 5) && state.excludeIntValue(4, 7))
         check(state.tightenIntMin(2, 1))
         state.currentFactor = 0
@@ -316,9 +311,7 @@ class ElementPropagatorTest {
             IntDomain(0, 4),
             IntDomain(0, 4),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         // Index leaves 0 (bound) and keeps 1 and 3 live; root hole at 2 needs no premise.
         check(state.tightenIntMin(0, 1L))
         // Live cells 3 (pos 1) and 5 (pos 3) both lack 0 (below min), 2 (interior hole), and 4 (above max).
@@ -349,9 +342,7 @@ class ElementPropagatorTest {
             IntDomain(0, 4).excludeValue(2),
             IntDomain(0, 4),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         // Carve index 1 and 3 so only positions 0 and 2 (both aliasing cell 2) stay live.
         check(state.excludeIntValue(0, 1L) && state.tightenIntMax(0, 2L))
         // Cell 2 loses 0 (bound), 2 (root hole), and 3 (interior hole).

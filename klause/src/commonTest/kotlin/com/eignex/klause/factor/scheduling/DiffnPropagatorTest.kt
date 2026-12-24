@@ -12,11 +12,11 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
@@ -115,8 +115,7 @@ class DiffnPropagatorTest {
             ),
             IntDomain(0, 3), IntDomain(0, 1), IntDomain(1, 1), IntDomain(0, 0), IntDomain(1, 1), IntDomain(1, 1),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         state.currentFactor = 0
         assertTrue(problem.propagators[0].propagate(state, 0))
         assertEquals(2, state.intDomains[0].min)
@@ -133,9 +132,7 @@ class DiffnPropagatorTest {
             ),
             *Array(6) { IntDomain(0, 2) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         for (v in intArrayOf(0, 3, 1, 4)) {
             check(state.tightenIntMax(v, 0))
             check(state.tightenIntMin(v, 0))
@@ -226,9 +223,7 @@ class DiffnPropagatorTest {
             IntDomain(9, 13), IntDomain(0, 9), IntDomain(1, 8), IntDomain(1, 12),
             IntDomain(6, 13), IntDomain(0, 0), IntDomain(1, 1),
         ), affineEndFactors())
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMin(3, 5))
         state.currentFactor = 0
         check(state.factorAt(0).propagate(state, 0) && state.intDomains[0].min == 10L)
@@ -265,9 +260,7 @@ class DiffnPropagatorTest {
             Linear(intArrayOf(1, 1, -1), intArrayOf(1, 2, 5), LinearOp.EQ, 0),
             Linear(intArrayOf(-1, -1), intArrayOf(1, 2), LinearOp.LE, -10),
         ))
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMin(5, 10))
         state.currentFactor = 0
         check(state.factorAt(0).propagate(state, 0) && state.intDomains[0].min == 10L)
@@ -324,9 +317,7 @@ class DiffnPropagatorTest {
                 widthVars = intArrayOf(2, 3)),
             Linear(intArrayOf(1, 1, -1), intArrayOf(0, 2, 4), LinearOp.EQ, 0),
         ))
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMin(4, 10))
         state.currentFactor = 0
         check(state.factorAt(0).propagate(state, 0) && state.intDomains[0].min == 10L)
@@ -418,9 +409,7 @@ class DiffnPropagatorTest {
             IntDomain(0, 1), IntDomain(0, 4), IntDomain(1, 2), IntDomain(0, 3),
             IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(0, 0) && state.tightenIntMax(2, 1) && state.tightenIntMax(3, 2))
         check((4..7).all { state.tightenIntMin(it, 2) })
         state.currentFactor = 0
@@ -443,8 +432,7 @@ class DiffnPropagatorTest {
             ),
             IntDomain(0, 0), IntDomain(0, 4), IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 2), IntDomain(0, 2),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         val root = state.mark()
         state.currentLevel = 1
         check(state.tightenIntMin(4, 2) && state.tightenIntMin(5, 2))
@@ -543,9 +531,7 @@ class DiffnPropagatorTest {
             ),
             *Array(6) { IntDomain(0, 9) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(0, 0) && state.tightenIntMax(1, 0) && state.tightenIntMax(3, 1))
         check(state.tightenIntMin(4, 6) && state.tightenIntMin(5, 6))
         state.currentFactor = 0

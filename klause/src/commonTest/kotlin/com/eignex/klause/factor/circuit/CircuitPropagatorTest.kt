@@ -18,6 +18,7 @@ import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.setIntAsDecision
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
@@ -83,9 +84,7 @@ class CircuitPropagatorTest {
             Circuit(succ = intArrayOf(0, 1, 2, 3)),
             IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 2), IntDomain(0, 3),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMin(0, 1))
         check(state.tightenIntMax(0, 1))
         check(state.tightenIntMin(1, 0))
@@ -117,9 +116,7 @@ class CircuitPropagatorTest {
     @Test
     fun `a chain closing bound should cite its fixed edges and crossed holes`() {
         val problem = intProblem(Circuit(succ = IntArray(5) { it }), *Array(5) { IntDomain(0, 4) })
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMin(0, 1) && state.tightenIntMax(0, 1))
         check(state.tightenIntMin(1, 2) && state.tightenIntMax(1, 2))
         check(state.excludeIntValue(4, 3))

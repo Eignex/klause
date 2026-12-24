@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.propagate
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,8 +41,7 @@ class IncreasingPropagatorTest {
             Increasing(intArrayOf(0, 1, 2), strict = true),
             IntDomain(2, 9), IntDomain(0, 9), IntDomain(0, 5),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         state.currentFactor = 0
         assertTrue(problem.propagators[0].propagate(state, 0))
         assertEquals(3, state.intDomains[1].min)
@@ -67,9 +67,7 @@ class IncreasingPropagatorTest {
     @Test
     fun `a chain bound should cite only its neighbour's bound on the same side`() {
         val problem = chain(strict = false, n = 2, hi = 5)
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMin(0, 2) && state.tightenIntMax(0, 4))
         state.currentFactor = 0
 

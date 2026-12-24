@@ -12,6 +12,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.pinBoolAsDecision
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import com.eignex.util.numbers.BigFraction
@@ -131,8 +132,7 @@ class ImpliedLinearPropagatorTest {
             Linear.implied(guard, longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 3L),
             numBoolVars = 1,
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         val mark = state.mark()
         assertTrue(state.pinBoolAsDecision(0, false))
         assertTrue(state.tightenIntMin(0, 2L))

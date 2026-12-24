@@ -17,6 +17,7 @@ import com.eignex.klause.propagation.pinBoolAsDecision
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import com.eignex.util.numbers.BIG_ONE
@@ -135,8 +136,7 @@ class ReifiedLinearPropagatorTest {
                 Linear.reified(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.LE, 5L),
                 numBoolVars = 1,
             )
-            val state = PropagationState(problem, Assumptions.None)
-            state.undoLogging = true
+            val state = recordingState(problem)
             assertNull(state.runToFixpoint(allFactors = true))
             val root = state.mark()
             state.currentLevel = 1
@@ -171,8 +171,7 @@ class ReifiedLinearPropagatorTest {
                     Linear.reified(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), op, target),
                     numBoolVars = 1,
                 )
-                val state = PropagationState(problem, Assumptions.None)
-                state.undoLogging = true
+                val state = recordingState(problem)
                 assertNull(state.runToFixpoint(allFactors = true))
                 val root = state.mark()
                 state.currentLevel = 1
@@ -276,9 +275,7 @@ class ReifiedLinearPropagatorTest {
             Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 5),
             numBoolVars = 1,
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         state.pinBoolAsDecision(0, true)
         assertTrue(state.tightenIntMax(0, 4))
         assertFalse(PropagationProblem(problem).propagators[0].propagate(state, 0))
@@ -292,9 +289,7 @@ class ReifiedLinearPropagatorTest {
     @Test
     fun `equality reification conflict reason should be sound over a search-time hole`() {
         val problem = Problem(1, 1, arrayOf(IntDomain(0, 3)), arrayOf())
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.pinBool(0, true))
         state.currentLevel = 2
         check(state.excludeIntValue(0, 2, null))
@@ -336,8 +331,7 @@ class ReifiedLinearPropagatorTest {
                     xHi = 4L,
                     yHi = 0L,
                 )
-                val state = PropagationState(problem, Assumptions.None)
-                state.undoLogging = true
+                val state = recordingState(problem)
                 assertNull(state.runToFixpoint(allFactors = true))
                 val root = state.mark()
                 state.currentLevel = 1

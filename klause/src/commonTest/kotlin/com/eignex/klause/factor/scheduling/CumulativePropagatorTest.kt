@@ -18,6 +18,7 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -44,8 +45,7 @@ class CumulativePropagatorTest {
             capacityVar = 3,
         )
         val problem = intProblem(factor, IntDomain(5, 7), IntDomain(5, 7), IntDomain(5, 15), IntDomain(3, 7))
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         val root = state.mark()
         state.currentLevel = 1
         check(state.setInt(3, 7))
@@ -165,10 +165,8 @@ class CumulativePropagatorTest {
         ), arrayOf<Factor>(Cumulative(
             intArrayOf(4, 0, 1, 2, 3), longArrayOf(1, 2, 2, 2, 2), longArrayOf(1, 2, 2, 2, 2), 3,
         )))
-        val state = PropagationState(problem, Assumptions.None)
+        val state = recordingState(problem, level = 1)
         state.cumulativeUnarySubsets = true
-        state.undoLogging = true
-        state.currentLevel = 1
         check((0 until 3).all { state.tightenIntMax(it, 4) })
         state.currentFactor = 0
         check(state.factorAt(0).propagate(state, 0))
@@ -338,8 +336,7 @@ class CumulativePropagatorTest {
             ),
             IntDomain(0, 0), IntDomain(0, 0), IntDomain(2, 2), IntDomain(0, 3),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         state.currentFactor = 0
         assertTrue(problem.propagators[0].propagate(state, 0))
         assertEquals(1, state.intDomains[3].max)
@@ -359,8 +356,7 @@ class CumulativePropagatorTest {
             IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 0),
             IntDomain(0, 5), IntDomain(1, 1), IntDomain(1, 1), IntDomain(1, 1),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         state.currentFactor = 0
         assertTrue(problem.propagators[0].propagate(state, 0))
         assertEquals(2, state.intDomains[4].max)
@@ -418,9 +414,7 @@ class CumulativePropagatorTest {
             ),
             *Array(8) { if (it < 4) IntDomain(0, 9) else IntDomain(1, 5) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(0, 0) && state.tightenIntMax(1, 0) && state.tightenIntMax(2, 0))
         check(state.tightenIntMin(5, 2) && state.tightenIntMin(6, 1) && state.tightenIntMin(3, 6))
         state.currentFactor = 0
@@ -443,9 +437,7 @@ class CumulativePropagatorTest {
             ),
             IntDomain(0, 4), IntDomain(0, 6), IntDomain(0, 6),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         assertTrue(state.setInt(1, 3) && state.setInt(2, 5))
         state.currentFactor = 0
 
@@ -467,9 +459,7 @@ class CumulativePropagatorTest {
             capacity = 2,
         )
         val problem = intProblem(factor, IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10))
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         assertTrue(state.setInt(0, 0) && state.setInt(1, 0) && state.setInt(2, 8))
         state.currentFactor = 0
         assertFalse(state.factorAt(0).propagate(state, 0))

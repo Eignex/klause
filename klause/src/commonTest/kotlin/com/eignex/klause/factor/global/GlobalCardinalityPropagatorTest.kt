@@ -18,6 +18,7 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.setIntAsDecision
 import com.eignex.klause.propagation.setIntMaxAsDecision
 import com.eignex.klause.propagation.setIntMinAsDecision
@@ -383,9 +384,7 @@ class GlobalCardinalityPropagatorTest {
     fun `an empty closed cover intersection should cite presence and only missing cover values`() {
         for (max in listOf(40L, 10000L)) {
             val problem = optionalClosedCover(longArrayOf(10, 20), max)
-            val state = PropagationState(problem, Assumptions.None)
-            state.undoLogging = true
-            state.currentLevel = 1
+            val state = recordingState(problem, level = 1)
             check(state.excludeIntValue(0, 10L) && state.excludeIntValue(0, 20L))
             state.currentLevel = 2
             check(state.pinBool(0, true))
@@ -441,9 +440,7 @@ class GlobalCardinalityPropagatorTest {
             GlobalCardinality(xs = intArrayOf(0, 1), cover = longArrayOf(1, 2), countVars = intArrayOf(2, 3)),
             IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMin(2, 1)) { "count-1 demand failed" }
         state.currentLevel = 2
         check(state.tightenIntMin(3, 1)) { "count-2 demand failed" }
@@ -473,9 +470,7 @@ class GlobalCardinalityPropagatorTest {
             ),
             *Array(5) { IntDomain(0, 4) },
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1) && state.excludeIntValue(4, 3))
         state.currentFactor = 0
 
@@ -565,8 +560,7 @@ class GlobalCardinalityPropagatorTest {
             GlobalCardinality(xs = intArrayOf(0), cover = longArrayOf(1, 2), countVars = intArrayOf(1, 2)),
             IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
         )
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
+        val state = recordingState(problem)
         val root = state.mark()
         state.currentLevel = 1
         check(state.setIntAsDecision(0, 1))

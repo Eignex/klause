@@ -8,7 +8,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.reasonOf
-import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.solution.Sample
 import kotlin.test.assertTrue
 
@@ -25,9 +25,7 @@ object PropagationReasonOracle {
         allowReasonlessRootConflict: Boolean = false,
         narrow: (PropagationState) -> Boolean,
     ): Outcome {
-        val state = PropagationState(problem, Assumptions.None)
-        state.undoLogging = true
-        state.currentLevel = 1
+        val state = recordingState(problem, level = 1)
         if (!narrow(state)) return Outcome.NARROWING_FAILED
         val before = Array(problem.numIntVars) { state.intDomains[it] }
         val boolsBefore = Array(problem.numBoolVars) { state.boolValues[it] }
