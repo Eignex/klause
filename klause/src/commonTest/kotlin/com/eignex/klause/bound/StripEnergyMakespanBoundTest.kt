@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -74,16 +75,12 @@ class StripEnergyMakespanBoundTest {
     @Test
     fun `floor should reject three time units for three length two jobs on two lanes`() {
         for (cutoff in 3L..4L) {
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 7,
-                intDomains = Array(7) { if (it in 3..5) IntDomain(1L, 2L) else IntDomain(0L, 4L) },
-                factors = arrayOf(
-                    Diffn(intArrayOf(0, 1, 2), intArrayOf(3, 4, 5), longArrayOf(2, 2, 2), longArrayOf(1, 1, 1)),
-                    Linear(longArrayOf(1, -1), intArrayOf(6, 0), LinearOp.GE, 2L),
-                    Linear(longArrayOf(1, -1), intArrayOf(6, 1), LinearOp.GE, 2L),
-                    Linear(longArrayOf(1, -1), intArrayOf(6, 2), LinearOp.GE, 2L),
-                ),
+            val problem = intProblem(
+                Array(7) { if (it in 3..5) IntDomain(1L, 2L) else IntDomain(0L, 4L) },
+                Diffn(intArrayOf(0, 1, 2), intArrayOf(3, 4, 5), longArrayOf(2, 2, 2), longArrayOf(1, 1, 1)),
+                Linear(longArrayOf(1, -1), intArrayOf(6, 0), LinearOp.GE, 2L),
+                Linear(longArrayOf(1, -1), intArrayOf(6, 1), LinearOp.GE, 2L),
+                Linear(longArrayOf(1, -1), intArrayOf(6, 2), LinearOp.GE, 2L),
             )
             val session = PropagationSession(problem)
             assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
@@ -105,23 +102,19 @@ class StripEnergyMakespanBoundTest {
 
     @Test
     fun `floor should combine a later release with verified precedence tails`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 10,
-            intDomains = arrayOf(
+        val problem = intProblem(
+            arrayOf(
                 IntDomain(2L, 10L), IntDomain(3L, 10L), IntDomain(2L, 10L), IntDomain(0L, 10L),
                 IntDomain(1L, 2L), IntDomain(1L, 2L), IntDomain(1L, 2L), IntDomain(1L, 2L),
                 IntDomain(0L, 10L), IntDomain(0L, 10L),
             ),
-            factors = arrayOf(
-                Diffn(intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7),
-                    longArrayOf(2, 2, 2, 2), longArrayOf(1, 1, 1, 1)),
-                Linear(longArrayOf(1, -1), intArrayOf(8, 0), LinearOp.GE, 3L),
-                Linear(longArrayOf(1, -1), intArrayOf(8, 1), LinearOp.GE, 2L),
-                Linear(longArrayOf(1, -1), intArrayOf(8, 2), LinearOp.GE, 2L),
-                Linear(longArrayOf(1, -1), intArrayOf(9, 8), LinearOp.GE, 2L),
-                Linear(longArrayOf(1, -1), intArrayOf(9, 3), LinearOp.GE, 2L),
-            ),
+            Diffn(intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7),
+                longArrayOf(2, 2, 2, 2), longArrayOf(1, 1, 1, 1)),
+            Linear(longArrayOf(1, -1), intArrayOf(8, 0), LinearOp.GE, 3L),
+            Linear(longArrayOf(1, -1), intArrayOf(8, 1), LinearOp.GE, 2L),
+            Linear(longArrayOf(1, -1), intArrayOf(8, 2), LinearOp.GE, 2L),
+            Linear(longArrayOf(1, -1), intArrayOf(9, 8), LinearOp.GE, 2L),
+            Linear(longArrayOf(1, -1), intArrayOf(9, 3), LinearOp.GE, 2L),
         )
 
         assertEquals(8L, floorValue(problem, objective = 9))
@@ -141,16 +134,12 @@ class StripEnergyMakespanBoundTest {
 
     @Test
     fun `floor should use area for boxes of nonunit height`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 7,
-            intDomains = Array(7) { if (it in 3..5) IntDomain(0L, 2L) else IntDomain(0L, 10L) },
-            factors = arrayOf(
-                Diffn(intArrayOf(0, 1, 2), intArrayOf(3, 4, 5), longArrayOf(2, 2, 2), longArrayOf(2, 2, 2)),
-                Linear(longArrayOf(1, -1), intArrayOf(6, 0), LinearOp.GE, 4L),
-                Linear(longArrayOf(1, -1), intArrayOf(6, 1), LinearOp.GE, 4L),
-                Linear(longArrayOf(1, -1), intArrayOf(6, 2), LinearOp.GE, 4L),
-            ),
+        val problem = intProblem(
+            Array(7) { if (it in 3..5) IntDomain(0L, 2L) else IntDomain(0L, 10L) },
+            Diffn(intArrayOf(0, 1, 2), intArrayOf(3, 4, 5), longArrayOf(2, 2, 2), longArrayOf(2, 2, 2)),
+            Linear(longArrayOf(1, -1), intArrayOf(6, 0), LinearOp.GE, 4L),
+            Linear(longArrayOf(1, -1), intArrayOf(6, 1), LinearOp.GE, 4L),
+            Linear(longArrayOf(1, -1), intArrayOf(6, 2), LinearOp.GE, 4L),
         )
 
         assertEquals(3L, floorValue(problem, objective = 6))
@@ -173,17 +162,13 @@ class StripEnergyMakespanBoundTest {
 
     @Test
     fun `floor should not count a task whose link is shorter than its duration`() {
-        val p = Problem(
-            numBoolVars = 0,
-            numIntVars = 5,
-            intDomains = arrayOf(
+        val p = intProblem(
+            arrayOf(
                 IntDomain(0L, 100L), IntDomain(0L, 100L), IntDomain(0L, 0L), IntDomain(0L, 0L), IntDomain(0L, 100L),
             ),
-            factors = arrayOf(
-                Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(2, 2), longArrayOf(1, 1)),
-                Linear(longArrayOf(1, -1), intArrayOf(4, 0), LinearOp.GE, 2L),
-                Linear(longArrayOf(1, -1), intArrayOf(4, 1), LinearOp.GE, 1L),
-            ),
+            Diffn(intArrayOf(0, 1), intArrayOf(2, 3), longArrayOf(2, 2), longArrayOf(1, 1)),
+            Linear(longArrayOf(1, -1), intArrayOf(4, 0), LinearOp.GE, 2L),
+            Linear(longArrayOf(1, -1), intArrayOf(4, 1), LinearOp.GE, 1L),
         )
         assertEquals(2L, floorValue(p, objective = 4))
     }
