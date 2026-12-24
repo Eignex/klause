@@ -1,9 +1,8 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,7 +43,7 @@ class WatchesTest {
     }
 
     private fun freshState(): PropagationState = PropagationState(
-        Problem(numBoolVars = 64, numIntVars = 1, intDomains = arrayOf(IntDomain(0, 10)), factors = arrayOf<Factor>()),
+        intProblem(arrayOf(IntDomain(0, 10)), numBoolVars = 64),
         Assumptions.None,
     ).also { it.undoLogging = true }
 }

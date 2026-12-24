@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -161,12 +162,10 @@ class NativeObjectiveCutoffTest {
     @Test
     fun `general lane Boolean-only cutoff with PB learning should derive a PB row`() {
         val session = PropagationSession(
-            Problem(
-                6, 0, emptyArray(),
-                listOf(
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-                    Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
-                ),
+            boolProblem(
+                6,
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(3, true))),
             ),
             nativeSat = false,
             pbLearning = true,

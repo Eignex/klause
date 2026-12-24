@@ -1,13 +1,13 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.ir.Problem
+import com.eignex.klause.boolProblem
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ReversibleTest {
     private fun freshState(): PropagationState {
-        val problem = Problem(numBoolVars = 0, numIntVars = 0, intDomains = emptyArray(), factors = emptyArray())
+        val problem = boolProblem(0)
         val s = PropagationState(problem, Assumptions.None)
         s.undoLogging = true
         return s

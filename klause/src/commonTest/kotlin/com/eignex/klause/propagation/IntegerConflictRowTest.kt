@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.LinearPropagator
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -157,8 +158,7 @@ class IntegerConflictRowTest {
     fun `an exhausted allocation grant should decline before word arithmetic`() {
         val row = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
             arrayOf(bigIntOf(Long.MAX_VALUE), bigIntOf(1)), bigIntOf(0), useLo = true))
-        val state = PropagationState(Problem(0, 2,
-            arrayOf(IntDomain(2, 2), IntDomain(3, 3)), emptyArray()), Assumptions.None)
+        val state = PropagationState(intColumns(IntDomain(2, 2), IntDomain(3, 3)), Assumptions.None)
         val budget = ArithmeticLearningBudget(state, ArithmeticLearningLimits(allocationBytes = 0))
 
         val decline = assertFailsWith<ArithmeticLearningDeclined> { row.minimum(state, budget = budget) }
@@ -195,8 +195,7 @@ class IntegerConflictRowTest {
         val large = bigIntOf(Long.MAX_VALUE)
         val row = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1, 2),
             arrayOf(bigIntOf(1), large, bigIntOf(1)), large * bigIntOf(2) + bigIntOf(3), useLo = true))
-        val state = PropagationState(Problem(0, 3,
-            arrayOf(IntDomain(0, 10), IntDomain(2, 2), IntDomain(1, 1)), emptyArray()), Assumptions.None)
+        val state = PropagationState(intColumns(IntDomain(0, 10), IntDomain(2, 2), IntDomain(1, 1)), Assumptions.None)
 
         val endpoint = row.boundFor(state, 0, 0)
 
@@ -222,8 +221,7 @@ class IntegerConflictRowTest {
     fun `conflict resolution should preserve violation across negative bound rounding`() {
         val left = requireNotNull(IntegerConflictRow.source(intArrayOf(0, 1),
             arrayOf(bigIntOf(1), bigIntOf(2)), bigIntOf(-1), useLo = true))
-        val state = PropagationState(Problem(0, 3,
-            arrayOf(IntDomain(0, 1), IntDomain(-2, -2), IntDomain(0, 0)), emptyArray()), Assumptions.None)
+        val state = PropagationState(intColumns(IntDomain(0, 1), IntDomain(-2, -2), IntDomain(0, 0)), Assumptions.None)
         val cases = listOf(-4L to true, -3L to false)
 
         for ((bound, violated) in cases) {
@@ -359,8 +357,7 @@ class IntegerConflictRowTest {
     @Test
     fun `a later term should assert when an earlier raw target is a hole`() {
         val row = atMostRow(intArrayOf(0, 1), longArrayOf(2, -3), -1)
-        val state = PropagationState(Problem(0, 2,
-            arrayOf(IntDomain(0, 10).excludeValue(5), IntDomain(0, 4)), emptyArray()), Assumptions.None)
+        val state = PropagationState(intColumns(IntDomain(0, 10).excludeValue(5), IntDomain(0, 4)), Assumptions.None)
 
         assertTrue(row.assertsAt(state, 0))
     }

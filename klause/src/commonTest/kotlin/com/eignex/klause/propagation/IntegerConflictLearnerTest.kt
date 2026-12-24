@@ -7,6 +7,7 @@ import com.eignex.klause.backtrack.effectiveIntegerRowLearning
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.toBacktrackParams
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -15,6 +16,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.json.ProblemJson
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -204,8 +206,7 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
         val variables = if (retainedSeed) intArrayOf(0, 1, 2) else intArrayOf(0, 1)
         val coefficients = if (retainedSeed) longArrayOf(2, 1, -1) else longArrayOf(2, -1)
         val retained = atMostRow(variables, coefficients, 0)
-        val native = PropagationSession(Problem(0, 3,
-            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(original)),
+        val native = PropagationSession(intProblem(original, IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)),
             pbLearning = false).apply {
             enableIntegerRowLearning()
             configureIntegerRowAdmission(enabled = true, reuse = reuse)
@@ -1039,12 +1040,7 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     @Test
     fun `default backtrack params enable integer row learning only when integer variables exist`() {
         val intModel = doublingProblem().bake()
-        val boolModel = Problem(
-            2,
-            0,
-            emptyArray(),
-            listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
-        ).bake()
+        val boolModel = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake()
         val defaults = BacktrackParams()
 
         assertTrue(defaults.effectiveIntegerRowLearning(intModel))

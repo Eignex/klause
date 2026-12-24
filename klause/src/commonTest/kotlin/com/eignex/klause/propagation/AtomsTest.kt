@@ -2,7 +2,8 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
+import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -130,12 +131,7 @@ class AtomsTest {
     }
 
     private fun freshState(numVars: Int, hi: Int, numBoolVars: Int = 0): PropagationState {
-        val problem = Problem(
-            numBoolVars = numBoolVars,
-            numIntVars = numVars,
-            intDomains = Array(numVars) { IntDomain(0, hi.toLong()) },
-            factors = arrayOf<Factor>(),
-        )
+        val problem = intProblem(Array(numVars) { IntDomain(0, hi.toLong()) }, numBoolVars = numBoolVars)
         return PropagationState(problem, Assumptions.None).also { it.undoLogging = true }
     }
 
@@ -367,14 +363,11 @@ class AtomsTest {
 
     @Test
     fun `a derived bound atom should explain through only the opposite bound that drives it`() {
-        val problem = Problem(
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 9), IntDomain(0, 9)),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 5),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 8),
             numBoolVars = 2,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 9), IntDomain(0, 9)),
-            factors = arrayOf<Factor>(
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 5),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 8),
-            ),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.pinBoolAsDecision(0, true)
@@ -391,12 +384,7 @@ class AtomsTest {
 
     @Test
     fun `a learned clause over atom literals should unit propagate the implied int bound`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 9), IntDomain(0, 9)),
-            factors = emptyArray(),
-        )
+        val problem = intColumns(IntDomain(0, 9), IntDomain(0, 9))
         val state = PropagationState(problem, Assumptions.None)
         val clause = Clause(intArrayOf(Lit.make(state.atomVarGe(0, 5), true), Lit.make(state.atomVarGe(1, 7), true)))
         state.addLearnedClause(clause, lbd = 2)
