@@ -3,7 +3,7 @@ package com.eignex.klause.factor.circuit.internals
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
-import com.eignex.klause.propagation.exclusionLiteral
+import com.eignex.klause.propagation.absenceLiteral
 
 // Clause-form literals over the successor variables, each false in the current state.
 internal class SuccessorReason(val state: PropagationState, private val succ: IntArray) {
@@ -23,15 +23,7 @@ internal class SuccessorReason(val state: PropagationState, private val succ: In
         return if (d.max < state.rootDomains[v].max) add(Lit.make(state.atomVarLe(v, d.max), false)) else this
     }
 
-    fun lacks(u: Int, target: Int): SuccessorReason = add(
-        if (state.undoLogging) {
-            state.exclusionLiteral(succ[u], target.toLong(), state.undo.size)
-        } else if (target.toLong() in state.rootDomains[succ[u]]) {
-            Lit.make(state.atomVarEq(succ[u], target.toLong()), true)
-        } else {
-            Lit.NONE
-        },
-    )
+    fun lacks(u: Int, target: Int): SuccessorReason = add(state.absenceLiteral(succ[u], target.toLong()))
 
     // No arc leaves the set, except possibly to also.
     fun closed(inside: BooleanArray, also: Int = -1): SuccessorReason =

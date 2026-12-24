@@ -15,8 +15,8 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.SurvivorRestrictionHistory
+import com.eignex.klause.propagation.absenceLiteral
 import com.eignex.klause.propagation.boundLiteral
-import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.isLazyReason
 import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.util.arrays.emptyIntArray
@@ -70,15 +70,7 @@ internal class GlobalCardinalityPropagator(
     private inner class Reason(private val state: PropagationState) : ReasonLiterals() {
         fun pinned(x: Int, value: Long) = add(Lit.make(state.atomVarEq(x, value), false))
 
-        fun lacks(x: Int, value: Long) = add(
-            if (state.undoLogging) {
-                state.exclusionLiteral(x, value, state.undo.size)
-            } else if (value in state.rootDomains[x]) {
-                Lit.make(state.atomVarEq(x, value), true)
-            } else {
-                Lit.NONE
-            },
-        )
+        fun lacks(x: Int, value: Long) = add(state.absenceLiteral(x, value))
 
         // Every value outside the cover had left x's domain.
         fun lacksOthers(x: Int) {

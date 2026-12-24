@@ -11,6 +11,7 @@ import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.ReasonLiterals
+import com.eignex.klause.propagation.absenceLiteral
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.excludeIntValues
@@ -44,20 +45,6 @@ internal class ElementPropagator(
             (state.refPayload[factorId] as ElementConstState).explain(state, payload, atTrail)
         }
 
-    private fun excluded(
-        state: PropagationState,
-        v: Int,
-        k: Long,
-        atTrail: Int,
-        domain: IntDomain = if (state.undoLogging) state.domainAt(v, atTrail) else state.intDomains[v],
-    ): Int = if (state.undoLogging) {
-        state.exclusionLiteral(v, k, atTrail, domain)
-    } else if (k in state.rootDomains[v]) {
-        Lit.make(state.atomVarEq(v, k), true)
-    } else {
-        Lit.NONE
-    }
-
     // Cell `a` and the result share no value: below their bounds' overlap the one with the higher least value
     // excludes everything, above it the one with the lower greatest value, and inside it each value is a hole.
     private fun ReasonLiterals.disjoint(state: PropagationState, a: Int) {
@@ -80,8 +67,8 @@ internal class ElementPropagator(
         }
         add(state.boundLiteral(if (da.min >= dr.min) a else result, true, lo, now, lvl))
         add(state.boundLiteral(if (da.max <= dr.max) a else result, false, hi, now, lvl))
-        da.forEachHoleInRange(lo, hi) { k -> add(excluded(state, a, k, now, da)) }
-        dr.forEachHoleInRange(lo, hi) { k -> if (k in da) add(excluded(state, result, k, now, dr)) }
+        da.forEachHoleInRange(lo, hi) { k -> add(state.absenceLiteral(a, k, now, da)) }
+        dr.forEachHoleInRange(lo, hi) { k -> if (k in da) add(state.absenceLiteral(result, k, now, dr)) }
     }
 
     // Each result value in `payload` lost every position: the index left it, or its cell lacks the value.
@@ -182,22 +169,16 @@ internal class ElementPropagator(
         val idxRoot = state.rootDomains[idx]
         val resRoot = state.rootDomains[result]
         val reason = ReasonLiterals()
-
         // A hole the path never carved (a root or survivor restriction) is unconditional and needs no literal.
-        fun hole(v: Int, k: Long): Int = if (state.undoLogging) {
-            state.exclusionLiteral(v, k, state.undo.size)
-        } else {
-            Lit.make(state.atomVarEq(v, k), true)
-        }
         for (pos in arr.indices) {
             val iv = indexOffset + pos.toLong()
             when {
                 iv !in idxRoot -> Unit
                 iv < idxDom.min -> reason.add(Lit.make(state.atomVarGe(idx, idxDom.min), false))
                 iv > idxDom.max -> reason.add(Lit.make(state.atomVarLe(idx, idxDom.max), false))
-                iv !in idxDom -> reason.add(hole(idx, iv))
+                iv !in idxDom -> reason.add(state.absenceLiteral(idx, iv))
                 arr[pos] in resDom -> return null
-                arr[pos] in resRoot -> reason.add(hole(result, arr[pos]))
+                arr[pos] in resRoot -> reason.add(state.absenceLiteral(result, arr[pos]))
             }
         }
         return reason.literals()
@@ -332,7 +313,7 @@ internal class ElementPropagator(
                     } else {
                         ReasonLiterals().apply {
                             add(Lit.make(state.atomVarEq(idx, d.min), false))
-                            for (k in 0 until ex.size) add(excluded(state, result, ex[k], state.undo.size, resD))
+                            for (k in 0 until ex.size) add(state.absenceLiteral(result, ex[k], state.undo.size, resD))
                         }.literals()
                     }
                     if (!state.excludeIntValues(sel, ex.toLongArray(), ant)) {

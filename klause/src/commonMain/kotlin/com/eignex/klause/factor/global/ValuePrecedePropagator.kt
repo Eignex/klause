@@ -6,7 +6,7 @@ import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.RevInt
-import com.eignex.klause.propagation.exclusionLiteral
+import com.eignex.klause.propagation.absenceLiteral
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.util.collections.IntArrayList
 
@@ -36,13 +36,7 @@ internal class ValuePrecedePropagator(
         val out = IntArrayList()
         for (k in 0 until end) {
             if (k == skip) continue
-            val lit = if (state.undoLogging) {
-                state.exclusionLiteral(xs[k], s, atTrail)
-            } else if (s in state.rootDomains[xs[k]]) {
-                Lit.make(state.atomVarEq(xs[k], s), true)
-            } else {
-                Lit.NONE
-            }
+            val lit = state.absenceLiteral(xs[k], s, atTrail)
             if (lit != Lit.NONE && !out.contains(lit)) out.add(lit)
         }
         return out
