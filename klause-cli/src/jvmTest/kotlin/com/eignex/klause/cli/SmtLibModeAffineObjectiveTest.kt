@@ -37,8 +37,7 @@ class SmtLibModeAffineObjectiveTest(private val engine: String, private val zero
             text,
         ).groupValues[1].toInt()
         val status = if (engine == "ls") "best-found" else "optimal"
-        assertTrue("; objective=${7 + integer}.0" in text.lines(), text)
-        assertTrue("; optimizationStatus=$status" in text.lines(), text)
+        assertPrints(text, "; objective=${7 + integer}.0", "; optimizationStatus=$status")
         assertTrue(text.lines().any { it.startsWith("; quadraticNativeWork=") && !it.endsWith("=0") }, text)
         assertTrue("(define-fun |y| () Real $integer.0)" in text || "(define-fun y () Real $integer.0)" in text, text)
     }

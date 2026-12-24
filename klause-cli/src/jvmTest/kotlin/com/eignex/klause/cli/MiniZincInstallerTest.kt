@@ -31,12 +31,11 @@ class MiniZincInstallerTest {
             assertEquals(EmbeddedMznLib.files.size, libDir.listFiles()?.count { it.extension == "mzn" })
 
             val mscText = mscFile.readText()
-            assertTrue("\"id\": \"${BuildInfo.ID}\"" in mscText, mscText)
-            assertTrue("\"version\": \"${BuildInfo.VERSION}\"" in mscText, mscText)
-            assertTrue("\"executable\": \"/usr/local/bin/klause\"" in mscText, mscText)
-            assertTrue("\"mznlib\": \"../klause\"" in mscText, mscText)
-            assertTrue("\"--engine\"" in mscText, mscText)
-            assertTrue("\"--exact\"" in mscText, mscText)
+            assertMentions(
+                mscText,
+                "\"id\": \"${BuildInfo.ID}\"", "\"version\": \"${BuildInfo.VERSION}\"",
+                "\"executable\": \"/usr/local/bin/klause\"", "\"mznlib\": \"../klause\"", "\"--engine\"", "\"--exact\"",
+            )
 
             acceptedCli("minizinc", "uninstall", "--dir", tempDir.absolutePath)
             assertFalse(mscFile.exists())

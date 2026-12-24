@@ -54,8 +54,7 @@ class MpsModeTest {
             "-p", "1", "--param", "node-limit=100",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 1" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 1")
     }
 
     @Test
@@ -82,8 +81,7 @@ class MpsModeTest {
             "--exact", "-p", "1", "--param", "node-limit=20",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 4" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 4")
     }
 
     @Test
@@ -223,8 +221,7 @@ class MpsModeTest {
             "-e", "cp", "-p", "1", "--source-absolute-tolerance", "1", "--source-relative-tolerance", "0",
         )
 
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o 1" in text.lines(), text)
+        assertPrints(text, "s OPTIMUM FOUND", "o 1")
         assertEquals(1.0, text.lines().single { it.startsWith("v ") }.substringAfter("X=").toDouble())
         assertTrue("c optimizationStatus=attained-optimum" in text.lines(), text)
     }
@@ -309,8 +306,7 @@ class MpsModeTest {
             val kind = if (exact) SourceExecutionKind.LINEAR else SourceExecutionKind.FINITE
             val verdict = if (exact) "s UNKNOWN" else "s UNSATISFIABLE"
             assertEquals(kind, SourceSetup.executionKind(invocation))
-            assertTrue(verdict in text.lines(), text)
-            assertTrue("c solvePipeline=linear-source" in text.lines(), text)
+            assertPrints(text, verdict, "c solvePipeline=linear-source")
             assertFalse("declaredTheoryRoute=" in text, text)
             assertFalse(text.lines().any { it.startsWith("v ") }, text)
         }
@@ -375,8 +371,7 @@ class MpsModeTest {
 
             val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
             assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(invocation))
-            assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-            assertTrue("o 0" in text.lines(), text)
+            assertPrints(text, "s OPTIMUM FOUND", "o 0")
         }
     }
 
@@ -439,10 +434,7 @@ class MpsModeTest {
             "-s", "-e", "cp", "-p", "1", "--exact",
         )
 
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o 0" in text.lines(), text)
-        assertTrue("v I=0 X=0" in text.lines(), text)
-        assertTrue("c frontendRoutingOutcome=open" in text.lines(), text)
+        assertPrints(text, "s OPTIMUM FOUND", "o 0", "v I=0 X=0", "c frontendRoutingOutcome=open")
         assertTrue("reportedBackend=linear-authority" in text, text)
         assertFalse("declaredTheoryRoute=" in text, text)
     }
@@ -462,8 +454,7 @@ class MpsModeTest {
         val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
         assertEquals(SourceExecutionKind.FINITE, SourceSetup.executionKind(invocation))
         assertEquals(SourceTolerance(), invocation.source.semantics.effective.feasibilityTolerance)
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o 1/30" in text.lines(), text)
+        assertPrints(text, "s OPTIMUM FOUND", "o 1/30")
         assertTrue("exact original MPS source witness" in text, text)
     }
 
@@ -475,10 +466,7 @@ class MpsModeTest {
             "-e", "cp", "-p", "1", "--exact",
         )
 
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o 0.1" in text.lines(), text)
-        assertTrue("v X=0.1" in text.lines(), text)
-        assertTrue("c optimizationStatus=attained-optimum" in text.lines(), text)
+        assertPrints(text, "s OPTIMUM FOUND", "o 0.1", "v X=0.1", "c optimizationStatus=attained-optimum")
     }
 
     @Test
@@ -552,8 +540,7 @@ class MpsModeTest {
             "-p", "1",
         )
 
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("v X=10 Y=9" in text.lines(), text)
+        assertPrints(text, "s OPTIMUM FOUND", "v X=10 Y=9")
     }
 
     @Test
@@ -659,9 +646,7 @@ class MpsModeTest {
                 "--exact", "-e", "cp", "-p", "1",
             )
 
-            assertTrue("o $expected" in text.lines(), text)
-            assertTrue("v X=$expected" in text.lines(), text)
-            assertTrue("s OPTIMUM FOUND" in text.lines(), text)
+            assertPrints(text, "o $expected", "v X=$expected", "s OPTIMUM FOUND")
         }
     }
 
@@ -694,8 +679,7 @@ class MpsModeTest {
         assertTrue("s OPTIMUM FOUND" in text.lines(), text)
         assertTrue("optimizationStatus=attained-optimum" in text, text)
         val optimum = "0.1"
-        assertTrue("o $optimum" in text.lines(), text)
-        assertTrue("v I=0 X=$optimum" in text.lines(), text)
+        assertPrints(text, "o $optimum", "v I=0 X=$optimum")
     }
 
     @Test
@@ -708,16 +692,14 @@ class MpsModeTest {
             "-e", "fixed", "-p", "1",
         )
 
-        assertTrue("s SATISFIABLE" in text.lines(), text)
-        assertTrue("v I=0 X=1" in text.lines(), text)
+        assertPrints(text, "s SATISFIABLE", "v I=0 X=1")
     }
 
     @Test
     fun `constant source objectives should retain attained optimum semantics`() {
         val text = solveSource(".mps", "ROWS\n N COST\n E R\nRHS\n RHS R 0 COST 0.3\nENDATA\n", "-e", "cp", "-p", "1")
 
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o -0.3" in text.lines(), text)
+        assertPrints(text, "s OPTIMUM FOUND", "o -0.3")
     }
 
     @Test

@@ -86,8 +86,7 @@ class LpModeTest {
             engine = null,
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 1" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 1")
     }
 
     @Test
@@ -110,8 +109,7 @@ class LpModeTest {
             engine = null,
         )
 
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue("v x=-2 degree=3" in output.lines(), output)
+        assertPrints(output, "s SATISFIABLE", "v x=-2 degree=3")
     }
 
     @Test
@@ -160,8 +158,7 @@ class LpModeTest {
             suffix = ".lp",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 15" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 15")
     }
 
     @Test
@@ -182,8 +179,7 @@ class LpModeTest {
             suffix = ".lp",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("v x=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "v x=2")
     }
 
     @Test
@@ -206,9 +202,7 @@ class LpModeTest {
             suffix = ".lp",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 17" in output.lines(), output)
-        assertTrue("v x=4 b=0" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 17", "v x=4 b=0")
         assertTrue("lp-decimal-semantics-v1" in output, output)
     }
 
@@ -226,10 +220,7 @@ class LpModeTest {
             suffix = ".txt",
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 1/3" in output.lines(), output)
-        assertTrue("v x=1/3" in output.lines(), output)
-        assertTrue("c optimizationStatus=attained-optimum" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 1/3", "v x=1/3", "c optimizationStatus=attained-optimum")
     }
 
     @Test
@@ -247,8 +238,7 @@ class LpModeTest {
             suffix = ".lp",
         )
 
-        assertTrue("v b=1" in output.lines(), output)
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertPrints(output, "v b=1", "s OPTIMUM FOUND")
     }
 
     @Test
@@ -266,8 +256,7 @@ class LpModeTest {
             suffix = ".lp",
         )
 
-        assertTrue("v b=1" in output.lines(), output)
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertPrints(output, "v b=1", "s OPTIMUM FOUND")
     }
 
     @Test

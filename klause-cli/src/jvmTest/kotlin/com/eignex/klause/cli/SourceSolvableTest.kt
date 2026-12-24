@@ -83,8 +83,7 @@ class SourceSolvableTest(private val direction: String) {
 
         val objective = if (direction == "maximize") "4000000002000000000" else "3999999999999999999"
         val value = if (direction == "maximize") "2000000000" else "1999999999"
-        assertTrue("o $objective" in output.lines(), output)
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
+        assertPrints(output, "o $objective", "s OPTIMUM FOUND")
         assertTrue("<values> $value </values>" in output, output)
     }
 }

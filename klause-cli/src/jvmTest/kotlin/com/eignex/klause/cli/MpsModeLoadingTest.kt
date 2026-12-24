@@ -88,10 +88,8 @@ class MpsModeLoadingTest {
 
         val text = published(pipeline, point, output, Verdict.OPTIMAL)
 
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o 2" in text.lines(), text)
-        assertTrue("exact effective MPS source witness" in text, text)
-        assertTrue("MPS source scope=effective declaration defaults" in text, text)
+        assertPrints(text, "s OPTIMUM FOUND", "o 2")
+        assertMentions(text, "exact effective MPS source witness", "MPS source scope=effective declaration defaults")
         assertFalse("exact original MPS source witness" in text, text)
     }
 
@@ -130,8 +128,7 @@ class MpsModeLoadingTest {
 
         val text = published(pipeline, point, output, Verdict.SATISFIABLE)
 
-        assertTrue("o 1/3" in text.lines(), text)
-        assertTrue("s SATISFIABLE" in text.lines(), text)
+        assertPrints(text, "o 1/3", "s SATISFIABLE")
         assertTrue("exact effective MPS source witness" in text, text)
         assertNull(source.checkMpsWitness(listOf(BigFraction.ZERO)))
     }
@@ -188,8 +185,7 @@ class MpsModeLoadingTest {
         val text = published(pipeline, point, output, Verdict.BEST_FOUND)
 
         assertNull(original.checkMpsWitness(listOf(BigFraction.ofLong(3) * BigFraction.ofLong(2).reciprocal())))
-        assertTrue("o 0.30000000000000004" in text.lines(), text)
-        assertTrue("s SATISFIABLE" in text.lines(), text)
+        assertPrints(text, "o 0.30000000000000004", "s SATISFIABLE")
         assertTrue("MPS source tolerance witness" in text, text)
     }
 
@@ -413,8 +409,7 @@ class MpsModeLoadingTest {
 
         val text = published(pipeline, point, output, Verdict.BEST_FOUND)
 
-        assertTrue("o 1" in text.lines(), text)
-        assertTrue("s SATISFIABLE" in text.lines(), text)
+        assertPrints(text, "o 1", "s SATISFIABLE")
         assertFalse("s OPTIMUM FOUND" in text.lines(), text)
         assertEquals(1, text.lines().count { it.startsWith("v ") })
     }

@@ -3,7 +3,6 @@ package com.eignex.klause.cli
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
-import kotlin.test.assertTrue
 
 @RunWith(Parameterized::class)
 class LpMipFunctionsModeTest(private val quadratic: Boolean) {
@@ -33,7 +32,6 @@ class LpMipFunctionsModeTest(private val quadratic: Boolean) {
             suffix = ".lp",
         )
 
-        assertTrue("o 1" in output.lines(), output)
-        assertTrue("v b=1 x=0 y=0" in output.lines(), output)
+        assertPrints(output, "o 1", "v b=1 x=0 y=0")
     }
 }

@@ -33,8 +33,7 @@ class CliModeOpenTheoryTest {
         )
 
         assertEquals("sat", out.lines().first())
-        assertTrue("; nodeBudgetLimit=0" in out, out)
-        assertTrue("; nodeBudgetSpent=0" in out, out)
+        assertMentions(out, "; nodeBudgetLimit=0", "; nodeBudgetSpent=0")
     }
 
     @Test
@@ -130,8 +129,7 @@ class CliModeOpenTheoryTest {
         )
 
         assertTrue(out.lines().firstOrNull() == "unknown", out)
-        assertTrue("; fixed work exhausted" in out, out)
-        assertTrue("; openBoolDecisions=0" in out, out)
+        assertMentions(out, "; fixed work exhausted", "; openBoolDecisions=0")
     }
 
     @Test
@@ -171,8 +169,7 @@ class CliModeOpenTheoryTest {
         val out = acceptedCli("-e", "alns", "--param", "max-flips=30", openSmt().absolutePath)
 
         assertEquals("sat", out.lines().first(), out)
-        assertTrue("(define-fun x () Int" in out, out)
-        assertTrue("(define-fun y () Int" in out, out)
+        assertMentions(out, "(define-fun x () Int", "(define-fun y () Int")
     }
 
     @Test
@@ -188,8 +185,7 @@ class CliModeOpenTheoryTest {
         )
 
         assertEquals("sat", out.lines().firstOrNull(), out)
-        assertTrue("(define-fun y () Int 2)" in out, out)
-        assertTrue("(define-fun x () Real (/ 2.0 3.0))" in out, out)
+        assertMentions(out, "(define-fun y () Int 2)", "(define-fun x () Real (/ 2.0 3.0))")
         assertFalse("0.6666666666666666" in out, out)
     }
 

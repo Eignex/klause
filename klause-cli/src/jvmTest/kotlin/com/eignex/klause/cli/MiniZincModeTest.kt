@@ -97,8 +97,7 @@ class MiniZincModeTest(private val direction: String) {
         )
         val text = solveFlatZinc(model, "--ozn", outputModel.absolutePath)
         assertTrue("910, 1050" in text, text)
-        assertTrue("_objective = 3000001960;" in text.lines(), text)
-        assertTrue("==========" in text.lines(), text)
+        assertPrints(text, "_objective = 3000001960;", "==========")
     }
 
     @Test
@@ -140,8 +139,7 @@ class MiniZincModeTest(private val direction: String) {
         assertEquals(FloatSemantics.Continuous, invocation.source.semantics.effective.floats)
         val text = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
 
-        assertTrue("y = 0.0625;" in text.lines(), text)
-        assertTrue("==========" in text.lines(), text)
+        assertPrints(text, "y = 0.0625;", "==========")
         assertFalse("klause-grid-verdict" in text, text)
         assertFalse("klause-float-claim" in text, text)
     }
@@ -241,8 +239,7 @@ class MiniZincModeTest(private val direction: String) {
         val status = if (direction == "minimize") "unattained-infimum" else "unattained-supremum"
         assertEquals(expected, limit.bound.value.rational)
         assertEquals(1, text.lines().count { it == "----------" }, text)
-        assertTrue("% objective=$point" in text.lines(), text)
-        assertTrue("% optimizationStatus=$status" in text.lines(), text)
+        assertPrints(text, "% objective=$point", "% optimizationStatus=$status")
         assertFalse("==========" in text.lines(), text)
     }
 }

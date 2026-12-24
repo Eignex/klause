@@ -26,21 +26,17 @@ class KlauseCommandTest {
     @Test
     fun `params subcommand lists grouped parameters with descriptions and filters by category or substring`() {
         val full = acceptedCli("params")
-        assertTrue("node-limit" in full, full)
-        assertTrue("KLAUSE_ENGINE" in full, full)
-        assertTrue("Backtrack / CP-SAT" in full, full)
-        assertTrue("vsids" in full, full)
-        assertTrue("(default: min-bound-support)" in full, full)
+        assertMentions(
+            full,
+            "node-limit", "KLAUSE_ENGINE", "Backtrack / CP-SAT", "vsids", "(default: min-bound-support)",
+        )
 
         val filtered = acceptedCli("params", "luby")
-        assertTrue("luby" in filtered, filtered)
-        assertTrue("(default: per-arm)" in filtered, filtered)
-        assertTrue("Luby restart sequence base unit" in filtered, filtered)
+        assertMentions(filtered, "luby", "(default: per-arm)", "Luby restart sequence base unit")
         assertFalse("KLAUSE_ENGINE" in filtered, filtered)
 
         val presolveOnly = acceptedCli("params", "--category", "presolve")
-        assertTrue("presolve-max-rounds" in presolveOnly, presolveOnly)
-        assertTrue("(default: markowitz)" in presolveOnly, presolveOnly)
+        assertMentions(presolveOnly, "presolve-max-rounds", "(default: markowitz)")
         assertFalse("luby" in presolveOnly, presolveOnly)
 
         val badErr = refusedCli("params", "--category", "bogus")
