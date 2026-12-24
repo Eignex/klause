@@ -228,11 +228,7 @@ class CliModeOptionsTest {
             for (token in listOf("-a", "-n", "-f", "-s", "-v", "-t", "-r", "-p", "--engine")) {
                 assertTrue(token in solveOut, "solve help missing $token:\n$solveOut")
             }
-            assertTrue("minizinc" in solveOut, solveOut)
-            assertTrue("xcsp3" in solveOut, solveOut)
-            assertTrue("default: mixed" in solveOut, solveOut)
-            assertTrue("default: default" in solveOut, solveOut)
-            assertTrue("default: 1" in solveOut, solveOut)
+            assertMentions(solveOut, "minizinc", "xcsp3", "default: mixed", "default: default", "default: 1")
         }
     }
 
@@ -245,8 +241,7 @@ class CliModeOptionsTest {
             arrayOf("-e", "ls", "--param", "seed=7", "--param", "lambda=2.0", "-t", "5000"),
         )) {
             val out = captureStdout { main(engineArgs + fzn.absolutePath) }
-            assertTrue("x = " in out, out)
-            assertTrue("----------" in out, out)
+            assertMentions(out, "x = ", "----------")
         }
     }
 
@@ -306,13 +301,11 @@ class CliModeOptionsTest {
                 ),
             )
         }
-        assertTrue("ls dry-run: 1 arm(s)" in dry, dry)
-        assertTrue("cbls-plateau/ils-basin" in dry, dry)
+        assertMentions(dry, "ls dry-run: 1 arm(s)", "cbls-plateau/ils-basin")
         val out = captureStdout {
             main(arrayOf("-e", "ls", "--param", "arm=cbls/fixed", "-t", "5000", fzn.absolutePath))
         }
-        assertTrue("x = " in out, out)
-        assertTrue("----------" in out, out)
+        assertMentions(out, "x = ", "----------")
     }
 
     @Test
@@ -350,8 +343,7 @@ class CliModeOptionsTest {
         assertTrue(cpOut.indexOf("==========") < cpOut.indexOf("%%%mzn-stat:"), cpOut)
 
         val lsOut = captureStdout { main(arrayOf("-s", "-e", "ls", sat.absolutePath)) }
-        assertTrue("%%%mzn-stat: solutions=1" in lsOut, lsOut)
-        assertTrue("%%%mzn-stat: lsMoves=" in lsOut, lsOut)
+        assertMentions(lsOut, "%%%mzn-stat: solutions=1", "%%%mzn-stat: lsMoves=")
         assertTrue("%%%mzn-stat: nodes=" !in lsOut, lsOut)
         assertTrue("%%%mzn-stat-end" in lsOut, lsOut)
 
@@ -404,9 +396,7 @@ class CliModeOptionsTest {
                    <constraints><allDifferent> a b </allDifferent></constraints></instance>""",
         )
         val out = captureStdout { main(arrayOf("-e", "bt", "-t", "5000", xml.absolutePath)) }
-        assertTrue("s SATISFIABLE" in out, out)
-        assertTrue("v <instantiation>" in out, out)
-        assertTrue("<list> a b </list>" in out, out)
+        assertMentions(out, "s SATISFIABLE", "v <instantiation>", "<list> a b </list>")
         assertTrue("----------" !in out, out)
         assertTrue("%%%mzn-stat" !in out, out)
     }
@@ -419,10 +409,7 @@ class CliModeOptionsTest {
                    <objectives><maximize> a </maximize></objectives></instance>""",
         )
         val out = captureStdout { main(arrayOf("-e", "bt", "-t", "5000", "-s", xml.absolutePath)) }
-        assertTrue("s OPTIMUM FOUND" in out, out)
-        assertTrue("o 3" in out, out)
-        assertTrue("<values> 3 </values>" in out, out)
-        assertTrue("c solveTime=" in out, out)
+        assertMentions(out, "s OPTIMUM FOUND", "o 3", "<values> 3 </values>", "c solveTime=")
     }
 
     @Test

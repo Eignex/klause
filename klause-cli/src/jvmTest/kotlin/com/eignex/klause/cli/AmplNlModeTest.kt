@@ -83,8 +83,7 @@ class AmplNlModeTest {
             assertEquals(0, runCli(arrayOf("--exact", "-p", "1", "-e", "cp", file.absolutePath)))
         }
 
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue("v x0=70000" in output.lines(), output)
+        assertPrints(output, "s SATISFIABLE", "v x0=70000")
     }
 
     @Test
@@ -111,9 +110,7 @@ class AmplNlModeTest {
             """.trimIndent(),
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 9" in output.lines(), output)
-        assertTrue("v x0=1 x1=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 9", "v x0=1 x1=2")
     }
 
     @Test
@@ -216,16 +213,14 @@ class AmplNlModeTest {
             """.trimIndent(),
         )
 
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue("v x0=1" in output.lines(), output)
+        assertPrints(output, "s SATISFIABLE", "v x0=1")
     }
 
     @Test
     fun `a logarithm in an inactive NL branch should impose no domain restriction`() {
         val output = solveSingleNlRow("o35 o29 v0 n0 o43 v0 o3 n28 o5 n2 n2", "4 7", "4 0")
 
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue("v x0=0" in output.lines(), output)
+        assertPrints(output, "s SATISFIABLE", "v x0=0")
     }
 
     @Test
@@ -353,27 +348,21 @@ class AmplNlModeTest {
     fun `a function NL objective should attain a symbolic maximum at a closed bound`() {
         val output = optimizeUnary(44, "0 1 2")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o exp(2)" in output.lines(), output)
-        assertTrue("v x0=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o exp(2)", "v x0=2")
     }
 
     @Test
     fun `an exact NL sine objective should prove the fixed principal root optimum`() {
         val output = optimizeUnary(41, "4 2", argument = "o39\nv0", minimize = true)
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o sin(root(2;[-2,0,1]))" in output.lines(), output)
-        assertTrue("v x0=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o sin(root(2;[-2,0,1]))", "v x0=2")
     }
 
     @Test
     fun `an exact NL inverse hyperbolic sine objective should prove the fixed argument optimum`() {
         val output = optimizeUnary(50, "4 0.75", minimize = true)
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o log(root(2;[-1,-3/2,1]))" in output.lines(), output)
-        assertTrue("v x0=3/4" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o log(root(2;[-1,-3/2,1]))", "v x0=3/4")
     }
 
     @Test
@@ -381,9 +370,7 @@ class AmplNlModeTest {
         for (gradientCoefficient in listOf(null, "0")) {
             val output = optimizeUnary(50, "0 -0.75 0.75", gradientCoefficient = gradientCoefficient)
 
-            assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-            assertTrue("o log(2)" in output.lines(), output)
-            assertTrue("v x0=3/4" in output.lines(), output)
+            assertPrints(output, "s OPTIMUM FOUND", "o log(2)", "v x0=3/4")
         }
     }
 
@@ -391,9 +378,7 @@ class AmplNlModeTest {
     fun `an exact NL inverse hyperbolic sine objective should prove the maximum on a positive interval`() {
         val output = optimizeUnary(50, "0 0.75 1.875")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o log(root(2;[-1,-15/4,1]))" in output.lines(), output)
-        assertTrue("v x0=15/8" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o log(root(2;[-1,-15/4,1]))", "v x0=15/8")
     }
 
     @Test
@@ -409,9 +394,7 @@ class AmplNlModeTest {
         for ((argument, fraction, odds) in listOf(Triple("0.6", "3/5", "4"), Triple("-0.6", "-3/5", "1/4"))) {
             val output = optimizeUnary(47, "4 $argument", minimize = true)
 
-            assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-            assertTrue("o product(1/2,log($odds))" in output.lines(), output)
-            assertTrue("v x0=$fraction" in output.lines(), output)
+            assertPrints(output, "s OPTIMUM FOUND", "o product(1/2,log($odds))", "v x0=$fraction")
         }
     }
 
@@ -428,26 +411,21 @@ class AmplNlModeTest {
     fun `an exact NL logistic objective should prove the fixed zero argument optimum`() {
         val output = optimizeUnary(79, "4 0", minimize = true)
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 0.5" in output.lines(), output)
-        assertTrue("v x0=0" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 0.5", "v x0=0")
     }
 
     @Test
     fun `an exact NL logistic objective should prove a symbolic maximum at the upper bound`() {
         val output = optimizeUnary(79, "0 1 2")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o logistic(2)" in output.lines(), output)
-        assertTrue("v x0=2" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o logistic(2)", "v x0=2")
     }
 
     @Test
     fun `an exact NL logistic objective should prove the rational value of a fixed log argument`() {
         val output = optimizeUnary(79, "4 3", argument = "o43\nv0")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 0.75" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 0.75")
     }
 
     @Test
@@ -483,16 +461,14 @@ class AmplNlModeTest {
         val output = optimizeUnary(79, "4 0", argument = "o79\n".repeat(5_999) + "v0",
             options = listOf("--statistics", "--param", "nra-work-limit=12000"))
 
-        assertTrue("s UNKNOWN" in output.lines(), output)
-        assertTrue("c transcendentalWork=12000" in output.lines(), output)
+        assertPrints(output, "s UNKNOWN", "c transcendentalWork=12000")
     }
 
     @Test
     fun `a numerical NL exponential objective should be reported in decimals`() {
         val output = optimizeUnary(44, "0 0 0", exact = false, argument = "n2")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("c optimizationStatus=gap-optimum" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "c optimizationStatus=gap-optimum")
         assertEquals(exp(2.0), reportedObjective(output), 1e-9, output)
     }
 
@@ -529,8 +505,7 @@ class AmplNlModeTest {
     fun `a numerical NL logarithm should invert an underflowing exponential`() {
         val output = optimizeUnary(43, "0 0 0", exact = false, argument = "o44\nn-1000")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o -1000" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o -1000")
     }
 
     @Test
@@ -589,8 +564,7 @@ class AmplNlModeTest {
     fun `a two argument arctangent should preserve negative zero on the branch cut`() {
         val output = optimizeUnary(48, "4 0", argument = "n-0\nn-1")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o product(-1,pi)" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o product(-1,pi)")
     }
 
     @Test
@@ -663,24 +637,21 @@ class AmplNlModeTest {
     fun `an arctangent NL objective should attain its maximum on a negative interval`() {
         val output = optimizeUnary(49, "0 -3 -2")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o atan(-2)" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o atan(-2)")
     }
 
     @Test
     fun `an inverse sine NL objective should attain its maximum across zero`() {
         val output = optimizeUnary(51, "0 -0.5 0.5")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o asin(1/2)" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o asin(1/2)")
     }
 
     @Test
     fun `an inverse cosine NL objective should attain its maximum at the lower end`() {
         val output = optimizeUnary(53, "0 -0.5 0.5")
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o acos(-1/2)" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o acos(-1/2)")
     }
 
     private fun optimizeUnary(
@@ -758,8 +729,7 @@ class AmplNlModeTest {
     fun `an NL piecewise-linear term should keep its zero anchor between breakpoints`() {
         val output = solveSingleNlRow("o64 2 s1 n-1 s3 v0", "4 -4", "4 -2")
 
-        assertTrue("s SATISFIABLE" in output.lines(), output)
-        assertTrue("v x0=-2" in output.lines(), output)
+        assertPrints(output, "s SATISFIABLE", "v x0=-2")
     }
 
     @Test
@@ -785,8 +755,7 @@ class AmplNlModeTest {
             """.trimIndent(),
         )
 
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue("o 3.25" in output.lines(), output)
+        assertPrints(output, "s OPTIMUM FOUND", "o 3.25")
         assertTrue(output.lines().any { it == "v x0=3/2 x1=1" || it == "v x0=1.5 x1=1" }, output)
     }
 }

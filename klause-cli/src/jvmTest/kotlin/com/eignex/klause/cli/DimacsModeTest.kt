@@ -10,9 +10,7 @@ class DimacsModeTest {
     fun `debug should print runtime counters with a terminal admission result`() {
         val out = acceptedCli("--debug", cnf("p cnf 1 2\n1 0\n-1 0\n"))
 
-        assertTrue("s UNSATISFIABLE" in out, out)
-        assertTrue("c runtimeDebug=true" in out, out)
-        assertTrue("c jvmCompilationSupported=" in out, out)
+        assertMentions(out, "s UNSATISFIABLE", "c runtimeDebug=true", "c jvmCompilationSupported=")
     }
 
     @Test

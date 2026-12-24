@@ -81,8 +81,7 @@ class CliModeMpsTest {
         val out = captureStdout { main(arrayOf(mps.absolutePath)) }
 
         assertTrue("s OPTIMUM FOUND" in out, out)
-        assertTrue("o 7" in out.lines(), out)
-        assertTrue("v I=1 J=3" in out.lines(), out)
+        assertPrints(out, "o 7", "v I=1 J=3")
     }
 
     @Test
@@ -129,15 +128,10 @@ class CliModeMpsTest {
             val kept = acceptedCli(*flags, *policy, mps.absolutePath)
             val declined = acceptedCli(*flags, "--param", "open-bound-proof=false", *policy, mps.absolutePath)
 
-            assertTrue("s OPTIMUM FOUND" in kept.lines(), kept)
-            assertTrue("o -5" in kept.lines(), kept)
-            assertTrue("v x=5" in kept.lines(), kept)
+            assertPrints(kept, "s OPTIMUM FOUND", "o -5", "v x=5")
             assertTrue("c frontendRoutingOutcome=open" in declined.lines(), declined)
             val backend = if (exact) "linear-authority" else "numerical-linear"
-            assertTrue("c reportedBackend=$backend" in declined.lines(), declined)
-            assertTrue("s OPTIMUM FOUND" in declined.lines(), declined)
-            assertTrue("o -5" in declined.lines(), declined)
-            assertTrue("v x=5" in declined.lines(), declined)
+            assertPrints(declined, "c reportedBackend=$backend", "s OPTIMUM FOUND", "o -5", "v x=5")
             assertFalse("cancelled" in declined, declined)
         }
     }

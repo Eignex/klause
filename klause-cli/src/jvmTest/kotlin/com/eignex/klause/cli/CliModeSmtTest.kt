@@ -65,8 +65,7 @@ class CliModeSmtTest {
 
         assertTrue("sat" in output.lines(), output)
         assertTrue("(define-fun x () Real ((_ klause-real log) 2.0))" in output, output)
-        assertTrue("; solvePipeline=transcendental-theory" in output.lines(), output)
-        assertTrue("; declaredTheoryRoute=transcendental" in output.lines(), output)
+        assertPrints(output, "; solvePipeline=transcendental-theory", "; declaredTheoryRoute=transcendental")
     }
 
     @Test
@@ -150,8 +149,7 @@ class CliModeSmtTest {
 
         assertTrue("; objective=10000000000000000000000000000000000000000.0" in output.lines(), output)
         assertTrue("(define-fun i () Int 100000000000000000000)" in output, output)
-        assertTrue("; optimizationStatus=best-found" in output.lines(), output)
-        assertTrue("; lsMoves=1" in output.lines(), output)
+        assertPrints(output, "; optimizationStatus=best-found", "; lsMoves=1")
     }
 
     @Test
@@ -162,8 +160,7 @@ class CliModeSmtTest {
 
         val model = renderModel(emptyMap(), emptyMap(), mapOf("half" to 0, "whole" to 1), sample)
 
-        assertTrue("(define-fun half () Real (/ 1.0 2.0))" in model, model)
-        assertTrue("(define-fun whole () Real 5.0)" in model, model)
+        assertMentions(model, "(define-fun half () Real (/ 1.0 2.0))", "(define-fun whole () Real 5.0)")
     }
 
     @Test
@@ -185,8 +182,7 @@ class CliModeSmtTest {
             "-e", "cp",
         )
 
-        assertTrue("sat\n" in output, output)
-        assertTrue("(define-fun |source x| () Real (root-obj (+ (- 2) (* 1 (^ x 2))) 2))" in output, output)
+        assertMentions(output, "sat\n", "(define-fun |source x| () Real (root-obj (+ (- 2) (* 1 (^ x 2))) 2))")
     }
 
     @Test
@@ -252,14 +248,12 @@ class CliModeSmtTest {
         )
 
         assertTrue(output.startsWith("unknown\n"), output)
-        assertTrue("; nraWork=0" in output, output)
-        assertTrue("; solvePipeline=polynomial-theory" in output, output)
-        assertTrue("; declaredTheoryRoute=exact_nra" in output, output)
-        assertTrue("; reportedBackend=backtrack" in output, output)
-        assertTrue("; frontendLoadMs=" in output, output)
-        assertTrue("; frontendRoutingMs=" in output, output)
-        assertTrue("; frontendRoutingOutcome=polynomial" in output, output)
-        assertTrue("nativeCpPropagationMs=" in output, output)
+        assertMentions(
+            output,
+            "; nraWork=0", "; solvePipeline=polynomial-theory", "; declaredTheoryRoute=exact_nra",
+            "; reportedBackend=backtrack", "; frontendLoadMs=", "; frontendRoutingMs=",
+            "; frontendRoutingOutcome=polynomial", "nativeCpPropagationMs=",
+        )
         assertFalse("define-fun" in output, output)
     }
 
@@ -290,8 +284,7 @@ class CliModeSmtTest {
         )
 
         assertTrue(output.startsWith("sat\n"), output)
-        assertTrue("(define-fun |x value| () Int 2)" in output, output)
-        assertTrue("(define-fun y () Int 3)" in output, output)
+        assertMentions(output, "(define-fun |x value| () Int 2)", "(define-fun y () Int 3)")
         assertEquals(2, output.split("(define-fun ").size - 1)
     }
 
@@ -301,8 +294,7 @@ class CliModeSmtTest {
 
         val output = captureStdout { runCli(arrayOf("-s", smt.absolutePath)) }
 
-        assertTrue("; smtTheoryChecks=" in output, output)
-        assertTrue("; smtWitnessCandidates=1" in output, output)
+        assertMentions(output, "; smtTheoryChecks=", "; smtWitnessCandidates=1")
         assertEquals("sat", output.lineSequence().first())
         assertTrue("; frontendLoadMs=" in output, output)
         assertTrue("; frontendRoutingMs=" in output, output)
@@ -355,8 +347,7 @@ class CliModeSmtTest {
                 "(minimize x)\n(check-sat)\n(get-model)\n",
         )
 
-        assertTrue("sat" in out.lines(), out)
-        assertTrue("; optimizationStatus=unbounded" in out.lines(), out)
+        assertPrints(out, "sat", "; optimizationStatus=unbounded")
         assertTrue("(define-fun x () Int" in out, out)
     }
 }

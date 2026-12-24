@@ -107,8 +107,7 @@ class CliModeVerdictTest {
             }
         }
 
-        assertTrue("; klause-source-semantics: format=SMTLIB" in out, out)
-        assertTrue("unbounded-real-lo=open unbounded-real-hi=1/3" in out, out)
+        assertMentions(out, "; klause-source-semantics: format=SMTLIB", "unbounded-real-lo=open unbounded-real-hi=1/3")
         assertTrue(out.endsWith("unsat\n"), out)
     }
 
@@ -173,8 +172,7 @@ class CliModeVerdictTest {
                     }
                 }
 
-                assertTrue("unbounded-real-lo=$text unbounded-real-hi=open" in out, out)
-                assertTrue("no default-source proof" in out, out)
+                assertMentions(out, "unbounded-real-lo=$text unbounded-real-hi=open", "no default-source proof")
                 assertTrue("=====UNSATISFIABLE=====" !in out && "=====UNBOUNDED=====" !in out, out)
                 assertTrue("==========" !in out, out)
             }
@@ -253,8 +251,7 @@ class CliModeVerdictTest {
 
         val out = solveFlatZinc(source)
 
-        assertTrue("----------" in out.lines(), out)
-        assertTrue("==========" in out.lines(), out)
+        assertPrints(out, "----------", "==========")
         assertFalse("=====UNKNOWN=====" in out.lines(), out)
     }
 
@@ -480,10 +477,7 @@ class CliModeVerdictTest {
             )
         }
 
-        assertTrue("; learned=5" in out, out)
-        assertTrue("; caNotApplicable=3" in out, out)
-        assertTrue("; caNonAsserting=2" in out, out)
-        assertTrue("; openLearned=7" in out, out)
+        assertMentions(out, "; learned=5", "; caNotApplicable=3", "; caNonAsserting=2", "; openLearned=7")
     }
 
     @Test

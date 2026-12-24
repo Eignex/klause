@@ -4,7 +4,6 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 @RunWith(Parameterized::class)
 class StructuredOutputSourceSemanticsTest(
@@ -29,9 +28,7 @@ class StructuredOutputSourceSemanticsTest(
     fun `overridden declaration bounds are reported beside the verdict`() {
         val out = acceptedCli("--unbounded-int-hi", "3", "-o", mode, fzn.absolutePath)
 
-        assertTrue(status in out, out)
-        assertTrue(label in out, out)
-        assertTrue(upperBound in out, out)
+        assertMentions(out, status, label, upperBound)
     }
 
     @Test

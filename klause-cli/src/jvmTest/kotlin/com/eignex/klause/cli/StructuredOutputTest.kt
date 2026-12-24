@@ -64,13 +64,11 @@ class StructuredOutputTest {
         val out = acceptedCli("-o", "json", "-s", "-e", "cp", fzn.absolutePath).trim()
 
         assertTrue(out.startsWith("{") && out.endsWith("}"), out)
-        assertTrue("\"format\": \"minizinc\"" in out, out)
-        assertTrue("\"status\": \"optimal\"" in out, out)
-        assertTrue("\"objective\": 4" in out, out)
-        assertTrue("\"x\": 4" in out, out)
-        assertTrue("\"y\": 1" in out, out)
-        assertTrue("\"statistics\": {" in out, out)
-        assertTrue("\"solveTime\":" in out, out)
+        assertMentions(
+            out,
+            "\"format\": \"minizinc\"", "\"status\": \"optimal\"", "\"objective\": 4", "\"x\": 4", "\"y\": 1",
+            "\"statistics\": {", "\"solveTime\":",
+        )
         assertFalse("----------" in out, out)
         assertFalse("%%%klause-arm:" in out, out)
     }
@@ -97,10 +95,7 @@ class StructuredOutputTest {
         assertTrue(out.startsWith("{") && out.endsWith("}"), out)
         assertFalse("c numericalSemantics=" in out, out)
         assertFalse("c optimalityTolerance=" in out, out)
-        assertTrue("\"format\": \"mps\"" in out, out)
-        assertTrue("\"status\": \"optimal\"" in out, out)
-        assertTrue("\"objective\": -3" in out, out)
-        assertTrue("\"X1\": 3" in out, out)
+        assertMentions(out, "\"format\": \"mps\"", "\"status\": \"optimal\"", "\"objective\": -3", "\"X1\": 3")
     }
 
     @Test
@@ -108,25 +103,18 @@ class StructuredOutputTest {
         val fzn = sourceFile(".fzn", "var 1..2: x :: output_var;\nsolve satisfy;\n")
         val out = acceptedCli("-o", "json", "-a", fzn.absolutePath).trim()
 
-        assertTrue("\"status\": \"satisfiable\"" in out, out)
-        assertTrue("\"solutions\": [" in out, out)
-        assertTrue("\"x\": 1" in out, out)
-        assertTrue("\"x\": 2" in out, out)
+        assertMentions(out, "\"status\": \"satisfiable\"", "\"solutions\": [", "\"x\": 1", "\"x\": 2")
     }
 
     @Test
     fun `human output and plain alias render readable assignments and multi-solution blocks`() {
         val out = solveSource(".cnf", "p cnf 2 2\n1 0\n-2 0\n", "--output", "human")
 
-        assertTrue("status: satisfiable" in out, out)
-        assertTrue("1 = true" in out, out)
-        assertTrue("2 = false" in out, out)
+        assertMentions(out, "status: satisfiable", "1 = true", "2 = false")
         assertFalse("s SATISFIABLE" in out, out)
 
         val plainOut = solveSource(".fzn", "var 1..2: x :: output_var;\nsolve satisfy;\n", "-o", "plain", "-a")
-        assertTrue("status: satisfiable (2 solutions)" in plainOut, plainOut)
-        assertTrue("solution 1:" in plainOut, plainOut)
-        assertTrue("solution 2:" in plainOut, plainOut)
+        assertMentions(plainOut, "status: satisfiable (2 solutions)", "solution 1:", "solution 2:")
     }
 
     @Test
@@ -134,8 +122,7 @@ class StructuredOutputTest {
         val fzn = sourceFile(".fzn", "var 1..5: x :: output_var;\nsolve maximize x;\n")
         for (mode in listOf("status", "quiet")) {
             val out = acceptedCli("-o", mode, fzn.absolutePath)
-            assertTrue("status: optimal" in out, out)
-            assertTrue("objective: 5" in out, out)
+            assertMentions(out, "status: optimal", "objective: 5")
             assertFalse("x = " in out, out)
         }
     }
@@ -149,9 +136,7 @@ class StructuredOutputTest {
         ).trim()
 
         assertTrue(out.startsWith("{") && out.endsWith("}"), out)
-        assertTrue("\"status\": \"optimal\"" in out, out)
-        assertTrue("\"sourceSemantics\": {" in out, out)
-        assertTrue("\"absolute-tolerance\": 0" in out, out)
+        assertMentions(out, "\"status\": \"optimal\"", "\"sourceSemantics\": {", "\"absolute-tolerance\": 0")
     }
 
     @Test

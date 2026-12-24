@@ -196,8 +196,7 @@ class CliModePublicationTest {
             "-e", "cp", "--presolve", "off",
         )
 
-        assertTrue("sat" in text.lines(), text)
-        assertTrue("; optimizationStatus=unbounded" in text.lines(), text)
+        assertPrints(text, "sat", "; optimizationStatus=unbounded")
         assertEquals(1, text.lines().count { it.startsWith("; objective=") }, text)
         assertTrue("(define-fun i () Int" in text || "(define-fun |i| () Int" in text, text)
         assertTrue("(define-fun x () Real" in text || "(define-fun |x| () Real" in text, text)
@@ -446,15 +445,13 @@ class CliModePublicationTest {
             output.onComplete(Verdict.OPTIMAL)
         }
 
-        assertTrue("; objective=(root-obj (+ (- 2) (* 1 (^ x 2))) 2)" in progress.lines(), progress)
-        assertTrue("sat" in progress.lines(), progress)
+        assertPrints(progress, "; objective=(root-obj (+ (- 2) (* 1 (^ x 2))) 2)", "sat")
         assertTrue(progress.indexOf("sat\n") < progress.indexOf(model), progress)
         assertTrue(model in progress, progress)
         assertFalse("optimizationStatus" in progress, progress)
         assertFalse("; objective=" in terminal, terminal)
         assertFalse("define-fun" in terminal, terminal)
-        assertTrue("; objectiveBound=(root-obj (+ (- 2) (* 1 (^ x 2))) 2)" in terminal.lines(), terminal)
-        assertTrue("; optimizationStatus=optimal" in terminal.lines(), terminal)
+        assertPrints(terminal, "; objectiveBound=(root-obj (+ (- 2) (* 1 (^ x 2))) 2)", "; optimizationStatus=optimal")
     }
 
     @Test
@@ -489,8 +486,7 @@ class CliModePublicationTest {
                 "--exact", "--output-objective", "-e", "cp",
             )
 
-            assertTrue("_objective = $expected;" in output, output)
-            assertTrue("==========" in output, output)
+            assertMentions(output, "_objective = $expected;", "==========")
         }
     }
 }

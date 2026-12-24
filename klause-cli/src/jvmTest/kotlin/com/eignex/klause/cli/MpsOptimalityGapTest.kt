@@ -29,9 +29,7 @@ class MpsOptimalityGapTest(private val maximize: Boolean) {
         // Presolve moves the costs onto Booleans, whose search opens at the optimum and leaves no gap to report.
         val text = triangleCover("--presolve", "off", "--source-relative-optimality-tolerance", "1/2")
 
-        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
-        assertTrue("o ${sign}2.1" in text.lines(), text)
-        assertTrue("c optimizationStatus=gap-optimum" in text.lines(), text)
+        assertPrints(text, "s OPTIMUM FOUND", "o ${sign}2.1", "c optimizationStatus=gap-optimum")
         assertTrue("c objectiveBoundDirection=${if (maximize) "upper" else "lower"}" in text.lines(), text)
         assertTrue("c objectiveBound=${sign}2" in text.lines(), text)
     }
@@ -40,8 +38,7 @@ class MpsOptimalityGapTest(private val maximize: Boolean) {
     fun `exact MPS loading should close the bound before claiming an optimum`() {
         val text = triangleCover("--exact")
 
-        assertTrue("o ${sign}2" in text.lines(), text)
-        assertTrue("c optimizationStatus=attained-optimum" in text.lines(), text)
+        assertPrints(text, "o ${sign}2", "c optimizationStatus=attained-optimum")
         assertFalse("objectiveBound=" in text, text)
     }
 

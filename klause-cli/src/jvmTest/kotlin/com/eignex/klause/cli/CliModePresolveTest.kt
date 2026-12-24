@@ -60,8 +60,7 @@ class CliModePresolveTest {
 
         val summary = Regex("source preparation: factors (\\d+), ints (\\d+), reals (\\d+)").find(text)
         assertTrue(summary != null, text)
-        assertTrue("presolveWork=" in text, text)
-        assertTrue("presolveStage_" in text, text)
+        assertMentions(text, "presolveWork=", "presolveStage_")
         val counts = Regex("source preparation factor ([^:]+): total=(\\d+), implied=(\\d+)").findAll(text).toList()
         assertTrue(counts.isNotEmpty(), text)
         assertEquals(summary.groupValues[1].toInt(), counts.sumOf { it.groupValues[2].toInt() })
@@ -122,8 +121,7 @@ class CliModePresolveTest {
         val on = captureStderr {
             main(arrayOf("--presolve", "default,+lp-harvest", "--param", "dry-run-presolve=on", fzn.absolutePath))
         }
-        assertTrue("lp-harvest:" in on, on)
-        assertTrue("redundant constraint" in on, on)
+        assertMentions(on, "lp-harvest:", "redundant constraint")
     }
 
     @Test
