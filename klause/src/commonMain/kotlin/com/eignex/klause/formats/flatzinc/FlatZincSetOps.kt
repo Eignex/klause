@@ -74,9 +74,10 @@ internal fun FlatZincCompiler.emitSetPartitionInto(c: FznConstraint) {
         for (e in uniq) {
             val parts = membershipLiterals(sets, e)
             if (parts.isEmpty()) {
-                failHere("set_partition_into: element $e in U has no set containing it")
+                postFalseFactor()
+            } else {
+                factors.add(Clause(parts))
             }
-            factors.add(Clause(parts))
         }
         uniq
     }
