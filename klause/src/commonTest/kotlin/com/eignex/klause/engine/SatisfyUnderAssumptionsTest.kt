@@ -2,8 +2,10 @@ package com.eignex.klause.engine
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -21,11 +23,9 @@ class SatisfyUnderAssumptionsTest {
 
     @Test
     fun `generic core minimization should retain pins shadowing parameter restrictions`() {
-        val problem = Problem(
-            0,
-            2,
+        val problem = intProblem(
             arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            arrayOf(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2)),
+            Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 2),
         ).bake()
         val delegate = BacktrackSolver(problem)
         val solver = object : Solver<BacktrackParams> by delegate {}
@@ -62,12 +62,7 @@ class SatisfyUnderAssumptionsTest {
 
     @Test
     fun `satisfy should project a seed conflict onto the conflicting assumptions`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(Clause(intArrayOf(Lit.make(0, positive = true)))),
-        )
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(0, positive = true))))
         val r = BacktrackSolver(problem.bake()).satisfyUnderAssumptions(
             Assumptions(bools = mapOf(0 to false, 2 to true)),
             BacktrackParams(randomSeed = 0L),
@@ -81,14 +76,10 @@ class SatisfyUnderAssumptionsTest {
 
     @Test
     fun `satisfy should return globally unsat without assumptions`() {
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(
-                Clause(intArrayOf(Lit.make(0, positive = true))),
-                Clause(intArrayOf(Lit.make(0, positive = false))),
-            ),
+        val problem = boolProblem(
+            1,
+            Clause(intArrayOf(Lit.make(0, positive = true))),
+            Clause(intArrayOf(Lit.make(0, positive = false))),
         )
         val r = BacktrackSolver(problem.bake()).satisfyUnderAssumptions(
             Assumptions.None,
@@ -99,12 +90,7 @@ class SatisfyUnderAssumptionsTest {
 
     @Test
     fun `solve should populate the assumption core from the failing pins`() {
-        val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false)))),
-        )
+        val problem = boolProblem(3, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))))
         val r = BacktrackSolver(problem.bake()).solve(
             BacktrackParams(
                 randomSeed = 0L,

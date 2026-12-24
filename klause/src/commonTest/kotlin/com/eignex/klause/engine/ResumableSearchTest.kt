@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -73,13 +74,9 @@ class ResumableSearchTest {
         val weights = intArrayOf(3, 4, 5, 2, 6, 1, 4)
         val values = longArrayOf(5, 6, 8, 3, 9, 2, 5)
         val n = weights.size
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = n,
-            intDomains = Array(n) { IntDomain(0, 1) },
-            factors = arrayOf<Factor>(
-                Linear(coeffs = weights, vars = IntArray(n) { it }, op = LinearOp.LE, bound = 12),
-            ),
+        val problem = intProblem(
+            Array(n) { IntDomain(0, 1) },
+            Linear(coeffs = weights, vars = IntArray(n) { it }, op = LinearOp.LE, bound = 12),
         )
         val obj = LinearObjective(intCoefficients = LongArray(n) { -values[it] })
 
@@ -92,13 +89,9 @@ class ResumableSearchTest {
 
     @Test
     fun `finished handle should return the same terminal result`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
-            factors = arrayOf<Factor>(
-                Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
+            Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 3),
         )
         val obj = LinearObjective(intCoefficients = longArrayOf(1L, 2L))
         val handle = BacktrackSolver(problem.bake()).resumable(obj, BacktrackParams(randomSeed = 0L))
