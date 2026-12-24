@@ -55,6 +55,16 @@ import kotlin.test.assertTrue
 
 class LinearTest {
 
+    // The one-term row `ref op rhs`, tied to Boolean 0 unless `guard` names another literal.
+    private fun guardedRow(
+        ref: Int,
+        op: LinearOp,
+        rhs: BigFraction,
+        strict: Boolean = false,
+        reification: Linear.Reification = Linear.Reification.EQUIVALENT,
+        guard: Int = Lit.make(0, true),
+    ) = Linear.exact(intArrayOf(ref), listOf(BigFraction.ONE), op, rhs, strict, reification, guard)
+
     @Test
     fun `greater-equal canonicalisation should preserve exact signed word endpoints`() {
         for (coefficient in listOf(Long.MIN_VALUE, Long.MIN_VALUE + 2, -2L, 2L)) {
@@ -490,14 +500,7 @@ class LinearTest {
 
     @Test
     fun `reified integer source row move scores should match fresh grading`() {
-        val row = Linear.exact(
-            intArrayOf(Term.ofIntVar(0)),
-            listOf(BigFraction.ONE),
-            LinearOp.LE,
-            BigFraction.ONE,
-            reification = Linear.Reification.EQUIVALENT,
-            activatorLit = Lit.make(0, true),
-        )
+        val row = guardedRow(Term.ofIntVar(0), LinearOp.LE, BigFraction.ONE)
         val source = Problem(1, 1, arrayOf(IntDomain(0, 3)), arrayOf(row))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
         state.assignment.setBool(0, true)
@@ -682,15 +685,7 @@ class LinearTest {
 
     @Test
     fun `reified exact integer rows should enforce both truth directions`() {
-        val row = Linear.exact(
-            intArrayOf(Term.ofIntVar(0)),
-            listOf(BigFraction.ONE),
-            LinearOp.LE,
-            BigFraction.of(bigIntOf(3), bigIntOf(2)),
-            strict = true,
-            reification = Linear.Reification.EQUIVALENT,
-            activatorLit = Lit.make(0, true),
-        )
+        val row = guardedRow(Term.ofIntVar(0), LinearOp.LE, BigFraction.of(bigIntOf(3), bigIntOf(2)), strict = true)
         val source = Problem(1, 1, arrayOf(IntDomain(0, 2)), arrayOf(row))
 
         val points = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
@@ -718,15 +713,7 @@ class LinearTest {
     @Test
     fun `false reified exact real rows should complement strictness`() {
         for (strict in listOf(false, true)) {
-            val row = Linear.exact(
-                intArrayOf(Term.ofRealVar(0)),
-                listOf(BigFraction.ONE),
-                LinearOp.LE,
-                BigFraction.ONE,
-                strict = strict,
-                reification = Linear.Reification.EQUIVALENT,
-                activatorLit = Lit.make(0, true),
-            )
+            val row = guardedRow(Term.ofRealVar(0), LinearOp.LE, BigFraction.ONE, strict)
             val source = Problem(1, 0, emptyArray(), arrayOf(row, Clause(intArrayOf(Lit.make(0, false)))),
                 numRealVars = 1, realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(1.0))
 
@@ -738,15 +725,7 @@ class LinearTest {
 
     @Test
     fun `strict reified real score changes should agree with fresh grading`() {
-        val row = Linear.exact(
-            intArrayOf(Term.ofRealVar(0)),
-            listOf(BigFraction.ONE),
-            LinearOp.LE,
-            BigFraction.ONE,
-            strict = true,
-            reification = Linear.Reification.EQUIVALENT,
-            activatorLit = Lit.make(0, true),
-        )
+        val row = guardedRow(Term.ofRealVar(0), LinearOp.LE, BigFraction.ONE, strict = true)
         val source = realProblem(row, numBoolVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
         state.assignment.setReal(0, 1.0)
@@ -766,15 +745,7 @@ class LinearTest {
 
     @Test
     fun `exact row keys and remapping should retain strictness and reifying identity`() {
-        val row = Linear.exact(
-            intArrayOf(Term.ofRealVar(0)),
-            listOf(BigFraction.ONE),
-            LinearOp.LE,
-            BigFraction.ONE,
-            strict = true,
-            reification = Linear.Reification.EQUIVALENT,
-            activatorLit = Lit.make(0, true),
-        )
+        val row = guardedRow(Term.ofRealVar(0), LinearOp.LE, BigFraction.ONE, strict = true)
         val mapping = VarRemap(intArrayOf(1), intArrayOf(), intArrayOf(2))
 
         val image = row.remap(mapping)
@@ -783,14 +754,7 @@ class LinearTest {
         assertTrue(image.strict)
         assertEquals(Term.ofRealVar(2), image.ref(0))
         assertEquals(image.structuralKey().hashCode(), row.remapStructuralHash(mapping))
-        val nonStrict = Linear.exact(
-            intArrayOf(Term.ofRealVar(0)),
-            listOf(BigFraction.ONE),
-            LinearOp.LE,
-            BigFraction.ONE,
-            reification = Linear.Reification.EQUIVALENT,
-            activatorLit = Lit.make(0, true),
-        )
+        val nonStrict = guardedRow(Term.ofRealVar(0), LinearOp.LE, BigFraction.ONE)
         assertNotEquals(row.structuralKey(), nonStrict.structuralKey())
     }
 
@@ -814,14 +778,8 @@ class LinearTest {
     @Test
     fun `implied linear rows should retain both polarities across finite branches`() {
         for (whenTrue in listOf(false, true)) {
-            val factor = Linear.exact(
-                intArrayOf(Term.ofIntVar(0)),
-                listOf(BigFraction.ONE),
-                LinearOp.EQ,
-                BigFraction.ONE,
-                reification = Linear.Reification.IMPLIED,
-                activatorLit = Lit.make(0, whenTrue),
-            )
+            val factor = guardedRow(Term.ofIntVar(0), LinearOp.EQ, BigFraction.ONE,
+                reification = Linear.Reification.IMPLIED, guard = Lit.make(0, whenTrue))
             val source = Problem(1, 1, arrayOf(IntDomain(0, 1)), arrayOf(factor))
 
             val points = BacktrackSolver(source.bake()).enumerate(BacktrackParams(randomSeed = 0L))
@@ -833,14 +791,8 @@ class LinearTest {
 
     @Test
     fun `implied score deltas should include a guard aliased with its row operand`() {
-        val factor = Linear.exact(
-            intArrayOf(Term.ofLit(Lit.make(0, true))),
-            listOf(BigFraction.ONE),
-            LinearOp.EQ,
-            BigFraction.ZERO,
-            reification = Linear.Reification.IMPLIED,
-            activatorLit = Lit.make(0, true),
-        )
+        val factor = guardedRow(Term.ofLit(Lit.make(0, true)), LinearOp.EQ, BigFraction.ZERO,
+            reification = Linear.Reification.IMPLIED)
         val source = Problem(1, 0, emptyArray(), arrayOf(factor))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
         state.assignment.setBool(0, false)

@@ -38,6 +38,15 @@ class ProblemSourceEvidenceTest {
     private val scope = SourceScope(SourceRevision("original-ir", "klause-ir-exact-v1"))
     private val model = intProblem(Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, 2), IntDomain(0, 3))
 
+    // One integer column without source bounds, whose stored endpoints are finite.
+    private fun freeInteger(): Problem {
+        val open = Bits(1).also { it.set(0) }
+        return Problem(0, IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(100), open, open.copy()), emptyArray())
+    }
+
+    private fun witness(sample: Sample) =
+        SourceEvidence(scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness)
+
     @Test
     fun `cancelled source verification should preserve a captured witness for a later check`() {
         val source = Problem(0, 3, Array(3) { IntDomain(0, 9) }, arrayOf(Product(0, 1, 2)))
@@ -60,16 +69,8 @@ class ProblemSourceEvidenceTest {
         val source = Problem(0, 3, Array(3) { IntDomain(0, 9) }, arrayOf(Product(0, 1, 2)))
         val context = assertNotNull(source.sourceProofContext(scope))
         val verifier = SourceEvidenceVerifier(context)
-        val accepted = SourceEvidence(
-            scope,
-            SourceClaim.Witness(Sample(booleanArrayOf(), longArrayOf(2, 3, 6))),
-            SourceDerivation.SourceWitness,
-        )
-        val rejected = SourceEvidence(
-            scope,
-            SourceClaim.Witness(Sample(booleanArrayOf(), longArrayOf(2, 3, 5))),
-            SourceDerivation.SourceWitness,
-        )
+        val accepted = witness(Sample(booleanArrayOf(), longArrayOf(2, 3, 6)))
+        val rejected = witness(Sample(booleanArrayOf(), longArrayOf(2, 3, 5)))
 
         assertEquals(SourceEvidenceCheck.Checked, verifier.verify(accepted))
         assertIs<SourceEvidenceCheck.Rejected>(verifier.verify(rejected))
@@ -78,28 +79,14 @@ class ProblemSourceEvidenceTest {
     @Test
     fun `source witness checking should read the original factor constraints`() {
         val context = assertNotNull(model.sourceProofContext(scope))
-        val evidence = SourceEvidence(
-            scope,
-            SourceClaim.Witness(Sample(booleanArrayOf(), longArrayOf(1))),
-            SourceDerivation.SourceWitness,
-        )
+        val evidence = witness(Sample(booleanArrayOf(), longArrayOf(1)))
 
         assertIs<SourceEvidenceCheck.Rejected>(SourceEvidenceVerifier(context).verify(evidence))
     }
 
     @Test
     fun `an invented finite box should not become an original source premise`() {
-        val model = Problem(
-            0,
-            IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(100),
-                Bits(1).also { it.set(0) },
-                Bits(1).also { it.set(0) },
-            ),
-            emptyArray(),
-        )
-        val context = assertNotNull(model.sourceProofContext(scope))
+        val context = assertNotNull(freeInteger().sourceProofContext(scope))
 
         assertFalse("int/0/lower" in context.premises)
         assertFalse("int/0/upper" in context.premises)
@@ -122,31 +109,17 @@ class ProblemSourceEvidenceTest {
         val value = AlgebraicArithmetic().roots(RationalPolynomial.of(-2, 0, 1)).last()
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0), algebraicReals = listOf(value))
 
-        val checked = SourceEvidenceVerifier(context).verify(
-            SourceEvidence(scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness),
-        )
+        val checked = SourceEvidenceVerifier(context).verify(witness(sample))
 
         assertEquals(SourceEvidenceCheck.Checked, checked)
     }
 
     @Test
     fun `a free original integer witness should have no invented finite domain restriction`() {
-        val model = Problem(
-            0,
-            IntBounds.fromModelBounds(
-                longArrayOf(0),
-                longArrayOf(100),
-                Bits(1).also { it.set(0) },
-                Bits(1).also { it.set(0) },
-            ),
-            emptyArray(),
-        )
-        val context = assertNotNull(model.sourceProofContext(scope))
+        val context = assertNotNull(freeInteger().sourceProofContext(scope))
         val sample = Sample(booleanArrayOf(), longArrayOf(), exactInts = listOf(parseBigInt("9223372036854775808")))
 
-        val checked = SourceEvidenceVerifier(context).verify(
-            SourceEvidence(scope, SourceClaim.Witness(sample), SourceDerivation.SourceWitness),
-        )
+        val checked = SourceEvidenceVerifier(context).verify(witness(sample))
 
         assertEquals(SourceEvidenceCheck.Checked, checked)
     }
