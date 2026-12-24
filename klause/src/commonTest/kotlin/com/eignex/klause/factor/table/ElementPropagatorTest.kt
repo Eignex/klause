@@ -372,7 +372,7 @@ class ElementPropagatorTest {
     }
 
     @Test
-    fun `variable-array fixed index should tighten selected cell bounds lazily without eager equality atoms`() {
+    fun `variable-array fixed index should tighten selected cell bounds with sound historical reasons`() {
         val element = Element(idx = 0, result = 1, arr = longArrayOf(2, 3), arrIsVars = true, indexOffset = 0)
         val problem = intProblem(
             element,
@@ -384,18 +384,39 @@ class ElementPropagatorTest {
         val state = recordingState(problem, level = 1)
         check(state.tightenIntMax(0, 0L))
         check(state.tightenIntMin(1, 40L) && state.tightenIntMax(1, 45L))
-        val atomsBefore = state.atoms.intVar.size
+        val atDeduction = Array(problem.numIntVars) { state.intDomains[it] }
         state.currentFactor = 0
 
         check(state.factorAt(0).propagate(state, 0))
+        val minLazy = state.intMinAntecedents[2]!!
+        val maxLazy = state.intMaxAntecedents[2]!!
 
         assertEquals(40L, state.intDomains[2].min)
         assertEquals(45L, state.intDomains[2].max)
-        assertEquals(atomsBefore, state.atoms.intVar.size)
-        val minReason = state.reasonOf(state.intMinAntecedents[2]!!)!!
-        val maxReason = state.reasonOf(state.intMaxAntecedents[2]!!)!!
-        assertEquals(2, minReason.size)
-        assertEquals(2, maxReason.size)
+        state.currentLevel = 2
+        check(state.tightenIntMin(1, 42L) && state.tightenIntMax(1, 43L))
+
+        val minReason = state.reasonOf(minLazy)!!
+        val maxReason = state.reasonOf(maxLazy)!!
+        for (reason in listOf(minReason, maxReason)) {
+            for (lit in reason) {
+                val atom = Lit.variable(lit) - problem.numBoolVars
+                val v = state.atoms.intVar[atom]
+                val threshold = state.atoms.threshold[atom]
+                val positive = Lit.isPositive(lit)
+                val d = atDeduction[v]
+                val falsified = when (state.atoms.kind[atom]) {
+                    AtomKind.GE -> if (positive) d.max < threshold else d.min >= threshold
+                    AtomKind.LE -> if (positive) d.min > threshold else d.max <= threshold
+                    AtomKind.EQ -> if (positive) threshold !in d else d.min == threshold && d.max == threshold
+                }
+                assertTrue(falsified, "literal $lit was not falsified at the deduction boundary")
+            }
+        }
+        val belowWitness = Sample(BooleanArray(0), longArrayOf(0L, 39L, 39L, 50L))
+        assertTrue(minReason.any { lit -> ConflictReasonOracle.litTrueUnder(problem, state, lit, belowWitness) })
+        val aboveWitness = Sample(BooleanArray(0), longArrayOf(0L, 46L, 46L, 50L))
+        assertTrue(maxReason.any { lit -> ConflictReasonOracle.litTrueUnder(problem, state, lit, aboveWitness) })
     }
 
     private fun assertHistoricalReasonSound(
