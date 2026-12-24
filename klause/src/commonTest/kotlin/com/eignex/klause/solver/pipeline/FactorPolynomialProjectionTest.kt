@@ -11,6 +11,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -75,26 +76,20 @@ class FactorPolynomialProjectionTest {
     @Test
     fun `open integer squares should complete with native finite distinct counts`() {
         val count = NValue(4, intArrayOf(1, 2, 3))
-        val source = Problem(
-            0, 5, arrayOf(IntDomain(0, 0), IntDomain(1, 2), IntDomain(1, 1), IntDomain(1, 1), IntDomain(2, 2)),
-            arrayOf(
-                Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
-                Product.real(0, 0, 1),
-                Linear(longArrayOf(-1), intArrayOf(1), doubleArrayOf(1.0), intArrayOf(1), LinearOp.GE, 0),
-                count,
-            ),
-            openIntLo = booleanArrayOf(true, false, false, false, false),
-            openIntHi = booleanArrayOf(true, false, false, false, false),
-            numRealVars = 2,
+        val source = openProblem(
+            arrayOf(IntDomain(0, 0), IntDomain(1, 2), IntDomain(1, 1), IntDomain(1, 1), IntDomain(2, 2)),
+            Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
+            Product.real(0, 0, 1),
+            Linear(longArrayOf(-1), intArrayOf(1), doubleArrayOf(1.0), intArrayOf(1), LinearOp.GE, 0),
+            count,
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         )
         val invocation = prepareSource(SourceAttachment(source))
 
-        val execution =
-            assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val execution = solvePolynomial(SourceExecutionRequest(invocation))
 
-        val point = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+        val point = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
         val plan = assertNotNull(invocation.preparedPlan)
         assertEquals(ComponentResponsibility.FINITE, plan.factorOwner(3).responsibility)
         assertSame(count, assertNotNull(plan.model).factors[3])
@@ -113,13 +108,10 @@ class FactorPolynomialProjectionTest {
 
         for ((guard, value) in listOf(true to "1", false to "2")) {
             val assumptions = Assumptions.None.withBool(0, guard)
-            val params = NonlinearIntegerTheoryParams(
-                polynomial = PolynomialTheoryParams(strategy = PolynomialStrategyParams(assumptions = assumptions)),
-            )
-            val execution = assertIs<SourceExecutionResult.Polynomial>(
-                SourceSetup.execute(SourceExecutionRequest(invocation, params)))
+            val params = searchParams(assumptions = assumptions)
+            val execution = solvePolynomial(SourceExecutionRequest(invocation, params))
 
-            val result = assertIs<OpenTheoryResult.Sat>(execution.result.result)
+            val result = assertIs<OpenTheoryResult.Sat>(execution.result)
             assertEquals(guard, result.assignment.boolValue(0))
             assertEquals(value, result.assignment.intValue(1))
             if (guard) assertEquals(0.0, result.stats.search.nodes.sum)
@@ -129,33 +121,26 @@ class FactorPolynomialProjectionTest {
     @Test
     fun `a conflicting guard should preserve the other finite branch`() {
         val invocation = prepareSource(SourceAttachment(guardedSquare()))
-        val params = NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(
-                backtrack = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMax),
-                assumptions = Assumptions.None.withInt(1, 2L),
-            ),
-        ))
+        val params = searchParams(
+            BacktrackParams(randomSeed = 0L, valueSelector = IndomainMax),
+            Assumptions.None.withInt(1, 2L),
+        )
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(
-            SourceSetup.execute(SourceExecutionRequest(invocation, params)))
+        val execution = solvePolynomial(SourceExecutionRequest(invocation, params))
 
-        val result = assertIs<OpenTheoryResult.Sat>(execution.result.result)
+        val result = assertIs<OpenTheoryResult.Sat>(execution.result)
         assertEquals(false, result.assignment.boolValue(0))
         assertTrue(result.stats.search.fails.sum > 0)
     }
 
-    private fun guardedSquare(): Problem = Problem(
-        1, 5, arrayOf(IntDomain(0, 0), IntDomain(1, 3), IntDomain(1, 1), IntDomain(2, 2), IntDomain(2, 2)),
-        arrayOf(
-            Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
-            Product.real(0, 0, 1),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(1), doubleArrayOf(1.0),
-                LinearOp.GE, 0.0),
-            NValue(4, intArrayOf(1, 2, 3)),
-        ),
-        openIntLo = booleanArrayOf(true, false, false, false, false),
-        openIntHi = booleanArrayOf(true, false, false, false, false),
-        numRealVars = 2,
+    private fun guardedSquare(): Problem = openProblem(
+        arrayOf(IntDomain(0, 0), IntDomain(1, 3), IntDomain(1, 1), IntDomain(2, 2), IntDomain(2, 2)),
+        Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
+        Product.real(0, 0, 1),
+        Linear.reified(Lit.make(0, true), intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(1), doubleArrayOf(1.0),
+            LinearOp.GE, 0.0),
+        NValue(4, intArrayOf(1, 2, 3)),
+        numBoolVars = 1,
         realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, 1.0),
         realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 1.0),
     )
@@ -164,33 +149,25 @@ class FactorPolynomialProjectionTest {
     fun `finite exhaustion should preserve an undecided open integer completion`() {
         val invocation = prepareSource(SourceAttachment(coupledCube()))
         val assumptions = Assumptions.None.withInt(1, 2L)
-        val params = NonlinearIntegerTheoryParams(
-            maximumCandidates = 2,
-            polynomial = PolynomialTheoryParams(strategy = PolynomialStrategyParams(assumptions = assumptions)),
-        )
+        val params = searchParams(assumptions = assumptions).copy(maximumCandidates = 2)
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(
-            SourceSetup.execute(SourceExecutionRequest(invocation, params)))
+        val execution = solvePolynomial(SourceExecutionRequest(invocation, params))
 
-        val result = assertIs<OpenTheoryResult.Unknown>(execution.result.result)
+        val result = assertIs<OpenTheoryResult.Unknown>(execution.result)
         assertEquals(TerminationReason.BudgetExhausted, result.reason)
-        assertTrue(execution.result.stats.workSpent > 0)
+        assertTrue(execution.stats.workSpent > 0)
     }
 
     @Test
     fun `a later finite leaf should still accept an integral relaxation witness`() {
         val invocation = prepareSource(SourceAttachment(coupledCube()))
-        val params = NonlinearIntegerTheoryParams(
-            polynomial = PolynomialTheoryParams(strategy = PolynomialStrategyParams(
-                backtrack = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMax),
-            )),
-        )
+        val params = searchParams(BacktrackParams(randomSeed = 0L, valueSelector = IndomainMax))
 
         for (candidates in listOf(1L, params.maximumCandidates)) {
-            val execution = assertIs<SourceExecutionResult.Polynomial>(
-                SourceSetup.execute(SourceExecutionRequest(invocation, params.copy(maximumCandidates = candidates))))
+            val limited = params.copy(maximumCandidates = candidates)
+            val execution = solvePolynomial(SourceExecutionRequest(invocation, limited))
 
-            val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+            val assignment = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
             assertEquals("1", assignment.intValue(1))
             assertEquals("1", assignment.intValue(0))
         }
@@ -200,17 +177,12 @@ class FactorPolynomialProjectionTest {
     fun `finite decisions and open tuples should share the caller node allowance`() {
         val invocation = prepareSource(SourceAttachment(coupledCube()))
         val budget = NodeBudget(2L)
-        val params = NonlinearIntegerTheoryParams(nodeBudget = budget, polynomial = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(backtrack = BacktrackParams(
-                randomSeed = 0L,
-                valueSelector = IndomainMax,
-            )),
-        ))
+        val params = searchParams(BacktrackParams(randomSeed = 0L, valueSelector = IndomainMax))
+            .copy(nodeBudget = budget)
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(
-            SourceSetup.execute(SourceExecutionRequest(invocation, params)))
+        val execution = solvePolynomial(SourceExecutionRequest(invocation, params))
 
-        val result = assertIs<OpenTheoryResult.Unknown>(execution.result.result)
+        val result = assertIs<OpenTheoryResult.Unknown>(execution.result)
         assertEquals(TerminationReason.BudgetExhausted, result.reason)
         assertEquals(2L, budget.spent)
     }
@@ -224,13 +196,12 @@ class FactorPolynomialProjectionTest {
             cancellation = ExecutionControl(accounting = WorkMeter { charged += it }),
         ))
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(
-            SourceSetup.execute(SourceExecutionRequest(invocation, params)))
+        val execution = solvePolynomial(SourceExecutionRequest(invocation, params))
 
-        val result = assertIs<OpenTheoryResult.Unknown>(execution.result.result)
+        val result = assertIs<OpenTheoryResult.Unknown>(execution.result)
         assertEquals(TerminationReason.BudgetExhausted, result.reason)
         assertEquals(64L, charged)
-        assertEquals(charged, execution.result.stats.workSpent)
+        assertEquals(charged, execution.stats.workSpent)
     }
 
     @Test
@@ -247,59 +218,46 @@ class FactorPolynomialProjectionTest {
         })
         val invocation = prepareSource(SourceAttachment(coupledCube()), providers = providers)
         val before = opened
-        val params = NonlinearIntegerTheoryParams(polynomial = PolynomialTheoryParams(
-            strategy = PolynomialStrategyParams(backtrack = BacktrackParams(
-                randomSeed = 0L,
-                cancellation = ExecutionControl { true },
-            )),
-        ))
+        val params = searchParams(BacktrackParams(randomSeed = 0L, cancellation = ExecutionControl { true }))
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(
-            SourceSetup.execute(SourceExecutionRequest(invocation, params)))
+        val execution = solvePolynomial(SourceExecutionRequest(invocation, params))
 
-        assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(execution.result.result).reason)
+        assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
         assertEquals(before, opened)
     }
 
-    private fun coupledCube(): Problem = Problem(
-        0, 5, arrayOf(IntDomain(0, 0), IntDomain(1, 2), IntDomain(1, 1), IntDomain(2, 2), IntDomain(2, 2)),
-        arrayOf(
-            Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
-            Power(Power.Coordinate.Real(SourceRealId(0)), 3, Power.Coordinate.Real(SourceRealId(1))),
-            Linear(longArrayOf(-1), intArrayOf(1), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 0),
-            NValue(4, intArrayOf(1, 2, 3)),
-        ),
-        openIntLo = booleanArrayOf(true, false, false, false, false),
-        openIntHi = booleanArrayOf(true, false, false, false, false),
-        numRealVars = 2,
+    private fun coupledCube(): Problem = openProblem(
+        arrayOf(IntDomain(0, 0), IntDomain(1, 2), IntDomain(1, 1), IntDomain(2, 2), IntDomain(2, 2)),
+        Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
+        Power(Power.Coordinate.Real(SourceRealId(0)), 3, Power.Coordinate.Real(SourceRealId(1))),
+        Linear(longArrayOf(-1), intArrayOf(1), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 0),
+        NValue(4, intArrayOf(1, 2, 3)),
         realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
         realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY },
     )
 
     @Test
     fun `integer products should enforce their complete relation in open polynomial projection`() {
-        val source = Problem(0, 3, arrayOf(IntDomain(2, 2), IntDomain(3, 3), IntDomain(0, 0)),
-            arrayOf(com.eignex.klause.factor.arithmetic.Product(0, 1, 2)),
-            openIntLo = booleanArrayOf(false, false, true), openIntHi = booleanArrayOf(false, false, true))
-        val projection = assertNotNull(source.integerPolynomialProjection(source,
-            FactorProjectionProviders.Default.prepare(source), ExecutionControl.Never) {})
-        val formula = projection.formula
+        val source = openProblem(
+            arrayOf(IntDomain(2, 2), IntDomain(3, 3), IntDomain(0, 0)),
+            Product(0, 1, 2),
+            open = 2,
+        )
 
-        PolynomialTheoryService(formula.formula, formula.boolCount, formula.numericCount).invocation().use { query ->
-            val invalid = mapOf(2 to BigFraction.ofLong(5))
-            val valid = mapOf(2 to BigFraction.ofLong(6))
-
-            assertIs<QfNraResult.Unsatisfiable>(query.check(PolynomialCondition(lower = invalid, upper = invalid)))
-            assertIs<QfNraResult.Satisfiable>(query.check(PolynomialCondition(lower = valid, upper = valid)))
-        }
+        assertProjectionSeparates(
+            source,
+            invalid = mapOf(2 to BigFraction.ofLong(5)),
+            valid = mapOf(2 to BigFraction.ofLong(6)),
+        )
     }
 
     @Test
     fun `selected open polynomial execution should retain original identities for every strategy`() {
         val product = Product.real(0, 0, 1)
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), arrayOf(product),
-            openIntLo = booleanArrayOf(true), openIntHi = booleanArrayOf(true),
-            numRealVars = 2, realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0))
+        val source = openProblem(
+            arrayOf(IntDomain(0, 0)), product,
+            realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0),
+        )
 
         for (engine in FiniteEngine.entries) {
             val invocation = prepareSource(SourceAttachment(source), engine = engine)
@@ -322,16 +280,15 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `mixed product projection should keep integer and real coordinates separate`() {
-        val source = Problem(0, 2, arrayOf(IntDomain(2, 2), IntDomain(0, 0)),
-            arrayOf(Product.real(0, 0, 1), Product.mixed(0, 0, 2)),
-            openIntLo = booleanArrayOf(false, true), openIntHi = booleanArrayOf(false, true),
-            numRealVars = 3, realLower = doubleArrayOf(1.0, 1.0, 2.0), realUpper = doubleArrayOf(1.0, 1.0, 2.0))
+        val source = openProblem(
+            arrayOf(IntDomain(2, 2), IntDomain(0, 0)), Product.real(0, 0, 1), Product.mixed(0, 0, 2), open = 1,
+            realLower = doubleArrayOf(1.0, 1.0, 2.0), realUpper = doubleArrayOf(1.0, 1.0, 2.0),
+        )
         val invocation = prepareSource(SourceAttachment(source))
 
-        val execution = assertIs<SourceExecutionResult.Polynomial>(
-            SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val execution = solvePolynomial(SourceExecutionRequest(invocation))
 
-        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result.result).assignment
+        val assignment = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
         assertEquals("2", assignment.intValue(0))
         assertEquals("1", assignment.realValue(0))
         assertEquals("2", assignment.realValue(2))
@@ -350,10 +307,9 @@ class FactorPolynomialProjectionTest {
             SemanticRational.ONE, QuadraticVariable.Int(SourceIntId(0)))))
         val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, FiniteEngine.BACKTRACK, objective))
 
-        val execution = assertIs<SourceExecutionResult.Quadratic>(
-            SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val execution = solveQuadratic(SourceExecutionRequest(invocation))
 
-        val point = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result.result).incumbent
+        val point = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result).incumbent
         assertEquals(parseBigInt("9223372036854775808"), point.sample.exactIntValue(0))
         assertNotNull(point.sample.witnessCertificate?.quadraticPublication)
         assertIs<SourceEvidenceCheck.Checked>(checkQuadraticSourceWitness(
@@ -369,12 +325,11 @@ class FactorPolynomialProjectionTest {
             source.source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, objective = objective,
         )
 
-        val execution = assertIs<SourceExecutionResult.Quadratic>(
-            SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val execution = solveQuadratic(SourceExecutionRequest(invocation))
 
-        val point = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result.result).incumbent
+        val point = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result).incumbent
         assertEquals(parseBigInt("9223372036854775808"), point.sample.exactIntValue(0))
-        assertEquals(0L, execution.result.result.stats.portfolio.arms.sumOf { it.faults })
+        assertEquals(0L, execution.result.stats.portfolio.arms.sumOf { it.faults })
     }
 
     @Test
@@ -384,19 +339,20 @@ class FactorPolynomialProjectionTest {
         val invocation = SourceSetup.prepare(SourceSetupRequest(source.source, FiniteEngine.LOCAL_SEARCH,
             assertNotNull(source.quadraticObjective), source.sense))
 
-        val execution = assertIs<SourceExecutionResult.Quadratic>(SourceSetup.execute(SourceExecutionRequest(
-            invocation, NonlinearIntegerTheoryParams(maximumMoves = 1))))
+        val params = NonlinearIntegerTheoryParams(maximumMoves = 1)
+        val execution = solveQuadratic(SourceExecutionRequest(invocation, params))
 
-        val point = assertIs<QuadraticOptimizationResult.BestFound>(execution.result.result).incumbent
+        val point = assertIs<QuadraticOptimizationResult.BestFound>(execution.result).incumbent
         assertEquals(parseBigInt("100000000000000000000"), point.sample.exactIntValue(0))
         assertEquals("10000000000000000000000000000000000000000", point.value.rational.toString())
     }
 
     @Test
     fun `factor backed quadratic checking should reject an invalid mixed point`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), arrayOf(Product.mixed(0, 0, 1)),
-            openIntLo = booleanArrayOf(true), openIntHi = booleanArrayOf(true),
-            numRealVars = 2, realLower = doubleArrayOf(1.0, 0.0), realUpper = doubleArrayOf(1.0, 4.0))
+        val source = openProblem(
+            arrayOf(IntDomain(0, 0)), Product.mixed(0, 0, 1),
+            realLower = doubleArrayOf(1.0, 0.0), realUpper = doubleArrayOf(1.0, 4.0),
+        )
         val plan = source.preparePolynomialExecutionPlan()
         val point = Sample(booleanArrayOf(), longArrayOf(2), doubleArrayOf(1.0, 3.0),
             exactReals = listOf(BigFraction.ONE, BigFraction.ofLong(3)))
@@ -408,19 +364,30 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `integer projection should preserve finite holes beside an open declaration`() {
-        val source = Problem(0, 2, arrayOf(IntDomain(0, 0), IntDomain(0, 2).excludeValue(1)), emptyArray(),
-            openIntLo = booleanArrayOf(true, false), openIntHi = booleanArrayOf(true, false))
+        val source = openProblem(arrayOf(IntDomain(0, 0), IntDomain(0, 2).excludeValue(1)))
+
+        assertProjectionSeparates(
+            source,
+            invalid = mapOf(0 to BigFraction.ZERO, 1 to BigFraction.ONE),
+            valid = mapOf(0 to BigFraction.ZERO, 1 to BigFraction.ofLong(2)),
+        )
+    }
+
+    // The projection of `source` refutes the point `invalid` and accepts the point `valid`.
+    private fun assertProjectionSeparates(
+        source: Problem,
+        invalid: Map<Int, BigFraction>,
+        valid: Map<Int, BigFraction>,
+    ) {
         val projections = FactorProjectionProviders.Default.prepare(source)
-        val projection = assertNotNull(source.integerPolynomialProjection(source, projections,
-            ExecutionControl.Never) {})
+        val projection = assertNotNull(
+            source.integerPolynomialProjection(source, projections, ExecutionControl.Never) {},
+        )
         val formula = projection.formula
 
         PolynomialTheoryService(formula.formula, formula.boolCount, formula.numericCount).invocation().use { query ->
-            val excluded = mapOf(0 to BigFraction.ZERO, 1 to BigFraction.ONE)
-            val included = mapOf(0 to BigFraction.ZERO, 1 to BigFraction.ofLong(2))
-
-            assertIs<QfNraResult.Unsatisfiable>(query.check(PolynomialCondition(lower = excluded, upper = excluded)))
-            assertIs<QfNraResult.Satisfiable>(query.check(PolynomialCondition(lower = included, upper = included)))
+            assertIs<QfNraResult.Unsatisfiable>(query.check(PolynomialCondition(lower = invalid, upper = invalid)))
+            assertIs<QfNraResult.Satisfiable>(query.check(PolynomialCondition(lower = valid, upper = valid)))
         }
     }
 
@@ -429,13 +396,11 @@ class FactorPolynomialProjectionTest {
         for (unsupportedFirst in listOf(false, true)) {
             val first = Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)
             val second = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)
-            val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), arrayOf(first, second),
-                openIntLo = booleanArrayOf(true), openIntHi = booleanArrayOf(true))
+            val source = openProblem(arrayOf(IntDomain(0, 0)), first, second)
             var installs = 0
             val unsupported = if (unsupportedFirst) first else second
-            val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-                if (target != EncodingTarget.POLYNOMIAL) BuiltInEncoderProvider.select(factor, target)
-                else Encoder(if (factor === unsupported) EncoderSupport.UNSUPPORTED else EncoderSupport.EQUIVALENT) {
+            val providers = polynomialEncoders { factor ->
+                Encoder(if (factor === unsupported) EncoderSupport.UNSUPPORTED else EncoderSupport.EQUIVALENT) {
                         _,
                         encoding,
                     ->
@@ -443,7 +408,7 @@ class FactorPolynomialProjectionTest {
                     encoding.polynomial(PolynomialRealFormula.Constant(true))
                     null
                 }
-            })
+            }
             val declines = ArrayList<EncoderDecline>()
 
             val projection = source.integerPolynomialProjection(source, providers.prepare(source),
@@ -462,15 +427,14 @@ class FactorPolynomialProjectionTest {
             val source = Problem(0, 2, arrayOf(IntDomain(2, 2), IntDomain(0, 0)), arrayOf(row),
                 openIntLo = booleanArrayOf(!fixed, true), openIntHi = booleanArrayOf(!fixed, true))
             var installs = 0
-            val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-                if (target != EncodingTarget.POLYNOMIAL) BuiltInEncoderProvider.select(factor, target)
-                else Encoder(EncoderSupport.CONDITIONED, requiredIntegers = listOf(SourceIntId(0))) { _, encoding ->
+            val providers = polynomialEncoders {
+                Encoder(EncoderSupport.CONDITIONED, requiredIntegers = listOf(SourceIntId(0))) { _, encoding ->
                     installs++
                     assertEquals(bigIntOf(2), encoding.fixedInteger(SourceIntId(0)))
                     encoding.polynomial(PolynomialRealFormula.Constant(true))
                     null
                 }
-            })
+            }
             val declines = ArrayList<EncoderDecline>()
 
             val projection = source.integerPolynomialProjection(source, providers.prepare(source),
@@ -489,18 +453,16 @@ class FactorPolynomialProjectionTest {
     @Test
     fun `transient installation cancellation should discard the selected projection`() {
         val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 0)), arrayOf(row),
-            openIntLo = booleanArrayOf(true), openIntHi = booleanArrayOf(true))
+        val source = openProblem(arrayOf(IntDomain(0, 0)), row)
         var interrupted = false
         val stop = ExecutionControl { interrupted.also { interrupted = false } }
-        val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
-            if (target != EncodingTarget.POLYNOMIAL) BuiltInEncoderProvider.select(factor, target)
-            else Encoder(EncoderSupport.EQUIVALENT) { _, encoding ->
+        val providers = polynomialEncoders {
+            Encoder(EncoderSupport.EQUIVALENT) { _, encoding ->
                 encoding.polynomial(PolynomialRealFormula.Constant(true))
                 interrupted = true
                 null
             }
-        })
+        }
         val declines = ArrayList<EncoderDecline>()
 
         val projection = source.integerPolynomialProjection(source, providers.prepare(source), stop,
@@ -518,10 +480,9 @@ class FactorPolynomialProjectionTest {
         val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(0.0, 1.0))
         val invocation = prepareSource(SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective)
 
-        val execution = assertIs<SourceExecutionResult.Quadratic>(
-            SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val execution = solveQuadratic(SourceExecutionRequest(invocation))
 
-        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result.result)
+        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
         assertEquals(BigFraction.ofLong(11), optimum.incumbent.value.rational)
         assertSame(objective, invocation.sourceObjective)
         assertSame(source, assertNotNull(invocation.preparedPlan).originalSource)
@@ -535,10 +496,9 @@ class FactorPolynomialProjectionTest {
             SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective, maximize = true,
         )
 
-        val execution = assertIs<SourceExecutionResult.Quadratic>(
-            SourceSetup.execute(SourceExecutionRequest(invocation)))
+        val execution = solveQuadratic(SourceExecutionRequest(invocation))
 
-        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result.result)
+        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
         assertEquals(BigFraction.ofLong(Long.MIN_VALUE), optimum.incumbent.value.rational)
         assertEquals(ObjectiveSense.MAXIMIZE, optimum.sense)
         assertSame(objective, invocation.sourceObjective)
@@ -546,51 +506,13 @@ class FactorPolynomialProjectionTest {
 
     @Test
     fun `numerical nonlinear integer search should honour candidate decision and instruction limits`() {
-        val openBounds = doubleArrayOf(
-            Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY,
-        )
-        val semantics = flatZincSemantics.resolve()
-        val satProblem = Problem(
-            0, 2, arrayOf(IntDomain(0, 0), IntDomain(0, 0)),
-            arrayOf(
-                Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
-                Linear(longArrayOf(1), intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(1), LinearOp.EQ, 0),
-                Product.real(0, 0, 2),
-                Product.real(1, 1, 3),
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, 1.0), intArrayOf(2, 3), LinearOp.EQ, 13L),
-            ),
-            openIntLo = booleanArrayOf(false, false), openIntHi = booleanArrayOf(true, true),
-            numRealVars = 4, realLower = doubleArrayOf(0.0, 0.0, 0.0, 0.0), realUpper = openBounds,
-            semantics = semantics,
-        )
-        val branchProblem = Problem(
-            0, 2, arrayOf(IntDomain(0, 0), IntDomain(0, 0)),
-            arrayOf(
-                Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
-                Linear(longArrayOf(1), intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(1), LinearOp.EQ, 0),
-                Product.real(0, 0, 2),
-                Product.real(1, 1, 3),
-                Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, 1.0), intArrayOf(2, 3), LinearOp.EQ, 6L),
-            ),
-            openIntLo = booleanArrayOf(false, false), openIntHi = booleanArrayOf(true, true),
-            numRealVars = 4, realLower = doubleArrayOf(0.0, 0.0, 0.0, 0.0), realUpper = openBounds,
-            semantics = semantics,
-        )
+        val satProblem = squaresSummingTo(13L)
+        val branchProblem = squaresSummingTo(6L)
         val satInvocation = prepareSource(SourceAttachment(satProblem))
         val branchInvocation = prepareSource(SourceAttachment(branchProblem))
-        assertIs<OpenTheoryResult.Sat>(
-            assertIs<SourceExecutionResult.Polynomial>(
-                SourceSetup.execute(SourceExecutionRequest(satInvocation)),
-            ).result.result,
-        )
-        assertEquals(
-            TerminationReason.RepresentationDeclined,
-            assertIs<OpenTheoryResult.Unknown>(
-                assertIs<SourceExecutionResult.Polynomial>(
-                    SourceSetup.execute(SourceExecutionRequest(branchInvocation)),
-                ).result.result,
-            ).reason,
-        )
+        assertIs<OpenTheoryResult.Sat>(solvePolynomial(SourceExecutionRequest(satInvocation)).result)
+        val declined = solvePolynomial(SourceExecutionRequest(branchInvocation)).result
+        assertEquals(TerminationReason.RepresentationDeclined, assertIs<OpenTheoryResult.Unknown>(declined).reason)
 
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L))
         val optSat = prepareSource(SourceAttachment(satProblem), ExecutionOperation.OPTIMIZE, objective = objective)
@@ -603,25 +525,12 @@ class FactorPolynomialProjectionTest {
         )) {
             val cases = listOf(
                 NonlinearIntegerTheoryParams(maximumCandidates = limit),
-                NonlinearIntegerTheoryParams(
-                    polynomial = PolynomialTheoryParams(
-                        strategy = PolynomialStrategyParams(backtrack = BacktrackParams(maxDecisions = limit)),
-                    ),
-                ),
-                NonlinearIntegerTheoryParams(
-                    polynomial = PolynomialTheoryParams(
-                        strategy = PolynomialStrategyParams(backtrack = BacktrackParams(maxInstructions = limit)),
-                    ),
-                ),
+                searchParams(BacktrackParams(maxDecisions = limit)),
+                searchParams(BacktrackParams(maxInstructions = limit)),
             )
             for (params in cases) {
-                val satExec = assertIs<SourceExecutionResult.Polynomial>(
-                    SourceSetup.execute(SourceExecutionRequest(satisfy, params)),
-                )
-                assertEquals(
-                    TerminationReason.BudgetExhausted,
-                    assertIs<OpenTheoryResult.Unknown>(satExec.result.result).reason,
-                )
+                val stopped = solvePolynomial(SourceExecutionRequest(satisfy, params)).result
+                assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(stopped).reason)
                 val optExec = assertIs<SourceExecutionResult.Linear>(
                     SourceSetup.execute(SourceExecutionRequest(optimize, params)),
                 )
@@ -633,4 +542,54 @@ class FactorPolynomialProjectionTest {
             }
         }
     }
+
+    // Two integers from zero up whose squares sum to `total`, stated over their real copies.
+    private fun squaresSummingTo(total: Long) = Problem(
+        0, 2, arrayOf(IntDomain(0, 0), IntDomain(0, 0)),
+        arrayOf(
+            Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
+            Linear(longArrayOf(1), intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(1), LinearOp.EQ, 0),
+            Product.real(0, 0, 2),
+            Product.real(1, 1, 3),
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, 1.0), intArrayOf(2, 3), LinearOp.EQ, total),
+        ),
+        openIntLo = booleanArrayOf(false, false), openIntHi = booleanArrayOf(true, true),
+        numRealVars = 4, realLower = DoubleArray(4), realUpper = DoubleArray(4) { Double.POSITIVE_INFINITY },
+        semantics = flatZincSemantics.resolve(),
+    )
+
+    // Integer column `open` has no bound on either side; every other column keeps its domain.
+    private fun openProblem(
+        domains: Array<IntDomain>,
+        vararg factors: Factor,
+        open: Int = 0,
+        numBoolVars: Int = 0,
+        realLower: DoubleArray = doubleArrayOf(),
+        realUpper: DoubleArray = doubleArrayOf(),
+    ) = Problem(
+        numBoolVars, domains.size, domains, arrayOf(*factors),
+        openIntLo = BooleanArray(domains.size) { it == open },
+        openIntHi = BooleanArray(domains.size) { it == open },
+        numRealVars = realLower.size, realLower = realLower, realUpper = realUpper,
+    )
+
+    private fun searchParams(
+        backtrack: BacktrackParams = BacktrackParams(),
+        assumptions: Assumptions = Assumptions.None,
+    ) = NonlinearIntegerTheoryParams(
+        polynomial = PolynomialTheoryParams(
+            strategy = PolynomialStrategyParams(backtrack = backtrack, assumptions = assumptions),
+        ),
+    )
+
+    private fun polynomialEncoders(encoder: (Factor) -> Encoder) =
+        FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
+            if (target == EncodingTarget.POLYNOMIAL) encoder(factor) else BuiltInEncoderProvider.select(factor, target)
+        })
+
+    private fun solvePolynomial(request: SourceExecutionRequest) =
+        assertIs<SourceExecutionResult.Polynomial>(SourceSetup.execute(request)).result
+
+    private fun solveQuadratic(request: SourceExecutionRequest) =
+        assertIs<SourceExecutionResult.Quadratic>(SourceSetup.execute(request)).result
 }

@@ -6,6 +6,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.integerSource
+import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
@@ -44,11 +45,10 @@ import kotlin.test.assertTrue
 class NonlinearIntegerTheoryRequestTest {
     @Test
     fun `a nonlinear request should keep the prepared source declaration mapping`() {
-        val source = SmtLibPolynomial.parse(
+        val source = integerModel(
             "(declare-const x Real) (declare-const n Int) " +
                 "(assert (= (* n n) 4)) (assert (= (* x x) (to_real n)))",
-            allowIntegers = true,
-        ).integerSource()
+        )
 
         val request = source.pipelineRequest()
 
@@ -60,10 +60,7 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `every engine should find a checked open integer square witness`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const n Int) (assert (= (* n n) 4))",
-            allowIntegers = true,
-        ).integerSource()
+        val source = integerModel("(declare-const n Int) (assert (= (* n n) 4))")
 
         val engines = listOf(FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS, FiniteEngine.MIXED)
         for (engine in engines) {
@@ -78,11 +75,10 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `heuristic neighborhoods should preserve arbitrary width integer output`() {
-        val source = SmtLibPolynomial.parse(
+        val source = integerModel(
             "(declare-const n Int) (assert (= n 100000000000000000000)) " +
                 "(assert (= (* n n) 10000000000000000000000000000000000000000))",
-            allowIntegers = true,
-        ).integerSource()
+        )
 
         for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
             val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = engine)
@@ -95,11 +91,10 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `mixed output mapping should separate interleaved real and integer declarations`() {
-        val source = SmtLibPolynomial.parse(
+        val source = integerModel(
             "(declare-const x Real) (declare-const n Int) " +
                 "(assert (= (* n n) 4)) (assert (> n 0)) (assert (= (* x x) (to_real n)))",
-            allowIntegers = true,
-        ).integerSource()
+        )
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK)
 
@@ -110,17 +105,12 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `nonlinear neighborhoods should publish their source binding and coordinate mapping`() {
-        val source = SmtLibPolynomial.parse(
+        val source = integerModel(
             "(declare-const x Real) (declare-const n Int) " +
                 "(assert (= (* n n) 4)) (assert (= (* x x) (to_real n)))",
-            allowIntegers = true,
-        ).integerSource()
-        val request = source.pipelineRequest()
-        val params = NonlinearIntegerTheoryParams(
-            polynomial = PolynomialTheoryParams(
-                strategy = PolynomialStrategyParams(assumptions = Assumptions(ints = mapOf(0 to 2L))),
-            ),
         )
+        val request = source.pipelineRequest()
+        val params = assuming(Assumptions(ints = mapOf(0 to 2L)))
         val binding = EngineInvocation(
             request.preparedPlan,
             ModelIdentity.of(source),
@@ -160,10 +150,7 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `failed exact integer neighborhoods should keep unknown proof status`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const n Int) (assert (= (* n n) 2))",
-            allowIntegers = true,
-        ).integerSource()
+        val source = integerModel("(declare-const n Int) (assert (= (* n n) 2))")
 
         val execution = OpenTheoryPipeline.execute(
             source.pipelineRequest(),
@@ -180,11 +167,10 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `adaptive neighborhoods should reach a witness beyond fifty doublings of their window`() {
-        val source = SmtLibPolynomial.parse(
+        val source = integerModel(
             "(declare-const n Int) (assert (> n 0)) " +
                 "(assert (= (* n n) 1461501637330902918203684832716283019655932542976))",
-            allowIntegers = true,
-        ).integerSource()
+        )
 
         val execution = OpenTheoryPipeline.execute(
             source.pipelineRequest(),
@@ -198,15 +184,8 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `Boolean invocation assumptions should stay local to the source call`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const n Int) (declare-const p Bool) (assert (= (* n n) 4)) (assert p)",
-            allowIntegers = true,
-        ).integerSource()
-        val rejected = NonlinearIntegerTheoryParams(
-            polynomial = PolynomialTheoryParams(
-                strategy = PolynomialStrategyParams(assumptions = Assumptions.None.withBool(0, false)),
-            ),
-        )
+        val source = integerModel("(declare-const n Int) (declare-const p Bool) (assert (= (* n n) 4)) (assert p)")
+        val rejected = assuming(Assumptions.None.withBool(0, false))
 
         val conditioned = OpenTheoryPipeline.execute(source.pipelineRequest(), rejected, FiniteEngine.BACKTRACK)
         val fresh = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK)
@@ -217,10 +196,7 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `native work charges should stay cumulative across heuristic callbacks`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const n Int) (assert (= (* n n) 2))",
-            allowIntegers = true,
-        ).integerSource()
+        val source = integerModel("(declare-const n Int) (assert (= (* n n) 2))")
         var charged = 0L
         val cancellation = ExecutionControl(accounting = WorkMeter { charged += it })
 
@@ -240,16 +216,9 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `parallel nonlinear integer workers should preserve the source coordinates`() {
-        val input = SmtLibPolynomial.parse(
-            "(declare-const x Int) (declare-const y Int) (assert (= x 3)) (assert (= (* x y) 21))",
-            allowIntegers = true,
-        ).integerSource()
+        val input = integerModel("(declare-const x Int) (declare-const y Int) (assert (= x 3)) (assert (= (* x y) 21))")
         val request = input.pipelineRequest()
-        val params = NonlinearIntegerTheoryParams(
-            polynomial = PolynomialTheoryParams(
-                strategy = PolynomialStrategyParams(assumptions = Assumptions(ints = mapOf(0 to 3L, 1 to 7L))),
-            ),
-        )
+        val params = assuming(Assumptions(ints = mapOf(0 to 3L, 1 to 7L)))
 
         for (engine in listOf(FiniteEngine.MIXED, FiniteEngine.LOCAL_SEARCH)) {
             val execution = OpenTheoryPipeline.execute(request, params, engine, 4)
@@ -269,9 +238,7 @@ class NonlinearIntegerTheoryRequestTest {
                 "(assert (and (>= x 0) (>= y 0) (= (+ (* x x) (* y y)) 6)))",
             "(declare-const n Int) (declare-const p Bool) " +
                 "(assert (or (and p (= (* n n) 5)) (and (not p) (= (* n n n) 2))))",
-        ).map { smt ->
-            SmtLibPolynomial.parse(smt, allowIntegers = true).integerSource()
-        }
+        ).map(::integerModel)
 
         for (source in sources) {
             for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.FIXED, FiniteEngine.MIXED)) {
@@ -284,10 +251,9 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `shared integer branching should refute wide arbitrary precision fractional relaxations`() {
-        val source = SmtLibPolynomial.parse(
+        val source = integerModel(
             "(declare-const n Int) (assert (= (* n n) 10000000000000000000000000000000000000001))",
-            allowIntegers = true,
-        ).integerSource()
+        )
 
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.MIXED)
 
@@ -304,7 +270,7 @@ class NonlinearIntegerTheoryRequestTest {
         )
 
         for ((smt, limit) in sources) {
-            val source = SmtLibPolynomial.parse(smt, allowIntegers = true).integerSource()
+            val source = integerModel(smt)
             for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.MIXED)) {
                 val execution = OpenTheoryPipeline.execute(
                     source.pipelineRequest(),
@@ -320,11 +286,10 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `shared integer branching should find checked witnesses across fractional relaxations`() {
-        val mixed = SmtLibPolynomial.parse(
+        val mixed = integerModel(
             "(declare-const n Int) (declare-const r Real) " +
                 "(assert (and (>= n 1) (>= (* n n) 2) (= (* r r) (+ (to_real n) 0.5))))",
-            allowIntegers = true,
-        ).integerSource()
+        )
 
         for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.MIXED)) {
             val execution = OpenTheoryPipeline.execute(mixed.pipelineRequest(), engine = engine)
@@ -338,59 +303,48 @@ class NonlinearIntegerTheoryRequestTest {
 
     @Test
     fun `resumable branch and bound slices should pause and resume to refutation`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const n Int) (assert (= (* n n n) 2))",
-            allowIntegers = true,
-        ).integerSource()
-        val search = NonlinearIntegerBnbSearch(
-            source = source,
-            pins = PolynomialCondition(),
-            polynomial = PolynomialTheoryParams(),
-            maxNodes = 64L,
-            external = ExecutionControl.Never,
-            nodeAllowance = null,
-            buildSample = { assignment, ints ->
-                Sample(
-                    assignment.bools,
-                    LongArray(ints.size) { ints[it].toLongExact() },
-                    doubleArrayOf(),
-                    exactInts = ints,
-                )
-            },
-            onProgress = { _, _, _ -> },
-        )
+        val source = integerModel("(declare-const n Int) (assert (= (* n n n) 2))")
+        val search = branchAndBound(source, maxNodes = 64L)
 
         search.use { bnb ->
-            val first = bnb.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
-            assertNull(first)
+            assertNull(bnb.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L))
             val workAfterFirst = bnb.work
             assertTrue(workAfterFirst > 0L)
 
-            var terminal: SolveResult? = null
-            var slices = 1
-            while (terminal == null && slices < 100) {
-                slices++
-                terminal = bnb.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
-            }
-            assertIs<SolveResult.Unsat>(terminal)
+            assertIs<SolveResult.Unsat>(bnb.finishWithin(slices = 99))
             assertTrue(bnb.work >= workAfterFirst)
         }
     }
 
     @Test
     fun `already funded node should resume after slice pause when node allowance is exhausted`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const n Int) (assert (= (* n n) 4))",
-            allowIntegers = true,
-        ).integerSource()
+        val source = integerModel("(declare-const n Int) (assert (= (* n n) 4))")
         val budget = NodeBudget(1L)
-        val search = NonlinearIntegerBnbSearch(
+        val search = branchAndBound(source, maxNodes = 1L, budget)
+
+        search.use { bnb ->
+            val sat = assertIs<SolveResult.Sat>(bnb.finishWithin(slices = 100))
+            val value = sat.assignment.exactIntValue(0)
+            assertEquals(parseBigInt("4"), value * value)
+            assertEquals(1L, budget.spent)
+        }
+    }
+
+    private fun integerModel(script: String): NonlinearIntegerProblem =
+        SmtLibPolynomial.parse(script, allowIntegers = true).integerSource()
+
+    private fun assuming(assumptions: Assumptions) = NonlinearIntegerTheoryParams(
+        polynomial = PolynomialTheoryParams(strategy = PolynomialStrategyParams(assumptions = assumptions)),
+    )
+
+    private fun branchAndBound(source: NonlinearIntegerProblem, maxNodes: Long, budget: NodeBudget? = null) =
+        NonlinearIntegerBnbSearch(
             source = source,
             pins = PolynomialCondition(),
             polynomial = PolynomialTheoryParams(),
-            maxNodes = 1L,
+            maxNodes = maxNodes,
             external = ExecutionControl.Never,
-            nodeAllowance = budget.allowance,
+            nodeAllowance = budget?.allowance,
             buildSample = { assignment, ints ->
                 Sample(
                     assignment.bools,
@@ -402,17 +356,9 @@ class NonlinearIntegerTheoryRequestTest {
             onProgress = { _, _, _ -> },
         )
 
-        search.use { bnb ->
-            var terminal: SolveResult? = null
-            var slices = 0
-            while (terminal == null && slices < 100) {
-                slices++
-                terminal = bnb.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
-            }
-            val sat = assertIs<SolveResult.Sat>(terminal)
-            val value = sat.assignment.exactIntValue(0)
-            assertEquals(parseBigInt("4"), value * value)
-            assertEquals(1L, budget.spent)
-        }
+    // Runs one-node slices until one of them returns a verdict.
+    private fun NonlinearIntegerBnbSearch.finishWithin(slices: Int): SolveResult? {
+        repeat(slices) { runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)?.let { return it } }
+        return null
     }
 }
