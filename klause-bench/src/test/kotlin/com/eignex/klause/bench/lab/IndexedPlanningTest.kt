@@ -16,6 +16,7 @@ import com.eignex.klause.bench.source.CorpusIndexes
 import com.eignex.klause.bench.source.CorpusSelection
 import com.eignex.klause.bench.source.ProblemKind
 import com.eignex.klause.bench.target.BenchCli
+import com.eignex.klause.bench.withSystemProperties
 import com.eignex.lab.bench.BenchInput
 import com.eignex.lab.bench.BenchInputRoot
 import com.eignex.lab.bench.BenchRequest
@@ -81,9 +82,7 @@ class IndexedPlanningTest {
             val request = BenchRequest(parameters = mapOf("suite" to suite.id, "name" to "fixture/$name"))
             val original = "(set-logic QF_LRA)\n(assert true)\n(check-sat)\n"
             val changed = original.replace("true", "false")
-            val saved = System.getProperty("klause.workspace.root")
-            try {
-                System.setProperty("klause.workspace.root", workspace.path)
+            withSystemProperties("klause.workspace.root" to workspace.path) {
                 fun plan(text: String, checksum: Boolean): BenchInput {
                     ZstdOutputStreamNoFinalizer(packed.outputStream(), 1).setChecksum(checksum).use {
                         it.write(text.encodeToByteArray())
@@ -108,9 +107,6 @@ class IndexedPlanningTest {
                 val plain = File(cache, different.path)
                 assertEquals(changed, plain.readText())
                 assertEquals(changed, CorpusFiles.readText(File("${plain.path}.zst")))
-            } finally {
-                if (saved == null) System.clearProperty("klause.workspace.root")
-                else System.setProperty("klause.workspace.root", saved)
             }
         }
 
@@ -128,9 +124,7 @@ class IndexedPlanningTest {
         )
         val workspace = File(cache, "workspace")
         CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources(collection.id, tree), workspace)
-        val saved = System.getProperty("klause.workspace.root")
-        try {
-            System.setProperty("klause.workspace.root", workspace.path)
+        withSystemProperties("klause.workspace.root" to workspace.path) {
             val fresh = File(cache, "fresh")
             val declared = planned(fresh, declared = true)
             assertFalse(File(fresh, collection.id).exists())
@@ -143,12 +137,6 @@ class IndexedPlanningTest {
             assertEquals("original source", plain.readText())
             assertTrue(packed.isFile)
             assertEquals(actual, planned(materialized, declared = false))
-        } finally {
-            if (saved == null) {
-                System.clearProperty("klause.workspace.root")
-            } else {
-                System.setProperty("klause.workspace.root", saved)
-            }
         }
     }
 
@@ -165,25 +153,14 @@ class IndexedPlanningTest {
         CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources(collection.id, tree), workspace)
         plain.writeText("modified source")
         CorpusFiles.compress(plain)
-        val saved = System.getProperty("klause.workspace.root")
-        try {
-            System.setProperty("klause.workspace.root", workspace.path)
-
+        withSystemProperties("klause.workspace.root" to workspace.path) {
             assertFailsWith<IllegalArgumentException> { planned(materialized, declared = false) }
-        } finally {
-            if (saved == null) {
-                System.clearProperty("klause.workspace.root")
-            } else {
-                System.setProperty("klause.workspace.root", saved)
-            }
         }
     }
 
     @Test
     fun `named archive selection preserves indexed provenance without fetching bytes`() = withCache { cache ->
-        val saved = System.getProperty("klause.workspace.root")
-        try {
-            System.setProperty("klause.workspace.root", cache.path)
+        withSystemProperties("klause.workspace.root" to cache.path) {
             val suite = Catalog.dynamicSuites.first { it.id == "smtlib-qflra" }
             val archive = requireNotNull(suite.sourceLayout)
             val materialized = File(cache, "materialized")
@@ -203,12 +180,6 @@ class IndexedPlanningTest {
                 File(indexed, archive.collection.id).exists(),
                 "exact lookup must use the index without fetching corpus bytes",
             )
-        } finally {
-            if (saved == null) {
-                System.clearProperty("klause.workspace.root")
-            } else {
-                System.setProperty("klause.workspace.root", saved)
-            }
         }
     }
 
@@ -276,9 +247,7 @@ class IndexedPlanningTest {
         }
         val workspace = File(cache, "workspace")
         CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources(collection.id, tree), workspace)
-        val saved = System.getProperty("klause.workspace.root")
-        try {
-            System.setProperty("klause.workspace.root", workspace.path)
+        withSystemProperties("klause.workspace.root" to workspace.path) {
             val fresh = File(cache, "fresh")
             val declared = planned(fresh, declared = true)
             assertFalse(File(fresh, collection.id).exists(), "nonportable indexed inputs must not fetch corpus bytes")
@@ -299,9 +268,6 @@ class IndexedPlanningTest {
                 assertTrue(File(materialized, input.path).isFile)
                 assertTrue(File(materialized, "${input.path}.zst").isFile)
             }
-        } finally {
-            if (saved == null) System.clearProperty("klause.workspace.root")
-            else System.setProperty("klause.workspace.root", saved)
         }
     }
 
@@ -421,18 +387,8 @@ class IndexedPlanningTest {
             CommittedCorpusIndexes.load(collection.id, workspace)!!.files,
         )
         val fresh = File(cache, "fresh") // No local index, no mirror and no bytes: only the committed index.
-        val saved = System.getProperty("klause.workspace.root")
-        try {
-            System.setProperty("klause.workspace.root", workspace.path)
+        withSystemProperties("klause.workspace.root" to workspace.path) {
             assertEquals(planned(materialized, declared = false), planned(fresh, declared = true))
-        } finally {
-            if (saved == null) {
-                System.clearProperty(
-                    "klause.workspace.root",
-                )
-            } else {
-                System.setProperty("klause.workspace.root", saved)
-            }
         }
         assertFalse(File(fresh, collection.id).exists(), "planning must not fetch the collection")
     }
@@ -466,24 +422,11 @@ class IndexedPlanningTest {
     private fun sha256(text: String) =
         HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
 
-    private fun <T> withProperties(cache: File, declared: Boolean, block: () -> T): T {
-        val saved = listOf("klause.bench.corpusCache", "klause.bench.declaredInputs").associateWith(System::getProperty)
-        try {
-            System.setProperty("klause.bench.corpusCache", cache.path)
-            System.setProperty("klause.bench.declaredInputs", declared.toString())
-            return block()
-        } finally {
-            saved.forEach { (key, value) ->
-                if (value == null) {
-                    System.clearProperty(
-                        key,
-                    )
-                } else {
-                    System.setProperty(key, value)
-                }
-            }
-        }
-    }
+    private fun <T> withProperties(cache: File, declared: Boolean, block: () -> T): T = withSystemProperties(
+        "klause.bench.corpusCache" to cache.path,
+        "klause.bench.declaredInputs" to declared.toString(),
+        block = block,
+    )
 
     private fun withCache(block: (File) -> Unit) {
         val root = Files.createTempDirectory("indexed-planning").toFile()

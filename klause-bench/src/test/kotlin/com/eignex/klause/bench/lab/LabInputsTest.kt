@@ -6,6 +6,7 @@ import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.source.CorpusFetcher
+import com.eignex.klause.bench.withSystemProperties
 import com.eignex.lab.bench.BenchCase
 import com.eignex.lab.bench.BenchContext
 import com.eignex.lab.bench.BenchInput
@@ -87,18 +88,17 @@ class LabInputsTest {
         expectedRoot: BenchInputRoot,
         @TempDir root: Path,
     ) {
-        val workspaceProperty = System.getProperty("klause.workspace.root")
-        val corpusProperty = System.getProperty("klause.bench.corpusCache")
-        try {
-            val source = Files.createDirectory(root.resolve("source"))
-            val corpus = Files.createDirectory(root.resolve("corpus"))
-            val linked = Files.createSymbolicLink(root.resolve("linked corpus"), corpus)
-            val originalRoot = if (inSource) source else corpus
-            val original = originalRoot.resolve(name)
-            Files.createDirectories(original.parent)
-            Files.writeString(original, "p cnf 1 1\n1 0\n")
-            System.setProperty("klause.workspace.root", source.toString())
-            System.setProperty("klause.bench.corpusCache", linked.toString())
+        val source = Files.createDirectory(root.resolve("source"))
+        val corpus = Files.createDirectory(root.resolve("corpus"))
+        val linked = Files.createSymbolicLink(root.resolve("linked corpus"), corpus)
+        val originalRoot = if (inSource) source else corpus
+        val original = originalRoot.resolve(name)
+        Files.createDirectories(original.parent)
+        Files.writeString(original, "p cnf 1 1\n1 0\n")
+        withSystemProperties(
+            "klause.workspace.root" to source.toString(),
+            "klause.bench.corpusCache" to linked.toString(),
+        ) {
             val resolvedFile = if (inSource) original else linked.resolve(name)
             val ref = ProblemRef(
                 "model", Format.DIMACS,
@@ -119,17 +119,6 @@ class LabInputsTest {
                 Files.writeString(LabInputs.path(input, context), "corrupt")
                 assertEquals(inputs, LabInputs.resolve(ref))
                 assertContentEquals(Files.readAllBytes(original), Files.readAllBytes(LabInputs.path(input, context)))
-            }
-        } finally {
-            if (workspaceProperty == null) {
-                System.clearProperty("klause.workspace.root")
-            } else {
-                System.setProperty("klause.workspace.root", workspaceProperty)
-            }
-            if (corpusProperty == null) {
-                System.clearProperty("klause.bench.corpusCache")
-            } else {
-                System.setProperty("klause.bench.corpusCache", corpusProperty)
             }
         }
     }
@@ -158,9 +147,7 @@ class LabInputsTest {
         shared: Boolean,
         @TempDir root: Path,
     ) {
-        val workspaceProperty = System.getProperty("klause.workspace.root")
-        try {
-            System.setProperty("klause.workspace.root", root.toString())
+        withSystemProperties("klause.workspace.root" to root.toString()) {
             val directory = Files.createDirectory(root.resolve("runtime"))
             val file = directory.resolve("tool")
             Files.writeString(file, "original")
@@ -177,12 +164,6 @@ class LabInputsTest {
             assertEquals(shared, original == repeated)
             assertNotEquals(original, LabInputs.treeHashes(inputs))
             assertFailsWith<IllegalArgumentException> { LabInputs.verify(frozen, context) }
-        } finally {
-            if (workspaceProperty == null) {
-                System.clearProperty("klause.workspace.root")
-            } else {
-                System.setProperty("klause.workspace.root", workspaceProperty)
-            }
         }
     }
 

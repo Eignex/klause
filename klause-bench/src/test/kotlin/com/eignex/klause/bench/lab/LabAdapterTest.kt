@@ -10,6 +10,7 @@ import com.eignex.klause.bench.metric.SolveRecord
 import com.eignex.klause.bench.metric.SolverInvocation
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.runner.Budget
+import com.eignex.klause.bench.withSystemProperties
 import com.eignex.lab.bench.*
 import kotlinx.serialization.SerializationException
 import org.junit.jupiter.api.io.TempDir
@@ -29,9 +30,7 @@ import kotlin.test.assertTrue
 class LabAdapterTest {
     @Test
     fun `planned shared includes remain valid after staging every selected source`(@TempDir root: Path) {
-        val previous = System.getProperty("klause.workspace.root")
-        try {
-            System.setProperty("klause.workspace.root", root.toString())
+        withSystemProperties("klause.workspace.root" to root.toString()) {
             val directory = Files.createDirectory(root.resolve("models"))
             val request = BenchRequest(parameters = mapOf(
                 "selections" to """[{"suite":"mzn-smoke","name":"argmax"},
@@ -47,12 +46,6 @@ class LabAdapterTest {
             assertEquals(2, cases.size)
             val context = BenchContext(root, worktree = root)
             cases.forEach { LabInputs.verify(it, context) }
-        } finally {
-            if (previous == null) {
-                System.clearProperty("klause.workspace.root")
-            } else {
-                System.setProperty("klause.workspace.root", previous)
-            }
         }
     }
 

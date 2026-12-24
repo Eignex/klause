@@ -1,5 +1,6 @@
 package com.eignex.klause.bench.source
 
+import com.eignex.klause.bench.withSystemProperties
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -128,9 +129,7 @@ class CorpusFilesTest {
 
     @Test
     fun `compressTree should compress instances in place and leave MiniZinc sources plain`(@TempDir root: File) {
-        val saved = System.getProperty("klause.bench.corpusCache")
-        try {
-            System.setProperty("klause.bench.corpusCache", root.path)
+        withSystemProperties("klause.bench.corpusCache" to root.path) {
             File(root, "fam").mkdirs()
             File(root, "fam/inst.mps").writeText("NAME inst\nROWS\n N obj\nCOLUMNS\nRHS\nENDATA\n")
             File(root, "fam/model.mzn").writeText("var 1..3: x;\nsolve satisfy;\n")
@@ -146,9 +145,6 @@ class CorpusFilesTest {
             assertTrue(File(root, "fam/model.mzn").isFile)
             assertTrue(File(root, "fam/data.dzn").isFile)
             assertTrue(File(root, ".portable/hash/input-model.opb").isFile)
-        } finally {
-            if (saved == null) System.clearProperty("klause.bench.corpusCache")
-            else System.setProperty("klause.bench.corpusCache", saved)
         }
     }
 }
