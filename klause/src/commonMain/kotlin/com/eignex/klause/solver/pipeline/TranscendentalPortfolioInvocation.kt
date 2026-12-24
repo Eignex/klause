@@ -51,7 +51,7 @@ internal class TranscendentalPortfolioInvocation(
         val assumptions = backend.mergedWith(params.strategy.assumptions)
         val binding = EngineInvocation(plan, identity, sourceAssumptions = assumptions)
         val scope = TranscendentalNativeScope(params, cores)
-        val workers = ArrayList<NonlinearRealWorkerAdapter.Transcendental>()
+        val workers = ArrayList<TranscendentalWorkerAdapter>()
         val factories = plan.capabilities.admission(engine).portfolioArms(engine).map { strategy ->
             val arm = strategy.arm
             val family = NonlinearRealWorkerAdapter.armFamily(arm)
@@ -74,7 +74,7 @@ internal class TranscendentalPortfolioInvocation(
                     ),
                 )
                 val selected = NonlinearRealWorkerAdapter.armEngine(arm)
-                val adapter = slot.own(NonlinearRealWorkerAdapter.Transcendental(completion?.problem ?: request.problem,
+                val adapter = slot.own(TranscendentalWorkerAdapter(completion?.problem ?: request.problem,
                     controls, selected, binding, completion))
                 workers += adapter
                 adapter.worker(arm, slot)

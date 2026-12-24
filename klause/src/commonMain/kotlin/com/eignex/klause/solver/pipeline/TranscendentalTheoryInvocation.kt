@@ -42,7 +42,7 @@ fun OpenTheoryPipeline.execute(
         )
     } else if (engine == FiniteEngine.MIXED || (engine != FiniteEngine.FIXED && cores > 1)) {
         TranscendentalPortfolioInvocation(request, params, engine, cores).execute()
-    } else NonlinearRealWorkerAdapter.Transcendental(completion?.problem ?: request.problem, params, engine,
+    } else TranscendentalWorkerAdapter(completion?.problem ?: request.problem, params, engine,
         composition = completion).use { it.execute() })
         .withSourceSemantics(request.problem.semantics)
 }

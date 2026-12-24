@@ -136,7 +136,7 @@ internal fun optimizeTranscendental(
     }
     val traversal = if (engine == FiniteEngine.FIXED) engine else FiniteEngine.BACKTRACK
     return publication.execute {
-        NonlinearRealWorkerAdapter.Transcendental(completion?.problem ?: request.problem, params, traversal,
+        TranscendentalWorkerAdapter(completion?.problem ?: request.problem, params, traversal,
             composition = completion).use { worker ->
             TranscendentalDescent(worker, params, objective, sense, publication, validate).use { descent ->
                 val result = requireNotNull(descent.advance(ExecutionControl.Never, Long.MAX_VALUE, -1L))
@@ -149,7 +149,7 @@ internal fun optimizeTranscendental(
 }
 
 internal class TranscendentalDescent(
-    private val worker: NonlinearRealWorkerAdapter.Transcendental,
+    private val worker: TranscendentalWorkerAdapter,
     private val params: TranscendentalTheoryParams,
     private val objective: TranscendentalExpression,
     private val sense: ObjectiveSense,

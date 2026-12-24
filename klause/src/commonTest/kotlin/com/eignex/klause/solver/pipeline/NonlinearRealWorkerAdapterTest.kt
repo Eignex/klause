@@ -133,7 +133,7 @@ class NonlinearRealWorkerAdapterTest {
         val source = assertedBoolean()
         val identity = ModelIdentity.of(source)
         val binding = EngineInvocation(source.prepareTranscendentalExecutionPlan(), identity)
-        val adapter = NonlinearRealWorkerAdapter.Transcendental(
+        val adapter = TranscendentalWorkerAdapter(
             source,
             TranscendentalTheoryParams(),
             FiniteEngine.BACKTRACK,
@@ -158,7 +158,7 @@ class NonlinearRealWorkerAdapterTest {
         val source = assertedBoolean()
         val params = TranscendentalTheoryParams()
         val first = backtrackWorker(source, params)
-        val second = NonlinearRealWorkerAdapter.Transcendental(
+        val second = TranscendentalWorkerAdapter(
             source,
             params.copy(
                 strategy = params.strategy.copy(
@@ -191,5 +191,5 @@ class NonlinearRealWorkerAdapterTest {
     private fun backtrackWorker(
         source: TranscendentalProblem,
         params: TranscendentalTheoryParams = TranscendentalTheoryParams(),
-    ) = NonlinearRealWorkerAdapter.Transcendental(source, params, FiniteEngine.BACKTRACK)
+    ) = TranscendentalWorkerAdapter(source, params, FiniteEngine.BACKTRACK)
 }
