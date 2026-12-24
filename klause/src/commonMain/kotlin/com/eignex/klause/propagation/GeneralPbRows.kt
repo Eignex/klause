@@ -6,7 +6,6 @@ import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 
 // Counter-based trailed-slack propagation for general-lane learned compact pseudo-Boolean rows.
 // Keeps static per-literal postings off the general clause watch index (avoiding overflow-tree churn on wide rows),
@@ -74,18 +73,8 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         return slotByLearned[idx]
     }
 
-    private fun computeSlack(literals: IntArray, weights: LongArray, limit: Long, processedHead: Int): Long {
-        val allProcessed = processedHead >= state.boolPinOrder.size
-        var slack = limit
-        for (k in literals.indices) {
-            state.work++
-            val lit = literals[k]
-            if (state.litFalse(lit)) {
-                if (allProcessed || pinIndexBefore(Lit.variable(lit), processedHead)) slack -= weights[k]
-            }
-        }
-        return slack
-    }
+    private fun computeSlack(literals: IntArray, weights: LongArray, limit: Long, processedHead: Int): Long =
+        slackBelow(literals, weights, limit, processedHead) { state.litFalse(it) }
 
     fun propagate(cancellation: ExecutionControl, floor: Int): IntArray? {
         if (pendingChecks.size > 0) {
@@ -107,31 +96,13 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
     }
 
     private fun checkPending(cancellation: ExecutionControl, floor: Int): IntArray? {
-        var i = 0
-        while (i < pendingChecks.size) {
-            val slot = pendingChecks[i++]
-            val entry = rows[slot]
-            entry.inPendingCheck = false
-            if (entry.retired) continue
+        var conflict: IntArray? = null
+        drainPendingChecks { slot, entry ->
             state.noteLearnedAssertion(entry.factorId)
-            val conflict = checkEntryImmediate(slot, entry, cancellation, floor)
-            if (conflict != null || state.runCancelled) {
-                if (state.runCancelled) {
-                    // Re-queue this entry and all remaining entries so the next pass completes them.
-                    entry.inPendingCheck = true
-                    var write = 0
-                    pendingChecks[write++] = slot
-                    while (i < pendingChecks.size) pendingChecks[write++] = pendingChecks[i++]
-                    pendingChecks.truncateTo(write)
-                } else {
-                    for (j in i until pendingChecks.size) rows[pendingChecks[j]].inPendingCheck = false
-                    pendingChecks.clear()
-                }
-                return conflict
-            }
+            conflict = checkEntryImmediate(slot, entry, cancellation, floor)
+            conflict == null && !state.runCancelled
         }
-        pendingChecks.clear()
-        return null
+        return conflict
     }
 
     fun checkFactorImmediate(factorId: Int): Boolean {
@@ -163,44 +134,15 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
     }
 
     private fun propagateFalse(falseLit: Int, cancellation: ExecutionControl, floor: Int): IntArray? {
-        val list = watches[falseLit] ?: return null
-        if (watchHasRetired[falseLit]) dropRetiredPostings(falseLit, list)
-        val size = list.size
-        if (size == 0) return null
-        val startUndo = undoRowId.size
-        var work = 0L
-        var i = 0
-        return try {
-            while (i < size) {
-                val posting = list[i++]
-                val slot = posting.toInt()
-                val entry = rows[slot]
-                work++
-                if (entry.retired) continue
-                val prop = entry.propagator ?: continue
-                val termIdx = (posting ushr 32).toInt()
-                val weights = prop.weights
-                val oldSlack = entry.slack
-                val newSlack = oldSlack - weights[termIdx]
-                logSlack(slot, oldSlack)
-                entry.slack = newSlack
-                if (newSlack < 0L) {
-                    state.work += work
-                    work = 0L
-                    return recordConflict(entry, -newSlack - 1L)
-                }
-                val prefix = entry.prefix
-                if (prefix < weights.size && weights[prefix] > newSlack) {
-                    state.work += work
-                    work = 0L
-                    if (!pinHeavierThan(slot, entry, newSlack, cancellation, floor)) return null
-                }
-            }
-            state.work += work
-            null
-        } finally {
-            commitUndoFrame(startUndo)
-        }
+        var conflict: IntArray? = null
+        sweepPostings(
+            falseLit,
+            weightsOf = { checkNotNull(it.propagator).weights },
+            recordConflict = { _, entry, excess -> conflict = recordConflict(entry, excess) },
+            pinHeavierThan = { slot, entry, slack -> pinHeavierThan(slot, entry, slack, cancellation, floor) },
+            propagateExact = { _, _ -> error("general rows have word weights") },
+        )
+        return conflict
     }
 
     private fun pinHeavierThan(
@@ -210,28 +152,13 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         cancellation: ExecutionControl,
         floor: Int,
     ): Boolean {
-        val prop = entry.propagator ?: return true
+        val prop = checkNotNull(entry.propagator)
         val lits = prop.literals
-        val weights = prop.weights
-        val oldPrefix = entry.prefix
-        var next = oldPrefix
-        var visited = 0
         val fid = entry.factorId
         val level = state.levelToDecisionVar.size
         val stores = state.booleanReasons.storesAntecedents
-        while (next < weights.size) {
-            val w = weights[next]
-            if (w <= slack) break
-            if (stopRequested(cancellation, visited++, floor)) {
-                if (next != oldPrefix) {
-                    logPrefix(slot, oldPrefix)
-                    entry.prefix = next
-                }
-                state.runCancelled = true
-                return false
-            }
-            state.work++
-            val lit = lits[next]
+        return advancePrefix(slot, entry, prop.weights, slack, cancellation, floor) { term, weight ->
+            val lit = lits[term]
             val v = Lit.variable(lit)
             if (state.boolValues[v] == null) {
                 state.noteLearnedAssertion(fid)
@@ -239,22 +166,16 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
                 state.currentFactor = if (level == 0) -1 else fid
                 state.currentLevel = level
                 val reason = if (level == 0 || !stores) null else {
-                    val excess = w - slack - 1L
+                    val excess = weight - slack - 1L
                     val marker = state.lazyReasonSlots(3, fid)
-                    marker[LAZY_PAYLOAD] = next
+                    marker[LAZY_PAYLOAD] = term
                     marker[LAZY_PAYLOAD + 1] = excess.toInt()
                     marker[LAZY_PAYLOAD + 2] = (excess ushr 32).toInt()
                     marker
                 }
                 check(state.pinBool(v, Lit.isPositive(lit), reason))
             }
-            next++
         }
-        if (next != oldPrefix) {
-            logPrefix(slot, oldPrefix)
-            entry.prefix = next
-        }
-        return true
     }
 
     private fun recordConflict(entry: Entry, excess: Long): IntArray {
@@ -266,16 +187,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         lastConflictExcess = excess
         state.currentFactor = fid
         state.seedConflictFactor(fid)
-        val reasons = state.booleanReasons
-        val levels = IntHashSet()
-        for (lit in prop.literals) {
-            state.work++
-            if (state.litFalse(lit)) {
-                val lvl = reasons.levelAt(Lit.variable(lit))
-                if (lvl > 0) levels.add(lvl)
-            }
-        }
-        val out = levels.toIntArray()
+        val out = falseLevels(prop.literals) { state.litFalse(it) }
         state.conflictLevels = out
         return out
     }
@@ -302,33 +214,11 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
     fun onRetraction(newTrailSize: Int, newLevel: Int) {
         if (bcpHead > newTrailSize) bcpHead = newTrailSize
         lastConflictFactor = -1
-        var keptPending = 0
-        for (i in 0 until pendingChecks.size) {
-            val slot = pendingChecks[i]
-            val entry = rows[slot]
-            if (!entry.retired) {
-                pendingChecks[keptPending++] = slot
-            } else {
-                entry.inPendingCheck = false
-            }
+        retractRows(newTrailSize, newLevel) { slot, entry ->
+            val prop = checkNotNull(entry.propagator)
+            val slack = computeSlack(prop.literals, prop.weights, entry.limit, newTrailSize)
+            resetSlack(slot, entry, slack, entry.maxWeight)
         }
-        pendingChecks.truncateTo(keptPending)
-        var keptUnsynced = 0
-        for (i in 0 until unsyncedBaseRows.size) {
-            val slot = unsyncedBaseRows[i]
-            val entry = rows[slot]
-            if (entry.retired) continue
-            val prop = entry.propagator ?: continue
-            if (entry.baseTrailPos > newTrailSize) {
-                val newSlack = computeSlack(prop.literals, prop.weights, entry.limit, newTrailSize)
-                entry.slack = newSlack
-                entry.prefix = 0
-                if (newSlack < entry.maxWeight) enqueuePendingCheck(slot, entry)
-                entry.baseTrailPos = if (newLevel == 0) 0 else newTrailSize
-            }
-            if (entry.baseTrailPos > 0) unsyncedBaseRows[keptUnsynced++] = slot
-        }
-        unsyncedBaseRows.truncateTo(keptUnsynced)
     }
 
     fun retireFactor(factorId: Int) {
@@ -499,29 +389,12 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
             atTrail: Int,
             atLevel: Int,
         ): IntArray {
-            val lits = prop.literals
             val weights = prop.weights
-            val reasons = state.booleanReasons
-            val out = IntArrayList()
-            var remaining = excess
-            for (i in lits.size - 1 downTo 0) {
-                state.work++
-                if (i == excludedTerm) continue
-                val lit = lits[i]
-                if (!state.litFalse(lit)) continue
-                val v = Lit.variable(lit)
-                val level = reasons.levelAt(v)
-                if (level <= state.bindingTop || (atTrail >= 0 && !state.boolPinnedAt(v, atTrail))) continue
-                if (level < atLevel && remaining > 0L) {
-                    val w = weights[i]
-                    if (w in 0L..remaining) {
-                        remaining -= w
-                        continue
-                    }
-                }
-                out.add(lit)
-            }
-            return out.toIntArray()
+            return explainPbRow(
+                state, prop.literals, excludedTerm, excess, atTrail, atLevel,
+                isFalse = { state.litFalse(it) },
+                weightAt = { weights[it] },
+            )
         }
     }
 }

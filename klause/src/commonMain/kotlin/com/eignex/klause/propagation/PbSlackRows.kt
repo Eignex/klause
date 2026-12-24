@@ -1,9 +1,11 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SharingMemoryObservation
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 
 internal abstract class PbSlackRow(var slack: Long, var prefix: Int, var baseTrailPos: Int) {
@@ -218,6 +220,182 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
         return due && cancellation()
     }
 
+    // The slack left by the literals `isFalse` holds for, counting only the pins below `head`.
+    protected inline fun slackBelow(
+        literals: IntArray,
+        weights: LongArray,
+        limit: Long,
+        head: Int,
+        isFalse: (Int) -> Boolean,
+    ): Long {
+        val allProcessed = head >= state.boolPinOrder.size
+        var slack = limit
+        for (k in literals.indices) {
+            state.work++
+            val lit = literals[k]
+            if (isFalse(lit) && (allProcessed || pinIndexBefore(Lit.variable(lit), head))) slack -= weights[k]
+        }
+        return slack
+    }
+
+    // Runs `check` on every pending row until it fails. A cancelled pass keeps the failed row and the rest pending.
+    protected inline fun drainPendingChecks(check: (Int, R) -> Boolean): Boolean {
+        var i = 0
+        while (i < pendingChecks.size) {
+            val rowId = pendingChecks[i++]
+            val row = rows[rowId]
+            row.inPendingCheck = false
+            if (row.retired) continue
+            if (check(rowId, row)) continue
+            if (state.runCancelled) {
+                row.inPendingCheck = true
+                var write = 0
+                pendingChecks[write++] = rowId
+                while (i < pendingChecks.size) pendingChecks[write++] = pendingChecks[i++]
+                pendingChecks.truncateTo(write)
+            } else {
+                for (j in i until pendingChecks.size) rows[pendingChecks[j]].inPendingCheck = false
+                pendingChecks.clear()
+            }
+            return false
+        }
+        pendingChecks.clear()
+        return true
+    }
+
+    // Takes the falsified literal's weight off every row posted on it. `propagateExact` serves the rows `weightsOf` has
+    // no word weights for.
+    protected inline fun sweepPostings(
+        falseLit: Int,
+        weightsOf: (R) -> LongArray?,
+        recordConflict: (Int, R, Long) -> Unit,
+        pinHeavierThan: (Int, R, Long) -> Boolean,
+        propagateExact: (Int, R) -> Boolean,
+    ): Boolean {
+        val list = watches[falseLit] ?: return true
+        if (watchHasRetired[falseLit]) dropRetiredPostings(falseLit, list)
+        val size = list.size
+        if (size == 0) return true
+        val startUndo = undoRowId.size
+        var work = 0L
+        var i = 0
+        try {
+            while (i < size) {
+                val posting = list[i++]
+                val rowId = posting.toInt()
+                val row = rows[rowId]
+                work++
+                if (row.retired) continue
+                val weights = weightsOf(row)
+                if (weights == null) {
+                    state.work += work
+                    work = 0L
+                    if (!propagateExact(rowId, row)) return false
+                    continue
+                }
+                val oldSlack = row.slack
+                val newSlack = oldSlack - weights[(posting ushr 32).toInt()]
+                logSlack(rowId, oldSlack)
+                row.slack = newSlack
+                if (newSlack < 0L) {
+                    state.work += work
+                    recordConflict(rowId, row, -newSlack - 1L)
+                    return false
+                }
+                val prefix = row.prefix
+                if (prefix < weights.size && weights[prefix] > newSlack) {
+                    state.work += work
+                    work = 0L
+                    if (!pinHeavierThan(rowId, row, newSlack)) return false
+                }
+            }
+            state.work += work
+            return true
+        } finally {
+            commitUndoFrame(startUndo)
+        }
+    }
+
+    // Moves the row's prefix over the terms heavier than `slack`, which `visit` gets by index and weight.
+    protected inline fun advancePrefix(
+        rowId: Int,
+        row: R,
+        weights: LongArray,
+        slack: Long,
+        cancellation: ExecutionControl,
+        floor: Int,
+        visit: (Int, Long) -> Unit,
+    ): Boolean {
+        val oldPrefix = row.prefix
+        var next = oldPrefix
+        var visited = 0
+        var completed = true
+        while (next < weights.size) {
+            val weight = weights[next]
+            if (weight <= slack) break
+            if (stopRequested(cancellation, visited++, floor)) {
+                state.runCancelled = true
+                completed = false
+                break
+            }
+            state.work++
+            visit(next, weight)
+            next++
+        }
+        if (next != oldPrefix) {
+            logPrefix(rowId, oldPrefix)
+            row.prefix = next
+        }
+        return completed
+    }
+
+    // Distinct levels above the root that falsified a literal.
+    protected inline fun falseLevels(literals: IntArray, isFalse: (Int) -> Boolean): IntArray {
+        val reasons = state.booleanReasons
+        val levels = IntHashSet()
+        for (lit in literals) {
+            state.work++
+            if (isFalse(lit)) {
+                val level = reasons.levelAt(Lit.variable(lit))
+                if (level > 0) levels.add(level)
+            }
+        }
+        return levels.toIntArray()
+    }
+
+    // `resync` recomputes a row whose slack counted pins past the new trail end.
+    protected inline fun retractRows(newTrailSize: Int, newLevel: Int, resync: (Int, R) -> Unit) {
+        dropRetiredChecks()
+        var kept = 0
+        for (i in 0 until unsyncedBaseRows.size) {
+            val rowId = unsyncedBaseRows[i]
+            val row = rows[rowId]
+            if (row.retired) continue
+            if (row.baseTrailPos > newTrailSize) {
+                resync(rowId, row)
+                row.baseTrailPos = if (newLevel == 0) 0 else newTrailSize
+            }
+            if (row.baseTrailPos > 0) unsyncedBaseRows[kept++] = rowId
+        }
+        unsyncedBaseRows.truncateTo(kept)
+    }
+
+    protected fun dropRetiredChecks() {
+        var kept = 0
+        for (i in 0 until pendingChecks.size) {
+            val rowId = pendingChecks[i]
+            val row = rows[rowId]
+            if (row.retired) row.inPendingCheck = false else pendingChecks[kept++] = rowId
+        }
+        pendingChecks.truncateTo(kept)
+    }
+
+    protected fun resetSlack(rowId: Int, row: R, slack: Long, maxWeight: Long) {
+        row.slack = slack
+        row.prefix = 0
+        if (slack < maxWeight) enqueuePendingCheck(rowId, row)
+    }
+
     internal companion object {
         private const val RETIRED_UNDO = Int.MIN_VALUE
         private const val OBJECT_BYTES = 128L
@@ -272,6 +450,41 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
             return LongArray(n) { weights[order[it]] } to IntArray(n) { literals[order[it]] }
         }
     }
+}
+
+// The false literals that explain a row's deduction. `excess` is the weight the deduction can spare, spent on literals
+// falsified below `atLevel`.
+internal inline fun explainPbRow(
+    state: PropagationState,
+    literals: IntArray,
+    excludedTerm: Int,
+    excess: Long,
+    atTrail: Int,
+    atLevel: Int,
+    isFalse: (Int) -> Boolean,
+    weightAt: (Int) -> Long,
+): IntArray {
+    val reasons = state.booleanReasons
+    val out = IntArrayList()
+    var remaining = excess
+    for (i in literals.size - 1 downTo 0) {
+        state.work++
+        if (i == excludedTerm) continue
+        val lit = literals[i]
+        if (!isFalse(lit)) continue
+        val v = Lit.variable(lit)
+        val level = reasons.levelAt(v)
+        if (level <= state.bindingTop || (atTrail >= 0 && !state.boolPinnedAt(v, atTrail))) continue
+        if (level < atLevel && remaining > 0L) {
+            val w = weightAt(i)
+            if (w in 0L..remaining) {
+                remaining -= w
+                continue
+            }
+        }
+        out.add(lit)
+    }
+    return out.toIntArray()
 }
 
 // Rows a reduction may retire, by how readily it gives them up.
