@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.flatzinc.linearObjective
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -23,6 +24,11 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SourceRoutingPolicyTest {
+    private fun signedPair() = intProblem(
+        arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
+        Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1),
+    )
+
     @Test
     fun `native finite setup should avoid unselected arithmetic installation`() {
         val source = Problem(0, 2, arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
@@ -78,8 +84,7 @@ class SourceRoutingPolicyTest {
 
     @Test
     fun `an exact objective preference should retain required arithmetic installation`() {
-        val source = Problem(0, 2, arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)))
+        val source = signedPair()
         val objective = LinearObjective(intCoefficients = longArrayOf((1L shl 53) + 1, 0), constant = 7)
         var installations = 0
         val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
@@ -135,12 +140,7 @@ class SourceRoutingPolicyTest {
 
     @Test
     fun `wide integral objective should retain its original direction on exact arithmetic`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)),
-        )
+        val source = signedPair()
         val objective = LinearObjective(intCoefficients = longArrayOf((1L shl 53) + 1, 0), constant = 7)
 
         for (maximize in listOf(false, true)) {
@@ -158,12 +158,7 @@ class SourceRoutingPolicyTest {
 
     @Test
     fun `an integral objective within exact floating range should retain finite execution`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)),
-        )
+        val source = signedPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L shl 53, 0))
 
         val invocation = prepareSource(SourceAttachment(source), ExecutionOperation.OPTIMIZE, objective = objective)
@@ -175,12 +170,7 @@ class SourceRoutingPolicyTest {
 
     @Test
     fun `a wide constant should select exact arithmetic without overflowing an interval endpoint`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)),
-        )
+        val source = signedPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(-1, 0), constant = Long.MAX_VALUE)
 
         val invocation = prepareSource(
@@ -194,12 +184,7 @@ class SourceRoutingPolicyTest {
 
     @Test
     fun `a stopped objective scan should decline required preparation`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
-            arrayOf(Linear(longArrayOf(2, 3), intArrayOf(0, 1), LinearOp.LE, 1)),
-        )
+        val source = signedPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
         var charged = 0L
         val stop = ExecutionControl(Cancellation { charged > 0 }, WorkMeter { charged += it })

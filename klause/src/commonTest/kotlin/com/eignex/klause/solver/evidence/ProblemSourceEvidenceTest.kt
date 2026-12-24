@@ -12,6 +12,7 @@ import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -35,14 +36,7 @@ import kotlin.test.assertNotNull
 
 class ProblemSourceEvidenceTest {
     private val scope = SourceScope(SourceRevision("original-ir", "klause-ir-exact-v1"))
-    private val model = Problem(
-        0,
-        1,
-        arrayOf(IntDomain(0, 3)),
-        arrayOf(
-            Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
-        ),
-    )
+    private val model = intProblem(Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, 2), IntDomain(0, 3))
 
     @Test
     fun `cancelled source verification should preserve a captured witness for a later check`() {

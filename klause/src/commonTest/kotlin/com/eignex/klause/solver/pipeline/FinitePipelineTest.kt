@@ -11,6 +11,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
 import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.formats.mps.mpsSemantics
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -199,13 +200,11 @@ class FinitePipelineTest {
 
     @Test
     fun `completed root SAC refutations should survive finite projection and optional stops`() {
-        val source = Problem(
-            0, 3, Array(3) { IntDomain(0, 1) },
-            listOf(
-                Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
-                Table(intArrayOf(1, 2), longArrayOf(0, 1, 1, 0)),
-                Table(intArrayOf(2, 0), longArrayOf(0, 1, 1, 0)),
-            ),
+        val source = intProblem(
+            Array(3) { IntDomain(0, 1) },
+            Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
+            Table(intArrayOf(1, 2), longArrayOf(0, 1, 1, 0)),
+            Table(intArrayOf(2, 0), longArrayOf(0, 1, 1, 0)),
         )
         val specs = listOf(
             "default", "off,+probe-int-holes", "off,+probe-int-holes,+strengthen", "default,+probe-int-holes",
@@ -234,13 +233,11 @@ class FinitePipelineTest {
 
     @Test
     fun `interrupted root SAC should leave finite preparation indeterminate`() {
-        val source = Problem(
-            0, 3, Array(3) { IntDomain(0, 1) },
-            listOf(
-                Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
-                Table(intArrayOf(1, 2), longArrayOf(0, 1, 1, 0)),
-                Table(intArrayOf(2, 0), longArrayOf(0, 1, 1, 0)),
-            ),
+        val source = intProblem(
+            Array(3) { IntDomain(0, 1) },
+            Table(intArrayOf(0, 1), longArrayOf(0, 1, 1, 0)),
+            Table(intArrayOf(1, 2), longArrayOf(0, 1, 1, 0)),
+            Table(intArrayOf(2, 0), longArrayOf(0, 1, 1, 0)),
         )
         for (spec in listOf("default", "off,+probe-int-holes")) {
             val budget = PresolveBudget(Long.MAX_VALUE)
@@ -353,11 +350,9 @@ class FinitePipelineTest {
     @Test
     fun `prebake LP reasoning should use the selected relaxation rows`() {
         val span = 1L shl 40
-        val source = Problem(
-            0,
-            2,
+        val source = intProblem(
             Array(2) { IntDomain(0, span) },
-            arrayOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 2)),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 2),
         )
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
@@ -382,12 +377,7 @@ class FinitePipelineTest {
 
     @Test
     fun `finite preparation should keep selected deduction through the deferred bake`() {
-        val source = Problem(
-            0,
-            1,
-            arrayOf(IntDomain(0, 2)),
-            arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)),
-        )
+        val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1), IntDomain(0, 2))
         val providers = FactorProjectionProviders(
             propagation = PropagationProjectionProvider {
                 inertPropagation("The source row is checked at a complete point.")
@@ -593,25 +583,20 @@ class FinitePipelineTest {
         }
     }
 
-    private fun binaryDisjunction() = Problem(
+    private fun binaryDisjunction() = intProblem(
+        Array(2) { IntDomain(0, 1) },
+        Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+        Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.GE, 1),
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+        Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1),
         numBoolVars = 2,
-        numIntVars = 2,
-        intDomains = Array(2) { IntDomain(0, 1) },
-        factors = arrayOf<Factor>(
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(1), LinearOp.GE, 1),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1),
-        ),
     )
 
     @Test
     fun `reconstruction should recover an affine eliminated variable`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 10)),
-            factors = arrayOf<Factor>(Linear(intArrayOf(-2, 1), intArrayOf(0, 1), LinearOp.EQ, 1)),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 3), IntDomain(0, 10)),
+            Linear(intArrayOf(-2, 1), intArrayOf(0, 1), LinearOp.EQ, 1),
         ).bake()
 
         val preparation = FinitePipeline.prepare(
@@ -635,16 +620,12 @@ class FinitePipelineTest {
     @Test
     fun `harvesting should leave the model at the presolve fixpoint`() {
         val config = PresolveConfig.parse("default,+lp-harvest")
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 4,
-            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1, -1, -1, -1), intArrayOf(3, 0, 1, 2), LinearOp.GE, 0),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-            ),
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
+            Linear(intArrayOf(1, -1, -1, -1), intArrayOf(3, 0, 1, 2), LinearOp.GE, 0),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L))
 
@@ -668,12 +649,7 @@ class FinitePipelineTest {
             BigFraction.ofLong(5),
         )
         val link = Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0)
-        val source = Problem(
-            numBoolVars = 1,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            factors = arrayOf<Factor>(mixed, link),
-        )
+        val source = intProblem(arrayOf(IntDomain(0, 2), IntDomain(0, 2)), mixed, link, numBoolVars = 1)
 
         val prepared = FinitePipeline.prepare(
             FinitePipelineRequest(
@@ -701,14 +677,11 @@ class FinitePipelineTest {
 
     @Test
     fun `finite preparation should skip root bake when a provider rejects a rewritten factor`() {
-        val source = Problem(
+        val source = intProblem(
+            arrayOf(IntDomain(0, 1)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             numBoolVars = 2,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1)),
-            factors = arrayOf<Factor>(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            ),
         )
         val rejectClauses = FactorProjectionProviders(
             propagation = PropagationProjectionProvider { factor ->

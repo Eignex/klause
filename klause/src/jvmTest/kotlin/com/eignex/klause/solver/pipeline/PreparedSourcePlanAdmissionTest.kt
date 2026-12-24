@@ -6,10 +6,10 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.realSource
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.realProblem
@@ -40,14 +40,10 @@ class PreparedSourcePlanAdmissionTest(private val engine: FiniteEngine) {
 
     @Test
     fun `admitted strategy should solve a finite source`() {
-        val source = Problem(
-            0,
-            2,
+        val source = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-                Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
-            ),
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 1),
         )
         val plan = source.prepareExecutionPlan(preferFinite = true)
         var sample: Sample? = null

@@ -6,6 +6,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.realSource
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -31,12 +32,7 @@ import kotlin.test.assertTrue
 class ExecutionCapabilitiesTest {
     @Test
     fun `finite counting should select complete cells independently of sampling backend`() {
-        val source = Problem(
-            0,
-            2,
-            arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(AllDifferent(intArrayOf(0, 1), 0, 3)),
-        )
+        val source = intProblem(AllDifferent(intArrayOf(0, 1), 0, 3), IntDomain(0, 2), IntDomain(0, 2))
         val plan = source.prepareExecutionPlan(preferFinite = true)
 
         val admission = plan.capabilities.admission(FiniteEngine.LOCAL_SEARCH, ExecutionOperation.EXACT_COUNT)

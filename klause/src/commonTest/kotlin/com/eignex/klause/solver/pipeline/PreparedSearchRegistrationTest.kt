@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.LinearOp
@@ -209,12 +210,7 @@ class PreparedSearchRegistrationTest {
 
     @Test
     fun `registered Boolean peers should enforce all source clauses`() {
-        val source = Problem(
-            numBoolVars = 2,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 2))),
-        )
+        val source = boolProblem(2, Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 2)))
         val prepared = PreparedSearchRegistrations(
             source,
             source.factors.indices.map { factor ->

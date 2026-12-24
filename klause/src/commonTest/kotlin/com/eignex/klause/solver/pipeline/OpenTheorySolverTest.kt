@@ -52,6 +52,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OpenTheorySolverTest {
+    private fun openAboveProblem() = Problem(
+        numBoolVars = 1,
+        intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, Bits(1).also { it.set(0) }),
+        factors = emptyArray(),
+    )
+
     @Test
     fun `default ordinary traversal should consume a shared affine bound`() {
         val model = Problem(3, 0, emptyArray(), arrayOf(
@@ -441,12 +447,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `the open route should distinguish external cancellation from a wall timeout`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
-            factors = emptyArray(),
-        )
+        val model = openAboveProblem()
 
         val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
             .solve(TheoryParams(cancellation = ExecutionControl { true }))
@@ -458,12 +459,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `a spent shared decision allowance should report budget exhaustion`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
-            factors = emptyArray(),
-        )
+        val model = openAboveProblem()
 
         val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
             .solve(TheoryParams(maxDecisions = 0))
@@ -475,12 +471,7 @@ class OpenTheorySolverTest {
 
     @Test
     fun `the shared decision allowance should span feasibility rounds`() {
-        val openUpper = Bits(1).also { it.set(0) }
-        val model = Problem(
-            numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), null, openUpper),
-            factors = emptyArray(),
-        )
+        val model = openAboveProblem()
         val params = TheoryParams(maxDecisions = 1)
         val state = OpenTheorySolveState(params)
         val engine = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)

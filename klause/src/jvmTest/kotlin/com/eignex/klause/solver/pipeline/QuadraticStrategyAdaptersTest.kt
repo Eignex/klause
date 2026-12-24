@@ -4,8 +4,8 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.realSource
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticCoefficient
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
@@ -116,14 +116,10 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
 
     @Test
     fun `quadratic optimization should keep finite global constraint semantics`() {
-        val source = Problem(
-            0,
-            2,
+        val source = intProblem(
             arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-            arrayOf(
-                AllDifferent(intArrayOf(0, 1), 0, 3),
-                Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
-            ),
+            AllDifferent(intArrayOf(0, 1), 0, 3),
+            Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1),
         )
         val first = QuadraticVariable.Int(SourceIntId(0))
         val second = QuadraticVariable.Int(SourceIntId(1))
